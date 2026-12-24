@@ -32,7 +32,8 @@
 #' After [cond_ecm()] the standard deviation of `"eap"` treats the parameters as
 #' known. After [cond_gibbs()] it includes their uncertainty.
 #'
-#' @param fit A fit from [cond_ecm()] or draws from [cond_gibbs()].
+#' @param fit A fit from [cond_ecm()] or draws from [cond_gibbs()]. For a fit of
+#'   [cond_vi()] the result is always the posterior mean and standard deviation.
 #' @param method `"eap"`, `"wle"`, `"jeffreys"` or `"map"`.
 #' @param vars Latent variables, by name. By default all variables marked
 #'   `quadrature()`. Draws of a model without marks need it.
@@ -60,6 +61,7 @@
 #' head(cond_scores(fit, "wle"))
 #' @export
 cond_scores <- function(fit, method = c("eap", "wle", "jeffreys", "map"), vars = NULL, range = c(-7, 7), tol = 1e-9) {
+  if (inherits(fit, "jaba_cond_vi")) return(vi_scores(fit))
   method <- match.arg(method)
   if (method == "eap") return(eap_table(person_moments(fit, vars, "cond_scores()")))
   if (inherits(fit, "jaba_cond_gibbs")) {

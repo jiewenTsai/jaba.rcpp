@@ -1911,12 +1911,13 @@ latent_prior_sd <- function(cm, setup, values) {
 # 曲率取眾數的負 Hessian。和 adapt_setup() 一樣把格點放成 mu_i + A_i z。
 # 整個計算在 X / S 上做，S 是每個人、每個維度的條件標準差（從先驗的標準差開始，之後由曲率更新）：
 # 差分的步長、曲率的下限、停止的門檻都是相對於 S，所以和資料的單位無關
-adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
+# target：換掉每個人的目標（X 是人 × 維度），cond_vi() 用
+adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, target = NULL) {
   X <- get_joint(setup, values)
   n <- nrow(X)
   D <- ncol(X)
   S0 <- S <- matrix(rep(latent_prior_sd(cm, setup, values), each = n), n)
-  f <- function(X) unit_logjoint(cm, setup, set_joint(setup, values, X))
+  f <- target %||% function(X) unit_logjoint(cm, setup, set_joint(setup, values, X))
   derivs <- function(X) {
     f0 <- f(X)
     g <- matrix(0, n, D)
