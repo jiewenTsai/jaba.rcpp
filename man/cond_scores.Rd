@@ -12,7 +12,8 @@ cond_scores(
 )
 }
 \arguments{
-\item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}}.}
+\item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}}. For a fit from \code{\link[=cond_vi]{cond_vi()}} the result is
+always the posterior mean and standard deviation of every person.}
 
 \item{method}{\code{"wle"}, \code{"jeffreys"}, \code{"map"} or \code{"eap"}.}
 

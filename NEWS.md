@@ -1,5 +1,14 @@
 # jaba 0.10.0
 
+- New `cond_vi()`: variational inference for models with normal, logit, probit, binomial and lognormal rows. A
+  `quadrature()` variable keeps the shape of its distribution on the grid, all other blocks are normal or gamma-type
+  factors. The lower bound rises in every sweep, and a fall is reported. `cond_check_vi()` runs other starts and compares
+  the bound. Its standard deviations are too small, and the print says so. `cond_scores()` accepts the fit.
+- New `cond_sampler()` and `cond_em()`: run the steps of your own algorithm, without a model declaration. A step is a
+  function of `ctx`, as in `cond_gibbs(steps = )`. `cond_sampler()` returns the draws like `cond_gibbs()`. `cond_em()`
+  accelerates the iterations, checks that the log-likelihood does not fall, and gives standard errors, AIC and BIC.
+- New building blocks for your own EM algorithm: `cond_nodes()`, `cond_node_weights()`, `cond_expected_pg()`,
+  `cond_artificial_data()` and `cond_item_step()`.
 - `coef()`, `summary()`, `vcov()`, the draws and the messages use the labels of the data. When an index is a factor or a
   character vector, or when `cond_model(coords = )` gives labels, an element is `b[item01]` and not `b[1]`. Models with
   integer indexes print as before.
