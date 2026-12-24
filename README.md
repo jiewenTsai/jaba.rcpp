@@ -95,23 +95,23 @@ plan
 
 fit_ecm <- cond_ecm(cm, plan, prior = "ml")     # marginal maximum likelihood
 fit_ecm
-#> jaba ECM (ml): 44 iterations, converged = TRUE, objective = -886.215516
-#> Nodes: theta 61
-#> SQUAREM: 87 ECM steps, 42 of 43 extrapolations accepted
+#> jaba ECM (ml): 82 iterations, converged = TRUE, objective = -886.215522
+#> Nodes: theta 15; placed for every person, 8 times
+#> SQUAREM: 154 ECM steps, 34 of 74 extrapolations accepted
 #> E-step on 80 response patterns of 200 persons
 print(summary(fit_ecm), digits = 3)             # estimates, standard errors, intervals
 #> Maximum likelihood, 95% intervals
 #> par   estimate     se       z       p   lower   upper
-#> a[1]     1.383  0.487                   0.694   2.756
-#> a[2]     0.371  0.280                   0.085   1.627
+#> a[1]     1.383  0.486                   0.694   2.756
+#> a[2]     0.371  0.280                   0.084   1.629
 #> a[3]     1.538  0.369                   0.960   2.463
 #> a[4]     2.125  0.567                   1.259   3.586
 #> a[5]     1.014  0.257                   0.617   1.668
 #> a[6]     0.901  0.250                   0.523   1.553
 #> a[7]     0.891  0.241                   0.524   1.515
 #> a[8]     1.359  0.320                   0.856   2.157
-#> b[1]    -1.968  0.464  -4.244  <0.001  -2.877  -1.059
-#> b[2]     5.509  3.993   1.380   0.168  -2.317  13.335
+#> b[1]    -1.968  0.464  -4.244  <0.001  -2.878  -1.059
+#> b[2]     5.513  4.001   1.378   0.168  -2.329  13.356
 #> b[3]     0.551  0.154   3.586  <0.001   0.250   0.853
 #> b[4]     0.272  0.119   2.282   0.022   0.038   0.505
 #> b[5]     0.190  0.174   1.092   0.275  -0.151   0.530
@@ -137,7 +137,7 @@ A `cond_ecm()` fit has `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `A
 ```r
 fit_map <- cond_ecm(cm, plan)                   # prior = "map"
 AIC(fit_map)
-#> [1] 1807.852
+#> [1] 1807.851
 ```
 
 ### More than one chain
@@ -441,10 +441,15 @@ When the probability of an item goes to 0, ML has no finite maximum on the logit
 After ECM, a model with one one-dimensional latent variable has three more methods: `"wle"` (Warm's weighted likelihood), `"jeffreys"` (the MAP under the Jeffreys prior, which the kits package calls WLE) and `"map"` (the posterior mode under the model's prior). `"wle"` and `"jeffreys"` differ by Σ p l′ l″ / (2I). This term is 0 for Rasch, PCM, GPCM, the logit 2PL, the NRM and the logit GRM, and not 0 for probit.
 
 ```r
+head(cond_scores(fit_ecm), 3)
+#> unit   theta     se
+#>    1  -0.174  0.551
+#>    2   0.037  0.539
+#>    3  -1.012  0.631
 head(cond_scores(fit_ecm, "wle"), 3)
 #> unit   theta     se
 #>    1  -0.090  0.619
-#>    2   0.127  0.595
+#>    2   0.128  0.595
 #>    3  -1.501  0.951
 ```
 
