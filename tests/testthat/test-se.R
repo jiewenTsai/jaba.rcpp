@@ -107,3 +107,28 @@ test_that("models outside Louis' identity use the differences of the gradient", 
   expect_equal(a$se_vector, cond_se(fit, "hessian")$se_vector, tolerance = 1e-3)
   expect_error(cond_se(fit, "louis"), "Use method = \"auto\"")
 })
+
+test_that("the prior of a lasso does not count as data with kinks", {
+  m <- jaba.ir::jaba_model({
+    d ~ double_exponential(0, 0.05, dim = 3)
+    s ~ half_normal(5)
+    y ~ normal(d[g], s, observed = TRUE)
+  })
+  set.seed(1)
+  g <- rep(1:3, each = 30)
+  y <- rnorm(90, c(0, 0, 3)[g])
+  fit <- cond_ecm(cond_model(m, list(y = y, g = g)), tol = 1e-12)
+  expect_no_warning(s <- cond_se(fit))
+  zero <- fit$values$d == 0
+  expect_true(any(zero) && !all(zero))
+  expect_true(all(is.na(s$se$d[zero])))
+  # 直接寫的目標函數：設成 0 的元素固定，其他元素與 s 的 Hessian
+  f <- \(v) {
+    d <- replace(fit$values$d, which(!zero), v[-1])
+    sum(dnorm(y, d[g], v[1], log = TRUE)) + dnorm(v[1], 0, 5, log = TRUE) - sum(abs(d)) / 0.05
+  }
+  H <- stats::optimHess(c(fit$values$s, fit$values$d[!zero]), f)
+  expect_equal(unname(c(s$se$s, s$se$d[!zero])), sqrt(diag(solve(-H))), tolerance = 1e-3)
+  # map 的檢查也不把它當成分位數模型
+  expect_no_warning(cond_check_ecm(fit, n_start = 0))
+})

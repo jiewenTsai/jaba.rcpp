@@ -127,9 +127,9 @@ test_that("a named moderator follows the labels of the persons", {
   expect_error(cond_score_test(fit, z), "not the labels of `theta`")
 })
 
-test_that("the size of the tests is right (500 data sets without DIF)", {
+test_that("the size of the tests is right (1000 data sets without DIF)", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "long test")
-  p <- vapply(1:500, \(i) {
+  p <- vapply(1:1000, \(i) {
     d <- dif_data(N = 250, seed = 1000 + i)
     fit <- cond_ecm(cond_model(rasch, d[names(d) != "z"]), prior = "ml")
     set.seed(i)
