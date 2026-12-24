@@ -34,6 +34,11 @@ test_that("cond_newton() works without latent variables, and equals optim() on a
   expect_equal(utils::tail(fit$objective, 1), -o$value, tolerance = 1e-8)
 })
 
+test_that("cond_newton() estimates a covariance matrix of growth factors", {
+  cm <- cond_model(model_growth_q, sim_growth(N = 40))
+  same_top(cond_ecm(cm, tol = 1e-12), cond_newton(cm), "growth")
+})
+
 test_that("the fit of cond_newton() is a cond_ecm() fit: standard errors, AIC and BIC, print", {
   cm <- cond_model(model_2pl, sim_2pl(N = 200, J = 5, seed = 1))
   ecm <- cond_ecm(cm, tol = 1e-12)
