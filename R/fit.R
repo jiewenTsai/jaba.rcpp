@@ -28,7 +28,7 @@
 #' @param method `"gibbs"` or `"ecm"`.
 #' @param plan A plan from [cond_plan()].
 #' @param ... Settings of the method: any argument of [cond_gibbs()]
-#'   (`init`, `monitor`, `rng`, `mh`, `moves`) or of [cond_ecm()] (`prior`,
+#'   (`init`, `monitor`, `rng`, `mh`, `moves`, `collapse`, `chains`) or of [cond_ecm()] (`prior`,
 #'   `n_nodes`, `tol`, `init`, `accelerate`, `adaptive`, `max_phases`,
 #'   `bounds`, `newton`, `cm_steps`, `collapse`, `saddle`). The number of
 #'   iterations goes to [cond_fit()].
@@ -60,6 +60,7 @@ cond_setup <- function(cm, method = c("gibbs", "ecm"), plan = cond_plan(cm), ...
   engine <- if (method == "gibbs") cond_gibbs else cond_ecm
   allowed <- setdiff(names(formals(engine)), c("cm", "plan", "n_iter", "n_burn", "max_iter"))
   bad <- setdiff(names(options), allowed)
+  check_engine(cm, method)
   if (length(bad) > 0 || (length(options) > 0 && is.null(names(options)))) {
     stop(sprintf("jaba: unknown setting for method \"%s\": %s (available: %s)", method,
       paste(if (length(bad) > 0) bad else "<unnamed>", collapse = ", "), paste(allowed, collapse = ", ")), call. = FALSE)
@@ -157,7 +158,9 @@ check_setup <- function(object) {
 #' @param n_burn Gibbs: number of burn-in sweeps (default 1000).
 #' @param callbacks A callback from [cond_callback()] or a list of them.
 #' @return What [cond_gibbs()] or [cond_ecm()] returns, with `records` (the
-#'   values stored by `ctx$log()`) when there are callbacks or own steps.
+#'   values stored by `ctx$log()`) when there are callbacks or own steps. With
+#'   `chains` above 1 in [cond_setup()] the chains are run one after another,
+#'   as in [cond_gibbs()], and `records` is a list with one entry per chain.
 #' @export
 cond_fit <- function(object, n_iter = NULL, n_burn = NULL, callbacks = list()) {
   if (inherits(object, "jaba_cond_messages")) {
@@ -182,7 +185,24 @@ cond_fit <- function(object, n_iter = NULL, n_burn = NULL, callbacks = list()) {
   }
   cm <- object$cm
   o <- object$options
+  if (object$method == "gibbs") {
+    # 幾條鏈：和 cond_gibbs() 相同，一條接一條跑，再合成一個結果
+    chains <- o$chains %||% 1
+    per_chain <- check_chains(chains, o$init)
+    if (chains > 1 || per_chain) {
+      fits <- lapply(seq_len(chains), \(k) {
+        one <- object
+        one$options$chains <- NULL
+        if (per_chain) one$options$init <- o$init[[k]]
+        cond_fit(one, n_iter, n_burn, callbacks)
+      })
+      out <- gibbs_combine(fits)
+      if (!is.null(out$records)) out$records <- lapply(fits, `[[`, "records")
+      return(out)
+    }
+  }
   if (object$method == "gibbs" && isTRUE(o$collapse)) {
+    check_engine(cm, "ecm")
     if (length(object$custom) > 0 || length(callbacks) > 0) {
       stop("jaba: steps and callbacks are not available with collapse = TRUE", call. = FALSE)
     }

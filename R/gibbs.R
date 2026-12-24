@@ -23,6 +23,10 @@
 #' support), with the Jacobian; see `mh` for the proposals. During burn-in the
 #' random walk step of each element is tuned toward an acceptance rate of 0.44.
 #'
+#' The sampler stops with an error, and does not return draws, when a log
+#' density is `NaN` at the starting values, when a draw is not finite, or when
+#' an element never moved in 200 or more proposals.
+#'
 #' @param cm A `jaba_cond` object.
 #' @param plan A plan from [cond_plan()].
 #' @param n_iter Number of kept sweeps.
@@ -177,15 +181,7 @@ cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
                        init = cm$values, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
                        chains = 1) {
-  if (!is.numeric(chains) || length(chains) != 1L || !is.finite(chains) || chains < 1 || chains != round(chains)) {
-    stop("jaba: `chains` must be one whole number, 1 or more", call. = FALSE)
-  }
-  # init 是每條鏈一組起始值：沒有名稱的 list，每個元素是具名 list
-  per_chain <- !missing(init) && is.list(init) && is.null(names(init)) && length(init) > 0L &&
-    all(vapply(init, is.list, logical(1)))
-  if (per_chain && length(init) != chains) {
-    stop(sprintf("jaba: `init` holds %d sets of starting values but `chains` is %d", length(init), chains), call. = FALSE)
-  }
+  per_chain <- check_chains(chains, if (missing(init)) NULL else init)
   if (chains > 1L || per_chain) {
     args <- list(cm = cm, n_iter = n_iter, n_burn = n_burn, moves = moves, collapse = collapse, n_nodes = n_nodes,
       n_weights = n_weights, chains = 1L)
@@ -212,10 +208,24 @@ cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
     cm <- g$cm
   }
   if (isTRUE(collapse)) {
+    # 起點與格點來自 ECM
+    check_engine(cm, "ecm")
     return(gibbs_grid(cm, plan, n_iter, n_burn, if (missing(monitor)) NULL else monitor, n_nodes, n_weights = n_weights,
       init = if (missing(init)) NULL else init))
   }
   gibbs_run(cm, plan, n_iter, n_burn, init, monitor, match.arg(rng), match.arg(mh), moves)
+}
+
+# init 是不是每條鏈一組起始值：沒有名稱的 list，每個元素是具名 list
+check_chains <- function(chains, init) {
+  if (!is.numeric(chains) || length(chains) != 1L || !is.finite(chains) || chains < 1 || chains != round(chains)) {
+    stop("jaba: `chains` must be one whole number, 1 or more", call. = FALSE)
+  }
+  per_chain <- is.list(init) && is.null(names(init)) && length(init) > 0L && all(vapply(init, is.list, logical(1)))
+  if (per_chain && length(init) != chains) {
+    stop(sprintf("jaba: `init` holds %d sets of starting values but `chains` is %d", length(init), chains), call. = FALSE)
+  }
+  per_chain
 }
 
 # 幾條鏈合成一個結果：draws 一條接一條，chain 記每列是哪一條。其餘欄位用第一條的，
@@ -245,6 +255,7 @@ gibbs_run <- function(cm, plan, n_iter, n_burn, init, monitor, rng, mh, moves, c
   old <- options(jaba.rng = rng)
   on.exit(options(old), add = TRUE)
   init <- if (is.null(init)) enforce_fixed(cm, cm$values) else if (identical(init, cm$values)) enforce_fixed(cm, init) else grid_init(cm, init)
+  check_density(cm, init)
   own <- own_blocks(plan, custom)
   state <- gibbs_state(cm, own, init)
   state$steps <- gibbs_steps(cm, plan, custom)
@@ -271,6 +282,7 @@ gibbs_run <- function(cm, plan, n_iter, n_burn, init, monitor, rng, mh, moves, c
     state <- gibbs_sweep(cm, plan, state)
     if (it <= n_burn) state <- link_learn(cm, newton_learn(cm, state, it, n_burn), it, n_burn)
     if (it <= n_burn && it %% 50 == 0) state <- adapt_steps(state)
+    if (it %% 50 == 0 || it == n_burn + n_iter) check_state(cm, state, it)
     state <- ctx_call(state, "on_iter_end")
     if (it > n_burn) {
       kept <- it - n_burn
@@ -278,6 +290,7 @@ gibbs_run <- function(cm, plan, n_iter, n_burn, init, monitor, rng, mh, moves, c
     }
     if (isTRUE(ctx$stop)) break
   }
+  check_moved(cm, state)
   accept <- vapply(names(state$tries), \(v) {
     tr <- sum(state$tries[[v]])
     if (tr > 0) sum(state$accepted[[v]]) / tr else NA_real_
@@ -290,6 +303,51 @@ gibbs_run <- function(cm, plan, n_iter, n_burn, init, monitor, rng, mh, moves, c
     out$records <- ctx_records(ctx)
   }
   out
+}
+
+# 哪個宣告的對數密度不是數字（na）或不是有限的數，寫成一句話。都正常時是 NULL
+bad_density <- function(cm, values, na_only) {
+  for (k in seq_along(cm$ir$decls)) {
+    d <- cm$ir$decls[[k]]
+    if (d$type != "stoch") next
+    ll <- suppressWarnings(decl_loglik(cm, k, values))
+    bad <- which(if (na_only) is.na(ll) else !is.finite(ll))
+    if (length(bad) > 0) return(sprintf("the log density of `%s` is %s at row %d", d$target, format(ll[bad[1]]), bad[1]))
+  }
+  NULL
+}
+
+# 起始值上的密度是 NaN：之後的每個提議都會被拒絕，鏈停在原地。-Inf 可以：下一個有限的提議一定會接受
+check_density <- function(cm, values) {
+  if (!is.null(cm$cml)) return(invisible())
+  why <- keep_seed(bad_density(cm, values, na_only = TRUE))
+  if (!is.null(why)) stop(sprintf("jaba: %s at the starting values. Check the data, or give starting values in `init`", why), call. = FALSE)
+}
+
+check_state <- function(cm, state, it) {
+  for (v in cm$est_vars) {
+    x <- state$values[[v]]
+    if (!all(is.finite(x))) {
+      e <- which(!is.finite(x))[1]
+      stop(sprintf("jaba: the draw of `%s` is %s at sweep %d. The posterior may have no upper limit; check the priors and the data",
+        elem_names(v, length(x))[e], format(x[e]), it), call. = FALSE)
+    }
+  }
+}
+
+# 試了很多次、一次也沒接受的元素：停下來，不把常數當成抽樣結果
+check_moved <- function(cm, state, min_tries = 200) {
+  for (v in names(state$tries)) {
+    tries <- state$tries[[v]]
+    stuck <- which(tries >= min_tries & state$accepted[[v]] == 0 & free_mask(cm, v, length(tries)))
+    if (length(stuck) == 0) next
+    why <- bad_density(cm, state$values, na_only = FALSE)
+    e <- stuck[1]
+    stop(sprintf("jaba: `%s` never moved: all %d proposals were rejected%s. %s", elem_names(v, length(tries))[e], as.integer(tries[e]),
+      if (is.null(why)) "" else paste0(" (", why, ")"),
+      if (is.null(why)) "Use a longer burn-in, so that the step size can adapt, or other starting values in `init`" else
+        "Check the data and the priors, or give other starting values in `init`"), call. = FALSE)
+  }
 }
 
 # 平行亂數流的種子：由 R 的亂數決定，所以 set.seed() 照樣能重現

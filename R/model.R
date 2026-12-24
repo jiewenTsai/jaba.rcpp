@@ -20,6 +20,35 @@
 #'   parameters from that posterior (Bayesian CML). The person variable and
 #'   its hyperparameters are not estimated. Fix one item parameter with
 #'   `fix()`: the conditional likelihood only sets the differences.
+#' @section Checks:
+#' The model is checked before anything is planned. A distribution or a
+#' modifier that the engines cannot compute stops here; [cond_support()] lists
+#' what they can. An index that is missing, 0 or larger than the variable it
+#' indexes stops too. Elements that no row reads (`N` or `J` larger than the
+#' data) are named in a message: they keep their prior.
+#' @section Missing values:
+#' A row whose observed response is `NA` is left out, with a message that
+#' gives the count. The result is the same as when you delete the row first.
+#' `NA` in an index or in a covariate stops, unless the covariate has a
+#' distribution (`x ~ normal(m, s, observed = TRUE)`): then [cond_gibbs()]
+#' draws its missing values along with the other unknowns, and [cond_ecm()]
+#' is not available. Such a covariate needs one continuous univariate
+#' distribution.
+#' @section Fixed elements:
+#' Elements held by `fix()` still have their prior. When the prior has
+#' unknown parameters, as in `b ~ normal(mu, s, dim = J) |> fix(...)`, the
+#' fixed values count as observations of that prior: they inform `mu` and `s`
+#' in [cond_gibbs()] and in [cond_ecm()] with `prior = "map"`. To keep an
+#' anchor out of it, give the fixed elements a variable or a prior of their own.
+#' @section Ordered elements:
+#' `|> ordered()` multiplies the priors of the elements by the condition that
+#' they increase. The product is not divided by the probability of that
+#' condition. With the same prior for all elements that probability is
+#' `1 / K!` and nothing changes. When the elements have different priors with
+#' unknown parameters, as in `k ~ normal(mu * x, 1, dim = 3) |> ordered()`,
+#' it depends on `mu`: the prior that `mu` has in effect is its own prior
+#' times the probability of the order. [cond_model()] warns about that, and
+#' [cond_simulate()] and [cond_geweke()] refuse such a model.
 #' @return An object of class `jaba_cond`.
 #' @examples
 #' # A Rasch model with an estimated SD of theta: 100 persons, 5 items
@@ -41,15 +70,25 @@ cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL) {
 }
 
 cond_model_impl <- function(model, data, inits, strict, cml) {
+  # 規劃之前：引擎不會算的寫法、缺失值、超出範圍的索引都在這裡處理（R/support.R）
+  check_support(model, data)
   translated <- jaba.ir::dsl_translate(model, data, strict = strict)
-  original_code <- translated$code
-  ir_data <- utils::modifyList(data, c(translated$constants, translated$data))
-  translated$code <- inline_determ(translated$code, ir_data)
+  if (length(translated$cut$vars) > 0) check_support(call("~", as.name(translated$cut$vars[1]), quote(cut(x))), data)
+  if (length(translated$tie) > 0) check_support(call("~", as.name(names(translated$tie)[1]), quote(tie(x, y))), data)
+  censored <- join_censored(translated$code, data, utils::modifyList(data, c(translated$constants, translated$data)))
+  original_code <- censored$code
+  translated$code <- inline_determ(censored$code, censored$data)
   determ <- attr(translated$code, "determ")
   attr(translated$code, "determ") <- NULL
-  sw <- switch_links(translated$code, names(ir_data))
+  missing <- drop_missing(translated$code, censored$data)
+  check_reads(missing$code, missing$data, missing$partial)
+  ir_data <- missing$data
+  sw <- switch_links(missing$code, names(ir_data))
   translated$code <- sw$code
-  ir <- jaba.ir::ir_compile(translated$code, ir_data, inits = inits)
+  ir <- with_censored(censored$dists, jaba.ir::ir_compile(translated$code, ir_data, inits = inits))
+  est_vars <- estimated_vars(ir, missing$partial)
+  check_ir_support(ir, est_vars)
+  check_partial(ir, missing$partial)
   cm <- list(
     ir = ir,
     code = translated$code,
@@ -65,20 +104,21 @@ cond_model_impl <- function(model, data, inits, strict, cml) {
   cm$grid_cols <- lapply(ir$decls, \(d) as.list(as.data.frame(d$grid)))
   cm$row_elems <- lapply(seq_along(ir$decls), \(k) decl_row_elems(ir, k))
   cm$def_elems <- lapply(seq_along(ir$decls), \(k) decl_def_elems(ir, k))
-  cm$est_vars <- estimated_vars(ir)
-  if (length(translated$tie) > 0) {
-    stop("jaba: tie() is not supported yet", call. = FALSE)
-  }
+  cm$est_vars <- est_vars
   cm$fixed <- Filter(Negate(is.null), translated$fix[intersect(names(translated$fix), cm$est_vars)])
+  # 部分缺失的共變數：觀測到的元素固定在資料上，缺的元素由 Gibbs 抽
+  cm$fixed[missing$partial] <- lapply(ir_data[missing$partial], as.numeric)
+  cm$dropped <- missing$dropped
+  cm$partial <- missing$partial
   ord_raw <- translated$ordered[intersect(names(translated$ordered), cm$est_vars)]
   cm$ordered <- ord_raw
-  cm$graph_plan <- jaba.ir::ir_graph_plan(
+  cm$graph_plan <- with_censored(censored$dists, jaba.ir::ir_graph_plan(
     cm$ir,
     rules = cm$rules,
     fix = cm$fixed,
     ordered = ord_raw,
     prior = "map"
-  )
+  ))
   cm$values <- enforce_fixed(cm, initial_values(cm, ir$values, inits))
   for (v in names(cm$ordered)) cm$ordered[[v]] <- order_pairs(cm$values[[v]], cm$ordered[[v]])
   cm$values <- start_ordered(cm, cm$values, inits)
@@ -99,8 +139,13 @@ cond_model_impl <- function(model, data, inits, strict, cml) {
   cm$graph <- build_graph(cm, original_code, determ)
   check_switches(cm)
   check_observed(cm)
+  check_variation(cm)
+  warn_ordered(cm)
+  note_unread(ir, cm$est_vars, cm$fixed)
+  cm$gibbs_only <- gibbs_only_reasons(cm, missing$partial)
   cm$ir <- slim_ir(cm$ir, cm$est_vars)
   if (!is.null(cml)) cm$cml <- cml_setup(cm, cml)
+  for (v in cm$partial) check_partial_block(cm, v)
   structure(cm, class = "jaba_cond")
 }
 
@@ -130,7 +175,7 @@ var_reads <- function(cm, v) cm$ir$reads[[v]]
 # 觀測資料的定義域檢查：該錯就錯，不讓超出範圍的資料靜默變成 -Inf 或被當成別的值
 # （例如 bernoulli 的 y = 2、poisson 的負數或小數、觀測值是 NA）
 check_observed <- function(cm) {
-  int_dists <- c("dbern", "dbin", "dpois", "dcat", "dcatlogit", ordinal_dists)
+  int_dists <- c("dbern", "dbin", "dpois", "dnegbin", "dzipois", "dcat", "dcatlogit", ordinal_dists)
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch") next
@@ -146,9 +191,10 @@ check_observed <- function(cm) {
     }
     if (anyNA(x)) bad("missing values; drop those rows or leave them unobserved", which(is.na(x)))
     if (d$dist %in% int_dists && any(x != round(x))) bad("non-integer values", which(x != round(x)))
-    lo <- switch(d$dist, dbern = 0, dbin = 0, dpois = 0, dexp = 0, dgamma = 0, dbeta = 0, NA)
-    lo_open <- switch(d$dist, dlnorm = 0, dinvgamma = 0, NA)
-    hi <- switch(d$dist, dbern = 1, dbeta = 1, NA)
+    dist <- sub("^d_cens_", "", d$dist)
+    lo <- switch(dist, dbern = 0, dbin = 0, dpois = 0, dnegbin = 0, dzipois = 0, dexp = 0, dgamma = 0, dbeta = 0, dpc_sd = 0, NA)
+    lo_open <- switch(dist, dlnorm = 0, dinvgamma = 0, dweib = 0, dpc_prec = 0, NA)
+    hi <- switch(dist, dbern = 1, dbeta = 1, NA)
     if (d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) lo <- 1
     if (!is.na(lo) && any(x < lo)) bad(sprintf("values below %g", lo), which(x < lo))
     if (!is.na(lo_open) && any(x <= lo_open)) bad(sprintf("values not above %g", lo_open), which(x <= lo_open))
@@ -181,12 +227,12 @@ decl_row_elems <- function(ir, k) {
   lapply(rows, \(r) which(def == r))
 }
 
-# 要估計的變數：由隨機宣告定義、沒有觀測到的變數
-estimated_vars <- function(ir) {
+# 要估計的變數：由隨機宣告定義、沒有觀測到的變數。partial：部分元素缺失、要抽的共變數
+estimated_vars <- function(ir, partial = character()) {
   stoch <- Filter(\(d) d$type == "stoch", ir$decls)
   targets <- unique(vapply(stoch, `[[`, character(1), "target"))
   observed <- vapply(targets, \(v) any(ir$observed[[v]]), logical(1))
-  targets[!observed]
+  targets[!observed | targets %in% partial]
 }
 
 # 宣告層級的拓撲順序：一個宣告排在它讀到的變數的定義宣告之後
@@ -514,6 +560,61 @@ dist_table <- list(
     rand = \(n, a) stats::rpois(n, a$lambda),
     support = c(0, Inf)
   ),
+  # 負二項（IR 的 prob = phi / (phi + mu)、size = phi）
+  dnegbin = list(
+    logd = \(x, a) stats::dnbinom(x, size = a$size, prob = a$prob, log = TRUE),
+    rand = \(n, a) stats::rnbinom(n, size = a$size, prob = a$prob),
+    support = c(0, Inf)
+  ),
+  # 零膨脹 Poisson：機率 zi 是結構零
+  dzipois = list(
+    logd = \(x, a) {
+      pois <- log1p(-a$zi) + stats::dpois(x, a$lambda, log = TRUE)
+      ifelse(x == 0, log(a$zi + (1 - a$zi) * exp(-a$lambda)), pois)
+    },
+    rand = \(n, a) ifelse(stats::runif(n) < a$zi, 0, stats::rpois(n, a$lambda)),
+    support = c(0, Inf)
+  ),
+  dweib = list(
+    logd = \(x, a) stats::dweibull(x, a$shape, a$scale, log = TRUE),
+    cdf = \(x, a) stats::pweibull(x, a$shape, a$scale),
+    cdf_log = \(x, a, lower) stats::pweibull(x, a$shape, a$scale, lower.tail = lower, log.p = TRUE),
+    rand = \(n, a) stats::rweibull(n, a$shape, a$scale),
+    support = c(0, Inf),
+    center = \(a) a$scale * log(2)^(1 / a$shape)
+  ),
+  # sinh-arcsinh（Jones & Pewsey 2009）
+  dshash = list(
+    logd = \(x, a) {
+      z <- (x - a$mu) / a$sigma
+      u <- a$tau * asinh(z) - a$nu
+      log(a$tau) - log(a$sigma) - 0.5 * log(2 * pi) + abs(u) + log1p(exp(-2 * abs(u))) - log(2) - 0.5 * log1p(z^2) - 0.5 * sinh(u)^2
+    },
+    cdf = \(x, a) stats::pnorm(sinh(a$tau * asinh((x - a$mu) / a$sigma) - a$nu)),
+    rand = \(n, a) a$mu + a$sigma * sinh((asinh(stats::rnorm(n)) + a$nu) / a$tau),
+    support = c(-Inf, Inf),
+    center = \(a) a$mu + a$sigma * sinh(a$nu / a$tau)
+  ),
+  # PC 先驗（Simpson et al. 2017）：P(sd > u) = alpha。dpc_prec 是精準度 1 / sd^2 的密度
+  dpc_sd = list(
+    logd = \(x, a) stats::dexp(x, -log(a$alpha) / a$u, log = TRUE),
+    cdf = \(x, a) stats::pexp(x, -log(a$alpha) / a$u),
+    cdf_log = \(x, a, lower) stats::pexp(x, -log(a$alpha) / a$u, lower.tail = lower, log.p = TRUE),
+    rand = \(n, a) stats::rexp(n, -log(a$alpha) / a$u),
+    support = c(0, Inf),
+    center = \(a) a$u / -log(a$alpha)
+  ),
+  dpc_prec = list(
+    logd = \(x, a) {
+      lambda <- -log(a$alpha) / a$u
+      xp <- ifelse(x > 0, x, 1)
+      ifelse(x > 0, log(lambda / 2) - 1.5 * log(xp) - lambda / sqrt(xp), -Inf)
+    },
+    cdf = \(x, a) ifelse(x > 0, exp(log(a$alpha) / a$u / sqrt(pmax(x, 0))), 0),
+    rand = \(n, a) stats::rexp(n, -log(a$alpha) / a$u)^-2,
+    support = c(0, Inf),
+    center = \(a) (log(a$alpha) / a$u)^2
+  ),
   dflat = list(
     logd = \(x, a) rep(0, length(x)),
     support = c(-Inf, Inf),
@@ -542,7 +643,8 @@ clamp_prob <- function(p) {
 
 dist_entry <- function(dist) {
   entry <- dist_table[[dist]] %||% custom_dists[[dist]]
-  if (is.null(entry)) stop(sprintf("jaba: distribution %s is not supported yet", dist), call. = FALSE)
+  if (is.null(entry) && startsWith(dist, "d_cens_")) entry <- censored_entry(dist)
+  if (is.null(entry)) stop(sprintf("jaba: the distribution %s() is not available; see cond_support()", dist), call. = FALSE)
   entry
 }
 
@@ -579,6 +681,13 @@ decl_loglik <- function(cm, k, values) {
 decl_simulate <- function(cm, k, values) {
   vec <- vec_decl_simulate(cm, k, values)
   if (!is.null(vec)) return(vec)
+  d <- cm$ir$decls[[k]]
+  if (d$target %in% names(cm$ordered) && !ordered_exchangeable(cm, k, values)) return(ordered_simulate(cm, k, values))
+  decl_draw(cm, k, values)
+}
+
+# 各列獨立抽樣，不看 ordered()
+decl_draw <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   args <- decl_args(cm, k, values)
   n <- d$n_rows
@@ -947,6 +1056,64 @@ enforce_fixed <- function(cm, values) {
     values[[v]][hit] <- fx[hit]
   }
   values
+}
+
+# ordered() 的密度是各元素的先驗乘上「遞增」這個條件，沒有除以遞增的機率。同一段的元素先驗相同時，
+# 這個機率是 1 / K!，和超參數無關；先驗不同時它隨超參數變，超參數的後驗就和正規化的寫法不同。
+# ordered_exchangeable()：同一段的元素先驗相同
+ordered_exchangeable <- function(cm, k, values = distinct_hypers(cm, k)) {
+  d <- cm$ir$decls[[k]]
+  slice <- cm$ordered[[d$target]]$slice
+  if (is.null(slice)) return(TRUE)
+  g <- slice[cm$elem_of_row[[k]]]
+  exprs <- c(jaba.ir::ir_dist_args(d), Filter(Negate(is.null), as.list(d$rhs)[c("lower_", "upper_")]))
+  all(vapply(exprs, \(e) {
+    x <- eval_decl(cm, k, e, values)
+    all(vapply(split(x, g), \(z) all(is.finite(z) | z == z[1]) && (max(z) == min(z) || max(z) - min(z) < 1e-12), logical(1)))
+  }, logical(1)))
+}
+
+# 先驗讀到的超參數換成一般的值（起始值常是 0，mu * x[i] 看不出差別）
+distinct_hypers <- function(cm, k) {
+  values <- cm$values
+  d <- cm$ir$decls[[k]]
+  for (v in intersect(setdiff(all.vars(d$rhs), d$target), cm$est_vars)) {
+    if (!is_discrete_var(cm, v)) values[[v]][] <- values[[v]] + 0.3 + 0.1 * seq_along(values[[v]])
+  }
+  values
+}
+
+ordered_reads_unknown <- function(cm, k) {
+  expr_reads_free_est(cm, c(jaba.ir::ir_dist_args(cm$ir$decls[[k]]), as.list(cm$ir$decls[[k]]$rhs)[c("lower_", "upper_")]))
+}
+
+ordered_simulate <- function(cm, k, values) {
+  v <- cm$ir$decls[[k]]$target
+  if (ordered_reads_unknown(cm, k)) {
+    stop(sprintf(paste("jaba: `%s` cannot be simulated from its prior: its elements have different priors with unknown parameters,",
+      "and the ordered() density is not divided by the probability of the order (see `?cond_model`)"), v), call. = FALSE)
+  }
+  e <- cm$elem_of_row[[k]]
+  slice <- cm$ordered[[v]]$slice[e]
+  out <- decl_draw(cm, k, values)
+  for (tries in 1:10000) {
+    o <- order(slice, e)
+    bad <- unique(slice[o][-1][diff(slice[o]) == 0 & diff(out[o]) <= 0])
+    if (length(bad) == 0) return(out)
+    new <- decl_draw(cm, k, values)
+    out[slice %in% bad] <- new[slice %in% bad]
+  }
+  stop(sprintf("jaba: draws of `%s` from its prior are almost never in increasing order", v), call. = FALSE)
+}
+
+warn_ordered <- function(cm) {
+  for (v in names(cm$ordered)) {
+    k <- defining_decl(cm, v)
+    if (!ordered_reads_unknown(cm, k) || ordered_exchangeable(cm, k)) next
+    warning(sprintf(paste("jaba: the elements of `%s` have different priors with unknown parameters. The ordered() density is not divided",
+      "by the probability of the order, so these parameters are pulled towards values that make the order likely (see `?cond_model`)"), v),
+      call. = FALSE)
+  }
 }
 
 free_mask <- function(cm, v, n) {

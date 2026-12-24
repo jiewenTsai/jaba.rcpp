@@ -215,3 +215,49 @@ test_that("cond_gibbs(chains = ) stacks the chains and is reproducible", {
   expect_length(gc$eap, d$N)
   expect_true(all(gc$psd > 0))
 })
+
+test_that("nobs() counts the rows when nothing is integrated out, and BIC() equals that of lm()", {
+  set.seed(7)
+  x <- rnorm(25)
+  y <- 1 - 0.4 * x + rnorm(25)
+  m <- jaba.ir::jaba_model({
+    a ~ normal(0, 10)
+    b ~ normal(0, 10)
+    s ~ half_normal(5)
+    y ~ normal(a + b * x, s, observed = TRUE)
+  })
+  e <- cond_ecm(cond_model(m, list(x = x, y = y)), prior = "ml")
+  expect_equal(nobs(e), 25)
+  expect_equal(BIC(e), BIC(lm(y ~ x)), tolerance = 1e-6)
+})
+
+test_that("df with prior = \"ml\" counts the parameters that the likelihood reads", {
+  d <- sim_2pl(N = 60, J = 5)
+  m <- jaba.ir::jaba_model({
+    mu ~ normal(0, 2)
+    sb ~ half_normal(2)
+    b ~ normal(mu, sb, dim = J)
+    s ~ half_normal(2)
+    theta ~ normal(0, s, dim = N) |> quadrature()
+    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  })
+  # 自由的是 b[1:5] 與 theta 的標準差；mu、sb 只在 b 的先驗裡
+  e <- cond_ecm(cond_model(m, d), prior = "ml")
+  expect_equal(attr(logLik(e), "df"), 6)
+  # 沒有資料的題目不算
+  d$J <- 7
+  e <- cond_ecm(suppressMessages(cond_model(m, d)), prior = "ml")
+  expect_equal(attr(logLik(e), "df"), 6)
+  # 類別索引讀到的元素全部算：p 是 5 x 2，w 是一個自由的比例
+  lca <- jaba.ir::jaba_model({
+    w ~ dirichlet(c(1, 1))
+    p ~ beta(1, 1, dim = c(J, 2))
+    z ~ categorical(w, dim = N) |> enumerate()
+    y ~ bernoulli(p = p[item, z[person]], observed = TRUE)
+  })
+  d$J <- 5
+  set.seed(1)
+  cm <- cond_model(lca, d, inits = list(p = cbind(rep(0.3, 5), rep(0.7, 5))))
+  e <- suppressWarnings(cond_ecm(cm, prior = "ml"))
+  expect_equal(attr(suppressWarnings(logLik(e)), "df"), 11 - sum(e$values$p == 0 | e$values$p == 1))
+})
