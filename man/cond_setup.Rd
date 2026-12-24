@@ -14,7 +14,7 @@ cond_setup(cm, method = c("gibbs", "ecm"), plan = cond_plan(cm), ...)
 \item{plan}{A plan from \code{\link[=cond_plan]{cond_plan()}}.}
 
 \item{...}{Settings of the method: any argument of \code{\link[=cond_gibbs]{cond_gibbs()}}
-(\code{init}, \code{monitor}, \code{rng}, \code{mh}, \code{moves}) or of \code{\link[=cond_ecm]{cond_ecm()}} (\code{prior},
+(\code{init}, \code{monitor}, \code{rng}, \code{mh}, \code{moves}, \code{collapse}, \code{chains}) or of \code{\link[=cond_ecm]{cond_ecm()}} (\code{prior},
 \code{n_nodes}, \code{tol}, \code{init}, \code{accelerate}, \code{adaptive}, \code{max_phases},
 \code{bounds}, \code{newton}, \code{cm_steps}, \code{collapse}, \code{saddle}). The number of
 iterations goes to \code{\link[=cond_fit]{cond_fit()}}.}

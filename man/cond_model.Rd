@@ -34,6 +34,47 @@ IR and records, for every stochastic declaration, how its likelihood
 depends on a linear predictor (its family). \code{\link[=cond_plan]{cond_plan()}} then reads this
 object to decide how each block is updated.
 }
+\section{Checks}{
+
+The model is checked before anything is planned. A distribution or a
+modifier that the engines cannot compute stops here; \code{\link[=cond_support]{cond_support()}} lists
+what they can. An index that is missing, 0 or larger than the variable it
+indexes stops too. Elements that no row reads (\code{N} or \code{J} larger than the
+data) are named in a message: they keep their prior.
+}
+
+\section{Missing values}{
+
+A row whose observed response is \code{NA} is left out, with a message that
+gives the count. The result is the same as when you delete the row first.
+\code{NA} in an index or in a covariate stops, unless the covariate has a
+distribution (\code{x ~ normal(m, s, observed = TRUE)}): then \code{\link[=cond_gibbs]{cond_gibbs()}}
+draws its missing values along with the other unknowns, and \code{\link[=cond_ecm]{cond_ecm()}}
+is not available. Such a covariate needs one continuous univariate
+distribution.
+}
+
+\section{Fixed elements}{
+
+Elements held by \code{fix()} still have their prior. When the prior has
+unknown parameters, as in \code{b ~ normal(mu, s, dim = J) |> fix(...)}, the
+fixed values count as observations of that prior: they inform \code{mu} and \code{s}
+in \code{\link[=cond_gibbs]{cond_gibbs()}} and in \code{\link[=cond_ecm]{cond_ecm()}} with \code{prior = "map"}. To keep an
+anchor out of it, give the fixed elements a variable or a prior of their own.
+}
+
+\section{Ordered elements}{
+
+\verb{|> ordered()} multiplies the priors of the elements by the condition that
+they increase. The product is not divided by the probability of that
+condition. With the same prior for all elements that probability is
+\verb{1 / K!} and nothing changes. When the elements have different priors with
+unknown parameters, as in \code{k ~ normal(mu * x, 1, dim = 3) |> ordered()},
+it depends on \code{mu}: the prior that \code{mu} has in effect is its own prior
+times the probability of the order. \code{\link[=cond_model]{cond_model()}} warns about that, and
+\code{\link[=cond_simulate]{cond_simulate()}} and \code{\link[=cond_geweke]{cond_geweke()}} refuse such a model.
+}
+
 \examples{
 # A Rasch model with an estimated SD of theta: 100 persons, 5 items
 set.seed(1)
