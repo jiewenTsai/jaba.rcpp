@@ -35,15 +35,12 @@
 cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   method <- match.arg(method)
   if (!inherits(fit, "jaba_cond_ecm")) stop("jaba: cond_se() needs a cond_ecm() fit", call. = FALSE)
-  # 壓縮過的 fit 用組型算目標函數（值相同，快很多）
-  cm <- fit$collapse$cm %||% fit$cm
-  setup <- fit$collapse$setup %||% fit$setup
+  # 壓縮過的 fit 用組型算目標函數（值相同，快很多）。
   # 依總分合併的類裡，每個人的分數向量不同（答對的題目不同），外積要逐人算
-  if (method == "xpd" && isTRUE(setup$by_score)) {
-    cm <- fit$cm
-    setup <- fit$setup
-  }
-  blocks <- fit$plan[setup$params]
+  fr <- fit_frame(fit, collapse = !(method == "xpd" && isTRUE(fit$collapse$setup$by_score)))
+  cm <- fr$cm
+  setup <- fr$setup
+  blocks <- fr$blocks
   if (method == "xpd" && fit$prior != "ml") stop("jaba: method = \"xpd\" needs prior = \"ml\"", call. = FALSE)
   if (method == "xpd" && is.null(setup$latent) && !isTRUE(setup$joint)) {
     stop("jaba: method = \"xpd\" needs a quadrature or enumerated variable (per-unit scores)", call. = FALSE)
@@ -55,17 +52,14 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
         call. = FALSE)
     }
   }
-  u_hat <- ecm_pack(blocks, fit$values, ordered_free = TRUE)
-  fixed_ok <- unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, block_n_free(b)) else b$free))
-  free <- is.finite(u_hat) & fixed_ok
-  p <- sum(free)
+  p <- fr$p
   # 節點太疏時目標函數的曲率是格點造成的，不是資料的資訊
   coarse <- isTRUE(fit$grid_check$collapsed) || any(!(fit$grid_check$spacing %||% 0 <= 2))
   if (coarse) {
     warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
       "Fit again with more `n_nodes`", call. = FALSE)
   }
-  nm <- unlist(lapply(blocks, \(b) element_names(b$var, fit$values[[b$var]])), use.names = FALSE)
+  nm <- fr$elements
   if (p == 0 || coarse) {
     x0 <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
     se <- stats::setNames(rep(NA_real_, length(nm)), nm)
@@ -80,18 +74,12 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
       estimate = stats::setNames(x0, nm), method = method, n_eval = 0L, info_free = matrix(numeric(0), 0, 0)),
       class = "jaba_cond_se"))
   }
-  full <- function(v) {
-    u <- u_hat
-    u[free] <- v
-    u
-  }
   n_eval <- 0
-  values_at <- function(v) ecm_unpack(blocks, full(v), fit$values, ordered_free = TRUE)
   f <- function(v) {
     n_eval <<- n_eval + 1
-    ecm_objective(cm, setup, values_at(v))$value
+    fr$objective(v)
   }
-  v0 <- u_hat[free]
+  v0 <- fr$v0
   if (method == "hessian") {
     f0 <- f(v0)
     H <- matrix(0, p, p)
@@ -113,7 +101,7 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   } else {
     g <- function(v) {
       n_eval <<- n_eval + 1
-      unit_log_marginal(cm, setup, values_at(v))
+      unit_log_marginal(cm, setup, fr$at(v))
     }
     S <- vapply(seq_len(p), \(i) {
       e <- replace(numeric(p), i, h)
@@ -141,13 +129,8 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     vcov_free[!flat, !flat] <- inv
   }
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
-  x_of <- function(v) unlist(lapply(blocks, \(b) values_at(v)[[b$var]]), use.names = FALSE)
-  x0 <- x_of(v0)
-  Jm <- vapply(seq_len(p), \(i) {
-    e <- replace(numeric(p), i, 1e-6)
-    (x_of(v0 + e) - x_of(v0 - e)) / 2e-6
-  }, numeric(length(x0)))
-  Jm <- matrix(Jm, ncol = p)
+  x0 <- fr$x(v0)
+  Jm <- unname(fr$jacobian(v0))
   Jm[, flat] <- 0
   V <- Jm[, !flat, drop = FALSE] %*% vcov_free[!flat, !flat, drop = FALSE] %*% t(Jm[, !flat, drop = FALSE])
   dimnames(V) <- list(nm, nm)
@@ -159,7 +142,7 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   for (b in Filter(\(b) b$update == "lasso", blocks)) {
     if (!fit$setup$use_prior) next
     at_mu <- fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu
-    se[match(element_names(b$var, fit$values[[b$var]])[at_mu], nm)] <- NA
+    se[match(block_names(b, length(at_mu))[at_mu], nm)] <- NA
   }
   se_list <- list()
   pos <- 0
@@ -174,10 +157,6 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   names(se) <- nm
   structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = vcov_free, estimate = stats::setNames(x0, nm),
     method = method, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
-}
-
-element_names <- function(var, x) {
-  if (length(x) == 1) var else sprintf("%s[%d]", var, seq_along(x))
 }
 
 # 每個單位的對數邊際概似（積分變數的每個單位一個值），給 xpd 用

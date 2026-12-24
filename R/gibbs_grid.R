@@ -169,7 +169,7 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   prop <- list(center = lap$mode, R = lap$R, adapted = FALSE, df = 4, share_t = 0.2)
   da <- grid_da(cm, plan, start, setup, m, cur, lap)
   values <- m$values_at(u)
-  col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(values[[v]]))))
+  col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(values[[v]]), cm)))
   draws <- matrix(NA_real_, n_iter, length(col_names), dimnames = list(NULL, col_names))
   size <- setup$freq %||% rep(1, nrow(cur$weights))
   # bifactor 的權重是「單位 × 節點平方」，不是一個人一列，這裡不整理能力
@@ -290,7 +290,7 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
     moves = c(independent = count[["indep_tries"]], random_walk = count[["rw_tries"]], augmentation = count[["da_tries"]],
       slice = count[["slice_tries"]]) / n_moves,
     accept_da = if (!is.null(da)) da$accept(da$state), adapted = prop$adapted,
-    values = values, plan = plan,
+    values = values, plan = plan, cm = cm,
     eap = eap, psd = psd, n_patterns = if (!is.null(start$collapse)) setup$n_units,
     n_nodes = ncol(cur$weights), n_free = m$p, curvature = lap$method, start = start, seconds = c(ecm = t1 - t0, curvature = t2 - t1,
       sampling = proc.time()[[3]] - t2), proposal = proposal,
@@ -500,8 +500,9 @@ cond_check_grid <- function(fit, n_nodes = NULL) {
 }
 
 # 自由尺度上的邊際後驗與它的梯度。u 是所有參數區塊接起來的自由向量，固定的元素不動。
-# with_jacobian = FALSE 時在無界座標上看原尺度目標（供 ecm_downhill() 檢查原尺度鞍點，排除邊界與 lasso 尖點）
-marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_jacobian = TRUE) {
+# with_jacobian = FALSE 時在無界座標上看原尺度目標（供 ecm_downhill() 檢查原尺度鞍點，排除邊界與 lasso 尖點）。
+# 給 free 時座標就用這些（fit_frame()）
+marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_jacobian = TRUE, free = NULL) {
   blocks <- lapply(blocks, ecm_filter_block, setup = setup)
   # 適應式格點跟著參數走。每個人的眾數從 ECM 結束時的眾數（格點的中心）出發找，所以放的位置只看參數
   adapt <- if (isTRUE(setup$adaptive) && !is.null(setup$node_array)) {
@@ -533,10 +534,11 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     }
     at
   }
-  u_hat <- ecm_pack(blocks, values, ordered_free = TRUE)
-  n <- vapply(blocks, block_n_free, numeric(1))
-  offset <- cumsum(c(0, n))[seq_along(n)]
-  fixed_ok <- unlist(lapply(blocks, \(b) if (block_n_free(b) == b$n_elem) rep_len(b$free %||% TRUE, b$n_elem) else rep(TRUE, block_n_free(b))))
+  space <- free_space(blocks, values)
+  u_hat <- space$u
+  n <- space$n
+  offset <- space$offset
+  fixed_ok <- space$kept
   # ECM 把元素放在界上時（例如斜率的下界 0），自由尺度是無限大。這個元素還是要抽：
   # 從界內一點出發，marginal_laplace() 會把它移到自由尺度上的眾數
   # MH 區塊不會剛好停在界上，會停在 1e-100 這種值，自由尺度是 -230。這種「很遠」的值也可能是真的
@@ -554,7 +556,9 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   }))
   far <- bounded & is.finite(u_hat) & abs(u_hat) > 30 & fixed_ok
   edge <- (!is.finite(u_hat) & fixed_ok) | (far & clamp_far)
-  if (with_jacobian) {
+  if (!is.null(free)) {
+    # 座標已經決定
+  } else if (with_jacobian) {
     edge_sign <- ifelse(is.nan(u_hat[edge]), 0, sign(u_hat[edge]))
     u_hat[edge] <- 4 * edge_sign
     free <- is.finite(u_hat) & fixed_ok
@@ -566,13 +570,9 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
     rep(b$update %in% c("invwishart", "wishart", "dirichlet") || any(is.finite(b$support)), block_n_free(b))
   }))
-  support <- lapply(blocks, \(b) b$support)
-  full <- function(v) {
-    u <- u_hat
-    u[free] <- v
-    u
-  }
-  values_at <- function(v) ecm_unpack(blocks, full(v), values, ordered_free = TRUE)
+  space <- free_space(blocks, values, u_hat, free)
+  full <- space$full
+  values_at <- space$values_at
   # 元素彼此獨立、有期望目標的區塊用 EM 恆等式算梯度；其他區塊（共變異數矩陣、機率向量、
   # 聯合抽的常態區塊）直接差分邊際後驗
   easy <- vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1))
@@ -636,13 +636,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     }
     g[free]
   }
-  free_of <- function(vals) ecm_pack(blocks, vals, ordered_free = TRUE)[free]
-  # 每個區塊的元素在自由參數向量裡的位置（固定的元素是 NA）
-  index <- stats::setNames(lapply(seq_along(blocks), \(k) {
-    e <- offset[k] + seq_len(n[k])
-    ifelse(free[e], cumsum(free)[e], NA_integer_)
-  }), vapply(blocks, `[[`, "", "var"))
-  list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, values_at = values_at, free_of = free_of, index = index,
+  list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, values_at = values_at, free_of = space$free_of, index = space$index,
     pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
     freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
     n_far = sum(far), slice = which(soft[free]))

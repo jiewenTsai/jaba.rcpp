@@ -1,5 +1,14 @@
 # jaba 0.10.0
 
+- `coef()`, `summary()`, `vcov()`, the draws and the messages use the labels of the data. When an index is a factor or a
+  character vector, or when `cond_model(coords = )` gives labels, an element is `b[item01]` and not `b[1]`. Models with
+  integer indexes print as before.
+- `cond_model()` keeps the model, the data and the starting values it was given (`cm$source`), and the results of
+  `cond_gibbs()` keep the model (`fit$cm`).
+- New priors `half_t(df, scale)` for a standard deviation and `half_t_var(df, scale)` for a variance whose square root is
+  half-t. They are registered when jaba loads.
+- `nobs()` and `BIC()` of a fit with the bifactor reduction count persons. They used to count persons times groups.
+- birtRcpp is no longer needed for the tests. Its results are stored in `tests/testthat/fixtures`.
 - Wrong estimates fixed: `cond_ecm()` groups persons with the same data (`collapse = TRUE`, the default). Two or more
   scalar coefficients with equal starting values made rows with different covariates look the same, so an LLTM, an item
   covariate model or a latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows

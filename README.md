@@ -44,7 +44,7 @@ remotes::install_github("jiewenTsai/libjaba")
 remotes::install_local("jaba")          # the folder of this package
 ```
 
-Some tests use pgladder and birtRcpp. Install them too to run those tests. Without them the tests are skipped.
+Some tests use pgladder. Install it too to run those tests. Without it the tests are skipped.
 
 ## Related packages
 
