@@ -32,7 +32,7 @@ test_that("theta[1:N] and mu[k[1:N]] stop; theta and theta[person] give the clos
   best <- sum(dnorm(d$y, mean(d$y), sqrt(mean((d$y - mean(d$y))^2)), log = TRUE))
   expect_equal(utils::tail(fit(quote(mu + theta))$objective, 1), best, tolerance = 1e-6)
   expect_equal(utils::tail(fit(quote(mu + theta[person]))$objective, 1), best, tolerance = 1e-6)
-  expect_error(fit(quote(mu + theta[1:N])), "write `theta` without the index|range 1:N gives several values")
+  expect_error(fit(quote(mu + theta[1:N])), "write `theta` without the index|write the name alone|range 1:N gives several values")
   expect_equal(utils::tail(fit(quote(mu + theta[seq_len(N)]))$objective, 1), best, tolerance = 1e-6)
   fit <- function() cond_ecm(cond_model(jaba.ir::jaba_model({
     w ~ dirichlet(rep(1, 2))

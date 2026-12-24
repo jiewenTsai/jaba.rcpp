@@ -4,7 +4,14 @@
 \alias{cond_model}
 \title{Compile a jaba.ir model for conditional updating}
 \usage{
-cond_model(model, data, inits = list(), strict = TRUE, cml = NULL)
+cond_model(
+  model,
+  data,
+  inits = list(),
+  strict = TRUE,
+  cml = NULL,
+  coords = NULL
+)
 }
 \arguments{
 \item{model}{A \code{jaba_dsl} object from \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}}.}
@@ -24,6 +31,10 @@ likelihood times the prior (\code{"map"}), and \code{\link[=cond_gibbs]{cond_gib
 parameters from that posterior (Bayesian CML). The person variable and
 its hyperparameters are not estimated. Fix one item parameter with
 \code{fix()}: the conditional likelihood only sets the differences.}
+
+\item{coords}{Labels of the dimensions, a named list such as
+\code{list(item = c("item01", "item02"))}. The model then uses the names:
+\code{dim = "item"}. An index in \code{data} may hold the labels instead of numbers.}
 }
 \value{
 An object of class \code{jaba_cond}.
@@ -34,6 +45,14 @@ IR and records, for every stochastic declaration, how its likelihood
 depends on a linear predictor (its family). \code{\link[=cond_plan]{cond_plan()}} then reads this
 object to decide how each block is updated.
 }
+\section{Labels}{
+
+With \code{coords}, or when an index in \code{data} is a factor or a character vector,
+the elements get the labels in \code{\link[=coef]{coef()}}, \code{\link[=summary]{summary()}}, \code{\link[=vcov]{vcov()}} and the draws:
+\code{b[item01]} instead of \code{b[1]}, \code{L[item01,2]} for a matrix with labels on its
+first axis. The values themselves (\code{fit$values$b}) keep their order.
+}
+
 \section{Checks}{
 
 The model is checked before anything is planned. A distribution or a

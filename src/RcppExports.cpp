@@ -226,6 +226,25 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// item_terms
+Rcpp::NumericMatrix item_terms(int link, const Rcpp::NumericVector& y, const Rcpp::NumericVector& size, const Rcpp::NumericVector& e0, const Rcpp::NumericVector& t, const Rcpp::NumericVector& s, const Rcpp::NumericVector& a, const Rcpp::NumericVector& d, const Rcpp::IntegerVector& elem);
+RcppExport SEXP _jaba_item_terms(SEXP linkSEXP, SEXP ySEXP, SEXP sizeSEXP, SEXP e0SEXP, SEXP tSEXP, SEXP sSEXP, SEXP aSEXP, SEXP dSEXP, SEXP elemSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type link(linkSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type e0(e0SEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type t(tSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type s(sSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type a(aSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type d(dSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type elem(elemSEXP);
+    rcpp_result_gen = Rcpp::wrap(item_terms(link, y, size, e0, t, s, a, d, elem));
+    return rcpp_result_gen;
+END_RCPP
+}
 // mvn_draw_prec
 arma::mat mvn_draw_prec(const arma::cube& Q, const arma::mat& num);
 RcppExport SEXP _jaba_mvn_draw_prec(SEXP QSEXP, SEXP numSEXP) {
@@ -393,6 +412,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_jaba_loglik_by", (DL_FUNC) &_jaba_loglik_by, 7},
     {"_jaba_normal_part", (DL_FUNC) &_jaba_normal_part, 11},
     {"_jaba_score_by", (DL_FUNC) &_jaba_score_by, 9},
+    {"_jaba_item_terms", (DL_FUNC) &_jaba_item_terms, 9},
     {"_jaba_mvn_draw_prec", (DL_FUNC) &_jaba_mvn_draw_prec, 2},
     {"_jaba_pg_normal_nodes", (DL_FUNC) &_jaba_pg_normal_nodes, 6},
     {"_jaba_logit_loglik_nodes", (DL_FUNC) &_jaba_logit_loglik_nodes, 3},

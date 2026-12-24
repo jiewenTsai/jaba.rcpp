@@ -12,7 +12,8 @@ cond_geweke(
   n_warmup = 1000,
   max_elem = 10,
   mh = c("newton", "rw"),
-  moves = TRUE
+  moves = TRUE,
+  simulate_from = NULL
 )
 }
 \arguments{
@@ -31,9 +32,16 @@ steps included, with its \code{mh} and \code{moves} settings.}
 \item{max_elem}{Blocks larger than this are tested through their average.}
 
 \item{mh, moves}{As in \code{\link[=cond_gibbs]{cond_gibbs()}}.}
+
+\item{simulate_from}{Another model from \code{\link[=cond_model]{cond_model()}} with the same variables.
+The prior draws and the data then come from it, and the sampler is still that of
+\code{cm}. When the two models differ (another prior, another link) the test must
+fail: a check of the check.}
 }
 \value{
-A data frame of moments with their z statistics.
+A check (see \link{jaba-tables}) with one row per moment: \code{check},
+\code{forward}, \code{chain}, \code{ess}, \code{z}, \code{p}, \code{p_holm} and \code{passed}.
+\code{attr(x, "passed")} is \code{TRUE} when all passed.
 }
 \description{
 Compares the prior (forward draws) with the marginal of the
@@ -41,5 +49,13 @@ successive-conditional chain that alternates one \code{\link[=gibbs_sweep]{gibbs
 data set drawn given the parameters (Geweke, 2004). A correct sampler gives
 the prior, so the z statistics are standard normal. Moments tested: the mean
 and the mean square of every element (for blocks of up to \code{max_elem}
-elements) or of the block average (larger blocks).
+elements) or of the block average (larger blocks). An element whose prior has
+very heavy tails (a half-t variance) has no useful mean square; the moments
+are then those of its log, or of its inverse hyperbolic sine when it can be
+negative.
+}
+\details{
+The test passes when every p-value, after Holm's correction, is above 0.01.
+The chain has to travel over the whole prior. When \code{ess} (the effective sample
+size of the chain) is below 400, use a larger \code{n_iter} or narrower priors.
 }

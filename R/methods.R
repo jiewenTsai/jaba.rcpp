@@ -6,14 +6,12 @@
 
 # 估計的元素：名稱、值、自由參數個數（和 cond_se() 的算法相同）
 ecm_elements <- function(fit) {
-  setup <- fit$collapse$setup %||% fit$setup
-  blocks <- fit$plan[setup$params]
-  nm <- unlist(lapply(blocks, \(b) element_names(b$var, fit$values[[b$var]])), use.names = FALSE)
+  blocks <- fit$plan[(fit$collapse$setup %||% fit$setup)$params]
+  nm <- unlist(lapply(blocks, \(b) block_names(b, length(fit$values[[b$var]]))), use.names = FALSE)
   est <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
-  u_hat <- ecm_pack(blocks, fit$values, ordered_free = TRUE)
-  fixed_ok <- unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, block_n_free(b)) else b$free))
+  free <- free_space(blocks, fit$values)$free
   read <- if (identical(fit$prior, "ml")) unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b))) else TRUE
-  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(is.finite(u_hat) & fixed_ok & read))
+  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(free & read))
 }
 
 # prior = "ml" 的目標函數讀到區塊的哪些自由參數。先驗不在目標函數裡，所以只出現在先驗裡的超參數、
@@ -86,6 +84,10 @@ ecm_prior_part <- function(fit) {
 #' @param parm Names or positions of the elements; all by default.
 #' @param level Confidence level.
 #' @param probs Quantiles of the draws to report.
+#' @param pars Variables (`"a"`) or elements (`"a[3]"`) to report; all by default.
+#' @param diagnostics `"classic"` gives `ess` and split `rhat`. `"rank"` gives
+#'   the rank-normalized `ess_bulk`, `ess_tail` and `rhat` of
+#'   [cond_convergence()].
 #' @param ... Not used.
 #' @return See above.
 #' @references
@@ -140,6 +142,8 @@ logLik.jaba_cond_ecm <- function(object, ...) {
 #' @rdname jaba-methods
 #' @export
 nobs.jaba_cond_ecm <- function(object, ...) {
+  # bifactor 的權重一列是一個人的一組，單位還是人
+  if (!is.null(object$setup$bifactor)) return(object$setup$bifactor$n_person)
   if (!is.null(object$weights)) return(nrow(object$weights))
   # 沒有積分變數：觀測到的列數（缺失的列在建模型時已經拿掉）
   cm <- object$cm
@@ -181,7 +185,8 @@ mcmc_autocov <- function(x) {
   x <- x - mean(x)
   m <- stats::nextn(2L * n)
   f <- stats::fft(c(x, numeric(m - n)))
-  Re(stats::fft(Mod(f)^2, inverse = TRUE))[seq_len(n)] / (m * n)
+  # 整數相乘在三萬多次抽樣以上會溢位
+  Re(stats::fft(Mod(f)^2, inverse = TRUE))[seq_len(n)] / (as.numeric(m) * n)
 }
 
 # 有效樣本數：Geyer (1992) 的 initial monotone sequence。相鄰兩個自相關的和，
@@ -235,17 +240,19 @@ mcmc_ess_chains <- function(x, chain = NULL) {
 
 #' @rdname jaba-methods
 #' @export
-summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
+summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), pars = NULL, diagnostics = c("classic", "rank"), ...) {
+  diagnostics <- match.arg(diagnostics)
   d <- object$draws
+  if (!is.null(d) && !is.null(pars)) d <- d[, draws_columns(object, pars), drop = FALSE]
   if (is.null(d) || ncol(d) == 0L) {
     return(data.frame(par = character(), mean = numeric(), sd = numeric(), ess = numeric(), rhat = numeric()))
   }
   q <- t(apply(d, 2L, stats::quantile, probs = probs, names = FALSE, na.rm = TRUE))
   if (length(probs) == 1L) q <- t(q)
   colnames(q) <- paste0("q", 100 * probs)
-  out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q,
-    ess = apply(d, 2L, mcmc_ess_chains, chain = object$chain), rhat = apply(d, 2L, mcmc_rhat, chain = object$chain),
-    row.names = NULL, check.names = FALSE)
+  diag <- if (diagnostics == "rank") draws_diagnostics(d, object$chain)[-1L] else
+    data.frame(ess = apply(d, 2L, mcmc_ess_chains, chain = object$chain), rhat = apply(d, 2L, mcmc_rhat, chain = object$chain))
+  out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q, diag, row.names = NULL, check.names = FALSE)
   attr(out, "n_draws") <- nrow(d)
   attr(out, "n_chains") <- object$n_chains %||% 1L
   out
