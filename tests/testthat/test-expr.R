@@ -87,10 +87,10 @@ test_that("a regression written as X %*% b samples the closed-form posterior", {
 })
 
 test_that("an expression that vectorizes wrongly falls back to row-by-row evaluation", {
-  # max(a, b) 對整欄求值會得到所有列的最大值
+  # sort() 對整欄求值會把所有列混在一起
   cm <- cond_model(model_2pl, sim_2pl())
   k <- length(cm$ir$decls)
-  expr <- quote(max(a[item[i]], theta[person[i]]))
+  expr <- quote(sort(c(a[item[i]], theta[person[i]]))[2])
   v <- sorted_jitter(cm)
   d <- cm$ir$decls[[k]]
   item <- cm$input_env$item %||% cm$values$item
@@ -98,6 +98,12 @@ test_that("an expression that vectorizes wrongly falls back to row-by-row evalua
   expect_equal(eval_decl(cm, k, expr, v), pmax(v$a[item], v$theta[person]))
   kinds <- vapply(cm$prog[[as.character(k)]], `[[`, "", "kind")
   expect_true("rows" %in% kinds)
+  # 好幾個引數的 max()、sum() 改寫成逐列的 pmax()、加法，不必逐列求值
+  n_rows <- sum(kinds == "rows")
+  expect_equal(eval_decl(cm, k, quote(max(a[item[i]], theta[person[i]])), v), pmax(v$a[item], v$theta[person]))
+  expect_equal(eval_decl(cm, k, quote(sum(a[item[i]], theta[person[i]], 1)), v), v$a[item] + v$theta[person] + 1)
+  kinds <- vapply(cm$prog[[as.character(k)]], `[[`, "", "kind")
+  expect_equal(sum(kinds == "rows"), n_rows)
 })
 
 test_that("the categorical and ordinal kernels match the R formulas", {

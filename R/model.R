@@ -324,19 +324,27 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
   for (i in seq_along(e)[-1]) {
     if (!identical(e[[i]], quote(expr = ))) e[[i]] <- matrix_index(e[[i]], idx, row)
   }
-  if (is.name(e[[1]]) && as.character(e[[1]]) %in% c("sum", "prod", "max", "min", "mean") && length(e) == 2 &&
-    has_slice(e[[2]])) {
+  fn <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
+  if (fn %in% c("sum", "prod", "max", "min", "mean") && length(e) == 2 && has_slice(e[[2]])) {
     return(call(".jc_rowreduce", e[[1]], e[[2]]))
+  }
+  # 好幾個引數（max(theta[person] - b[item], 0)）：每一列各自化簡，不是整欄變成一個數
+  if (length(row) > 0 && fn %in% names(row_combine) && length(e) > 2 && is.null(names(e))) {
+    args <- lapply(as.list(e)[-1], \(a) if (has_slice(a)) call(".jc_rowreduce", e[[1]], a) else a)
+    if (fn %in% c("max", "min")) return(as.call(c(as.name(row_combine[[fn]]), args)))
+    return(Reduce(\(a, b) call(row_combine[[fn]], a, b), args))
   }
   e
 }
+
+row_combine <- c(max = "pmax", min = "pmin", sum = "+", prod = "*")
 
 is_slice_arg <- function(a, idx) {
   is.call(a) && identical(a[[1]], as.name(":")) && !any(all.vars(a) %in% idx)
 }
 
 has_slice <- function(e) {
-  if (!is.call(e)) return(FALSE)
+  if (!is.call(e) || identical(e[[1]], as.name(".jc_rowreduce"))) return(FALSE)
   if (is.name(e[[1]]) && as.character(e[[1]]) %in% c(".jc_slice", ".jc_rows", ".jc_cbind")) return(TRUE)
   any(vapply(as.list(e)[-1], has_slice, logical(1)))
 }
@@ -740,7 +748,7 @@ initial_values <- function(cm, values, inits) {
     # Dirichlet 從先驗平均開始，類別變數從先驗抽一次
     if (d$dist == "ddirch") {
       a <- ddirch_alpha(cm, k, values)
-      values <- put_decl(cm, k, values, a / sum(a))
+      for (e in ddirch_rows(cm, k)) values[[d$target]][e] <- a[e] / sum(a[e])
       next
     }
     if (d$dist %in% c("dmnorm", mat_dists)) {
