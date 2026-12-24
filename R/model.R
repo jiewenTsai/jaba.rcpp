@@ -71,7 +71,7 @@ cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL) {
 
 cond_model_impl <- function(model, data, inits, strict, cml) {
   # 規劃之前：引擎不會算的寫法、缺失值、超出範圍的索引都在這裡處理（R/support.R）
-  filled <- fill_censored(model, data)
+  filled <- fill_missing(model, data)
   check_support(model, filled)
   translated <- jaba.ir::dsl_translate(model, filled, strict = strict)
   if (length(translated$cut$vars) > 0) check_support(call("~", as.name(translated$cut$vars[1]), quote(cut(x))), data)
