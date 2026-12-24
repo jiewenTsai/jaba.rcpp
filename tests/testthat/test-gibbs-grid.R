@@ -102,7 +102,9 @@ test_that("the merged sampler and the sampler with one theta per person agree", 
     B <- b$draws[, colnames(A)]
     z <- (colMeans(A) - colMeans(B)) / sqrt(apply(A, 2, batch_mcse)^2 + apply(B, 2, batch_mcse)^2)
     expect_lt(max(abs(z)), z_max)
-    ratio <- apply(A, 2, stats::sd) / apply(B, 2, stats::sd)
+    # 比中間 90% 的寬度：斜率接近 0 的題目難度尾巴很長，5000 個抽樣的標準差差到三成也只是抽樣誤差
+    width <- \(x) diff(stats::quantile(x, c(0.05, 0.95)))
+    ratio <- apply(A, 2, width) / apply(B, 2, width)
     expect_gt(min(ratio), 0.8)
     expect_lt(max(ratio), 1.25)
   }
