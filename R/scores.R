@@ -23,7 +23,8 @@
 #' posterior mode under the model's prior (`"map"`), or the posterior mean
 #' (`"eap"`).
 #'
-#' @param fit A fit from [cond_ecm()].
+#' @param fit A fit from [cond_ecm()]. For a fit from [cond_vi()] the result is
+#'   always the posterior mean and standard deviation of every person.
 #' @param method `"wle"`, `"jeffreys"`, `"map"` or `"eap"`.
 #' @param range Search interval for the estimate.
 #' @param tol Stop when the interval is shorter than `tol`.
@@ -35,6 +36,7 @@
 #'   eap), one row per person.
 #' @export
 cond_scores <- function(fit, method = c("wle", "jeffreys", "map", "eap"), range = c(-7, 7), tol = 1e-9) {
+  if (inherits(fit, "jaba_cond_vi")) return(vi_scores(fit))
   method <- match.arg(method)
   setup <- fit$setup
   if (is.null(setup$latent) || length(setup$latent) != 1 || isTRUE(setup$has_discrete) || isTRUE(setup$discrete) ||

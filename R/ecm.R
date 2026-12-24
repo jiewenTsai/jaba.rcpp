@@ -1698,11 +1698,12 @@ set_joint <- function(setup, values, X) {
 
 # 通用的適應式積分：每個人的條件眾數用數值牛頓法（梯度與 Hessian 用中央差分，所有人一起算），
 # 曲率取眾數的負 Hessian。和 adapt_setup() 一樣把格點放成 mu_i + A_i z
-adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
+# target：換掉每個人的目標（X 是人 × 維度），cond_vi() 用
+adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, target = NULL) {
   X <- get_joint(setup, values)
   n <- nrow(X)
   D <- ncol(X)
-  f <- function(X) unit_logjoint(cm, setup, set_joint(setup, values, X))
+  f <- target %||% function(X) unit_logjoint(cm, setup, set_joint(setup, values, X))
   derivs <- function(X) {
     f0 <- f(X)
     g <- matrix(0, n, D)
