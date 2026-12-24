@@ -1,5 +1,9 @@
 # jaba 0.10.0
 
+- Wrong estimates fixed: `cond_ecm()` groups persons with the same data (`collapse = TRUE`, the default). Two or more
+  scalar coefficients with equal starting values made rows with different covariates look the same, so an LLTM, an item
+  covariate model or a latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows
+  are now compared by the data they read. `collapse = FALSE` was not affected.
 - A vignette, `vignette("jaba")`: one 2PL model fitted by ECM and by Gibbs sampling, the steps of the fit, a callback
   and the standard methods.
 - `cond_ecm()` fits have the standard methods: `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`,
