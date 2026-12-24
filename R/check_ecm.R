@@ -160,7 +160,7 @@ check_ecm_values <- function(fit) {
     node_spacing = if (is.null(chk)) NA_real_ else if (isTRUE(chk$collapsed)) Inf else max(chk$spacing),
     grid_change = chk$change %||% NA_real_,
     rows_wrong = if (is.null(rows)) NA_real_ else sum(abs(rows$used - rows$times)),
-    collapse_diff = if (is.null(fit$collapse) || isTRUE(setup$adaptive)) NA_real_ else
+    collapse_diff = if (is.null(fit$collapse)) NA_real_ else
       value_at(fit$values) - ecm_objective(fit$cm, fit$setup, fit$values)$value,
     unbounded = length(fit$unbounded)
   )

@@ -17,6 +17,12 @@
 #' and then estimates the parameters of the ability prior with the
 #' difficulties held. An estimated slope counts as 1 in the first step.
 #'
+#' For other models with a `quadrature()` variable, the intercepts and the residual
+#' standard deviations start from the data: with the integrated variables at
+#' their prior means, an intercept of normal rows starts at the mean of its rows
+#' and an intercept of logit rows at the logit of the proportion. Slopes and
+#' the parameters of the person distribution keep the values in `cm$values`.
+#'
 #' [cond_ecm()] calls it when `init` is not given. For Gibbs sampling pass the
 #' result as `init`.
 #'
@@ -24,11 +30,57 @@
 #' @param plan A plan from [cond_plan()].
 #' @param collapse Group persons with the same posterior, as in [cond_ecm()].
 #' @return Starting values in the form of `cm$values`; `cm$values` itself when
-#'   the model is outside this scope.
+#'   the model has no such parameters.
 #' @export
 cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
   out <- tryCatch(keep_seed(start_cml(cm, plan, collapse)), error = function(e) NULL)
+  out <- out %||% tryCatch(start_data(cm, plan), error = function(e) NULL)
   out %||% cm$values
+}
+
+# 截距與殘差變異數從資料開始：積分變數放在先驗平均，截距取使期望目標最大的值（常態的列是平均，logit 的列是
+# 答對率的 logit），再由殘差估標準差。從 0 出發時，資料的平均離 0 很遠的話（log 時間約 4），
+# EM 要先讓潛在變數吸收平均，再一步一步還給截距，格點也要跟著移動幾十次
+start_data <- function(cm, plan, n_pass = 5) {
+  latent <- cm$latent$quadrature
+  if (length(latent) == 0 || length(cm$latent$sum) > 0 || !is.null(cm$cml)) return(NULL)
+  observed <- which(vapply(cm$ir$decls, \(d) d$type == "stoch" && !d$target %in% cm$est_vars, logical(1)))
+  setup <- list(latent = NULL, weighted_decls = integer(), use_prior = TRUE)
+  usable <- function(b, updates) {
+    ok <- b$update %in% updates && !b$var %in% c(latent, names(cm$ordered)) && length(b$children) > 0 && length(b$mvn_children) == 0
+    ok && all(child_decls(b) %in% observed) && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic) || isTRUE(ch$multi), logical(1)))
+  }
+  gauss <- \(k) identical(cm$families[[k]]$type, "gauss")
+  # 截距：線性預測式對它的係數不含積分變數（斜率的係數含有，不算），而且它自己在模型的線性部分裡
+  shift <- Filter(\(b) usable(b, "normal") && all(is.infinite(b$support)) && all(vapply(child_decls(b), \(k) {
+    lf <- jaba.ir::ir_linear_form(cm$families[[k]]$eta, b$var, env = cm$input_env)
+    lf$ok && lf$single_elem && !any(latent %in% all.vars(lf$c1))
+  }, logical(1))), plan)
+  # 尺度：只出現在常態列的標準差裡
+  scale <- Filter(\(b) usable(b, c("gamma", "invgamma", "mh")) && identical(b$support, c(0, Inf)) && is.null(b$unit) &&
+    all(vapply(child_decls(b), \(k) gauss(k) && !b$var %in% all.vars(cm$families[[k]]$eta), logical(1))), plan)
+  if (length(shift) + length(scale) == 0) return(NULL)
+  values <- cm$values
+  for (pass in seq_len(n_pass)) {
+    old <- values
+    for (b in shift) {
+      data <- cm_normal(cm, setup, b, values, NULL, with_prior = FALSE, part_only = TRUE)
+      if (!is.null(data$Q)) next
+      x <- as.numeric(cm_normal(cm, setup, b, values, NULL)[[b$var]])
+      use <- data$prec > 0 & is.finite(x)
+      values[[b$var]][use] <- x[use]
+      values <- enforce_fixed(cm, values)
+    }
+    for (b in scale) {
+      new <- if (b$update == "mh") cm_newton(cm, setup, b, values, NULL, n_steps = 10) else cm_gamma(cm, setup, b, values, NULL)
+      x <- as.numeric(new[[b$var]])
+      use <- is.finite(x) & x > 0
+      values[[b$var]][use] <- x[use]
+      values <- enforce_fixed(cm, values)
+    }
+    if (max(abs(unlist(values[names(c(shift, scale))]) - unlist(old[names(c(shift, scale))]))) < 1e-3) break
+  }
+  if (all(is.finite(unlist(values[cm$est_vars])))) values
 }
 
 start_cml <- function(cm, plan, collapse = TRUE) {

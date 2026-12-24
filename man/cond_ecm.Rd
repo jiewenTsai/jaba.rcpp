@@ -19,7 +19,8 @@ cond_ecm(
   newton = TRUE,
   cm_steps = 1,
   collapse = TRUE,
-  saddle = TRUE
+  saddle = TRUE,
+  analytic = TRUE
 )
 }
 \arguments{
@@ -31,16 +32,15 @@ cond_ecm(
 (truncation bounds are kept).}
 
 \item{n_nodes}{Number of Gauss–Hermite nodes: one number for every dimension, or one per
-integrated variable, by name, like \code{c(theta = 41, zeta = 3)}. The default is 61
-for one variable on a fixed grid, 21 on an adaptive grid, 121 with an
-\code{asymmetric_laplace()} likelihood, 9 per dimension for two dimensions and 5 for
-more. A normal variable that is conditionally normal given the other integrated
-variables (speed given ability) needs only 3 nodes on an adaptive grid, which is
-exact. When a posterior is too narrow for the default, the number is increased
-(at most 241, 31 or 11 per dimension); your own number is never changed. See the
-section on the quadrature check.}
+integrated variable, by name, like \code{c(theta = 41, zeta = 3)}. The default for one
+variable is 15 on an adaptive grid, 61 on a fixed grid and 121 with an
+\code{asymmetric_laplace()} likelihood; for two dimensions it is 9 per dimension and
+for more 5. When a posterior is too narrow for the default, the number is increased
+(one variable: at most 63 on an adaptive and 241 on a fixed grid; 31 or 11 per
+dimension on a fixed grid with more dimensions); your own number is never changed.
+See the section on the quadrature check.}
 
-\item{max_iter}{Maximum number of iterations.}
+\item{max_iter}{Maximum number of iterations, over all placements of an adaptive grid.}
 
 \item{tol}{Stop when the objective changes by less than \code{tol}.}
 
@@ -48,10 +48,15 @@ section on the quadrature check.}
 
 \item{accelerate}{Use SQUAREM.}
 
-\item{adaptive}{Adaptive Gauss–Hermite quadrature for a \code{multi_normal() |> quadrature()} variable: each person's grid is centred at the conditional
-mode with the curvature there, and the fit is rerun until the parameters
-stop moving. \code{NULL} (default) turns it on when the covariance is estimated.
-It is not available for an \code{asymmetric_laplace()} likelihood, which has kinks.}
+\item{adaptive}{Adaptive Gauss–Hermite quadrature: each person's grid is centred at
+the conditional mode with the curvature there, and the fit is rerun from the
+estimates until the parameters stop moving. \code{NULL} (default) turns it on for one
+normal variable with a known mean and standard deviation, for several integrated
+variables whose prior has estimated parameters, and for a \code{multi_normal()} variable
+with an estimated covariance. If the grid check then fails for one variable (ML
+slopes that go to infinity make the posteriors far from normal), the fixed grid is
+run too, and the fit with the smaller change is kept. It is not available for an
+\code{asymmetric_laplace()} likelihood, which has kinks, or with your own CM steps.}
 
 \item{max_phases}{Maximum number of adaptive phases. A phase cut short because the grid no longer covers
 the posteriors is not counted.}
@@ -104,21 +109,26 @@ objective (mirror modes: all slopes and the latent variable change
 sign together) the fit with the larger parameter values is kept, so
 the direction does not depend on rounding. \code{left_saddle} in the
 result counts the restarts. The check needs a \code{quadrature()} variable
-on a grid that does not move (it is skipped with adaptive quadrature
-and for the bifactor reduction), and is skipped when a parameter ends
-on a bound. It took up to a third of the time of the fit in what was
+(it is skipped for the bifactor reduction, and for an adaptive grid
+when the prior of the variable has estimated parameters), and is skipped when a parameter ends
+on a bound. The same curvature finds estimates that have no finite maximum. It took up to a third of the time of the fit in what was
 measured (2PL, 3000 persons, 20 items), usually much less.}
+
+\item{analytic}{Find the integrated variable that is exactly normal given the other
+integrated variables and the data (speed given ability in a joint model of
+responses and response times). Its nodes are placed at that normal distribution, and
+3 of them give the exact integral. \code{FALSE} treats it like any other variable.}
 }
 \value{
 A \code{jaba_cond_ecm} object (\code{coef()}, \code{vcov()}, \code{logLik()},
 \code{nobs()}, \code{confint()} and \code{summary()} work on it; see \link{jaba-methods}):
 a list with \code{values}, \code{objective} (the trace, one entry per
-iteration), \code{eap} and \code{psd} of the quadrature variable, \code{iterations}
+iteration; with adaptive nodes the trace on the last grid), \code{eap} and \code{psd} of the quadrature variable, \code{iterations}
 (SQUAREM cycles, or ECM iterations without acceleration), \code{n_steps} (ECM
 iterations run in all), \code{n_accepted} (accepted extrapolations),
 \code{converged}, \code{n_patterns} (the number of groups of persons when the fit
 was collapsed, otherwise \code{NULL}), \code{left_saddle} (see \code{saddle}), \code{n_nodes},
-\code{grid_check}, \code{rows_used}, \code{not_stationary} (see the sections), and the
+\code{grid_check}, \code{grid_gap} (the change of the objective on a finer grid), \code{algorithm}, \code{rows_used}, \code{not_stationary} (see the sections), and the
 settings.
 }
 \description{
@@ -176,14 +186,23 @@ turns the check off.
 }
 \section{Quadrature check}{
 
-The nodes are \code{pi / sqrt(n_nodes + 1/2)} prior standard deviations apart. After the
+On a fixed grid the nodes are \code{pi / sqrt(n_nodes + 1/2)} prior standard deviations apart. After the
 fit this distance is divided by the smallest posterior standard deviation of a
 person (\code{fit$grid_check$spacing}), and the objective is computed once more on a
 finer grid (\code{fit$grid_check$change}). You get a warning when the distance is above
 1.5 posterior standard deviations or the objective moves by more than 0.1. Above
-2 there are no standard errors either. When the standard deviation of the
+2 there are no standard errors either. \code{\link[=cond_check_grid]{cond_check_grid()}} says how far a finer grid
+would move every estimate. When the standard deviation of the
 integrated variable itself becomes smaller than the distance between the nodes of
 a fixed grid, the objective has no maximum, and the fit reports \code{converged = FALSE}.
+}
+
+\section{Warnings}{
+
+The warnings have classes, for \code{withCallingHandlers()} or \code{tryCatch()}:
+\code{jaba_not_converged} (the estimates are not a maximum, or \code{max_iter} was too small),
+\code{jaba_boundary} (an estimate on a limit of its range, or one that has no finite
+maximum) and \code{jaba_coarse_grid} (more nodes are needed).
 }
 
 \section{Convergence}{
@@ -208,6 +227,7 @@ The result is the list the program returns, with \code{code} and \code{rules}.
 An unchanged graph with the built-in rules is what this function does
 already: it is run as \code{cond_ecm(cm, ...)}, with all settings.
 }
+
 \examples{
 # A Rasch model with an estimated SD of theta: 100 persons, 5 items
 set.seed(1)

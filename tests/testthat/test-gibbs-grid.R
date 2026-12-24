@@ -27,6 +27,8 @@ test_that("the curvature from Louis's identity equals the differenced gradient",
   for (case in list(list(model_2pl, sim_2pl(N = 300, J = 4, seed = 5)), list(model_pcm, sim_poly(N = 300, J = 4, K = 3, type = "pcm")))) {
     fit <- cond_ecm(cond_model(case[[1]], case[[2]]), prior = "map")
     setup <- fit$collapse$setup %||% fit$setup
+    # Louis 的公式是給不動的節點用的：停在擬合結束時的位置
+    setup$adaptive <- FALSE
     setup$stack_cache <- new.env(parent = emptyenv())
     setup$stack_init <- fit$values
     m <- marginal_frame(fit$collapse$cm %||% fit$cm, setup, (fit$collapse$plan %||% fit$plan)[setup$params], fit$values)
@@ -393,7 +395,9 @@ test_that("a hierarchical scale that the ECM fit sends to 0: restart from other 
   }
   # b 從 0 出發，sg 的 CM 步一次就到 0：那是聯合密度的奇異點。從擾動過的起始值再跑會找到裡面的眾數
   cm <- cond_model(model_h, data_h(1))
-  expect_lt(cond_ecm(cm, prior = "map")$values$sg, 1e-8)
+  expect_lt(suppressWarnings(cond_ecm(cm, prior = "map", init = cm$values))$values$sg, 1e-8)
+  # 預設的起始值從資料來（cond_start()），直接到裡面的眾數
+  expect_gt(cond_ecm(cm, prior = "map")$values$sg, 0.2)
   set.seed(1)
   expect_no_warning(g <- cond_gibbs(cm, collapse = TRUE, n_iter = 400, n_burn = 400, n_weights = 0))
   expect_gt(g$start$values$sg, 0.2)

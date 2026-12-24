@@ -129,6 +129,7 @@ collapse_child <- function(ch, keep, newpos) {
 expand_setup <- function(full, collapsed) {
   p <- collapsed$pattern
   if (!is.null(full$node_array)) full$node_array <- collapsed$node_array[p, , , drop = FALSE]
+  full$prior_varies <- collapsed$prior_varies
   if (is.matrix(collapsed$log_prior_nodes)) full$log_prior_nodes <- collapsed$log_prior_nodes[p, , drop = FALSE]
   full
 }

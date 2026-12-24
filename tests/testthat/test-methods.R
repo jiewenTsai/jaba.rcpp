@@ -61,7 +61,7 @@ test_that("intervals of probabilities and covariance matrices stay inside their 
 test_that("at a posterior mode logLik is the likelihood part, and AIC and BIC use it", {
   d <- sim_2pl(N = 80, J = 5, seed = 3)
   cm <- cond_model(model_2pl, d)
-  fit <- cond_ecm(cm, prior = "map")
+  fit <- cond_ecm(cm, prior = "map", adaptive = FALSE)
   ll <- logLik(fit)
   ref <- ecm_objective(cm, ecm_setup(cm, fit$plan, "ml", NULL), fit$values)$value
   expect_equal(as.numeric(ll), ref, tolerance = 1e-10)
