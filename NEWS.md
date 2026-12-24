@@ -1,5 +1,12 @@
 # jaba 0.10.0
 
+* A linear combination with one element per category was read wrongly inside a
+  vector argument: `lw <- X %*% g; z ~ categorical(logit = lw)`, steps of
+  `partial_credit()` from a contrast matrix, class weights or `dirichlet()`
+  parameters by regression. The sum ran over all categories, or was recycled.
+  These models gave wrong estimates in `cond_ecm()` and `cond_gibbs()`; fit
+  them again.
+
 - A vignette, `vignette("jaba")`: one 2PL model fitted by ECM and by Gibbs sampling, the steps of the fit, a callback
   and the standard methods.
 - `cond_ecm()` fits have the standard methods: `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`,

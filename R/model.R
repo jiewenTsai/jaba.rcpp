@@ -43,10 +43,10 @@ cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL) {
 cond_model_impl <- function(model, data, inits, strict, cml) {
   translated <- jaba.ir::dsl_translate(model, data, strict = strict)
   original_code <- translated$code
-  translated$code <- inline_determ(translated$code)
+  ir_data <- utils::modifyList(data, c(translated$constants, translated$data))
+  translated$code <- inline_determ(translated$code, ir_data)
   determ <- attr(translated$code, "determ")
   attr(translated$code, "determ") <- NULL
-  ir_data <- utils::modifyList(data, c(translated$constants, translated$data))
   sw <- switch_links(translated$code, names(ir_data))
   translated$code <- sw$code
   ir <- jaba.ir::ir_compile(translated$code, ir_data, inits = inits)
@@ -238,6 +238,10 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
   if (!is.call(e)) return(e)
   # inprod(a, b)（X %*% b 也翻成它）是 sum(a * b)，要逐列加總
   if (identical(e[[1]], as.name("inprod")) && length(e) == 3) e <- call("sum", call("*", e[[2]], e[[3]]))
+  # c(a, b, d)：每列一個向量，各項是一欄（或好幾欄）
+  if (length(row) > 0 && identical(e[[1]], as.name("c"))) {
+    return(as.call(c(as.name(".jc_cbind"), as.name(row[1]), lapply(unname(as.list(e)[-1]), matrix_index, idx = idx, row = row))))
+  }
   if (length(row) > 0 && identical(e[[1]], as.name("[")) && length(e) == 3 && is_slice_arg(e[[3]], idx)) {
     return(call(".jc_rows", e, as.name(row[1])))
   }
@@ -246,6 +250,11 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
     if (!any(vapply(args, \(a) identical(a, quote(expr = )), logical(1)))) {
       args <- lapply(args, matrix_index, idx = idx, row = row)
       slice <- vapply(args, \(a) is_slice_arg(a, idx), logical(1))
+      # 沒有一個索引隨列變（X[2, 1:3]）而式子裡有逐列的量：每一列都取同一段
+      if (any(slice) && !all(slice) && length(row) > 0 && !any(unlist(lapply(args, all.vars)) %in% idx)) {
+        i <- which(!slice)[1]
+        args[[i]] <- call("rep_len", args[[i]], call("length", as.name(row[1])))
+      }
       if (any(slice) && !all(slice)) return(as.call(c(as.name(".jc_slice"), e[[2]], list(slice), args)))
       if (!any(slice)) return(call("[", e[[2]], as.call(c(as.name("cbind"), args))))
     }
@@ -266,7 +275,7 @@ is_slice_arg <- function(a, idx) {
 
 has_slice <- function(e) {
   if (!is.call(e)) return(FALSE)
-  if (identical(e[[1]], as.name(".jc_slice")) || identical(e[[1]], as.name(".jc_rows"))) return(TRUE)
+  if (is.name(e[[1]]) && as.character(e[[1]]) %in% c(".jc_slice", ".jc_rows", ".jc_cbind")) return(TRUE)
   any(vapply(as.list(e)[-1], has_slice, logical(1)))
 }
 
@@ -274,6 +283,13 @@ has_slice <- function(e) {
 cond_fun_env <- function() {
   env <- new.env(parent = jaba.ir::ir_fun_env())
   env$.jc_rows <- function(x, row) matrix(x, length(row), length(x), byrow = TRUE)
+  env$.jc_cbind <- function(row, ...) {
+    n <- length(row)
+    unname(do.call(cbind, lapply(list(...), \(x) if (is.matrix(x) && nrow(x) == n) x else {
+      if (!length(x) %in% c(1L, n)) stop("jaba: c() does not evaluate row by row")
+      rep_len(as.vector(x), n)
+    })))
+  }
   env$.jc_slice <- function(x, slice, ...) {
     a <- list(...)
     n <- max(lengths(a[!slice]))
@@ -627,12 +643,51 @@ initial_values <- function(cm, values, inits) {
 
 # ---- 確定性宣告代入 ------------------------------------------------------------------
 
+# 逐元素的函數：引數換成一段時，結果就是逐個元素算再接起來
+elementwise_funs <- c("+", "-", "*", "/", "^", "pow", "(", "[", ":", "exp", "log", "sqrt", "abs", "log1p", "expm1",
+  "ilogit", "expit", "logit", "phi", "iprobit", "probit", "ifelse", "==", "!=", "<", ">", "<=", ">=", "&", "|", "!",
+  "sin", "cos", "tan", "tanh", "atan", "floor", "round", "step", "lgamma", "gamma", "digamma", "plogis", "qlogis",
+  "pnorm", "qnorm")
+
+call_heads <- function(e) {
+  if (!is.call(e)) return(character())
+  c(if (is.name(e[[1]])) as.character(e[[1]]) else "", unlist(lapply(as.list(e)[-1], \(a) {
+    if (identical(a, quote(expr = ))) character() else call_heads(a)
+  })))
+}
+
 # 把 `for (i ...) for (j ...) x[i, j] <- rhs` 這類確定性宣告從程式碼拿掉，代入後面讀它的式子：
 # x[e1, e2] 換成 rhs（i、j 換成 e1、e2）。之後規劃器只看到隨機宣告，例如 DINA 的
 # mastery <- prod(alpha[person, ]^Q[item, ]) 代入 y 之後，y 的一列直接讀同一個人的好幾個屬性
-inline_determ <- function(code) {
+# 讀一段（lw[1:3]）時，逐元素的式子可以整段代入。式子裡有加總之類的函數（X %*% g 的
+# inprod(X[k, ], g)）就不行：整段代入會把 K 個元素加成一個數。這時逐個元素代入，用 c() 接起來
+inline_determ <- function(code, data = list()) {
   stmts <- as.list(code)[-1]
   defs <- list()
+  loops <- character()
+  data_env <- list2env(as.list(data), parent = baseenv())
+  slice_values <- function(a) {
+    if (any(all.vars(a) %in% loops)) return(NULL)
+    x <- tryCatch(eval(a, data_env), error = function(e) NULL)
+    if (is.numeric(x) && length(x) > 1) as.integer(x) else NULL
+  }
+  subst_slices <- function(name, d, args) {
+    ragged <- vapply(args, \(a) ":" %in% all.names(a) && any(all.vars(a) %in% loops), logical(1))
+    slices <- lapply(args, slice_values)
+    is_slice <- !vapply(slices, is.null, logical(1))
+    whole <- all(call_heads(d$rhs) %in% elementwise_funs)
+    if (any(ragged) && (!whole || sum(ragged | is_slice) > 1)) {
+      stop(sprintf("jaba: `%s` is read over a range that changes from row to row, and it sums over other variables. Read a range of fixed length",
+        name), call. = FALSE)
+    }
+    if (!any(is_slice) || (whole && sum(is_slice) == 1)) return(NULL)
+    grid <- expand.grid(slices[is_slice])
+    parts <- lapply(seq_len(nrow(grid)), \(r) {
+      args[is_slice] <- as.list(as.integer(grid[r, ]))
+      replace_vars(d$rhs, stats::setNames(args, d$idx))
+    })
+    as.call(c(as.name("c"), parts))
+  }
   replace_vars <- function(e, env) {
     if (is.name(e)) {
       nm <- as.character(e)
@@ -662,6 +717,8 @@ inline_determ <- function(code) {
         stop(sprintf("jaba: `%s` is a deterministic declaration read with a different number of indices",
           as.character(e[[2]])), call. = FALSE)
       }
+      parts <- subst_slices(as.character(e[[2]]), d, args)
+      if (!is.null(parts)) return(parts)
       env <- stats::setNames(args, d$idx)
       return(replace_vars(d$rhs, env))
     }
