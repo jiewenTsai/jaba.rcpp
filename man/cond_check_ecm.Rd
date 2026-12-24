@@ -33,7 +33,7 @@ standard errors are not usable);
 once;
 \item \code{collapse_diff}: the difference between the objective with and without
 merging persons;
-\item \code{unbounded}: variables whose estimated standard deviation goes to 0, where
-the likelihood has no maximum.
+\item \code{unbounded}: the number of data variables whose standard deviation goes to 0
+(\code{fit$unbounded} has their names), where the likelihood has no maximum.
 }
 }

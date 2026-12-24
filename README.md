@@ -95,31 +95,32 @@ plan
 
 fit_ecm <- cond_ecm(cm, plan, prior = "ml")     # marginal maximum likelihood
 fit_ecm
-#> jaba ECM (ml): 50 iterations, converged = TRUE, objective = -886.215890
-#> SQUAREM: 99 ECM steps, 41 of 49 extrapolations accepted
+#> jaba ECM (ml): 44 iterations, converged = TRUE, objective = -886.215516
+#> Nodes: theta 61
+#> SQUAREM: 87 ECM steps, 42 of 43 extrapolations accepted
 #> E-step on 80 response patterns of 200 persons
 print(summary(fit_ecm), digits = 3)             # estimates, standard errors, Wald intervals
 #>     par estimate    se   lower  upper
-#> 1  a[1]    1.383 0.486  0.4299  2.337
-#> 2  a[2]    0.371 0.280 -0.1776  0.920
-#> 3  a[3]    1.538 0.370  0.8135  2.262
-#> 4  a[4]    2.125 0.567  1.0134  3.236
+#> 1  a[1]    1.383 0.487  0.4299  2.337
+#> 2  a[2]    0.371 0.280 -0.1775  0.920
+#> 3  a[3]    1.538 0.369  0.8136  2.262
+#> 4  a[4]    2.125 0.567  1.0130  3.237
 #> 5  a[5]    1.014 0.257  0.5101  1.519
-#> 6  a[6]    0.901 0.250  0.4107  1.392
+#> 6  a[6]    0.901 0.250  0.4108  1.392
 #> 7  a[7]    0.891 0.241  0.4182  1.364
 #> 8  a[8]    1.359 0.320  0.7312  1.987
-#> 9  b[1]   -1.968 0.464 -2.8775 -1.059
-#> 10 b[2]    5.510 3.995 -2.3194 13.339
-#> 11 b[3]    0.551 0.154  0.2500  0.853
+#> 9  b[1]   -1.968 0.464 -2.8774 -1.059
+#> 10 b[2]    5.509 3.993 -2.3172 13.335
+#> 11 b[3]    0.551 0.154  0.2501  0.853
 #> 12 b[4]    0.272 0.119  0.0384  0.505
 #> 13 b[5]    0.190 0.174 -0.1506  0.530
 #> 14 b[6]    0.526 0.217  0.1002  0.952
 #> 15 b[7]   -0.134 0.188 -0.5024  0.234
-#> 16 b[8]    0.526 0.162  0.2076  0.844
+#> 16 b[8]    0.526 0.162  0.2077  0.844
 logLik(fit_ecm)
-#> 'log Lik.' -886.2159 (df=16)
+#> 'log Lik.' -886.2155 (df=16)
 AIC(fit_ecm)
-#> [1] 1804.432
+#> [1] 1804.431
 
 fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000)
 print(head(summary(fit_gibbs), 4), digits = 3)  # posterior mean, SD, quantiles, ess, rhat
@@ -391,7 +392,7 @@ The augmentation variables are drawn after the MH step and do not enter its acce
 
 ## ECM
 
-A variable marked with `|> quadrature()` in the model is integrated out by Gauss–Hermite quadrature (Bock and Aitkin, 1981). A `multi_normal()` variable marked with `|> quadrature()` uses a product grid (9 points per dimension by default, 5 for three or more dimensions). The nodes are m + A z, where A A′ is the prior covariance. When the factor covariance Phi is estimated, the prior weight of a node becomes the multivariate normal density under the current Phi, and the CM step of Phi is the second moment under the node weights (the E(a a′ | w) of McLachlan and Krishnan, 2008, section 5.11). ECM stays monotone. Adaptive quadrature (`adaptive`) is then the default: each person's grid is centred at the conditional mode, scaled by the curvature there, and the fit is repeated until the parameters stop moving.
+A variable marked with `|> quadrature()` in the model is integrated out by Gauss–Hermite quadrature (Bock and Aitkin, 1981). One variable on a fixed grid has 61 nodes by default, and more when a person's posterior is narrow. After the fit the grid is checked, and you get a warning when it is too coarse. A `multi_normal()` variable marked with `|> quadrature()` uses a product grid (9 points per dimension by default, 5 for three or more dimensions). The nodes are m + A z, where A A′ is the prior covariance. When the factor covariance Phi is estimated, the prior weight of a node becomes the multivariate normal density under the current Phi, and the CM step of Phi is the second moment under the node weights (the E(a a′ | w) of McLachlan and Krishnan, 2008, section 5.11). ECM stays monotone. Adaptive quadrature (`adaptive`) is then the default: each person's grid is centred at the conditional mode, scaled by the curvature there, and the fit is repeated until the parameters stop moving.
 
 A categorical variable marked with `|> enumerate()` has its possible values as nodes. The prior weight of a node is its prior (`w`, for example), computed again in every E step.
 
@@ -538,15 +539,17 @@ These checks read only the IR, so they run on any model that can be planned.
 |---|---|
 | `cond_check_conditionals()` | For normal, multivariate normal, gamma, inverse gamma, beta, Dirichlet, Wishart and inverse Wishart blocks: whether log q(x) minus the (augmented) full conditional computed directly from the declarations is constant over random points |
 | `cond_geweke()` | Whether the moments of forward simulation (generated from the IR) and of the successive-conditional chain agree |
-| `cond_check_ecm()` | That the objective is monotone, that the gradient is near 0, and that `optim()` started at the solution cannot climb further |
+| `cond_check_ecm()` | That the objective is monotone, that the gradient is near 0, and that `optim()` started at the solution cannot climb further. Also the derivative on a bound, the distance between the nodes, a finer grid, the number of rows used, and the merging of persons |
 
 ```r
 cond_check_conditionals(cm, plan) < 1e-10   # the spread of the difference, per block (about 1e-13 here)
 #>     a     b theta 
 #>  TRUE  TRUE  TRUE
 unlist(cond_check_ecm(fit_ecm))
-#>     monotone     gradient   optim_gain   optim_diff 
-#> 6.750724e-09 6.562743e-04 5.839252e-08 8.373649e-04
+#>       monotone       gradient     optim_gain     optim_diff bound_gradient   node_spacing 
+#>   5.525067e-09   4.973174e-04   2.813874e-08   4.136912e-04   0.000000e+00   7.506033e-01 
+#>    grid_change     rows_wrong  collapse_diff      unbounded 
+#>  -1.901867e-09   0.000000e+00  -1.136868e-13   0.000000e+00 
 ```
 
 ## Speed
@@ -609,7 +612,7 @@ c(jaba = fit_rasch$values$sigma, glmer = sqrt(lme4::VarCorr(fit_glmer)$person[1]
 
 ## Tests
 
-The tests are in `tests/testthat/`, 40 files in all.
+The tests are in `tests/testthat/`.
 
 ## Known limitations
 

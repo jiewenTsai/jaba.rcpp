@@ -321,10 +321,15 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
       fit$grid_check <- chk
       break
     }
-    grown <- c(grown, list(run$setup$n_nodes))
-    run$setup <- swap_grid(run$setup, finer)
-    if (is.null(col)) setup <- run$setup else setup <- swap_grid(setup, finer)
     from <- fit$values
+    # 換上新格點之前，先在目前的值上看它夠不夠密；不夠就直接再加密，中間的格點不必跑完
+    while (!is.null(finer)) {
+      grown <- c(grown, list(run$setup$n_nodes))
+      run$setup <- swap_grid(run$setup, finer)
+      if (is.null(col)) setup <- run$setup else setup <- swap_grid(setup, finer)
+      more <- if (grid_can_grow(run$setup)) grid_more(run$setup, grid_check(run, grid_state(run, from), adapt, grid_at))
+      finer <- if (!is.null(more)) tryCatch(grid_at(more), error = function(e) NULL)
+    }
   }
   if (length(grown) > 0) fit$grid_check$tried <- grown
   fit$n_nodes <- run$setup$n_nodes
@@ -491,6 +496,18 @@ grid_check <- function(run, fit, adapt, grid_at) {
       length(setup$disc_cols) == 0 && is.null(setup$bifactor) && (isTRUE(setup$joint) || D > 1))
 }
 
+# 給 grid_check() 用：在 values 上算一次目標函數與權重，不跑 ECM
+grid_state <- function(run, values) {
+  s <- run$setup
+  s$stack_cache <- new.env(parent = emptyenv())
+  s$stack_init <- values
+  at <- ecm_objective(run$cm, s, values)
+  w <- if (is.null(s$freq)) at$weights else at$weights / s$freq
+  # 和 ecm_run() 的結果一樣，展開回每個人
+  if (!is.null(s$pattern)) w <- w[s$pattern, , drop = FALSE]
+  list(setup = s, values = values, objective = at$value, weights = w)
+}
+
 # 每個單位在 z 上的（條件）事後標準差：單位 × 連續維度。有列舉的離散變數時分開看每個類別，取事後機率夠大的類別裡最小的
 grid_posterior_sd <- function(Z, W, cont, disc) {
   n <- nrow(W)
@@ -535,9 +552,11 @@ grid_collapsed <- function(cm, setup, values) {
   NULL
 }
 
+grid_can_grow <- function(setup) any(!setup$n_nodes_user & setup$n_nodes < most_nodes(length(setup$cont_cols)))
+
 # 要加密到幾個節點；夠密、使用者指定了節點數、或已經到上限時回傳 NULL
 grid_more <- function(setup, chk) {
-  if (is.null(chk) || chk$collapsed) return(NULL)
+  if (is.null(chk) || chk$collapsed || !grid_can_grow(setup)) return(NULL)
   top <- most_nodes(length(setup$cont_cols))
   wide <- !(chk$spacing <= 1.5) | isTRUE(abs(chk$change) > 0.1)
   grow <- wide & !setup$n_nodes_user & chk$n_nodes < top

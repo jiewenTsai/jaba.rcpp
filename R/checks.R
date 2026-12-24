@@ -433,8 +433,8 @@ batch_mcse <- function(x, n_batches = 50) {
 #'   once;
 #' * `collapse_diff`: the difference between the objective with and without
 #'   merging persons;
-#' * `unbounded`: variables whose estimated standard deviation goes to 0, where
-#'   the likelihood has no maximum.
+#' * `unbounded`: the number of data variables whose standard deviation goes to 0
+#'   (`fit$unbounded` has their names), where the likelihood has no maximum.
 #'
 #' @param fit A result of [cond_ecm()].
 #' @return A list with the entries above. `node_spacing`, `grid_change` and
@@ -457,7 +457,7 @@ cond_check_ecm <- function(fit) {
     u0 <- pack(fit$values)
     f <- \(u) { val <- cml_logpost(fit$cm, unpack(u), prior = fit$prior == "map"); if (is.finite(val)) val else -1e300 }
     none <- list(bound_gradient = 0, node_spacing = NA_real_, grid_change = NA_real_, rows_wrong = 0,
-      collapse_diff = NA_real_, unbounded = character())
+      collapse_diff = NA_real_, unbounded = 0)
     if (length(u0) == 0) return(c(list(monotone = 0, gradient = 0, optim_gain = 0, optim_diff = 0), none))
     opt <- stats::optim(u0, f, method = "BFGS", control = list(fnscale = -1, reltol = 1e-14, maxit = 500))
     x0 <- unlist(fit$values[b$vars], use.names = FALSE)
@@ -484,7 +484,7 @@ cond_check_ecm <- function(fit) {
     rows_wrong = if (is.null(rows)) NA_real_ else sum(abs(rows$used - rows$times)),
     collapse_diff = if (is.null(fit$collapse) || isTRUE(setup$adaptive)) NA_real_ else
       value_at(fit$values) - ecm_objective(fit$cm, fit$setup, fit$values)$value,
-    unbounded = as.character(fit$unbounded)
+    unbounded = length(fit$unbounded)
   )
   if (!any(free)) return(c(list(monotone = monotone, gradient = 0, optim_gain = 0, optim_diff = 0), more))
   objective <- function(u) {
