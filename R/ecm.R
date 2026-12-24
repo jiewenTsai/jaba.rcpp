@@ -308,7 +308,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   plan <- apply_bounds(plan, bounds, init)
   asked <- adaptive
   # 先驗是常數的一維常態：格點預設也跟著每個人走（節點少、又比較準）。使用者的步驟讀的是所有人共用的節點
-  if (is.null(adaptive) && length(custom) == 0 && !identical(n_nodes, "stroud7") && moving_grid(cm, plan)) adaptive <- TRUE
+  adaptive <- adaptive %||% default_adaptive(cm, plan, n_nodes, custom)
   auto <- is.null(asked) && isTRUE(adaptive) && !hooked
   asked <- adaptive
   grid_at <- \(n) keep_seed(ecm_setup(cm, plan, prior, n, asked, analytic))
@@ -355,6 +355,8 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
       fixed <- tryCatch(ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, first_init, accelerate, FALSE, max_phases, NULL, newton,
         cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm), error = function(e) NULL)
       if (isTRUE(abs(fixed$grid_check$change) < abs(chk$change)) || (!is.null(fixed) && !is.finite(chk$change %||% NA))) {
+        # 適應式剛試過、比較差，警告裡不要再建議它
+        if (!is.null(fixed$grid_check)) fixed$grid_check$can_adapt <- FALSE
         if (report) ecm_report(fixed)
         return(fixed)
       }
@@ -1501,6 +1503,10 @@ varying_normal_prior <- function(cm, lb) {
 }
 
 # 先驗是常數的一維常態，而且概似沒有折點：格點可以跟著每個人走
+default_adaptive <- function(cm, plan, n_nodes, custom) {
+  if (length(custom) == 0 && !identical(n_nodes, "stroud7") && moving_grid(cm, plan)) TRUE
+}
+
 moving_grid <- function(cm, plan) {
   if (length(cm$latent$quadrature) != 1 || length(cm$latent$sum) > 0) return(FALSE)
   lb <- plan[[cm$latent$quadrature]]
