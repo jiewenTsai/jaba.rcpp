@@ -57,23 +57,26 @@
 #' @param prior `"map"` keeps the priors of the blocks, `"ml"` drops them
 #'   (truncation bounds are kept).
 #' @param n_nodes Number of Gauss–Hermite nodes: one number for every dimension, or one per
-#'   integrated variable, by name, like `c(theta = 41, zeta = 3)`. The default is 61
-#'   for one variable on a fixed grid, 21 on an adaptive grid, 121 with an
-#'   `asymmetric_laplace()` likelihood, 9 per dimension for two dimensions and 5 for
-#'   more. A normal variable that is conditionally normal given the other integrated
-#'   variables (speed given ability) needs only 3 nodes on an adaptive grid, which is
-#'   exact. When a posterior is too narrow for the default, the number is increased
-#'   (at most 241, 31 or 11 per dimension); your own number is never changed. See the
-#'   section on the quadrature check.
-#' @param max_iter Maximum number of iterations.
+#'   integrated variable, by name, like `c(theta = 41, zeta = 3)`. The default for one
+#'   variable is 15 on an adaptive grid, 61 on a fixed grid and 121 with an
+#'   `asymmetric_laplace()` likelihood; for two dimensions it is 9 per dimension and
+#'   for more 5. When a posterior is too narrow for the default, the number is increased
+#'   (one variable: at most 63 on an adaptive and 241 on a fixed grid; 31 or 11 per
+#'   dimension on a fixed grid with more dimensions); your own number is never changed.
+#'   See the section on the quadrature check.
+#' @param max_iter Maximum number of iterations, over all placements of an adaptive grid.
 #' @param tol Stop when the objective changes by less than `tol`.
 #' @param init Starting values. By default those of the model, improved by [cond_start()] when it applies.
 #' @param accelerate Use SQUAREM.
-#' @param adaptive Adaptive Gauss–Hermite quadrature for a `multi_normal() |>
-#'   quadrature()` variable: each person's grid is centred at the conditional
-#'   mode with the curvature there, and the fit is rerun until the parameters
-#'   stop moving. `NULL` (default) turns it on when the covariance is estimated.
-#'   It is not available for an `asymmetric_laplace()` likelihood, which has kinks.
+#' @param adaptive Adaptive Gauss–Hermite quadrature: each person's grid is centred at
+#'   the conditional mode with the curvature there, and the fit is rerun from the
+#'   estimates until the parameters stop moving. `NULL` (default) turns it on for one
+#'   normal variable with a known mean and standard deviation, for several integrated
+#'   variables whose prior has estimated parameters, and for a `multi_normal()` variable
+#'   with an estimated covariance. If the grid check then fails for one variable (ML
+#'   slopes that go to infinity make the posteriors far from normal), the fixed grid is
+#'   run too, and the fit with the smaller change is kept. It is not available for an
+#'   `asymmetric_laplace()` likelihood, which has kinks, or with your own CM steps.
 #' @param max_phases Maximum number of adaptive phases. A phase cut short because the grid no longer covers
 #'   the posteriors is not counted.
 #' @param bounds Optional box constraints for the CM steps: a named list,
@@ -120,19 +123,29 @@
 #'   sign together) the fit with the larger parameter values is kept, so
 #'   the direction does not depend on rounding. `left_saddle` in the
 #'   result counts the restarts. The check needs a `quadrature()` variable
-#'   on a grid that does not move (it is skipped with adaptive quadrature
-#'   and for the bifactor reduction), and is skipped when a parameter ends
-#'   on a bound. It took up to a third of the time of the fit in what was
+#'   (it is skipped for the bifactor reduction, and for an adaptive grid
+#'   when the prior of the variable has estimated parameters), and is skipped when a parameter ends
+#'   on a bound. The same curvature finds estimates that have no finite maximum. It took up to a third of the time of the fit in what was
 #'   measured (2PL, 3000 persons, 20 items), usually much less.
+#' @param analytic Find the integrated variable that is exactly normal given the other
+#'   integrated variables and the data (speed given ability in a joint model of
+#'   responses and response times). Its nodes are placed at that normal distribution, and
+#'   3 of them give the exact integral. `FALSE` treats it like any other variable.
 #' @section Quadrature check:
-#' The nodes are `pi / sqrt(n_nodes + 1/2)` prior standard deviations apart. After the
+#' On a fixed grid the nodes are `pi / sqrt(n_nodes + 1/2)` prior standard deviations apart. After the
 #' fit this distance is divided by the smallest posterior standard deviation of a
 #' person (`fit$grid_check$spacing`), and the objective is computed once more on a
 #' finer grid (`fit$grid_check$change`). You get a warning when the distance is above
 #' 1.5 posterior standard deviations or the objective moves by more than 0.1. Above
-#' 2 there are no standard errors either. When the standard deviation of the
+#' 2 there are no standard errors either. [cond_check_grid()] says how far a finer grid
+#' would move every estimate. When the standard deviation of the
 #' integrated variable itself becomes smaller than the distance between the nodes of
 #' a fixed grid, the objective has no maximum, and the fit reports `converged = FALSE`.
+#' @section Warnings:
+#' The warnings have classes, for `withCallingHandlers()` or `tryCatch()`:
+#' `jaba_not_converged` (the estimates are not a maximum, or `max_iter` was too small),
+#' `jaba_boundary` (an estimate on a limit of its range, or one that has no finite
+#' maximum) and `jaba_coarse_grid` (more nodes are needed).
 #' @section Convergence:
 #' `converged` is `TRUE` only when the objective stopped changing and no element of a
 #' block with Newton steps can still raise it: a slope of 0 inside the range, or, on
@@ -153,12 +166,12 @@
 #' @return A `jaba_cond_ecm` object (`coef()`, `vcov()`, `logLik()`,
 #'   `nobs()`, `confint()` and `summary()` work on it; see [jaba-methods]):
 #'   a list with `values`, `objective` (the trace, one entry per
-#'   iteration), `eap` and `psd` of the quadrature variable, `iterations`
+#'   iteration; with adaptive nodes the trace on the last grid), `eap` and `psd` of the quadrature variable, `iterations`
 #'   (SQUAREM cycles, or ECM iterations without acceleration), `n_steps` (ECM
 #'   iterations run in all), `n_accepted` (accepted extrapolations),
 #'   `converged`, `n_patterns` (the number of groups of persons when the fit
 #'   was collapsed, otherwise `NULL`), `left_saddle` (see `saddle`), `n_nodes`,
-#'   `grid_check`, `rows_used`, `not_stationary` (see the sections), and the
+#'   `grid_check`, `grid_gap` (the change of the objective on a finer grid), `algorithm`, `rows_used`, `not_stationary` (see the sections), and the
 #'   settings.
 #' @examples
 #' # A Rasch model with an estimated SD of theta: 100 persons, 5 items
@@ -180,7 +193,7 @@
 cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes = NULL,
                      max_iter = 1000, tol = 1e-8, init = cm$values, accelerate = TRUE,
                      adaptive = NULL, max_phases = 6, bounds = NULL, newton = TRUE, cm_steps = 1,
-                     collapse = TRUE, saddle = TRUE) {
+                     collapse = TRUE, saddle = TRUE, analytic = TRUE) {
   if (inherits(cm, c("jaba_cond_messages", "jaba_cond_rules"))) {
     if (!requireNamespace("jaba.code", quietly = TRUE)) {
       stop("jaba: install 'jaba.code' to run message graphs or rules", call. = FALSE)
@@ -197,7 +210,7 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
   check_engine(cm, "ecm")
   prior <- match.arg(prior)
   fit_from <- function(init) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases,
-    bounds, newton, cm_steps, collapse, report = FALSE)
+    bounds, newton, cm_steps, collapse, report = FALSE, analytic = analytic)
   fit <- fit_from(if (missing(init)) NULL else init)
   if (isTRUE(saddle)) fit <- ecm_leave_saddle(cm, fit, fit_from)
   ecm_report(fit)
@@ -212,7 +225,8 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2) {
   fit$left_saddle <- 0L
   for (k in seq_len(max_escapes)) {
     down <- tryCatch(ecm_downhill(fit), error = function(e) NULL)
-    if (is.null(down)) break
+    fit$running_away <- down$away
+    if (is.null(down$downhill)) break
     fits <- lapply(grid_escape(down$m, down$downhill), \(v) {
       init <- cm$values
       init[down$params] <- v[down$params]
@@ -232,11 +246,16 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2) {
   fit
 }
 
-# 停下來的那一點如果是鞍點，回報往上彎的方向；不是、或這個模型檢查不了，回 NULL
+cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
+
+# 停下來的那一點的曲率：downhill 是往上彎的方向（鞍點才有），away 是還在往無限遠或範圍的邊上跑的元素。
+# 沿著無限遠的方向，梯度和曲率一起變成 0，牛頓步卻一直是同樣大小；內部的極大點牛頓步是 0。檢查不了的模型回 NULL
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
-  if (is.null(setup) || is.null(setup$latent) || isTRUE(setup$discrete) ||
-    isTRUE(setup$adaptive) || !is.null(setup$bifactor)) return(NULL)
+  if (is.null(setup) || is.null(setup$latent) || isTRUE(setup$discrete) || !is.null(setup$bifactor)) return(NULL)
+  # 先驗是常數時節點停在擬合結束的位置；其他的適應式格點不檢查
+  if (isTRUE(setup$adaptive) && !isTRUE(setup$prior_known)) return(NULL)
+  setup$adaptive <- FALSE
   ccm <- fit$collapse$cm %||% fit$cm
   cplan <- fit$collapse$plan %||% fit$plan
   setup$stack_cache <- new.env(parent = emptyenv())
@@ -248,15 +267,23 @@ ecm_downhill <- function(fit) {
   ev <- eigen(-H, symmetric = TRUE)
   worst <- which.min(ev$values)
   # 門檻比抽樣器的起點寬（千分之一）：這裡只是要抓對稱造成的鞍點，曲率的數值誤差不要當成鞍點
-  if (ev$values[worst] >= -1e-3 * max(abs(ev$values))) return(NULL)
-  list(m = m, params = setup$params, downhill = list(at = m$u0, dir = ev$vectors[, worst], curv = -ev$values[worst]))
+  g <- drop(m$grad(m$u0))
+  h <- abs(diag(H))
+  blocks <- cplan[setup$params]
+  # 沒有範圍的位置參數，曲率的大小跟著資料的單位走；全是常態的列一定有極大點，不看
+  unit_free <- unlist(lapply(blocks, \(b) rep(any(is.finite(b$support)) ||
+    any(vapply(child_decls(b), \(k) !cm_is_gauss(ccm, k), logical(1))), block_n_free(b))))
+  used <- !is.na(unlist(m$index))
+  away <- coordinate_names(blocks)[used][(h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & unit_free[used]]
+  if (ev$values[worst] >= -1e-3 * max(abs(ev$values))) return(list(away = away))
+  list(away = away, m = m, params = setup$params, downhill = list(at = m$u0, dir = ev$vectors[, worst], curv = -ev$values[worst]))
 }
 
 # cond_ecm() 與 cond_fit() 共用。init 是 NULL 時用 cond_start() 的起始值。
 # custom：使用者的 CM 步（R/fit.R），callbacks：回呼。有使用者的步驟時不合併相同的人、也不先跑放開位置的模型，
 # 因為使用者的步驟是照原來的資料寫的。report = FALSE：檢查的結果留在 fit 裡，由呼叫端決定要不要警告
 ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, bounds, newton,
-                    cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE) {
+                    cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE, analytic = TRUE, algorithm = "ecm") {
   hooked <- length(custom) > 0 || length(callbacks) > 0
   if (!is.null(cm$cml)) {
     if (hooked) stop("jaba: steps and callbacks are not available for conditional ML (cml = )", call. = FALSE)
@@ -274,12 +301,19 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   px <- if (prior == "ml" && is.null(bounds) && accelerate && length(custom) == 0) location_relax(cm, plan)
   if (!is.null(px)) {
     first <- ecm_fit(px$cm, px$plan, "ml", n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, NULL, newton,
-      cm_steps, collapse, report = FALSE)
+      cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm)
     init <- px$back(first$values)
   }
   plan <- ald_blocks_numeric(plan, cm)
   plan <- apply_bounds(plan, bounds, init)
-  setup <- keep_seed(ecm_setup(cm, plan, prior, n_nodes, adaptive))
+  asked <- adaptive
+  # 先驗是常數的一維常態：格點預設也跟著每個人走（節點少、又比較準）。使用者的步驟讀的是所有人共用的節點
+  if (is.null(adaptive) && length(custom) == 0 && !identical(n_nodes, "stroud7") && moving_grid(cm, plan)) adaptive <- TRUE
+  auto <- is.null(asked) && isTRUE(adaptive) && !hooked
+  asked <- adaptive
+  grid_at <- \(n) keep_seed(ecm_setup(cm, plan, prior, n, asked, analytic))
+  setup <- grid_at(n_nodes)
+  setup$algorithm <- algorithm
   if (isTRUE(adaptive) && isTRUE(setup$kinks)) {
     stop("jaba: adaptive = TRUE needs a smooth likelihood, and asymmetric_laplace() has kinks. Leave `adaptive` out ",
       "(the fit then uses a dense fixed grid), or use cond_gibbs()", call. = FALSE)
@@ -308,15 +342,24 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   col <- if (isTRUE(collapse)) keep_seed(collapse_setup(cm, plan, setup)) else NULL
   if (!is.null(col)) col$setup$ctx <- ctx
   run <- col %||% list(cm = cm, plan = plan, setup = setup)
-  from <- init
+  from <- first_init <- init
   grown <- list()
   repeat {
     fit <- ecm_phases(run$cm, run$plan, run$setup, from, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps)
     if (max_iter < 2) break
     # 節點夠不夠密（R/ecm.R 的 grid_check()）。使用者沒有指定節點數時加密再跑，從目前的估計值出發，很快
-    grid_at <- \(n) keep_seed(ecm_setup(cm, plan, prior, n, adaptive))
     chk <- grid_check(run, fit, adapt, grid_at)
-    more <- if (!hooked && !adaptive) grid_more(run$setup, chk)
+    # 適應式是預設選的、卻不夠準時（作答幾乎是階梯函數，事後不像常態），固定的格點也跑一次，留下加密後變化比較小的那個
+    if (auto && (!isTRUE(abs(chk$change) <= 0.1) || any(diff(fit$phases$objective[!fit$phases$stale]) < -0.1))) {
+      auto <- FALSE
+      fixed <- tryCatch(ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, first_init, accelerate, FALSE, max_phases, NULL, newton,
+        cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm), error = function(e) NULL)
+      if (isTRUE(abs(fixed$grid_check$change) < abs(chk$change)) || (!is.null(fixed) && !is.finite(chk$change %||% NA))) {
+        if (report) ecm_report(fixed)
+        return(fixed)
+      }
+    }
+    more <- if (!hooked && sum(fit$iterations) < max_iter) grid_more(run$setup, chk)
     finer <- if (!is.null(more)) tryCatch(grid_at(more), error = function(e) NULL)
     if (is.null(finer)) {
       fit$grid_check <- chk
@@ -328,7 +371,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
       grown <- c(grown, list(run$setup$n_nodes))
       run$setup <- swap_grid(run$setup, finer)
       if (is.null(col)) setup <- run$setup else setup <- swap_grid(setup, finer)
-      more <- if (grid_can_grow(run$setup)) grid_more(run$setup, grid_check(run, grid_state(run, from), adapt, grid_at))
+      more <- if (grid_can_grow(run$setup)) grid_more(run$setup, grid_check(run, grid_state(run, from, adapt), adapt, grid_at))
       finer <- if (!is.null(more)) tryCatch(grid_at(more), error = function(e) NULL)
     }
   }
@@ -353,40 +396,72 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     ctx$fit <- fit
     ctx_hook(ctx, "on_fit_end")
     fit$records <- ctx_records(ctx)
+    fit$stopped <- isTRUE(ctx$stop)
     # 環境不留在結果裡（裡面有整個模型）
     fit$setup$ctx <- NULL
     if (!is.null(fit$collapse)) fit$collapse$setup$ctx <- NULL
   }
+  fit$grid_gap <- fit$grid_check$change
   if (length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || isTRUE(fit$grid_check$collapsed) || !is.finite(utils::tail(fit$objective, 1))) fit$converged <- FALSE
   if (report) ecm_report(fit)
   fit
 }
 
-# 跑完之後要告訴使用者的事：停的地方不是極大點、節點太疏、目標函數沒有上界
+# 有類別的警告，程式可以用 withCallingHandlers() 只接其中一種
+warn_as <- function(class, ...) {
+  warning(structure(class = c(class, "warning", "condition"), list(message = paste0("jaba: ", ...), call = NULL)))
+}
+
+# 跑完之後要告訴使用者的事：停的地方不是極大點、停在範圍的邊上、節點太疏、目標函數沒有上界
 ecm_report <- function(fit) {
-  say <- function(...) warning("jaba: ", ..., call. = FALSE)
   some <- \(x) paste(c(utils::head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
+  what <- if (identical(fit$algorithm %||% "ecm", "ecm")) "ECM" else "The maximization"
+  chk <- fit$grid_check
+  bad <- function(...) {
+    warn_as("jaba_not_converged", ...)
+    told <<- TRUE
+  }
+  told <- isTRUE(chk$collapsed)
   if (!is.finite(utils::tail(fit$objective, 1))) {
-    say("the objective is not a finite number at the last values, so the estimates cannot be used (converged = FALSE). ",
+    bad("the objective is not a finite number at the last values, so the estimates cannot be used (converged = FALSE). ",
       "Try other starting values with `init`")
   }
   if (length(fit$not_stationary) > 0) {
-    say("ECM stopped where the objective can still go up, so this is not a maximum (converged = FALSE). ",
+    bad(what, " stopped where the objective can still go up, so this is not a maximum (converged = FALSE). ",
       "Elements with a slope left: ", some(fit$not_stationary), ". Try other starting values with `init`")
   }
   if (length(fit$unbounded) > 0) {
-    say("the standard deviation of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
+    bad("the standard deviation of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
       "not a maximum (converged = FALSE). Give the standard deviations a prior that is 0 at 0, for example ",
       "inv_gamma(2, 1) on the variance, and use prior = \"map\"")
   }
-  chk <- fit$grid_check
+  if (isFALSE(fit$converged) && !told && !isTRUE(fit$stopped)) {
+    if (length(fit$drifting) > 0) {
+      warn_as(c("jaba_boundary", "jaba_not_converged"), what, " did not converge in ", fit$iterations, " iterations: ", some(fit$drifting),
+        " keeps moving in one direction, so the maximum is probably on the limit of its range. Use prior = \"map\", or `bounds`")
+    } else {
+      bad(what, " did not converge in ", fit$iterations, " iterations (converged = FALSE), so the estimates are not final. ",
+        "Use a larger `max_iter`")
+    }
+  }
+  if (length(fit$at_limits) > 0) {
+    warn_as("jaba_boundary", "on the limit of the range: ", some(fit$at_limits),
+      ". There is no standard error for these elements", if (identical(fit$prior, "ml")) ". prior = \"map\" with a weak prior keeps them inside")
+  }
+  away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting))
+  if (length(away) > 0) {
+    warn_as("jaba_boundary", "there is no maximum inside the range for ", some(away), ": the objective goes up, more and more ",
+      "slowly, as the value moves to its limit or to infinity. The value depends on `tol`, and its standard error means nothing",
+      if (identical(fit$prior, "ml")) ". Use prior = \"map\"")
+  }
   if (is.null(chk)) return(invisible())
   if (isTRUE(chk$collapsed)) {
-    say("the prior sd of `", chk$small, "` became smaller than the distance between the nodes. On a fixed grid the ",
+    warn_as(c("jaba_coarse_grid", "jaba_not_converged"), "the prior sd of `", chk$small, "` became smaller than the distance between the nodes. On a fixed grid the ",
       "objective then grows without a limit, so the estimates are wrong (converged = FALSE). ",
       if (chk$can_adapt) "Use adaptive = TRUE" else "Give the scale a prior, or use cond_gibbs()")
     return(invisible())
   }
+  say <- \(...) warn_as("jaba_coarse_grid", ...)
   wide <- chk$spacing[is.finite(chk$spacing) & chk$spacing > 1.5 | is.infinite(chk$spacing)]
   if (length(wide) > 0) {
     v <- names(wide)[which.max(wide)]
@@ -406,7 +481,7 @@ ecm_report <- function(fit) {
 # 固定格點的預設節點數。一維 61：間距 pi / sqrt(Q + 1/2) 是先驗標準差的 0.4 倍，事後標準差大於 0.27 就夠密。
 # 有折點的概似（ALD）收斂慢，要更多。適應式格點照每個人的事後分配放，21 就夠
 default_nodes <- function(D, moves = FALSE, kinks = FALSE) {
-  if (D <= 1) return(if (kinks) 121L else if (moves) 21L else 61L)
+  if (D <= 1) return(if (kinks) 121L else if (moves) 15L else 61L)
   if (kinks) return(c(21L, 9L)[min(D, 3) - 1])
   c(9L, 5L)[min(D, 3) - 1]
 }
@@ -480,9 +555,8 @@ grid_check <- function(run, fit, adapt, grid_at) {
   collapsed <- if (!isTRUE(setup$adaptive)) grid_collapsed(run$cm, setup, fit$values)
   D <- length(setup$cont_cols)
   # n_nodes 是有名字的向量，finer 也是
-  finer <- if (D == 1) 2L * n_nodes + 1L else n_nodes + 2L * as.integer(ceiling(n_nodes / 4))
-  # 適應式的一維格點間距本來就照事後標準差放，夠密時不必再算一次
-  at_fine <- if (is.null(collapsed) && !(isTRUE(setup$adaptive) && D == 1 && all(spacing < 1))) {
+  finer <- finer_nodes(n_nodes, D)
+  at_fine <- if (is.null(collapsed)) {
     tryCatch({
       s <- swap_grid(run$setup, grid_at(finer))
       if (isTRUE(setup$adaptive)) s <- adapt(run$cm, s, fit$values)
@@ -494,12 +568,15 @@ grid_check <- function(run, fit, adapt, grid_at) {
   list(n_nodes = n_nodes, spacing = spacing, unit = unlist(unit), need = unlist(need), finer = finer,
     change = if (is.null(at_fine)) NA_real_ else at_fine - utils::tail(fit$objective, 1),
     collapsed = !is.null(collapsed), small = collapsed, can_adapt = !isTRUE(setup$adaptive) && !isTRUE(setup$kinks) &&
-      length(setup$disc_cols) == 0 && is.null(setup$bifactor) && (isTRUE(setup$joint) || D > 1))
+      length(setup$disc_cols) == 0 && is.null(setup$bifactor) && (isTRUE(setup$joint) || isTRUE(setup$can_move) || D > 1))
 }
 
+finer_nodes <- function(n, D) if (D == 1) 2L * n + 1L else n + 2L * as.integer(ceiling(n / 4))
+
 # 給 grid_check() 用：在 values 上算一次目標函數與權重，不跑 ECM
-grid_state <- function(run, values) {
+grid_state <- function(run, values, adapt) {
   s <- run$setup
+  if (isTRUE(s$adaptive)) s <- adapt(run$cm, s, values)
   s$stack_cache <- new.env(parent = emptyenv())
   s$stack_init <- values
   at <- ecm_objective(run$cm, s, values)
@@ -553,13 +630,20 @@ grid_collapsed <- function(cm, setup, values) {
   NULL
 }
 
-grid_can_grow <- function(setup) any(!setup$n_nodes_user & setup$n_nodes < most_nodes(length(setup$cont_cols)))
+# 適應式格點只有一維會自動加密，到 63 個節點為止
+grid_limit <- function(setup) {
+  D <- length(setup$cont_cols)
+  if (!isTRUE(setup$adaptive)) most_nodes(D) else if (D == 1) 63L else 0L
+}
+
+grid_can_grow <- function(setup) any(!setup$n_nodes_user & setup$n_nodes < grid_limit(setup))
 
 # 要加密到幾個節點；夠密、使用者指定了節點數、或已經到上限時回傳 NULL
 grid_more <- function(setup, chk) {
   if (is.null(chk) || chk$collapsed || !grid_can_grow(setup)) return(NULL)
-  top <- most_nodes(length(setup$cont_cols))
-  wide <- !(chk$spacing <= 1.5) | isTRUE(abs(chk$change) > 0.1)
+  top <- grid_limit(setup)
+  # 適應式的節點少，加密很便宜，所以要求嚴一點
+  wide <- !(chk$spacing <= 1.5) | isTRUE(abs(chk$change) > if (isTRUE(setup$adaptive)) 1e-3 else 0.1)
   grow <- wide & !setup$n_nodes_user & chk$n_nodes < top
   if (!any(grow)) return(NULL)
   n <- chk$n_nodes
@@ -598,12 +682,22 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     setup$ctx$latent <- setup$latent
     init <- enforce_fixed(cm, check_values(cm, init, ctx_hook(setup$ctx, "on_fit_begin", init), "on_fit_begin"))
   }
+  # max_iter 是所有階段合計
+  left <- max_iter
   repeat {
-    if (isTRUE(setup$adaptive)) setup <- adapt(cm, setup, init)
+    if (isTRUE(setup$adaptive)) {
+      setup <- adapt(cm, setup, init)
+      # 每個人自己的節點：一維時是單位 × 節點的矩陣，和 ctx$weights 同樣的形狀
+      if (!is.null(setup$ctx)) {
+        d <- dim(setup$node_array)
+        setup$ctx$nodes <- if (d[3] == 1) matrix(setup$node_array, d[1], d[2]) else setup$node_array
+      }
+    }
     if (!is.null(setup$ctx)) setup$ctx$phase <- length(phases) + 1L
-    fit <- ecm_run(cm, plan, setup, init, max_iter, tol, accelerate, newton, cm_steps)
+    fit <- ecm_run(cm, plan, setup, init, left, tol, accelerate, newton, cm_steps)
+    left <- left - fit$iterations
     phases[[length(phases) + 1]] <- list(objective = utils::tail(fit$objective, 1), iterations = fit$iterations,
-      n_steps = fit$n_steps, stale = fit$stale)
+      n_steps = fit$n_steps, n_accepted = fit$n_accepted, stale = fit$stale)
     if (!isTRUE(setup$adaptive) || isTRUE(setup$ctx$stop)) break
     u_new <- ecm_pack(plan[setup$params], fit$values)
     u_old <- ecm_pack(plan[setup$params], init)
@@ -612,9 +706,14 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     change <- if (length(diff_u) == 0) 0 else max(diff_u)
     n_full <- sum(!vapply(phases, `[[`, logical(1), "stale"))
     if ((!fit$stale && change < still) || n_full >= max_phases || length(phases) >= 20 * max_phases) break
+    if (left < 1) {
+      fit$converged <- FALSE
+      break
+    }
     init <- fit$values
   }
   fit$phases <- do.call(rbind, lapply(phases, as.data.frame))
+  for (k in c("iterations", "n_steps", "n_accepted")) fit[[k]] <- sum(fit$phases[[k]])
   fit
 }
 
@@ -740,7 +839,10 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   start <- evaluate(init)
   stale <- grid_stale(setup, start$weights)
   degenerate <- \(state) length(zero_scales(cm, setup, state$values)) > 0
-  run <- if (accelerate) {
+  direct <- !identical(setup$algorithm %||% "ecm", "ecm")
+  run <- if (direct) {
+    newton_run(cm, setup, blocks, start, step, evaluate, max_iter, tol, settle, degenerate)
+  } else if (accelerate) {
     ecm_squarem(start, step, evaluate, blocks, max_iter, tol, jump, stale, halt, settle, degenerate)
   } else {
     ecm_plain(start, step, max_iter, tol, \(v) ecm_pack(blocks, v), jump, stale, halt, settle, degenerate)
@@ -761,10 +863,12 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     unbounded = zero_scales(cm, setup, final$values),
     rows_used = ecm_rows_used(cm, setup),
     drifting = if (run$converged) character() else drifting_elements(blocks, run$history),
-    at_bounds = elements_at_bounds(blocks, final$values),
+    at_bounds = c(elements_at_bounds(blocks, final$values), elements_at_limits(blocks, final$values)),
+    at_limits = elements_at_limits(blocks, final$values),
     toward_boundary = toward_boundary,
     history = run$history,
-    accelerate = accelerate,
+    accelerate = accelerate && !direct,
+    algorithm = setup$algorithm %||% "ecm",
     prior = prior,
     setup = setup,
     cm = cm,
@@ -1132,7 +1236,7 @@ ecm_unpack <- function(blocks, u, values, ordered_free = FALSE) {
 
 # ---- 設定：積分變數、節點、目標函數包含哪些宣告 ---------------------------------
 
-ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL) {
+ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE) {
   latent <- cm$latent$quadrature
   check_node_names(n_nodes, latent)
   enumerated <- cm$latent$sum
@@ -1150,8 +1254,8 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL) {
   }
   if (length(joint_vars) > 1 && is.null(bf) ||
     any(vapply(enumerated, \(v) plan[[v]]$update == "discrete_joint", logical(1))) ||
-    (length(latent) == 1 && varying_normal_prior(cm, plan[[latent]]))) {
-    setup <- joint_latent_setup(cm, plan, joint_vars, setup, n_nodes, adaptive)
+    (length(latent) == 1 && (varying_normal_prior(cm, plan[[latent]]) || (isTRUE(adaptive) && moving_grid(cm, plan))))) {
+    setup <- joint_latent_setup(cm, plan, joint_vars, setup, n_nodes, adaptive, analytic)
     stoch <- setdiff(stoch, vapply(setup$prior_list, `[[`, integer(1), "decl"))
     latent <- character()
     enumerated <- character()
@@ -1272,6 +1376,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL) {
     setup$nodes <- matrix(a$mean[1] + a$sd[1] * gh$nodes)
     setup$log_prior_nodes <- log(gh$weights)
     setup$z_nodes <- matrix(gh$nodes)
+    setup$can_move <- moving_grid(cm, plan)
     setup$cont_cols <- 1L
     setup$latent_children <- lb$children
     setup$latent_decls <- vapply(lb$children, `[[`, integer(1), "decl")
@@ -1395,6 +1500,13 @@ varying_normal_prior <- function(cm, lb) {
   lb$update %in% c("normal", "mh") && d$dist == "dnorm" && !d$truncated && !constant_normal_prior(cm, lb)
 }
 
+# 先驗是常數的一維常態，而且概似沒有折點：格點可以跟著每個人走
+moving_grid <- function(cm, plan) {
+  if (length(cm$latent$quadrature) != 1 || length(cm$latent$sum) > 0) return(FALSE)
+  lb <- plan[[cm$latent$quadrature]]
+  lb$update %in% c("normal", "mh") && length(lb$mvn_children) == 0 && !has_kinks(cm, child_decls(lb)) && constant_normal_prior(cm, lb)
+}
+
 constant_normal_prior <- function(cm, lb) {
   d <- cm$ir$decls[[lb$prior_decl]]
   if (d$dist != "dnorm" || isTRUE(d$truncated)) return(FALSE)
@@ -1410,7 +1522,7 @@ constant_normal_prior <- function(cm, lb) {
 # 每個讀到積分變數的宣告，每一列對到一個人（讀好幾個積分變數時要是同一個人）。
 # 先驗宣告（含讀到其他積分變數的，例如 eta2 ~ normal(beta * eta1, ...)）放進 prior_list，
 # 每個節點的先驗權重是它們的對數密度總和，隨參數變動
-joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL) {
+joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL, analytic = TRUE) {
   parts <- list()
   col <- 0
   n_units <- NULL
@@ -1482,7 +1594,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     setup$kinks <- has_kinks(cm, kids)
     moves <- !isFALSE(adaptive) && length(disc_cols) == 0 && !setup$kinks
     # 給定其他積分變數是常態的變數（速度）排在最後：格點跟著每個人走時 3 個節點就精確
-    exact <- if (moves) normal_given_rest(cm, parts, c(kids, priors)) else character()
+    exact <- if (moves && analytic) normal_given_rest(cm, parts, c(kids, priors)) else character()
     vars <- names(Filter(\(p) !p$discrete, parts))
     if (length(exact) == length(vars)) exact <- exact[-1]
     k <- length(cont_cols) - length(exact)
@@ -1518,28 +1630,9 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
   setup$disc_cols <- disc_cols
   setup$cont_cols <- cont_cols
   setup$prior_varies <- TRUE
+  setup$prior_known <- length(latent) == 1 && constant_normal_prior(cm, plan[[latent]])
   setup$params <- setdiff(cm$est_vars, latent)
   fixed_joint_nodes(cm, setup)
-}
-
-# 哪些一維常態的積分變數，在給定參數與其他積分變數時是常態，平均是其他積分變數的線性函數，變異數是常數：
-# 讀到它的每一列（含先驗）都是常態，平均對所有積分變數是仿射，標準差不讀積分變數。decls 是所有子宣告與先驗
-normal_given_rest <- function(cm, parts, decls) {
-  latent <- names(parts)
-  scalar <- vapply(parts, \(p) !p$discrete && p$block$update %in% c("normal", "mh") && ncol(p$unit_elems) == 1, logical(1))
-  linear <- function(k) {
-    d <- cm$ir$decls[[k]]
-    fam <- cm$families[[k]]
-    if (d$truncated || !identical(fam$type, "gauss") || isTRUE(fam$log_response) || any(latent %in% all.vars(fam$scale))) return(FALSE)
-    if (!all(expr_call_heads(fam$eta) %in% std_ast_funs)) return(FALSE)
-    all(vapply(intersect(latent, all.vars(fam$eta)), \(v) {
-      lf <- jaba.ir::ir_linear_form(fam$eta, v, env = cm$input_env)
-      lf$ok && lf$single_elem && !any(latent %in% all.vars(lf$c1))
-    }, logical(1)))
-  }
-  reads <- function(k, v) cm$ir$decls[[k]]$target == v || v %in% all.vars(cm$ir$decls[[k]]$rhs)
-  Filter(\(v) all(vapply(Filter(\(k) reads(k, v), decls), \(k) linear(k) &&
-    all(scalar[vapply(latent, \(w) reads(k, w), logical(1))]), logical(1))), latent[scalar])
 }
 
 # 不做適應時的固定節點：連續部分放在起始值的先驗上（一維常態：平均與標準差的平均，
@@ -1659,12 +1752,14 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
   d <- derivs(X)
   Z <- setup$grid_z
   Q <- nrow(Z)
+  least <- if (D == 1) scale_floor(cm, setup, values)
   o <- setup$grid_order %||% seq_len(D)
   arr <- array(0, c(n, Q, D))
   log_base <- matrix(0, n, Q)
   if (D == 1) {
     # 一維：每個人的尺度就是曲率的平方根倒數，不用逐人分解矩陣
-    scale <- 1 / sqrt(pmax(-d$H[, 1, 1], 1e-6))
+    # 概似不是對數凹的時候（猜測參數）眾數的曲率可能太小，尺度最多是先驗標準差的兩倍
+    scale <- 1 / sqrt(pmax(-d$H[, 1, 1], least))
     arr[, , 1] <- X[, 1] + outer(scale, Z[, 1])
     log_base[] <- outer(-log(scale) - 0.5 * log(2 * pi), 0.5 * Z[, 1]^2, "-")
   } else for (i in seq_len(n)) {
@@ -1677,12 +1772,26 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
   }
   setup$node_array <- arr
   setup$log_prior_nodes <- sweep(-log_base, 2, setup$logw, "+")
-  setup$prior_varies <- TRUE
+  # 先驗是常數時，節點上的先驗密度先算好，每次 E 步不必重算
+  setup$prior_varies <- !isTRUE(setup$prior_known)
+  if (isTRUE(setup$prior_known)) {
+    a <- decl_args(cm, setup$prior_list[[1]]$decl, values)
+    setup$log_prior_nodes <- setup$log_prior_nodes + stats::dnorm(arr[, , 1], a$mean[1], a$sd[1], log = TRUE)
+  }
   if (!is.null(setup$prior_list)) {
     setup$weighted_decls <- unique(c(setup$weighted_decls, vapply(setup$prior_list, `[[`, integer(1), "decl")))
     setup$active_decls <- union(setup$weighted_decls, setup$other_decls)
   }
   setup
+}
+
+# 一維適應式格點的尺度下限（曲率），每個單位一個值
+scale_floor <- function(cm, setup, values) {
+  p <- setup$prior_list[[1]]
+  sd <- rep_len(decl_args(cm, p$decl, values)$sd, length(p$unit))
+  out <- rep(1e-6, setup$n_units)
+  out[p$unit] <- pmax(0.25 / sd^2, 1e-6)
+  out
 }
 
 gauss_hermite <- function(n) {
@@ -2403,15 +2512,21 @@ cm_newton <- function(cm, setup, b, values, weights, n_steps = 10, h = 1e-4) {
 #' @export
 print.jaba_cond_ecm <- function(x, ...) {
   top <- utils::tail(x$objective, 1)
-  cat(sprintf("jaba ECM (%s): %d iterations, converged = %s, objective = %s\n",
-    x$prior, x$iterations, x$converged, if (is.finite(top)) sprintf("%.6f", top) else "not a finite number"))
-  if (!is.null(x$n_nodes)) cat(sprintf("Nodes: %s\n", paste(sprintf("%s %d", names(x$n_nodes), x$n_nodes), collapse = ", ")))
+  direct <- !identical(x$algorithm %||% "ecm", "ecm")
+  cat(sprintf("jaba %s (%s): %d iterations, converged = %s, objective = %s\n",
+    if (direct) x$algorithm else "ECM", x$prior, x$iterations, x$converged, if (is.finite(top)) sprintf("%.6f", top) else "not a finite number"))
+  if (!is.null(x$n_nodes)) {
+    exact <- names(x$n_nodes) %in% (if (isTRUE(x$adaptive)) x$setup$exact_vars)
+    grid <- sprintf("%s %d", names(x$n_nodes), x$n_nodes)
+    grid[exact] <- sprintf("%s %d (exact given %s)", names(x$n_nodes), x$n_nodes, paste(names(x$n_nodes)[!exact], collapse = ", "))[exact]
+    cat(sprintf("Nodes: %s%s\n", paste(grid, collapse = ", "), if (isTRUE(x$adaptive)) sprintf("; placed for every person, %d times", NROW(x$phases)) else ""))
+  }
   if (length(x$not_stationary) > 0) {
     cat(sprintf("Not a maximum, the objective can still go up along: %s\n", paste(utils::head(x$not_stationary, 8), collapse = ", ")))
   }
   if (isTRUE(x$accelerate)) {
     cat(sprintf("SQUAREM: %d ECM steps, %d of %d extrapolations accepted\n",
-      x$n_steps, x$n_accepted, x$iterations - 1L))
+      x$n_steps, x$n_accepted, x$iterations - NROW(x$phases)))
   }
   if (!is.null(x$n_patterns)) cat(sprintf("E-step on %d %s of %d persons\n", x$n_patterns,
     if (isTRUE(x$collapse$setup$by_score)) "classes (same items, prior and total score)" else "response patterns", nrow(x$weights)))
@@ -2489,6 +2604,17 @@ elements_at_bounds <- function(blocks, values) {
   out
 }
 
+
+# 停在宣告的範圍邊上的元素（截斷的先驗、變異數 0、機率 0 或 1），使用者沒有另外給 bounds 的那些區塊
+elements_at_limits <- function(blocks, values) {
+  as.character(unlist(lapply(blocks, \(b) {
+    if (isTRUE(b$bounded) || !b$update %in% grid_updates || !is.null(b$ordered_tr) || !any(is.finite(b$support))) return(NULL)
+    x <- as.numeric(values[[b$var]])
+    u <- to_free(x, b$support)
+    hit <- (!is.finite(u) | abs(u) > 30) & rep_len(b$free %||% TRUE, length(x))
+    block_names(b, length(x))[hit]
+  })))
+}
 
 # 有範圍的區塊裡一直往邊界漂移的元素，直接設到漂移方向那一側的範圍（外插到極限）。
 # 只有目標函數沒有下降時才接受，所以仍是 GEM，單調性不變
