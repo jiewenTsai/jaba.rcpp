@@ -50,10 +50,13 @@ test_that("callbacks that only look do not change the draws or the ECM path", {
   expect_identical(unlist(b$records$step), rep(steps, 80))
   expect_equal(b$records$a1[41:80], unname(b$draws[, "a[1]"]))
   # newton = FALSE：每 25 次迭代的 ECME 跳躍不是一輪 ECM，回呼看不到它
-  e0 <- cond_ecm(cm, prior = "ml", accelerate = FALSE, newton = FALSE)
-  e1 <- cond_fit(cond_setup(cm, "ecm", prior = "ml", accelerate = FALSE, newton = FALSE),
-    callbacks = cond_callback_history())
-  expect_identical(e0$values, e1$values)
+  for (ad in c(TRUE, FALSE)) {
+    e0 <- cond_ecm(cm, prior = "ml", accelerate = FALSE, newton = FALSE, adaptive = ad)
+    e1 <- cond_fit(cond_setup(cm, "ecm", prior = "ml", accelerate = FALSE, newton = FALSE, adaptive = ad),
+      callbacks = cond_callback_history())
+    expect_identical(e0$values, e1$values)
+  }
+  # 格點固定的這一個：只有一個階段
   # 每一輪記一次，目標函數就是 fit 的軌跡，而且不下降
   expect_equal(e1$records$objective, e1$objective[-1])
   expect_gt(min(diff(e1$records$objective)), -1e-8)

@@ -105,7 +105,8 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-5) {
   at$values <- centre
   plan <- fit$plan %||% cond_plan(cm)
   make <- function(n, adaptive = NULL) ecm_setup(at, plan, "ml", n, adaptive)
-  setup <- make(n_nodes)
+  # 一維、先驗是常數的變數，格點也跟著每個人走
+  setup <- make(n_nodes, if (moving_grid(cm, plan)) TRUE)
   if (isTRUE(setup$kinks)) {
     stop("jaba: the marginal likelihood is not available for asymmetric_laplace() data with an integrated variable: the kinks make the ",
       "quadrature inaccurate. Use cond_fit_indices(type = \"conditional\")", call. = FALSE)
@@ -143,7 +144,7 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-5) {
     if (all(is.finite(d))) max(d) else Inf
   }
   # 使用者指定了節點數就照用，只檢查
-  can_grow <- \(s) is.null(n_nodes) && max(s$n_nodes) < most_nodes(length(s$cont_cols))
+  can_grow <- \(s) is.null(n_nodes) && max(s$n_nodes) < if (adaptive && length(s$cont_cols) == 1) 63 else most_nodes(length(s$cont_cols))
   setup <- prepare(n_nodes)
   error <- 0
   grids <- !is.null(setup$n_nodes)
@@ -190,7 +191,7 @@ node_centres <- function(setup) {
 finer_grid <- function(setup, prepare) {
   n <- setup$n_nodes
   up <- !(isTRUE(setup$adaptive) & names(n) %in% setup$exact_vars)
-  n[up] <- if (length(setup$cont_cols) == 1) 2L * n[up] + 1L else n[up] + 2L * as.integer(ceiling(n[up] / 4))
+  n[up] <- finer_nodes(n[up], length(setup$cont_cols))
   prepare(n)
 }
 

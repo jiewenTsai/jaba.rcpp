@@ -2,25 +2,39 @@
 % Please edit documentation in R/gibbs_grid.R
 \name{cond_check_grid}
 \alias{cond_check_grid}
-\title{Check the quadrature grid of a marginal sampler}
+\title{Check the quadrature grid}
 \usage{
 cond_check_grid(fit, n_nodes = NULL)
 }
 \arguments{
-\item{fit}{The result of \code{cond_gibbs(collapse = TRUE)}.}
+\item{fit}{A fit of \code{\link[=cond_ecm]{cond_ecm()}} or \code{\link[=cond_newton]{cond_newton()}}, or the result of
+\code{cond_gibbs(collapse = TRUE)}.}
 
-\item{n_nodes}{Number of nodes per dimension of the finer grid. The default
-is two times the number the fit used, plus one.}
+\item{n_nodes}{Number of nodes per dimension of the finer grid (for a fit also
+one number per variable, by name). The default is two times the number the fit
+used, plus one; about half as many nodes more per dimension for a fit with
+several integrated dimensions.}
 }
 \value{
-A list with \code{n_nodes} (coarse and fine), \code{n_draws}, \code{ess} (the
+For a fit, a list with \code{n_nodes} (\code{coarse} and \code{fine}),
+\code{loglik_coarse} and \code{loglik_fine} (under \code{prior = "map"} with the log prior),
+\code{gap} (their difference), \code{shift} (how far every free parameter would move, in
+standard errors) and \code{max_shift} (its largest absolute value).
+
+For draws, a list with \code{n_nodes}, \code{n_draws}, \code{ess} (the
 effective share of the reweighted draws; 1 means the two grids agree),
 \code{sd_log_weight}, and \code{shift}: for every monitored element, the
 reweighted mean minus the mean of the same draws, in posterior standard
 deviations. \code{max_shift} is its largest absolute value.
 }
 \description{
-Evaluates the marginal posterior again on a finer grid at some of the draws
-of \code{cond_gibbs(collapse = TRUE)} and reweights them. If the grid was fine
-enough, the weights are nearly equal and the posterior means do not move.
+For a \code{\link[=cond_ecm]{cond_ecm()}} or \code{\link[=cond_newton]{cond_newton()}} fit: the objective at the estimates is
+computed again on a finer grid, and so is its gradient. One Newton step from
+the difference of the gradients says how far the estimates would move.
+}
+\details{
+For the result of \code{cond_gibbs(collapse = TRUE)}: the marginal posterior is
+evaluated again on a finer grid at some of the draws, and the draws are
+reweighted. If the grid was fine enough, the weights are nearly equal and the
+posterior means do not move.
 }

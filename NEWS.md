@@ -49,9 +49,23 @@
   limit on the step, and a gradient step when that fails. `converged = TRUE` also needs a slope of 0, or on a bound no
   gain from moving back into the range; otherwise the fit is `converged = FALSE` with a warning that names the elements.
   Of 30 random starts of a 3PL, 7 used to stop too early; now all 30 reach the same maximum.
-- **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated variable on a fixed grid now has 61 nodes by default
-  (21 before), and more when a person's posterior is narrow. The new values are closer to the exact integral. Give
-  `n_nodes = 21` for the old grid. `cond_gibbs(collapse = TRUE)` uses the same default.
+- **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated normal variable with a known mean and standard
+  deviation now has 15 nodes placed at the posterior of every person (21 fixed nodes before). With many or steep items
+  this is much closer to the exact integral, and faster than a dense fixed grid. When the grid check fails, the fixed
+  grid is run too and the better fit is kept. A fixed grid (`adaptive = FALSE`, your own CM steps, a prior that differs
+  between persons, `cond_gibbs(collapse = TRUE)`) has 61 nodes by default, and more when a person's posterior is narrow.
+  `adaptive = FALSE, n_nodes = 21` gives the old grid.
+- New `cond_newton()`: the same objective as `cond_ecm()`, maximized directly by Newton's method (Louis Hessian) or a
+  quasi-Newton method. It returns the same kind of fit and is a check of an ECM fit that uses none of its steps.
+- `cond_check_grid()` also takes a `cond_ecm()` or `cond_newton()` fit. It gives the objective on a finer grid and how
+  far the estimates would move, in standard errors.
+- `cond_ecm(analytic = FALSE)` switches off the exact integral of a variable that is normal given the others. The print
+  says which variable is integrated exactly.
+- The warnings of `cond_ecm()` have classes: `jaba_not_converged`, `jaba_boundary` and `jaba_coarse_grid`. There are new
+  warnings when `max_iter` is too small and when an estimate has no finite maximum (an item everybody solves, under ML).
+  `max_iter` now counts the iterations over all placements of an adaptive grid.
+- `cond_ecm()` starts intercepts and residual standard deviations from the data. The response time models
+  tried were 3 to 6 times faster, and data far from 0 no longer need many placements of the grid.
 - `cond_ecm()` checks the grid after the fit. It warns when the nodes are more than 1.5 posterior standard deviations
   apart, when a finer grid moves the objective by more than 0.1, and when the standard deviation of the integrated
   variable falls between the nodes of a fixed grid (the objective then grows without limit). `cond_se()` gives `NA` when

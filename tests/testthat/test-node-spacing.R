@@ -25,15 +25,15 @@ exact_ml <- function(d) {
 }
 last <- function(f) utils::tail(f$objective, 1)
 
-test_that("61 nodes by default; the number grows when the posteriors are narrow", {
+test_that("a fixed grid has 61 nodes by default; the number grows when the posteriors are narrow", {
   d <- one_factor_data(1)
-  f <- cond_ecm(cond_model(one_factor, d), prior = "ml")
+  f <- cond_ecm(cond_model(one_factor, d), prior = "ml", adaptive = FALSE)
   ex <- exact_ml(d)
   expect_equal(f$n_nodes, c(theta = 61L))
   expect_equal(last(f), ex$value, tolerance = 1e-8)
   d <- one_factor_data(0.5)
   cm <- cond_model(one_factor, d)
-  expect_no_warning(f <- cond_ecm(cm, prior = "ml"))
+  expect_no_warning(f <- cond_ecm(cm, prior = "ml", adaptive = FALSE))
   ex <- exact_ml(d)
   expect_gt(f$n_nodes[["theta"]], 61)
   # 事後標準差是 s / sqrt(J + s^2)
@@ -44,10 +44,23 @@ test_that("61 nodes by default; the number grows when the posteriors are narrow"
   expect_equal(cond_se(f)$se$mu[1], ex$se_mu, tolerance = 1e-3)
 })
 
+test_that("the default grid moves with the persons: 15 nodes are exact for normal rows", {
+  for (s0 in c(1, 0.3, 0.05)) {
+    d <- one_factor_data(s0)
+    expect_no_warning(f <- cond_ecm(cond_model(one_factor, d), prior = "ml", tol = 1e-10))
+    ex <- exact_ml(d)
+    expect_true(f$setup$adaptive)
+    expect_equal(f$n_nodes, c(theta = 15L))
+    expect_equal(last(f), exact_loglik(d, f$values$mu, f$values$s), tolerance = 1e-10)
+    expect_equal(last(f), ex$value, tolerance = 1e-7)
+    expect_equal(cond_se(f)$se$mu[1], ex$se_mu, tolerance = 1e-3)
+  }
+})
+
 test_that("a grid that is too coarse gives a warning and no standard errors", {
   d <- one_factor_data(0.3)
   cm <- cond_model(one_factor, d)
-  w <- testthat::capture_warnings(f <- cond_ecm(cm, prior = "ml", n_nodes = 21))
+  w <- testthat::capture_warnings(f <- cond_ecm(cm, prior = "ml", n_nodes = 21, adaptive = FALSE))
   expect_equal(f$n_nodes, c(theta = 21L))
   expect_match(w, "nodes of `theta` are too far apart", all = FALSE)
   expect_match(w, "Standard errors are not computed", all = FALSE)
@@ -59,7 +72,7 @@ test_that("a grid that is too coarse gives a warning and no standard errors", {
   expect_gt(chk$node_spacing, 2)
   expect_gt(abs(chk$grid_change), 0.1)
   # 節點加到上限還不夠
-  w <- testthat::capture_warnings(f <- cond_ecm(cond_model(one_factor, one_factor_data(0.05)), prior = "ml"))
+  w <- testthat::capture_warnings(f <- cond_ecm(cond_model(one_factor, one_factor_data(0.05)), prior = "ml", adaptive = FALSE))
   expect_match(w, "too far apart", all = FALSE)
   expect_equal(f$n_nodes, c(theta = 241L))
 })

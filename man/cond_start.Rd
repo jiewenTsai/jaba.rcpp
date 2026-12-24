@@ -15,7 +15,7 @@ cond_start(cm, plan = cond_plan(cm), collapse = TRUE)
 }
 \value{
 Starting values in the form of \code{cm$values}; \code{cm$values} itself when
-the model is outside this scope.
+the model has no such parameters.
 }
 \description{
 For a partial credit or Rasch-type model whose ability prior has estimated
@@ -28,6 +28,12 @@ and then estimates the parameters of the ability prior with the
 difficulties held. An estimated slope counts as 1 in the first step.
 }
 \details{
+For other models with a \code{quadrature()} variable, the intercepts and the residual
+standard deviations start from the data: with the integrated variables at
+their prior means, an intercept of normal rows starts at the mean of its rows
+and an intercept of logit rows at the logit of the proportion. Slopes and
+the parameters of the person distribution keep the values in \code{cm$values}.
+
 \code{\link[=cond_ecm]{cond_ecm()}} calls it when \code{init} is not given. For Gibbs sampling pass the
 result as \code{init}.
 }

@@ -56,7 +56,9 @@ grid_updates <- c("mh", "normal", "lasso", "gamma", "invgamma", "beta")
 # 沿最負的方向走出去，從那裡再跑一次 ECM，最多三次
 grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
   if (!is.null(init)) init <- grid_init(cm, init)
-  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, NULL, 6, NULL, FALSE, 1, TRUE,
+  # 先驗是常數時抽樣用固定的格點：節點不隨參數動，才能做格點上的資料擴充
+  adaptive <- if (moving_grid(cm, plan)) FALSE
+  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, adaptive, 6, NULL, FALSE, 1, TRUE,
     report = FALSE)
   start <- NULL
   jittered <- FALSE
@@ -452,22 +454,74 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
     })
 }
 
-#' Check the quadrature grid of a marginal sampler
+#' Check the quadrature grid
 #'
-#' Evaluates the marginal posterior again on a finer grid at some of the draws
-#' of `cond_gibbs(collapse = TRUE)` and reweights them. If the grid was fine
-#' enough, the weights are nearly equal and the posterior means do not move.
+#' For a [cond_ecm()] or [cond_newton()] fit: the objective at the estimates is
+#' computed again on a finer grid, and so is its gradient. One Newton step from
+#' the difference of the gradients says how far the estimates would move.
 #'
-#' @param fit The result of `cond_gibbs(collapse = TRUE)`.
-#' @param n_nodes Number of nodes per dimension of the finer grid. The default
-#'   is two times the number the fit used, plus one.
-#' @return A list with `n_nodes` (coarse and fine), `n_draws`, `ess` (the
+#' For the result of `cond_gibbs(collapse = TRUE)`: the marginal posterior is
+#' evaluated again on a finer grid at some of the draws, and the draws are
+#' reweighted. If the grid was fine enough, the weights are nearly equal and the
+#' posterior means do not move.
+#'
+#' @param fit A fit of [cond_ecm()] or [cond_newton()], or the result of
+#'   `cond_gibbs(collapse = TRUE)`.
+#' @param n_nodes Number of nodes per dimension of the finer grid (for a fit also
+#'   one number per variable, by name). The default is two times the number the fit
+#'   used, plus one; about half as many nodes more per dimension for a fit with
+#'   several integrated dimensions.
+#' @return For a fit, a list with `n_nodes` (`coarse` and `fine`),
+#'   `loglik_coarse` and `loglik_fine` (under `prior = "map"` with the log prior),
+#'   `gap` (their difference), `shift` (how far every free parameter would move, in
+#'   standard errors) and `max_shift` (its largest absolute value).
+#'
+#'   For draws, a list with `n_nodes`, `n_draws`, `ess` (the
 #'   effective share of the reweighted draws; 1 means the two grids agree),
 #'   `sd_log_weight`, and `shift`: for every monitored element, the
 #'   reweighted mean minus the mean of the same draws, in posterior standard
 #'   deviations. `max_shift` is its largest absolute value.
 #' @export
-cond_check_grid <- function(fit, n_nodes = NULL) {
+cond_check_grid <- function(fit, n_nodes = NULL) UseMethod("cond_check_grid")
+
+#' @export
+cond_check_grid.default <- function(fit, n_nodes = NULL) {
+  stop("jaba: cond_check_grid() needs a cond_ecm() fit or the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
+}
+
+#' @export
+cond_check_grid.jaba_cond_ecm <- function(fit, n_nodes = NULL) {
+  run <- fit$collapse %||% list(cm = fit$cm, plan = fit$plan, setup = fit$setup)
+  coarse <- fit$n_nodes
+  if (is.null(coarse)) stop("jaba: this fit has no quadrature() variable on a grid of nodes, so there is nothing to check", call. = FALSE)
+  setup <- run$setup
+  if (!is.null(setup$bifactor)) stop("jaba: cond_check_grid() is not available for the bifactor reduction; fit again with more `n_nodes`", call. = FALSE)
+  fine <- n_nodes %||% finer_nodes(coarse, length(setup$cont_cols))
+  grid <- keep_seed(ecm_setup(fit$cm, fit$plan, fit$prior, fine, fit$adaptive, length(setup$exact_vars) > 0))
+  frame <- function(s, place) {
+    s <- if (place) place_nodes(run$cm, s, fit$values) else s
+    s$stack_cache <- new.env(parent = emptyenv())
+    s$stack_init <- fit$values
+    s$adaptive <- FALSE
+    marginal_frame(run$cm, s, run$plan[s$params], fit$values, with_jacobian = FALSE)
+  }
+  a <- frame(setup, FALSE)
+  b <- frame(swap_grid(setup, grid), TRUE)
+  ll <- c(a$lp(a$u0)$value, b$lp(b$u0)$value)
+  shift <- numeric()
+  if (a$p > 0) {
+    H <- marginal_hessian_louis(a, a$u0) %||% marginal_hessian_dense(a, a$u0)
+    V <- tryCatch(solve(-H), error = function(e) matrix(NA_real_, a$p, a$p))
+    shift <- drop(V %*% (b$grad(b$u0) - a$grad(a$u0))) / sqrt(ifelse(diag(V) > 0, diag(V), NA))
+    blocks <- run$plan[setup$params]
+    names(shift) <- coordinate_names(blocks)[!is.na(unlist(a$index))]
+  }
+  list(n_nodes = list(coarse = coarse, fine = grid$n_nodes), loglik_coarse = ll[1], loglik_fine = ll[2], gap = ll[2] - ll[1],
+    shift = shift, max_shift = if (length(shift) > 0) max(abs(shift)) else 0)
+}
+
+#' @export
+cond_check_grid.jaba_cond_gibbs <- function(fit, n_nodes = NULL) {
   g <- fit$grid
   if (is.null(g) || is.null(fit$start)) stop("jaba: cond_check_grid() needs the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
   coarse <- fit$start$n_nodes
@@ -519,8 +573,11 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   # setup$stack_cache 存的是一個 ECM 階段裡不變的東西，其中節點的堆疊與算過的結果跟著節點走。
   # 重新放格點之後這些要重算；和節點無關的（式子是不是仿射、相依關係、索引）沿用
   cache <- setup$stack_cache
+  placed <- NULL
   setup_at <- function(vals) {
     if (is.null(adapt)) return(setup)
+    # lp() 與 grad() 常常接連用同一組值
+    if (identical(placed$vals, vals)) return(placed$at)
     at <- adapt(cm, setup, vals)
     if (!is.null(cache)) {
       fresh <- new.env(parent = emptyenv())
@@ -532,6 +589,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
       at$stack_cache <- fresh
       at$stack_init <- vals
     }
+    placed <<- list(vals = vals, at = at)
     at
   }
   space <- free_space(blocks, values)
@@ -638,7 +696,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   }
   list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, values_at = values_at, free_of = space$free_of, index = space$index,
     pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
-    freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
+    free = free, freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
     n_far = sum(far), slice = which(soft[free]))
 }
 
