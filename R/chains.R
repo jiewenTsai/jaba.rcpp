@@ -68,7 +68,7 @@ chain_inits <- function(cm, init, chains, random = TRUE) {
     if (!identical(init, "random")) stop("jaba: `init` must be \"random\", a fit, or a list of starting values", call. = FALSE)
     return(\(k) random_start(cm))
   }
-  if (inherits(init, c("jaba_cond_ecm", "jaba_cond_gibbs"))) return(fit_starts(cm, init, chains))
+  if (inherits(init, fit_classes)) return(fit_starts(cm, init, chains))
   if (!is.list(init)) stop("jaba: `init` must be \"random\", a fit, or a list of starting values", call. = FALSE)
   if (is_per_chain(init)) {
     if (length(init) != chains) {
@@ -124,7 +124,7 @@ fit_starts <- function(cm, fit, chains) {
   }
   at <- enforce_fixed(cm, replace(cm$values, names(at), at))
   if (chains == 1L) return(\(k) at[cm$est_vars])
-  se <- tryCatch(suppressWarnings(cond_se(fit)$se), error = function(e) NULL)
+  se <- if (inherits(fit, "jaba_cond_vi")) lapply(fit$q, `[[`, "sd") else tryCatch(suppressWarnings(cond_se(fit)$se), error = function(e) NULL)
   for (v in names(se)) if (length(se[[v]]) == length(spread[[v]])) spread[[v]] <- as.vector(se[[v]])
   \(k) {
     for (v in cm$est_vars) {
@@ -145,6 +145,16 @@ fit_starts <- function(cm, fit, chains) {
   }
 }
 
+# `init = ` 收的擬合
+fit_classes <- c("jaba_cond_ecm", "jaba_cond_gibbs", "jaba_cond_vi")
+
+# init 是擬合時取出它的估計值（cond_ecm()、cond_newton()、cond_vi()），其他原樣傳回
+fit_values <- function(cm, init) {
+  if (!inherits(init, fit_classes)) return(init)
+  check_same_model(cm, init$cm)
+  init$values[intersect(names(init$values), cm$est_vars)]
+}
+
 # 起點的擬合要是同一個模型、同一份資料
 check_same_model <- function(cm, other) {
   a <- cm$source
@@ -158,7 +168,7 @@ check_same_model <- function(cm, other) {
   }
   if (is.null(what) && !identical(deparse(a$model$expr), deparse(b$model$expr))) what <- "it is from another model"
   if (is.null(what)) return(invisible())
-  stop(sprintf("jaba: this fit cannot start the sampler: %s. To use some of its values, give a named list: init = fit$values[c(\"a\", \"b\")]", what),
+  stop(sprintf("jaba: this fit cannot be used as `init`: %s. To use some of its values, give a named list: init = fit$values[c(\"a\", \"b\")]", what),
     call. = FALSE)
 }
 

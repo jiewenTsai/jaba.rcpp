@@ -66,7 +66,9 @@
 #'   See the section on the quadrature check.
 #' @param max_iter Maximum number of iterations, over all placements of an adaptive grid.
 #' @param tol Stop when the objective changes by less than `tol`.
-#' @param init Starting values. By default those of the model, improved by [cond_start()] when it applies.
+#' @param init Starting values: a named list with some or all variables, or a fit from
+#'   [cond_ecm()], [cond_newton()], [cond_vi()] or [cond_gibbs()] of the same model and data. By default
+#'   those of the model, improved by [cond_start()] when it applies.
 #' @param accelerate Use SQUAREM.
 #' @param adaptive Adaptive Gauss–Hermite quadrature: each person's grid is centred at
 #'   the conditional mode with the curvature there, and the fit is rerun from the
@@ -293,7 +295,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   }
   if (!is.null(cm$cml)) {
     if (hooked) stop("jaba: steps and callbacks are not available for conditional ML (cml = )", call. = FALSE)
-    return(cml_mode(cm, plan, prior, init %||% cm$values, max_iter))
+    return(cml_mode(cm, plan, prior, fit_values(cm, init) %||% cm$values, max_iter))
   }
   if (length(custom) > 0) collapse <- FALSE
   if (is.null(init)) {
@@ -443,7 +445,9 @@ ecm_report <- function(fit) {
   if (length(fit$unbounded) > 0) {
     bad("the standard deviation (scale) of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
       "not a maximum (converged = FALSE). Give the standard deviations a prior that is 0 at 0, for example ",
-      "inv_gamma(2, 1) on the variance, and use prior = \"map\"")
+      "inv_gamma(2, 1) on the variance, and use prior = \"map\", or use cond_gibbs()")
+    # 值已經沒有意義，格點與範圍的警告不用再說
+    return(invisible())
   }
   if (isTRUE(fit$out_of_steps) && !told && !isTRUE(fit$identical_classes)) {
     moving <- union(fit$drifting, union(fit$toward_boundary, still_moving(fit)))
@@ -953,6 +957,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   stale <- grid_stale(setup, start$weights)
   # 標準差（尺度）縮到幾乎是 0。目標函數往下掉時是捨入誤差；還在往上時，縮到 1e-10 以下又繼續縮就不會回來了
   degenerate <- function(old, new) {
+    if (length(sunk_scales(cm, setup, new$values)) > 0) return(TRUE)
     if (went_down(old, new)) return(length(zero_scales(cm, setup, old$values)) > 0)
     size <- scale_sizes(cm, setup, new$values)
     any(size < 1e-10) && any((size < scale_sizes(cm, setup, old$values))[size < 1e-10])
@@ -978,7 +983,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     converged = run$converged,
     stale = run$stale,
     not_stationary = run$not_stationary,
-    unbounded = zero_scales(cm, setup, final$values),
+    unbounded = union(zero_scales(cm, setup, final$values), sunk_scales(cm, setup, final$values)),
     rows_used = ecm_rows_used(cm, setup),
     drifting = if (run$converged) character() else drifting_elements(blocks, run$history),
     at_bounds = c(elements_at_bounds(blocks, final$values), elements_at_limits(blocks, final$values)),
@@ -1230,6 +1235,30 @@ zero_scales <- function(cm, setup, values) {
   names(size)[size < 1e-6] %||% character()
 }
 
+# 積分變數的標準差縮到起始值的千分之一以下，而且先驗密度在 0 是無限大（half_t_var()、形狀小於 1 的 gamma()）：
+# 事後密度在 0 沒有上界，那裡不是估計值。沒有先驗時縮到 0 是正常的邊界解，不算
+sunk_scales <- function(cm, setup, values) {
+  if (!isTRUE(setup$use_prior)) return(character())
+  spiked <- character()
+  for (k in seq_along(cm$ir$decls)) {
+    d <- cm$ir$decls[[k]]
+    if (!d$target %in% setup$params) next
+    if (d$dist == "dgamma" && all(as.numeric(decl_args(cm, k, values)$shape) >= 1) || !d$dist %in% c("dgamma", "d_half_t_var")) next
+    spiked <- c(spiked, d$target)
+  }
+  if (length(spiked) == 0) return(character())
+  out <- character()
+  for (k in vapply(setup$prior_list, `[[`, integer(1), "decl")) {
+    d <- cm$ir$decls[[k]]
+    if (d$dist != "dnorm") next
+    e <- jaba.ir::ir_dist_args(d)$sd
+    if (!any(all.vars(e) %in% spiked)) next
+    sd_at <- \(v) tryCatch(min(eval_decl(cm, k, e, v)), error = function(e) NA_real_)
+    if (isTRUE(sd_at(values) < 1e-3 * sd_at(cm$values))) out <- c(out, d$target)
+  }
+  out
+}
+
 # 每個寬度依參數而定的觀測宣告：最小的寬度除以資料的標準差
 scale_sizes <- function(cm, setup, values) {
   out <- numeric()
@@ -1323,7 +1352,7 @@ ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(s
     stale = moved, history = history, not_stationary = not_stationary)
 }
 
-# SQUAREM（Varadhan 與 Roland，2008，S3 步長），照 birtRcpp 的 em_squarem() 改寫：
+# SQUAREM（Varadhan 與 Roland，2008，S3 步長）。
 # s0 是 x，s1 是 F(x)。每一輪先算 s2 = F(F(x))，在無界尺度上外插出 xa，
 # 再跑一步 F(xa)。F(xa) 的目標函數不低於 s2 才採用，否則保留兩步普通的 ECM。
 # 軌跡記的是 s1 的目標函數，所以不會下降。
@@ -1941,11 +1970,12 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     }
     list(f = f0, g = g, H = H)
   }
-  neg_hess <- function(H, i) {
+  # 負 Hessian 的反矩陣。用特徵值算，尺度差很多時（標準差快到 0）也算得出來
+  inv_neg_hess <- function(H, i) {
     M <- -matrix(H[i, , ], D)
     M <- (M + t(M)) / 2
     ev <- eigen(M, symmetric = TRUE)
-    ev$vectors %*% diag(pmax(ev$values, 1e-6), D) %*% t(ev$vectors)
+    ev$vectors %*% (t(ev$vectors) / pmax(ev$values, 1e-6))
   }
   for (it in seq_len(max_newton)) {
     d <- derivs(X)
@@ -1956,7 +1986,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     step <- if (D == 1) {
       matrix(d$g[, 1] / pmax(-d$H[, 1, 1], 1e-6), n)
     } else {
-      matrix(t(vapply(seq_len(n), \(i) solve(neg_hess(d$H, i), d$g[i, ]), numeric(D))), n)
+      matrix(t(vapply(seq_len(n), \(i) inv_neg_hess(d$H, i) %*% d$g[i, ], numeric(D))), n)
     }
     # 每個人各自做步長減半，只接受不下降的步
     todo <- rep(TRUE, n)
@@ -1988,7 +2018,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     log_base[] <- outer(-log(scale) - 0.5 * log(2 * pi), 0.5 * Z[, 1]^2, "-")
   } else for (i in seq_len(n)) {
     # o 是維度的順序：排在後面的維度在給定前面的維度時的條件分配上放節點
-    V <- solve(neg_hess(d$H, i)) * outer(S[i, ], S[i, ])
+    V <- inv_neg_hess(d$H, i) * outer(S[i, ], S[i, ])
     A <- matrix(0, D, D)
     A[o, o] <- t(chol(V[o, o]))
     arr[i, , ] <- sweep(Z %*% t(A), 2, X[i, ], "+")

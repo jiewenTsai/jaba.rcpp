@@ -36,8 +36,7 @@ cond_vi(
 
 \item{max_iter}{Largest number of sweeps.}
 
-\item{init}{Starting values: a named list with some or all parameters, or a
-fit from \code{\link[=cond_ecm]{cond_ecm()}}.}
+\item{init}{Starting values, as in \code{\link[=cond_ecm]{cond_ecm()}}.}
 
 \item{...}{Not used.}
 

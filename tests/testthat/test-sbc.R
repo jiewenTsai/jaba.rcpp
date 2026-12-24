@@ -43,9 +43,9 @@ test_that("cond_geweke() reports p-values, and fails for a sampler with another 
   d <- list(y = stats::rnorm(6))
   cm <- cond_model(model_mean, d)
   r <- cond_geweke(cm, n_iter = 5000, n_forward = 5000, n_warmup = 200)
-  expect_named(r, c("check", "forward", "chain", "ess", "z", "p", "p_holm", "passed"))
+  expect_named(r, c("check", "forward", "chain", "ess", "z", "p.value", "p.holm", "passed"))
   expect_true(attr(r, "passed"))
-  expect_equal(r$p, 2 * stats::pnorm(-abs(r$z)))
+  expect_equal(r$p.value, 2 * stats::pnorm(-abs(r$z)))
   # 逆 Gamma 的形狀寫錯
   wrong <- jaba.ir::jaba_model({
     mu ~ normal(0, 1)

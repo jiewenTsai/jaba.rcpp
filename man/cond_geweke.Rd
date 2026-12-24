@@ -40,7 +40,7 @@ fail: a check of the check.}
 }
 \value{
 A check (see \link{jaba-tables}) with one row per moment: \code{check},
-\code{forward}, \code{chain}, \code{ess}, \code{z}, \code{p}, \code{p_holm} and \code{passed}.
+\code{forward}, \code{chain}, \code{ess}, \code{z}, \code{p.value}, \code{p.holm} and \code{passed}.
 \code{attr(x, "passed")} is \code{TRUE} when all passed.
 }
 \description{

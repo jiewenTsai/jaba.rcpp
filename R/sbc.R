@@ -24,8 +24,8 @@
 #' @param max_elem Blocks larger than this are tested through their average.
 #' @param progress Print the progress.
 #' @return A check (see [jaba-tables]) with one row per element: `check`,
-#'   `chisq`, `ess` (the median effective sample size of a fit), `p`, `p_holm` and
-#'   `passed` (`p_holm` above 0.01). `attr(x, "ranks")` holds the ranks, one row
+#'   `chisq`, `ess` (the median effective sample size of a fit), `p.value`, `p.holm` and
+#'   `passed` (`p.holm` above 0.01). `attr(x, "ranks")` holds the ranks, one row
 #'   per data set.
 #' @references Talts, S., Betancourt, M., Simpson, D., Vehtari, A., & Gelman, A.
 #'   (2018). Validating Bayesian inference algorithms with simulation-based
@@ -67,14 +67,14 @@ cond_sbc <- function(cm, n_rep = 200, n_draws = 99, fit = function(cm) cond_gibb
   expected <- n_rep * tabulate(bin + 1, 10) / (n_draws + 1)
   chisq <- apply(ranks, 2, \(x) sum((tabulate(bin[x + 1] + 1, 10) - expected)^2 / expected))
   p <- stats::pchisq(chisq, 9, lower.tail = FALSE)
-  p_holm <- stats::p.adjust(p, "holm")
+  p.holm <- stats::p.adjust(p, "holm")
   ess <- apply(ess, 2, stats::median, na.rm = TRUE)
   slow <- names(ess)[!is.na(ess) & ess < n_draws]
   note <- if (length(slow) > 0) {
     sprintf("Fewer than %d effective draws per fit: %s. Their ranks can look wrong for a correct sampler; use a longer run in `fit`.",
       n_draws, paste(utils::head(slow, 5), collapse = ", "))
   }
-  out <- as_cond_check(data.frame(check = colnames(ranks), chisq = chisq, ess = ess, p = p, p_holm = p_holm, passed = p_holm > 0.01,
+  out <- as_cond_check(data.frame(check = colnames(ranks), chisq = chisq, ess = ess, p.value = p, p.holm = p.holm, passed = p.holm > 0.01,
     row.names = NULL), title = sprintf("Simulation-based calibration: %d data sets, %d draws each", n_rep, n_draws), note = note)
   attr(out, "ranks") <- ranks
   out

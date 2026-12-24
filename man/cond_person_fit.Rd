@@ -4,14 +4,20 @@
 \alias{cond_person_fit}
 \title{Person fit of the response times}
 \usage{
-cond_person_fit(x, y = "lt", by = "person", flag = 0.95, n_draws = Inf)
+cond_person_fit(
+  fit,
+  time = "lt",
+  person = "person",
+  flag = 0.95,
+  n_draws = Inf
+)
 }
 \arguments{
-\item{x}{Draws from \code{\link[=cond_gibbs]{cond_gibbs()}} or a fit from \code{\link[=cond_ecm]{cond_ecm()}}.}
+\item{fit}{Draws from \code{\link[=cond_gibbs]{cond_gibbs()}} or a fit from \code{\link[=cond_ecm]{cond_ecm()}}.}
 
-\item{y}{The observed variable with the (log) times.}
+\item{time}{The observed variable with the (log) times.}
 
-\item{by}{The index of the persons in the data. When the declaration of \code{y}
+\item{person}{The index of the persons in the data. When the declaration of \code{time}
 reads \code{person_t} and not \code{person}, that one is used.}
 
 \item{flag}{Share of draws from which on a person is flagged.}
@@ -45,7 +51,7 @@ the chi-square distribution. The speed comes from the same times, so this
 test is conservative: about one degree of freedom too many.
 \code{\link[=cond_preknowledge]{cond_preknowledge()}} has a version that corrects for it.
 
-The variable \code{y} needs a normal distribution, or a lognormal one (the
+The variable \code{time} needs a normal distribution, or a lognormal one (the
 residuals are then on the log scale).
 }
 \examples{

@@ -19,7 +19,7 @@ test_that("all 32 score tests of birtRcpp are reproduced", {
     group <- factor(rep(1:2, 100))
     for (parm in c("accuracy", "rt")) for (test in c("DM", "CvM", "maxLM", "LM")) for (how in c("block", "full")) {
       r <- suppressMessages(cond_score_test(fit, if (test == "LM") group else time,
-        parm = if (parm == "accuracy") c("a", "b") else c("lam", "s2", if (w == "cross") "rho"),
+        pars = if (parm == "accuracy") c("a", "b") else c("lam", "s2", if (w == "cross") "rho"),
         by = if (how == "block") "item", test = test, decorrelate = how))
       key <- paste(w, parm, test, how, sep = "_")
       s <- ref$score[[key]]
@@ -30,12 +30,12 @@ test_that("all 32 score tests of birtRcpp are reproduced", {
     }
     if (w == "null") {
       z <- ref$cluster$z
-      r <- cond_score_test(fit, z, parm = c("a", "b"), cluster = ref$cluster$cluster)
+      r <- cond_score_test(fit, z, pars = c("a", "b"), cluster = ref$cluster$cluster)
       expect_equal(r$statistic, ref$cluster$result$statistic, tolerance = 1e-4)
       expect_equal(r$p.value, ref$cluster$result$p.value, tolerance = 1e-4)
       expect_equal(attr(r, "clusters"), 100)
       # 由時間算的調節變數和速度有關，但作答的參數不讀速度
-      expect_no_message(cond_score_test(fit, time, parm = c("a", "b")))
+      expect_no_message(cond_score_test(fit, time, pars = c("a", "b")))
     }
   }
 })
@@ -73,17 +73,17 @@ test_that("the item with DIF is found, and the groups of `by` carry the labels",
   S <- estfun.jaba_cond_ecm(fit)
   s <- colSums(S[d$z == 1, ])
   expect_equal(r$statistic[1], drop(s %*% solve(crossprod(S), s)) / 0.25, tolerance = 1e-4)
-  one <- cond_score_test(fit, d$z == 1, parm = "b[q2]")
+  one <- cond_score_test(fit, d$z == 1, pars = "b[q2]")
   expect_equal(one$statistic, r$statistic[3], tolerance = 1e-10)
-  expect_equal(cond_score_test(fit, d$z == 1, parm = 2)$statistic, one$statistic)
-  expect_error(cond_score_test(fit, d$z, parm = "d"), "no parameter is called `d`")
+  expect_equal(cond_score_test(fit, d$z == 1, pars = 2)$statistic, one$statistic)
+  expect_error(cond_score_test(fit, d$z, pars = "d"), "no parameter is called `d`")
   expect_error(cond_score_test(fit, d$z, by = "items"), "Did you mean `item`")
 })
 
 test_that("a moderator that is related to ability gives a message, until it is in the mean", {
   d <- dif_data(impact = 1)
   fit <- cond_ecm(cond_model(rasch, d[names(d) != "z"]), prior = "ml")
-  expect_message(cond_score_test(fit, d$z, parm = "b"), "related to `theta`.*theta ~ normal\\(g \\* z")
+  expect_message(cond_score_test(fit, d$z, pars = "b"), "related to `theta`.*theta ~ normal\\(g \\* z")
   with_mean <- jaba.ir::jaba_model({
     b ~ normal(0, 2, dim = J)
     g ~ normal(0, 1)
@@ -91,8 +91,8 @@ test_that("a moderator that is related to ability gives a message, until it is i
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })
   fit2 <- cond_ecm(cond_model(with_mean, d), prior = "ml")
-  expect_no_message(cond_score_test(fit2, d$z, parm = "b"))
-  expect_no_message(cond_score_test(fit2, factor(d$z, labels = c("m", "f")), parm = "b"))
+  expect_no_message(cond_score_test(fit2, d$z, pars = "b"))
+  expect_no_message(cond_score_test(fit2, factor(d$z, labels = c("m", "f")), pars = "b"))
 })
 
 test_that("moderators that cannot be tested stop with the reason", {

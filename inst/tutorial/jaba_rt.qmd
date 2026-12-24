@@ -148,19 +148,21 @@ knitr::kable(as.data.frame(s, wide = TRUE), digits = 2)
 
 ```{r structure}
 subset(as.data.frame(s), par %in% c("cc", "v"))
-eval(attr(model, "derived")$cor_ability_speed, as.list(coef(fit)))
+cond_derived(fit)
 ```
 
 - `cc`：能力多 1 個標準差，速度多多少。
 - `v`：能力解釋不了的速度變異。
-- 最後一個數字是能力與速度的相關。模型帶著它的公式，存在 `attr(model, "derived")`。
+- `cor_ability_speed`：能力與速度的相關。`cond_derived()` 也可以算你自己寫的式子。
 
 每個人的能力和速度：
 
 ```{r persons}
-persons <- data.frame(id = attr(d, "id"), ability = fit$eap[, 1], speed = fit$eap[, 2])
+persons <- cond_scores(fit)
 head(persons, 3)
 ```
+
+`theta` 是能力，`zeta` 是速度，名稱結尾是 `_se` 的是標準誤。
 
 一張圖，點是估計值，線是 95% 區間：
 
@@ -176,7 +178,7 @@ plot(fit, pars = c("a", "b", "lambda"))
 
 ```{r compare}
 cross <- cond_ecm(cond_model(rt_model("cross"), d))
-data.frame(model = c("null", "cross"), AIC = c(AIC(fit), AIC(cross)), BIC = c(BIC(fit), BIC(cross)))
+anova(fit, cross)
 ```
 
 AIC、BIC 都是愈小愈好。這份資料是用 `"null"` 產生的，BIC 也選 `"null"`。
@@ -231,12 +233,11 @@ legend("topright", c("estimate", "truth"), lwd = c(2, 1), lty = 1:2, bty = "n")
 set.seed(3)
 g <- cond_gibbs(cond_model(model, d), n_iter = 1500, n_burn = 500, chains = 2, monitor = c("a", "b", "lambda", "cc", "v"))
 subset(as.data.frame(summary(g)), par %in% c("cc", "v"))
-r <- g$draws[, "cc"] / sqrt(g$draws[, "cc"]^2 + g$draws[, "v"])
-quantile(r, c(0.025, 0.5, 0.975))
+cond_derived(g)
 ```
 
 - `rhat` 要接近 1（小於 1.05），`ess` 是有效的抽樣個數，至少要幾百。不夠就加大 `n_iter`。
-- 最後兩行算能力與速度的相關和它的 95% 區間：對每一組抽樣算一次，再取分位數。
+- 最後一行是能力與速度的相關和它的 95% 區間：對每一組抽樣算一次，再取分位數。
 
 `plot(g, "trace", pars = c("cc", "v"))` 畫抽樣的過程。
 
@@ -349,7 +350,8 @@ dat <- cond_data("correct", time = "sec", cov = colnames(groups), person = "pid"
 dat
 fit_csv <- cond_ecm(cond_model(rt_model("latreg", cov = colnames(groups)), dat))
 subset(as.data.frame(summary(fit_csv)), grepl("beta", par))
-report <- data.frame(pid = attr(dat, "id"), ability = fit_csv$eap[, 1], speed = fit_csv$eap[, 2])
+report <- cond_scores(fit_csv)
+names(report)[1] <- "pid"
 head(merge(people, report), 3)
 ```
 

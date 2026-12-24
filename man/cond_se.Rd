@@ -16,7 +16,9 @@ cond_se(
 \item{method}{\code{"auto"}, \code{"louis"}, \code{"hessian"}, \code{"xpd"} or \code{"sandwich"}; see
 above.}
 
-\item{h}{Step on the unconstrained scale for \code{"hessian"} and \code{"xpd"}.}
+\item{h}{First step of the differences on the unconstrained scale. Where it changes
+the objective too little or too much, the step is set to about 2 percent of
+the element's conditional standard error, so the unit of the data does not matter.}
 }
 \value{
 A list with \code{se} (a list shaped like the estimated values),
@@ -37,7 +39,8 @@ The methods:
 \item \code{"auto"} (the default) takes the Hessian from the identity of Louis
 (1982). Models outside its reach (a bifactor reduction, covariance
 matrices, no integrated variable) use central differences of the EM
-gradient. If that is not finite, it uses \code{"hessian"}.
+gradient. If that is not finite, or does not agree with a direct
+difference of the objective, it uses \code{"hessian"}.
 \item \code{"louis"} uses only that identity and stops when it does not apply.
 \item \code{"hessian"} uses second differences of the objective, about 2p^2
 evaluations.
@@ -50,7 +53,10 @@ but the estimates are still the ones you want. Under \code{prior = "map"} H
 includes the priors and J has the scores of the data around their mean.
 }
 
-Elements fixed by \code{fix()} or ending on a bound get \code{NA}. When the quadrature
+Elements fixed by \code{fix()} or ending on a bound get \code{NA}. So do elements whose
+estimate runs to infinity (complete separation, an item that everyone
+passes): the objective has no curvature there that a standard error could be
+computed from, and a warning names them. When the quadrature
 nodes are more than 2 posterior standard deviations apart
 (\code{fit$grid_check$spacing}), the curvature comes from the grid and not from
 the data: all standard errors are \code{NA}, with a warning. The same holds for a

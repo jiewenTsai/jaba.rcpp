@@ -75,7 +75,7 @@ support_modifiers <- local({
     row("enumerate()", "yes", "yes", "cond_gibbs() draws the variable"),
     row("laplace(), variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature()"),
     row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
-    row("cut()", "no", "no", other),
+    row("cut()", "no", "no", paste0("leave it out and use cond_plan(cm, cut = list(theta = \"lt\")) with cond_gibbs(), or ", other)),
     row("missing responses", "yes", "yes", "the rows are dropped, with a message"),
     row("missing covariates with a distribution", "yes", "no", "cond_gibbs() draws them; continuous univariate distributions only"),
     row("missing values elsewhere", "no", "no", "drop the rows, or give the variable a distribution")

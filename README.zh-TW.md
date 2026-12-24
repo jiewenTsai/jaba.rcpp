@@ -2,7 +2,7 @@
 
 [English](README.md) | 繁體中文
 
-jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新，再用同一份計畫跑 Gibbs 抽樣和 ECM。使用者只寫模型，不用手推全條件分配。
+jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新，再用同一份計畫跑 Gibbs 抽樣、ECM 或變分推論。使用者只寫模型，不用手推全條件分配。
 
 目前版本 0.10.0。這個套件還在開發中：介面可能再改，還沒有送 CRAN，也還沒有對應的論文。對照其他軟體的數字見「已經驗證的結果」，限制見「目前的限制」。
 
@@ -10,23 +10,33 @@ jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新�
 
 | 工作 | 函數 | 說明 |
 |---|---|---|
-| 建模型 | `cond_model()` | 讀 jaba.ir 的模型與資料，檢查觀測值，建好宣告層級的圖 |
-| 規劃 | `cond_plan()` | 每個參數區塊一列：支撐、讀到它的宣告、更新方式（常態、Gamma、離散、多變量常態、MH 等） |
-| Gibbs 抽樣 | `cond_gibbs()` | logit 用 Pólya–Gamma 擴充，probit 用 Albert–Chib，共軛區塊精確抽，其餘用 MH。`collapse = TRUE` 把能力積掉再抽 |
-| ECM | `cond_ecm()` | Gauss–Hermite 求積的邊際最大概似或事後眾數，含 SQUAREM 加速與離開鞍點 |
-| 標準誤 | `cond_se()` | 觀察資訊或 sandwich，加 delta 法 |
+| 資料 | `cond_data()`、`rt_design()` | 把資料框（一人一列，或一人一題一列）變成模型要的資料，並檢查編碼 |
+| 現成的模型 | `rt_model()`、`rt_priors()` | 作答與作答時間的模型，寫成一般的模型程式碼 |
+| 建模型 | `cond_model()`、`cond_support()` | 讀 jaba.ir 的模型與資料，檢查觀測值，建好宣告層級的圖。`cond_support()` 列出引擎能算什麼 |
+| 規劃 | `cond_plan()` | 每個參數區塊一列：支撐、讀到它的宣告、更新方式（常態、Gamma、離散、多變量常態、MH 等）。`joint`、`marginalize`、`cut` 改變哪些區塊一起抽 |
+| Gibbs 抽樣 | `cond_gibbs()`、`cond_continue()`、`cond_convergence()` | logit 用 Pólya–Gamma 擴充，probit 用 Albert–Chib，共軛區塊精確抽，其餘用 MH。`collapse = TRUE` 把能力積掉再抽 |
+| ECM | `cond_ecm()` | Gauss–Hermite 求積的事後眾數或邊際最大概似，含 SQUAREM 加速與離開鞍點 |
+| 直接最大化 | `cond_newton()` | 同一個目標函數，用牛頓法求。沒有用到 ECM 的步驟，可以拿來核對 ECM |
+| 變分推論 | `cond_vi()`、`cond_check_vi()` | 快速的近似，下界每一輪都上升 |
+| 同一個模型、好幾個常數 | `cond_fit_set()` | 例如每個分位數估一次 |
+| 標準誤 | `cond_se()` | Louis 資訊、數值 Hessian、外積或 sandwich，加 delta 法 |
 | 個人的結果 | `cond_scores()`、`cond_reliability()`、`cond_person_fit()`、`cond_preknowledge()` | 個人分數與標準誤、信度、反應時間的個人適配、題目外洩的檢定 |
 | 比較模型 | `cond_fit_indices()`、`cond_marginal_loglik()`、`anova()` | 把人積分掉的概似算出的 DIC、WAIC、LOO；ECM 之後的 `AIC`、`BIC`，有先驗時也給 |
 | 檢定與參數的函數 | `anova()`、`cond_score_test()`、`cond_lm_test()`、`cond_derived()` | 概似比檢定、參數沿著人的變數變不變、模型沒有的一項要不要加、參數的函數 |
 | 條件最大概似 | `cond_model(..., cml = "theta")` | Rasch 家族的 CML 與貝氏 CML |
-| 看步驟、換步驟 | `cond_setup()`、`set_step()`、`add_step()`、`cond_fit()`、`cond_callback()` | 仿 luz：演算法是一串有名字的步驟，可以換掉一步或掛回呼 |
-| 檢查 | `cond_check_conditionals()`、`cond_geweke()`、`cond_check_ecm()`、`cond_check_mixing()`、`cond_check_grid()` | 任何規劃得出來的模型都能跑的通用檢查 |
-| 畫圖 | `cond_mermaid()`、`cond_dot()`、`plot()` | 模型的 DAG、道德圖或更新計畫，輸出 Mermaid、Graphviz DOT 或 base R 圖 |
+| 模擬 | `cond_simulate()`、`cond_recovery()`、`cond_simstudy()` | 給真值產生資料、和真值比較、重複很多次 |
+| 看步驟、換步驟 | `cond_setup()`、`set_step()`、`add_step()`、`add_move()`、`cond_fit()`、`cond_callback()` | 仿 luz：演算法是一串有名字的步驟，可以換掉一步或掛回呼 |
+| 自己的演算法 | `cond_sampler()`、`cond_em()`、`cond_steps()` | 跑自己寫的步驟，不必有模型宣告 |
+| 寫步驟的零件 | `cond_draw_*()`、`cond_step_mala()`、`cond_gradient()`、`cond_log_conditional()`、`cond_nodes()`、`cond_node_weights()`、`cond_expected_pg()`、`cond_artificial_data()`、`cond_item_step()` | 抽樣、梯度、試題反應模型的 E 步與 M 步 |
+| 檢查 | `cond_check_conditionals()`、`cond_geweke()`、`cond_sbc()`、`cond_check_ecm()`、`cond_check_mixing()`、`cond_check_grid()` | 任何規劃得出來的模型都能跑的通用檢查 |
+| 式子與圖 | `cond_equations()`、`cond_mermaid()`、`cond_dot()`、`plot()` | 模型的數學式（Unicode 或 LaTeX）；模型的 DAG、道德圖或更新計畫，輸出 Mermaid、Graphviz DOT 或 base R 圖 |
 | 自訂分配 | `cond_distribution()` | 登記自己的對數密度 |
 
 把抽樣器或 ECM 寫成可以讀、可以改的純 R 程式（`cond_code()`），以及訊息圖與規則（`cond_messages()`、`cond_rules()`），放在另一個套件 jaba.code。
 
-支援的模型：IRT（2PL、probit、PCM、GPCM、GRM、NRM、TPPCM）、多群組、bifactor、潛在類別與混合模型、認知診斷模型、CFA、成長曲線與 SEM、反應時間模型、貝氏 lasso 與尖峰厚板。大部分見下面各節。多群組、bifactor、反應時間模型、lasso 與尖峰厚板沒有專節，模型在 `tests/testthat/`（`test-start.R`、`test-bifactor.R`、`test-rt.R`、`test-lasso.R`、`test-spikeslab.R`）。
+支援的模型：IRT（2PL、probit、PCM、GPCM、GRM、NRM、TPPCM）、多群組、bifactor、潛在類別與混合模型、認知診斷模型、CFA、成長曲線與 SEM、反應時間模型、貝氏 lasso 與尖峰厚板。大部分見下面各節。多群組、bifactor、lasso 與尖峰厚板沒有專節，模型在 `tests/testthat/`（`test-start.R`、`test-bifactor.R`、`test-lasso.R`、`test-spikeslab.R`）。
+
+作答與作答時間的模型用 `rt_model()`。從資料到報告的教學在 `inst/tutorial/jaba_rt.qmd`，發表過的模型在 `inst/examples/rt_*.R`。
 
 ## 安裝
 
@@ -83,12 +93,13 @@ cm <- cond_model(model, data)
 plan <- cond_plan(cm)
 plan
 #> jaba plan: one block per variable
-#>  block   n     support  children update
-#>      a   8    (0, Inf) y (logit) normal
-#>      b   8 (-Inf, Inf) y (logit) normal
-#>  theta 200 (-Inf, Inf) y (logit) normal
+#> block    n  support      children   update
+#> a        8  (0, Inf)     y (logit)  normal
+#> b        8  (-Inf, Inf)  y (logit)  normal
+#> theta  200  (-Inf, Inf)  y (logit)  normal
+#> together: a + b (one proposal per item, before their own draws)
 
-fit_ecm <- cond_ecm(cm, plan, prior = "ml")     # 邊際最大概似
+fit_ecm <- cond_ecm(cm, plan)                   # 事後眾數，能力已經積分掉
 summary(fit_ecm)                                # 估計值、標準誤、Wald 區間
 logLik(fit_ecm)
 AIC(fit_ecm)
@@ -97,16 +108,16 @@ fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000)
 summary(fit_gibbs)                              # 事後平均、標準差、分位數、ess、rhat
 ```
 
-`cond_ecm()` 的結果可以用 `coef()`、`vcov()`、`confint()`、`logLik()`、`nobs()`、`AIC()`、`BIC()`、`summary()`。`prior = "map"`（預設）求的是事後眾數。`logLik()` 給的是眾數上不含先驗的對數概似，`AIC()` 與 `BIC()` 用它算，所以會比 `prior = "ml"` 略大。
+`cond_ecm()` 的結果可以用 `coef()`、`vcov()`、`confint()`、`logLik()`、`nobs()`、`AIC()`、`BIC()`、`anova()`、`summary()`、`plot()`。`prior = "map"`（預設）求的是事後眾數。`logLik()` 給的是眾數上不含先驗的對數概似，`AIC()` 與 `BIC()` 用它算。`prior = "ml"` 求的是邊際最大概似，AIC 會略小；有題目幾乎和能力無關時，估計值可能跑得很遠。
 
-`cond_gibbs()` 預設跑一條鏈。這時 `summary()` 的 `rhat` 是把這條鏈切成前後兩半算的，只能看出鏈還在漂移，看不出鏈卡在好幾個眾數裡的一個。要檢查後者，用 `chains` 跑幾條鏈，並給每條鏈不同的起始值：
+`cond_gibbs()` 預設跑一條鏈。這時 `summary()` 的 `rhat` 是把這條鏈切成前後兩半算的，只能看出鏈還在漂移，看不出鏈卡在好幾個眾數裡的一個。要檢查後者，用 `chains` 跑幾條鏈。每條鏈從不同的亂數點出發，也可以自己給：
 
 ```r
-fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000, chains = 4)   # 起始值相同，亂數不同
+fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000, chains = 4)   # 每條鏈的起始點不同
 fit_gibbs <- cond_gibbs(cm, plan, init = list(init_1, init_2), chains = 2)     # 每條鏈自己的起始值
 ```
 
-這時每條鏈各切成兩半，`rhat` 比所有的半段。例子：2 類的潛在類別模型（200 人、6 題），兩條鏈從標籤對調的起始值出發。只看一條鏈時最大的 `rhat` 是 1.002，兩條一起看是 8.974。`rhat` 與 `ess` 都沒有做秩轉換（和 `posterior::rhat_basic()` 相同，不是 `posterior::rhat()`）。鏈是一條接一條跑的，沒有平行。
+這時每條鏈各切成兩半，`rhat` 比所有的半段。例子：2 類的潛在類別模型（200 人、6 題），兩條鏈從標籤對調的起始值出發。只看一條鏈時最大的 `rhat` 是 1.002，兩條一起看是 8.974。`rhat` 與 `ess` 都沒有做秩轉換（和 `posterior::rhat_basic()` 相同）。要秩轉換的用 `cond_convergence()` 或 `summary(draws, diagnostics = "rank")`。鏈是一條接一條跑的，沒有平行。
 
 ## 看步驟、換步驟、掛回呼（仿 luz）
 
@@ -146,7 +157,7 @@ cond_geweke(s2)                     # 檢查整個掃描還對不對
 
 ```r
 # 看 EM 怎麼收斂：每一輪記下難度與目標函數
-e <- cond_setup(cm, "ecm", prior = "ml", accelerate = FALSE)
+e <- cond_setup(cm, "ecm", accelerate = FALSE)
 fit <- cond_fit(e, callbacks = cond_callback_history())
 matplot(fit$records$b, type = "l")
 
@@ -159,7 +170,8 @@ stop_early <- cond_callback(on_iter_end = function(ctx) if (ctx$iter >= 50) ctx$
 ### 可以自訂到哪裡
 
 - **式子與連結函數**：模型裡可以寫任何 R 式子，或自己的函數（`options(jaba.ir.custom_funs = list(f = ...))`，或直接用呼叫環境裡的函數）。規劃器認不出的形式用 MH（Gibbs）與數值牛頓（ECM）。
-- **更新方式**：`set_step()`、`add_step()`。
+- **更新方式**：`set_step()`、`add_step()`、`add_move()`（幾個變數一起提議）。
+- **沒有模型宣告的演算法**：`cond_sampler()`、`cond_em()` 跑你自己寫的步驟，`ctx` 和回呼都一樣。
 - **過程中的觀察與控制**：`cond_callback()`。
 - **新的分配**：`cond_distribution()` 登記每列一個數、引數都是純量的對數密度。套件不知道它的形式，所以相關的參數在 Gibbs 用 MH，在 ECM 用數值牛頓。其他形式的分配要改 jaba.ir（`dsl_dists`）與 jaba（`dist_table`）的分配表才能加。
 
@@ -173,7 +185,9 @@ stop_early <- cond_callback(on_iter_end = function(ctx) if (ctx$iter >= 50) ctx$
 
 第 3 點用數值檢查。規劃器把區塊設成 0、1 和亂數，在其他變數的兩組亂數狀態下各算一次線性預測式。只有在每次都等於 `c0 + c1 * x`（誤差小於 1e-8）時，才算通過。所以 2PL 的 a、b、theta 都會被判成常態，`theta / s` 裡的 s 則不會。
 
-精確度區塊用精確的 Gamma 抽樣（`gamma`）。條件是先驗是沒有截斷的 `gamma(alpha, beta)`，而且每個讀到它的宣告都是常態（或對數常態）概似，平均不含這個區塊，精確度 `1 / sd^2` 等於 `c * x`（c 不含這個區塊）。例如 `y ~ normal(mu, 1 / sqrt(tau))`，或階層的 `beta ~ normal(0, 1 / sqrt(phi))`。這一點也用數值檢查。條件分配是 Gamma(alpha + n / 2, beta + Σ c r² / 2)，r 是反應減平均。變異數區塊用精確的逆 Gamma 抽樣（`invgamma`）。條件相同，只是先驗是 `inv_gamma(alpha, beta)`（Stan 的參數化，beta 是尺度），而且 `sd^2 = c * x`，例如 `y ~ normal(mu, sqrt(s2))`。條件分配是 InvGamma(alpha + n / 2, beta + Σ r² / (2 c))。直接把 sd 當參數（`sigma ~ half_normal(1)`、`normal(mu, sigma)`）不是共軛，仍走 MH。
+精確度區塊用精確的 Gamma 抽樣（`gamma`）。條件是先驗是沒有截斷的 `gamma(alpha, beta)`，而且每個讀到它的宣告都是常態（或對數常態）概似，平均不含這個區塊，精確度 `1 / sd^2` 等於 `c * x`（c 不含這個區塊）。例如 `y ~ normal(mu, 1 / sqrt(tau))`，或階層的 `beta ~ normal(0, 1 / sqrt(phi))`。這一點也用數值檢查。條件分配是 Gamma(alpha + n / 2, beta + Σ c r² / 2)，r 是反應減平均。變異數區塊用精確的逆 Gamma 抽樣（`invgamma`）。條件相同，只是先驗是 `inv_gamma(alpha, beta)`（Stan 的參數化，beta 是尺度），而且 `sd^2 = c * x`，例如 `y ~ normal(mu, sqrt(s2))`。條件分配是 InvGamma(alpha + n / 2, beta + Σ r² / (2 c))。先驗是 `half_t()` 的標準差、`half_t_var()` 的變異數也精確抽（逆 Gamma 的混合）。其他先驗的標準差（`sigma ~ half_normal(1)`、`normal(mu, sigma)`）走 MH。
+
+還有三種一起抽或精確抽：`X %*% beta` 的係數當成一個向量；`asymmetric_laplace()` 的資料再給一個潛在變數就是常態；一題的斜率與難度高度相關，所以多一步把兩個一起提議。
 
 不符合的區塊用 MH（`mh`），在先驗支撐的 log 或 logit 尺度上提議，並加上 Jacobian。`cond_gibbs(mh = "rw")` 是隨機漫步，每個元素各自提議，burn-in 期間每 50 次掃描調一次步長，目標接受率是 0.44。預設的 `mh = "newton"` 把同一個單位的元素（例如一題的斜率與切點）合在一起，從 burn-in 期間學到曲率的常態近似提議，每 5 次掃描有一次改用隨機漫步。burn-in 不到 200 次掃描時一律用隨機漫步。
 
@@ -266,7 +280,7 @@ SEM 的 eta1、eta2 都標 `|> quadrature()` 時，ECM 把它們一起積：每�
 
 ## ECM
 
-模型裡用 `|> quadrature()` 標一個變數時，ECM 用 Gauss–Hermite 積分把它積掉（Bock 與 Aitkin，1981）。只有一個變數、格點固定時預設 61 點，某個人的事後分配很窄時自動加密；跑完會檢查格點，太疏時給警告。`multi_normal()` 的變數標 `|> quadrature()` 時用乘積格點（每維預設 9 點，三維以上 5 點），節點是 m + A z，A A′ 是先驗共變數。因素共變數 Phi 要估時，節點的先驗權重改成目前 Phi 下的多變量常態密度，Phi 的 CM 步就是節點權重下的二階動差（McLachlan 與 Krishnan 2008 第 5.11 節的 E(a a′ | w)），ECM 仍然單調。這時預設用適應式積分（`adaptive`）：每個人的格點放在條件眾數上，寬度取那裡的曲率，參數不再變動就停。用 `|> enumerate()` 標一個類別變數時，節點就是它的每個可能值，節點的先驗權重是它的先驗（例如 w），每次 E 步重算。兩種情況下，其他區塊求邊際最大概似（`prior = "ml"`）或邊際事後眾數（`prior = "map"`）。沒有標積分變數時，所有區塊一起求事後眾數。
+模型裡用 `|> quadrature()` 標一個變數時，ECM 用 Gauss–Hermite 積分把它積掉（Bock 與 Aitkin，1981）。平均與標準差已知的一個常態變數用 15 點，放在每個人的事後分配上。其他的單一變數用固定的 61 點，某個人的事後分配很窄時自動加密。給定別的變數之後是常態的變數（例如給定能力的速度）精確積分。跑完會檢查格點，太疏時給警告。`multi_normal()` 的變數標 `|> quadrature()` 時用乘積格點（每維預設 9 點，三維以上 5 點），節點是 m + A z，A A′ 是先驗共變數。因素共變數 Phi 要估時，節點的先驗權重改成目前 Phi 下的多變量常態密度，Phi 的 CM 步就是節點權重下的二階動差（McLachlan 與 Krishnan 2008 第 5.11 節的 E(a a′ | w)），ECM 仍然單調。這時預設用適應式積分（`adaptive`）：每個人的格點放在條件眾數上，寬度取那裡的曲率，參數不再變動就停。用 `|> enumerate()` 標一個類別變數時，節點就是它的每個可能值，節點的先驗權重是它的先驗（例如 w），每次 E 步重算。兩種情況下，其他區塊求邊際最大概似（`prior = "ml"`）或邊際事後眾數（`prior = "map"`）。沒有標積分變數時，所有區塊一起求事後眾數。
 
 每一輪先算一次節點權重，再依計畫順序更新各區塊。
 
@@ -297,30 +311,34 @@ E 步與目標函數每一類算一次，乘上人數。結果和不合併相同
 |---|---|
 | `cond_check_conditionals()` | 常態、多變量常態、Gamma、逆 Gamma、Beta、Dirichlet、Wishart 與逆 Wishart 區塊的 log q(x) 減掉從宣告直接算的（擴充）全條件，在亂數點上是不是常數 |
 | `cond_geweke()` | 前向模擬（從 IR 自動產生）和逐次條件鏈的動差是否一致 |
-| `cond_check_ecm()` | 目標函數單調、梯度接近 0、optim 從解出發爬不上去、從隨機的起始值再跑也沒有更高 |
+| `cond_sbc()` | 模擬校準：真值在抽樣裡的名次是不是均勻，任何會給抽樣的擬合都能用 |
+| `cond_check_ecm()` | 目標函數單調、梯度接近 0、optim 從解出發爬不上去、從隨機的起始值再跑也沒有更高；格點夠不夠密、每一列是不是都用到 |
 
 ## 已經驗證的結果
 
-以下數字都是在雲端 R 4.6.2 上跑出來的。
+以下數字由 `bench/readme_numbers.R` 印出，在 Apple M4（R 4.5.3，2 條執行緒）上跑一次，當時電腦還在做別的事，所以秒數是上限。模型與模擬資料在 `tests/testthat/helper-models.R`。
 
-- 2PL（N = 200，J = 8）：三個區塊都規劃成常態，1500 次掃描 3.1 秒。
-- probit 加對數常態先驗：a 自動改用 MH，接受率 0.43。
-- 2PL 邊際 ML，加 SQUAREM（本機 R 4.5.3，`sim_2pl(N = 500, J = 10, seed = 1)`，41 個節點，tol = 1e-8）：普通 ECM 181 輪、9.9 秒。SQUAREM 25 輪、49 步 ECM、3.0 秒，18 次外插被採用。兩者的目標函數差 9e-8，SQUAREM 的梯度最大 1.6e-4（普通 ECM 1.3e-3）。
-- 2PL 邊際 ML（雲端，N = 500，J = 10，41 個節點，沒有 SQUAREM）：250 輪收斂，42 秒。目標函數每輪變化的最小值是 9.8e-10（沒有下降），梯度最大 7.0e-4。optim 從 ECM 解出發只多爬了 1.2e-8，參數最多差 4.8e-5。
+| 模型與資料 | 估計 | 秒 | 核對 |
+|---|---|---|---|
+| 2PL，200 人、8 題 | Gibbs 1500 次掃描 | 2.18 | |
+| CFA，300 人、6 題、兩個因素 | Gibbs 600 次掃描 | 0.75 | |
+| 2PL，500 人、10 題、41 個節點 | ECM，168 輪 | 0.79 | 梯度最大 1.5e-3，`optim()` 多爬 8.7e-8 |
+| 同上 | SQUAREM，22 輪、41 步 | 0.35 | 梯度最大 5.8e-5，`optim()` 多爬 3.6e-12 |
+| 二維 2PL，81 個節點 | SQUAREM | 0.41 | 梯度最大 1.5e-4，`optim()` 多爬 4.9e-9 |
+| LCA，200 人、6 題、2 類 | SQUAREM，8 輪、15 步 | 0.05 | `p` 和手寫 EM 最多差 3.6e-9 |
+| CFA 的 ML，每個因素一題標記題 | 適應式積分，每維 5 點 | 0.69 | 對數概似 −2398.6213，和 lavaan 相同 |
+| 成長曲線，200 人、4 次 | 同上 | 0.33 | −1013.0896，和 lavaan 相同 |
+| SEM，300 人、6 題 | 兩個因素一起積分 | 1.06 | −2270.7202，beta 0.5492，和 lavaan 相同 |
 
-- LCA（`sim_lca()`，N = 200，J = 6，K = 2，ML）：SQUAREM 9 輪、17 步收斂，和手寫 EM 一致。梯度最大 9.7e-8，optim 多爬 1.1e-13。高斯混合（N = 300）的 ML 和手寫 EM 到小數第 7 位都一樣。Geweke 最大 |z|：LCA 2.11、高斯混合 2.28、二元屬性 1.60。
-
-- 兩因素 CFA（`sim_cfa()`，N = 300，J = 6，因素相關 0.5）：Gibbs 600 次掃描 3.4 秒，標準化負荷 0.75 到 1.30（真值 0.8 到 1.2），因素相關 0.44。二維 2PL 的乘積格點 ECM（81 個節點）8.3 秒收斂，optim 多爬 9.4e-9。標記題固定的 CFA 加適應式積分（每維 5 點）4.4 秒收斂，邊際 log-likelihood −2398.621，和 lavaan 一致，負荷、殘差變異與 Phi 對到小數第三位。成長曲線 ECM 與 lavaan `growth()` 一致（−1013.090）。SEM 聯合積分 3.7 秒，與 lavaan `sem()` 一致（−2270.720，beta 0.549）。Rasch 加上要估的 sigma 與 `lme4::glmer(nAGQ = 21)` 一致（−1381.351）。Geweke 最大 |z|：CFA 2.99、Wishart 加 logit 2.10。
+能力的標準差要估的 Rasch 模型，對數概似 −1381.3505，`lme4::glmer(nAGQ = 21)` 是 −1381.3507。
 
 測試在 `tests/testthat/`。
 
 ## 目前的限制
 
-前四條在 0.10.0 重新測過。其餘是早期版本留下的說明，這一版沒有逐條重測。
-
 - 一個變數只能由一個宣告定義。重複定義會在 `cond_model()` 轉譯模型時被擋下（訊息是 `jaba_model: defined more than once`）。
 - 混合模型的 ECM 要自己給不對稱的起始值（例如兩類的 p 一高一低）。對稱的起始值會停在兩類完全相同的點（2 類 LCA、150 人、6 題：兩類的 p 平均都是 0.49，`converged` 是 `TRUE`）。`cond_ecm()` 這時會發警告，但不會自己換起始值。Gibbs 有標籤交換的問題，目前沒有處理。
-- `cond_gibbs(chains = )` 的幾條鏈是一條接一條跑的，沒有平行。起始值要自己給，套件不會自動把各鏈散開。
+- `cond_gibbs(chains = )` 的幾條鏈是一條接一條跑的，沒有平行。亂數起始點在模型起始值的附近，不保證每個眾數都有鏈。
 - 不可識別的模型不會在擬合時被擋下。`cond_se()` 把不可識別的元素標成 `NA`，要自己看。
 - 預設的格點是乘積格點，維度高時節點數是每維點數的 D 次方。（`n_nodes = "stroud7"` 給 3 到 6 維的 `multi_normal()` 變數較小的格點，不做適應時偏粗，不是預設。bifactor 模型自動做維度縮減。）不積分時 ECM 找的是聯合事後眾數，CFA 的 Phi 會縮向 0（N = 100 時對角約 0.03）。這是階層模型聯合眾數的退化，不是邊際 ML，所以估 Phi 要標 `quadrature()`。
 - 適應式積分在階段之間換格點，目標函數換成另一個數值近似，所以只有每個階段之內保證單調。`enumerate()` 的變數要是類別或 Bernoulli。不積分的類別變數 ECM 會停下來。
@@ -329,7 +347,7 @@ E 步與目標函數每一類算一次，乘上人數。結果和不合併相同
 
 ## 來源
 
-抽樣器（Pólya–Gamma、截尾常態、反高斯等）原本從 birtRcpp 的 `src/rng.cpp` 搬來，演算法沒有改，現在放在 libjaba 的 `rng.hpp`。其中 Pólya–Gamma 抽樣器譯自 Julia 套件 PolyaGammaSamplers.jl（MIT），那個套件的寫法又跟著 BayesLogit，純 C++ 的 pnorm、qnorm 移植自 R 的 nmath，聲明在 libjaba 的 `inst/COPYRIGHTS`。`src/blocks.cpp` 照 birtRcpp 的 `blocks_r.cpp` 設計，改成逐元素的通用版本。
+抽樣器（Pólya–Gamma、截尾常態、反高斯等）放在 libjaba 的 `rng.hpp`。其中 Pólya–Gamma 抽樣器譯自 Julia 套件 PolyaGammaSamplers.jl（MIT），那個套件的寫法又跟著 BayesLogit，純 C++ 的 pnorm、qnorm 移植自 R 的 nmath，聲明在 libjaba 的 `inst/COPYRIGHTS`。
 
 ## 認知診斷模型（DINA、G-DINA、高階 DINA）
 

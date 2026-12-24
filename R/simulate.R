@@ -69,7 +69,7 @@ simulate_values <- function(cm, values, keep = NULL) {
 }
 
 simulate_data <- function(model, data, at) {
-  observed <- observed_targets(model)
+  observed <- observed_statements(model)
   if (length(observed) == 0) stop("jaba: no statement of the model says observed = TRUE, so there is nothing to simulate", call. = FALSE)
   # 模型要有觀測值才能編譯：用原來的，沒有時放合法的數，再依宣告抽
   filled <- data
@@ -126,7 +126,7 @@ order_data <- function(d) {
 }
 
 # 有 observed = TRUE 的敘述：左邊的名稱與那個敘述
-observed_targets <- function(model) {
+observed_statements <- function(model) {
   st <- Filter(\(s) length(s) == 3 && identical(s[[1]], as.name("~")), model_statements(model))
   st <- Filter(\(s) isTRUE(peel_statement(s[[3]])$call$observed), st)
   target <- vapply(st, \(s) deparse1(if (is.name(s[[2]])) s[[2]] else s[[2]][[2]]), "")

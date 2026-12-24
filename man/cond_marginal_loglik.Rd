@@ -4,10 +4,10 @@
 \alias{cond_marginal_loglik}
 \title{Marginal log-likelihood of every person for every draw}
 \usage{
-cond_marginal_loglik(draws, n_draws = 200, n_nodes = NULL)
+cond_marginal_loglik(fit, n_draws = 200, n_nodes = NULL)
 }
 \arguments{
-\item{draws}{The result of \code{\link[=cond_gibbs]{cond_gibbs()}}. All parameters must be monitored.}
+\item{fit}{The result of \code{\link[=cond_gibbs]{cond_gibbs()}}. All parameters must be monitored.}
 
 \item{n_draws}{Number of draws to use, evenly spaced. \code{Inf} uses all.}
 
