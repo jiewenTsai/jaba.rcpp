@@ -95,23 +95,23 @@ plan
 
 fit_ecm <- cond_ecm(cm, plan, prior = "ml")     # marginal maximum likelihood
 fit_ecm
-#> jaba ECM (ml): 44 iterations, converged = TRUE, objective = -886.215516
-#> Nodes: theta 61
-#> SQUAREM: 87 ECM steps, 42 of 43 extrapolations accepted
+#> jaba ECM (ml): 82 iterations, converged = TRUE, objective = -886.215522
+#> Nodes: theta 15; placed for every person, 8 times
+#> SQUAREM: 154 ECM steps, 34 of 74 extrapolations accepted
 #> E-step on 80 response patterns of 200 persons
 print(summary(fit_ecm), digits = 3)             # estimates, standard errors, intervals
 #> Maximum likelihood, 95% intervals
 #> par   estimate     se       z       p   lower   upper
-#> a[1]     1.383  0.487                   0.694   2.756
-#> a[2]     0.371  0.280                   0.085   1.627
+#> a[1]     1.383  0.486                   0.694   2.756
+#> a[2]     0.371  0.280                   0.084   1.629
 #> a[3]     1.538  0.369                   0.960   2.463
 #> a[4]     2.125  0.567                   1.259   3.586
 #> a[5]     1.014  0.257                   0.617   1.668
 #> a[6]     0.901  0.250                   0.523   1.553
 #> a[7]     0.891  0.241                   0.524   1.515
 #> a[8]     1.359  0.320                   0.856   2.157
-#> b[1]    -1.968  0.464  -4.244  <0.001  -2.877  -1.059
-#> b[2]     5.509  3.993   1.380   0.168  -2.317  13.335
+#> b[1]    -1.968  0.464  -4.244  <0.001  -2.878  -1.059
+#> b[2]     5.513  4.001   1.378   0.168  -2.329  13.356
 #> b[3]     0.551  0.154   3.586  <0.001   0.250   0.853
 #> b[4]     0.272  0.119   2.282   0.022   0.038   0.505
 #> b[5]     0.190  0.174   1.092   0.275  -0.151   0.530
@@ -137,7 +137,7 @@ A `cond_ecm()` fit has `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `A
 ```r
 fit_map <- cond_ecm(cm, plan)                   # prior = "map"
 AIC(fit_map)
-#> [1] 1807.852
+#> [1] 1807.851
 ```
 
 ### More than one chain
@@ -199,7 +199,9 @@ One chain gives a largest `rhat` of 1.002. The two chains together give 8.974. N
 | Plan | `cond_plan()` | One row per block: its support, the declarations that read it, and its update (normal, gamma, discrete, multivariate normal, MH and others) |
 | Gibbs sampling | `cond_gibbs()` | Pólya–Gamma augmentation for logit, Albert–Chib for probit, exact draws for conjugate blocks, MH for the rest. `collapse = TRUE` integrates the ability out before sampling |
 | ECM | `cond_ecm()` | Marginal maximum likelihood or the posterior mode by Gauss–Hermite quadrature, with SQUAREM acceleration and an exit from saddle points |
-| Standard errors and scores | `cond_se()`, `cond_scores()` | Observed information or sandwich, and the delta method. Person scores |
+| Standard errors | `cond_se()` | Observed information or sandwich, and the delta method |
+| Persons | `cond_scores()`, `cond_reliability()`, `cond_person_fit()`, `cond_preknowledge()` | Person scores with standard errors, reliability, person fit of the response times, tests for items known before the test |
+| Compare models | `cond_fit_indices()`, `cond_marginal_loglik()`, `anova()` | DIC, WAIC and LOO from the likelihood with the persons integrated out; `AIC` and `BIC` after ECM, also with priors |
 | Tests and derived quantities | `anova()`, `cond_score_test()`, `cond_lm_test()`, `cond_derived()` | Likelihood ratio tests, parameter invariance along a variable of the persons, a term that the model does not have, and functions of the parameters |
 | Conditional maximum likelihood | `cond_model(..., cml = "theta")` | CML and Bayesian CML for the Rasch family |
 | Show and change the steps | `cond_setup()`, `set_step()`, `add_step()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
@@ -434,15 +436,26 @@ When the probability of an item goes to 0, ML has no finite maximum on the logit
 
 ### Person scores
 
-After ECM has estimated the item parameters, `cond_scores(fit, method)` gives a score for each person: `"wle"` (Warm's weighted likelihood), `"jeffreys"` (the MAP under the Jeffreys prior, which the kits package calls WLE), `"map"` (the posterior mode under the model's prior) or `"eap"`. It is limited to one one-dimensional `quadrature()` variable for now. `"wle"` and `"jeffreys"` differ by Σ p l′ l″ / (2I). This term is 0 for Rasch, PCM, GPCM, the logit 2PL, the NRM and the logit GRM, and not 0 for probit.
+`cond_scores(fit)` gives one row per person with the posterior mean (EAP) and its standard deviation for each `quadrature()` variable. It takes a `cond_ecm()` fit or the draws of `cond_gibbs()`. `cond_reliability(fit)` gives the empirical reliability of these means, var(EAP) / (var(EAP) + mean(SD²)).
+
+After ECM, a model with one one-dimensional latent variable has three more methods: `"wle"` (Warm's weighted likelihood), `"jeffreys"` (the MAP under the Jeffreys prior, which the kits package calls WLE) and `"map"` (the posterior mode under the model's prior). `"wle"` and `"jeffreys"` differ by Σ p l′ l″ / (2I). This term is 0 for Rasch, PCM, GPCM, the logit 2PL, the NRM and the logit GRM, and not 0 for probit.
 
 ```r
+head(cond_scores(fit_ecm), 3)
+#> unit   theta     se
+#>    1  -0.174  0.551
+#>    2   0.037  0.539
+#>    3  -1.012  0.631
 head(cond_scores(fit_ecm, "wle"), 3)
-#>         theta        se
-#> 1 -0.09005159 0.6190001
-#> 2  0.12747678 0.5951697
-#> 3 -1.50111467 0.9505954
+#> unit   theta     se
+#>    1  -0.090  0.619
+#>    2   0.128  0.595
+#>    3  -1.501  0.951
 ```
+
+### Comparing models by their draws
+
+`cond_fit_indices(draws)` gives DIC, WAIC and LOO. By default the latent variables marked `quadrature()` or `enumerate()` are integrated out for every draw, so that models with different latent variables can be compared. `anova(draws1, draws2)` puts models in one table, and `loo::loo(draws)` works too. `type = "conditional"` uses the density at the drawn values of the persons. It only compares models with the same latent variables, and it is the only choice for `asymmetric_laplace()` data.
 
 ## Steps and callbacks, in the manner of luz
 
