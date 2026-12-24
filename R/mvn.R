@@ -293,6 +293,11 @@ child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1) {
   } else if (fam$type == "probit") {
     h <- w
     t <- w * (aug_k[rows] - c0)
+  } else if (fam$type == "ald") {
+    a <- lapply(ald_terms(cm, child$decl, values), `[`, rows)
+    v <- aug_k[rows]
+    h <- w / (a$k2 * a$sigma * v)
+    t <- h * (decl_target(cm, child$decl, values)[rows] - a$shift * v - c0)
   } else {
     resp <- decl_target(cm, child$decl, values)[rows]
     if (fam$log_response) resp <- log(resp)

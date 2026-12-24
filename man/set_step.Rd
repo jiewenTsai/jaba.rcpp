@@ -37,6 +37,9 @@ the model, the data included) and writes the new values back, as in
 \item \code{ctx$data}: the data and constants given to \code{\link[=cond_model]{cond_model()}} (an environment);
 \item \code{ctx$cm}, \code{ctx$plan}, \code{ctx$method}, \code{ctx$iter}, \code{ctx$step};
 \item Gibbs: \code{ctx$burn} (\code{TRUE} during burn-in), \code{ctx$n_iter}, \code{ctx$n_burn};
+\code{ctx$memory}, a list that is kept from sweep to sweep, for step sizes;
+\code{ctx$accept <- c(accepted, proposed)} counts proposals, and \code{fit$accept}
+then has their acceptance rate;
 \item ECM: \code{ctx$weights} (posterior weights, one row per element of the
 quadrature variable, one column per node), \code{ctx$nodes} (the nodes, one
 column per dimension), \code{ctx$latent}, \code{ctx$objective};
