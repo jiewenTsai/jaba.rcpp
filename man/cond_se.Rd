@@ -13,7 +13,9 @@ cond_se(fit, method = c("hessian", "xpd"), h = 0.001)
 (cross-product of per-unit scores, ML only, needs 2p evaluations instead
 of about 2p^2).}
 
-\item{h}{Step on the unconstrained scale.}
+\item{h}{First step of the differences on the unconstrained scale. Where it changes
+the objective too little or too much, the step is set to about 2 percent of
+the element's conditional standard error, so the unit of the data does not matter.}
 }
 \value{
 A list with \code{se} (a list shaped like the estimated values),
@@ -25,7 +27,10 @@ Observed information at the ECM solution: the negative Hessian of the
 observed-data objective (marginal log-likelihood under \code{prior = "ml"}, log
 posterior under \code{"map"}), by central differences on ECM's unconstrained
 scale, carried to the natural scale by the delta method. Elements fixed by
-\code{fix()} or ending on a bound get \code{NA}. When the quadrature nodes are more
+\code{fix()} or ending on a bound get \code{NA}. So do elements whose estimate runs to
+infinity (complete separation, an item that everyone passes): the objective has
+no curvature there that a standard error could be computed from, and a warning
+names them. When the quadrature nodes are more
 than 2 posterior standard deviations apart (\code{fit$grid_check$spacing}), the
 curvature comes from the grid and not from the data: all standard errors are
 \code{NA}, with a warning. Gibbs output needs none of this: its

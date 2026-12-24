@@ -140,7 +140,9 @@ category_logp <- function(cm, k, values) {
     return(list(logp = logp, index = x + 1))
   }
   if (cm$families[[k]]$type == "gauss") return(list(logp = NULL, obs = decl_loglik(cm, k, values)))
-  stop(sprintf("jaba: cond_scores() does not handle the %s responses of `%s`", d$dist, d$target), call. = FALSE)
+  stop(sprintf("jaba: this score needs the density of every response, and `%s` %s. Use cond_scores(fit, \"eap\")", d$target,
+    if (startsWith(d$dist, "d_cens_")) "has censored rows (censor())" else
+      sprintf("has the distribution %s, which is not covered", dist_label(d$dist))), call. = FALSE)
 }
 
 latent_prior_slope <- function(cm, values, v, t, h = 1e-4) {

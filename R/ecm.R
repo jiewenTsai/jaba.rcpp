@@ -137,7 +137,10 @@
 #' `converged` is `TRUE` only when the objective stopped changing and no element of a
 #' block with Newton steps can still raise it: a slope of 0 inside the range, or, on
 #' a bound, no gain by moving back into the range. Otherwise it is `FALSE`, with a
-#' warning that names the elements (`fit$not_stationary`). A row of data that reads
+#' warning that names the elements (`fit$not_stationary`). When an element on a bound
+#' takes the slope away from another one (`b` in `a * (theta - b)` at `a = 0`), both
+#' are moved together, and ECM goes on from the better point. A fit that reaches `max_iter`
+#' has `converged = FALSE` and a warning. A row of data that reads
 #' more than one person's value of an integrated variable (`theta[p1] - theta[p2]`)
 #' cannot be integrated one person at a time: the function stops before the fit.
 #' `fit$rows_used` shows that every row was used once.
@@ -358,6 +361,8 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     if (!is.null(fit$collapse)) fit$collapse$setup$ctx <- NULL
   }
   if (length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || isTRUE(fit$grid_check$collapsed) || !is.finite(utils::tail(fit$objective, 1))) fit$converged <- FALSE
+  # 迭代次數用完了（使用者的回呼叫停的不算）
+  fit$out_of_steps <- !isTRUE(fit$converged) && max_iter > 1 && !isTRUE(ctx$stop)
   if (report) ecm_report(fit)
   fit
 }
@@ -375,11 +380,19 @@ ecm_report <- function(fit) {
       "Elements with a slope left: ", some(fit$not_stationary), ". Try other starting values with `init`")
   }
   if (length(fit$unbounded) > 0) {
-    say("the standard deviation of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
+    say("the standard deviation (scale) of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
       "not a maximum (converged = FALSE). Give the standard deviations a prior that is 0 at 0, for example ",
       "inv_gamma(2, 1) on the variance, and use prior = \"map\"")
   }
   chk <- fit$grid_check
+  said <- length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || isTRUE(chk$collapsed) ||
+    isTRUE(fit$identical_classes) || !is.finite(utils::tail(fit$objective, 1))
+  if (isTRUE(fit$out_of_steps) && !said) {
+    say(sprintf("ECM has not converged after %d iterations (converged = FALSE); the last one changed the objective by %.2g. ",
+      fit$iterations, diff(utils::tail(fit$objective, 2))),
+      if (length(moving <- union(fit$toward_boundary, still_moving(fit))) > 0) paste0("Still moving: ", some(moving), ". "),
+      "The estimates can be far from the maximum. Use a larger `max_iter`, other starting values with `init`, or prior = \"map\"")
+  }
   if (is.null(chk)) return(invisible())
   if (isTRUE(chk$collapsed)) {
     say("the prior sd of `", chk$small, "` became smaller than the distance between the nodes. On a fixed grid the ",
@@ -482,17 +495,30 @@ grid_check <- function(run, fit, adapt, grid_at) {
   # n_nodes 是有名字的向量，finer 也是
   finer <- if (D == 1) 2L * n_nodes + 1L else n_nodes + 2L * as.integer(ceiling(n_nodes / 4))
   # 適應式的一維格點間距本來就照事後標準差放，夠密時不必再算一次
-  at_fine <- if (is.null(collapsed) && !(isTRUE(setup$adaptive) && D == 1 && all(spacing < 1))) {
+  value_with <- function(n) {
     tryCatch({
-      s <- swap_grid(run$setup, grid_at(finer))
+      s <- swap_grid(run$setup, grid_at(n))
       if (isTRUE(setup$adaptive)) s <- adapt(run$cm, s, fit$values)
       s$stack_cache <- new.env(parent = emptyenv())
       s$stack_init <- fit$values
       ecm_objective(run$cm, s, fit$values)$value
     }, error = function(e) NA_real_)
   }
+  change <- NA_real_
+  if (is.null(collapsed) && !(isTRUE(setup$adaptive) && D == 1 && all(spacing < 1))) {
+    now <- utils::tail(fit$objective, 1)
+    change <- value_with(finer) - now
+    # 斜率極大的題目，概似在兩個節點之間跳一階：節點加密一倍可能碰巧不變。多一個節點時位置錯開半格，再比一次
+    if (D == 1 && !isTRUE(setup$adaptive)) {
+      again <- value_with(finer + 1L) - now
+      if (isTRUE(abs(again) > abs(change))) {
+        change <- again
+        finer <- finer + 1L
+      }
+    }
+  }
   list(n_nodes = n_nodes, spacing = spacing, unit = unlist(unit), need = unlist(need), finer = finer,
-    change = if (is.null(at_fine)) NA_real_ else at_fine - utils::tail(fit$objective, 1),
+    change = change,
     collapsed = !is.null(collapsed), small = collapsed, can_adapt = !isTRUE(setup$adaptive) && !isTRUE(setup$kinks) &&
       length(setup$disc_cols) == 0 && is.null(setup$bifactor) && (isTRUE(setup$joint) || D > 1))
 }
@@ -593,6 +619,7 @@ ald_blocks_numeric <- function(plan, cm = NULL) {
 # 每個階段內單調；參數不再變動（或到 max_phases）就停。不是適應式時只有一個階段
 ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, still = 1e-5) {
   phases <- list()
+  n_escape <- n_before <- 0
   if (!is.null(setup$ctx)) {
     setup$ctx$nodes <- setup$nodes
     setup$ctx$latent <- setup$latent
@@ -611,11 +638,88 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     diff_u <- ifelse(same_inf, 0, abs(u_new - u_old))
     change <- if (length(diff_u) == 0) 0 else max(diff_u)
     n_full <- sum(!vapply(phases, `[[`, logical(1), "stale"))
-    if ((!fit$stale && change < still) || n_full >= max_phases || length(phases) >= 20 * max_phases) break
+    # 參數帶著資料的單位，所以也看這個階段讓目標函數增加多少：不到 tol 就是已經停了
+    gain <- utils::tail(fit$objective, 1) - fit$objective[1]
+    settled <- isTRUE(gain < tol) || (change < still && isTRUE(gain < 1e-4))
+    if (n_escape < 10) {
+      better <- latent_escape(cm, setup, plan, fit, adapt, stopped = !fit$stale && settled)
+      if (!is.null(better)) {
+        n_escape <- n_escape + 1
+        n_before <- n_full
+        init <- better
+        next
+      }
+    }
+    if ((!fit$stale && settled) || n_full - n_before >= max_phases || length(phases) >= 20 * max_phases) break
     init <- fit$values
   }
   fit$phases <- do.call(rbind, lapply(phases, as.data.frame))
   fit
+}
+
+# EM 會停住、但不是極大點的兩個地方，都和積分變數的先驗有關（起始值離得很遠時才走得到，例如資料的單位很大或很小）：
+#   1. 先驗的標準差遠小於資料看得出的範圍：每個人的事後分配就是先驗，E 步給不出訊息。把標準差放大 10、100、... 倍
+#   2. 標準差很大，積分變數的平均和先驗的平均差很多：平均與截距互相抵消，每一步只走一點點。整組平移那個差
+# 換了參數後重放格點，用觀察資料的目標函數比。有更高的點就回傳那裡的參數值，沒有就是 NULL
+# 還沒停的時候（stopped = FALSE）只看明顯的第 2 種
+latent_escape <- function(cm, setup, plan, fit, adapt, stopped = TRUE) {
+  if (!isTRUE(setup$joint) || !is.null(setup$ctx)) return(NULL)
+  values <- fit$values
+  value_at <- function(v) {
+    out <- tryCatch({
+      s <- adapt(cm, setup, v)
+      s$stack_cache <- new.env(parent = emptyenv())
+      s$stack_init <- v
+      ecm_objective(cm, s, v)$value
+    }, error = function(e) -Inf)
+    if (is.finite(out)) out else -Inf
+  }
+  s0 <- setup
+  s0$stack_cache <- new.env(parent = emptyenv())
+  s0$stack_init <- values
+  W <- ecm_objective(cm, s0, values)$weights
+  W <- W / rowSums(W)
+  eta <- node_values(setup, nrow(W))
+  m <- latent_posterior_mean(setup, W)
+  at_mean <- set_joint(setup, values, m)
+  best <- top <- need <- NULL
+  try_at <- function(v) {
+    # 舊的格點可能已經不準，所以現在的點也重放格點再算
+    if (is.null(top)) {
+      top <<- value_at(values)
+      need <<- if (is.finite(top)) top + 1e-6 * (1 + abs(top)) else top
+    }
+    v <- enforce_fixed(cm, v)
+    new <- value_at(v)
+    if (new > need) {
+      best <<- v
+      need <<- new
+    }
+    new
+  }
+  for (i in seq_along(setup$parts)) {
+    p <- setup$parts[[i]]
+    if (p$discrete || !p$block$update %in% c("normal", "mh")) next
+    k <- p$block$prior_decl
+    a <- decl_args(cm, k, at_mean)
+    unit <- setup$row_unit[[as.character(k)]]
+    r <- (m[unit, p$cols] - a$mean) / a$sd
+    psd <- sqrt(pmax(rowSums(W * eta[, , p$cols]^2) - m[, p$cols]^2, 0))[unit] / a$sd
+    if (anyNA(r) || anyNA(psd)) next
+    if (stopped && min(psd) > 0.999) {
+      up <- Filter(\(v) identical(plan[[v]]$support, c(0, Inf)), intersect(all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[k]])$sd), setup$params))
+      for (v in up) for (e in 1:8) {
+        if (try_at(replace(values, v, list(values[[v]] * 10^e))) < top - 1) break
+      }
+    }
+    if (abs(mean(r)) > if (stopped) 0.01 else 0.5) {
+      shift <- mean(m[unit, p$cols] - a$mean)
+      for (v in utils::head(Filter(\(v) all(is.infinite(plan[[v]]$support)) && plan[[v]]$update %in% grid_updates, setup$params), 10)) {
+        for (sign in c(1, -1)) try_at(replace(values, v, list(values[[v]] + sign * shift)))
+      }
+    }
+  }
+  best
 }
 
 # 適應式格點過時了沒有：每個人的事後平均相對這個階段開始時移動超過半個標準差，或標準差變了 1.5 倍以上。
@@ -684,6 +788,8 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   trial_env <- new.env(parent = emptyenv())
   trial_env$active <- FALSE
   setup$trial_env <- trial_env
+  # 各區塊差分步長的單位（diff_pair()），整個階段共用
+  setup$sizes <- new.env(parent = emptyenv())
   # 一個狀態：值、目標函數、節點權重（下一次 E 步直接用）
   evaluate <- function(values) {
     o <- ecm_objective(cm, setup, values)
@@ -721,7 +827,14 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   }
   halt <- function() isTRUE(ctx$stop)
   toward_boundary <- character()
+  n_leave <- 0
   jump <- function(state, history) {
+    # 一個元素往無窮遠漂時不會停下來，其他停在界上的元素不等到停了才看
+    if (n_leave < 6) {
+      n_leave <<- n_leave + 1
+      j <- leave_bound(cm, setup, blocks, state, evaluate, 0.01)$state
+      if (!is.null(j)) return(j)
+    }
     j <- jump_to_bounds(blocks, state, history, evaluate)
     if (is.null(j) && newton) {
       j <- newton_on_drift(blocks, state, history, evaluate)
@@ -733,13 +846,18 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   settle <- function(state) {
     g <- first_order_gap(cm, setup, blocks, state)
     bad <- g$gap > max(1e-5, 100 * tol)
-    if (!any(bad)) return(NULL)
+    if (!any(bad)) return(leave_bound(cm, setup, blocks, state, evaluate, max(1e-5, 100 * tol)))
     new <- evaluate(enforce_fixed(cm, g$values))
     list(state = if (is.finite(new$objective) && new$objective > state$objective) new, names = names(g$gap)[bad])
   }
   start <- evaluate(init)
   stale <- grid_stale(setup, start$weights)
-  degenerate <- \(state) length(zero_scales(cm, setup, state$values)) > 0
+  # 標準差（尺度）縮到幾乎是 0。目標函數往下掉時是捨入誤差；還在往上時，縮到 1e-10 以下又繼續縮就不會回來了
+  degenerate <- function(old, new) {
+    if (went_down(old, new)) return(length(zero_scales(cm, setup, old$values)) > 0)
+    size <- scale_sizes(cm, setup, new$values)
+    any(size < 1e-10) && any((size < scale_sizes(cm, setup, old$values))[size < 1e-10])
+  }
   run <- if (accelerate) {
     ecm_squarem(start, step, evaluate, blocks, max_iter, tol, jump, stale, halt, settle, degenerate)
   } else {
@@ -778,9 +896,10 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     spread <- if (nrow(weights) > 1 && ncol(weights) > 1) max(apply(weights, 2, \(x) max(x) - min(x))) else NA_real_
     out$identical_classes <- is.finite(spread) && spread < 1e-8
     if (out$identical_classes) {
+      out$converged <- FALSE
       warning("jaba: every unit has the same class probabilities, so the classes are identical. ECM stops at this ",
         "symmetric point when it starts from equal classes, and it is not a maximum. Give `init` with different ",
-        "values per class (for example a high and a low probability).", call. = FALSE)
+        "values per class (for example a high and a low probability). The fit has converged = FALSE.", call. = FALSE)
     } else if (ncol(weights) > 2 && nrow(weights) > 1) {
       # 只有一部分的類別重合（例如三類裡的兩類）。有些模式本來就分不出某些類別（例如 DINA 的 Q 矩陣分不開
       # 兩種組型），和估計值無關：把參數打散後仍然重合的不算。打散量用固定數列，不動使用者的亂數
@@ -901,16 +1020,12 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
       u <- to_free(x, b$support)
       inside <- e[is.finite(u[e])]
       if (length(inside) > 0) {
-        at <- function(d) f(replace(x, inside, from_free(u[inside] + d, b$support)))[unit[inside]]
-        fp <- at(h)
-        fm <- at(-h)
-        g <- (fp - fm) / (2 * h)
-        H <- (fp - 2 * f0[unit[inside]] + fm) / h^2
-        step <- newton_ratio(g, H)
-        step <- step * step_scale(step, u[inside], H >= 0, b$support, cap = 1)
-        gain <- abs(g * step) / 2
+        d <- diff_pair(\(w) f(replace(x, inside, from_free(w, b$support)))[unit[inside]], u[inside], f0[unit[inside]], h, all(is.infinite(b$support)))
+        step <- newton_ratio(d$grad, d$hess, d$size)
+        step <- step * step_scale(step, u[inside], d$hess >= 0, b$support, cap = 1, size = d$size)
+        gain <- abs(d$grad * step) / 2
         # 兩邊都比較低（含 lasso 的尖點）就是極大
-        gain[!is.finite(gain) | pmax(fp, fm) <= f0[unit[inside]]] <- 0
+        gain[!is.finite(gain) | pmax(d$fp, d$fm) <= f0[unit[inside]]] <- 0
         out[inside] <- gain
         if (any(gain > 1e-6)) {
           for (k in 1:12) {
@@ -938,19 +1053,102 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
   list(gap = gap, values = values)
 }
 
-# 觀測宣告的標準差依參數而定，而且有些列的標準差幾乎是 0（相對於資料的標準差）：概似沒有上界
+# 一次只看一個元素的條件不夠的地方：a * (theta - b) 的 a 在下界 0 時，b 怎麼動概似都不變，而 b 在錯的一邊時 a 也不想
+# 離開 0。所以在界上的元素讓別的參數失去斜率時，試著一起動：在界上的往裡面走一點，那些參數在這裡重新找最大值，
+# 目標函數變高就從那裡繼續。先一起試，沒有變高再一個一個試。走多遠看同一個區塊其他元素離界的距離，和單位無關。
+# 回傳 list(state, names)，沒有更好的點就是 NULL
+leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone = 30) {
+  usable <- Filter(\(b) b$update %in% grid_updates && length(b$mvn_children) == 0 && b$n_elem > 0, blocks)
+  is_open <- \(b) all(is.infinite(b$support))
+  edges <- list()
+  for (b in Filter(Negate(is_open), usable)) {
+    x <- as.numeric(state$values[[b$var]])
+    start <- as.numeric(cm$values[[b$var]])
+    for (side in which(is.finite(b$support))) {
+      s <- b$support[side]
+      far <- abs(x - s)
+      ref <- max(stats::median(far[far > 1e-3 * max(far)]), stats::median(abs(start - s)), na.rm = TRUE)
+      if (!is.finite(ref) || ref <= 0) next
+      if (all(is.finite(b$support))) ref <- min(ref, diff(b$support) / 2)
+      e <- which(far < 1e-3 * ref & rep_len(b$free %||% TRUE, b$n_elem))
+      if (length(e) > 0) edges[[length(edges) + 1]] <- data.frame(var = b$var, elem = e, bound = s, ref = if (side == 1) ref else -ref)
+    }
+  }
+  if (length(edges) == 0) return(NULL)
+  edges <- do.call(rbind, edges)
+  put <- function(values, edge, frac) {
+    for (i in seq_len(nrow(edge))) values[[edge$var[i]]][edge$elem[i]] <- edge$bound[i] + frac * edge$ref[i]
+    values
+  }
+  # 在界上時概似完全不看的元素（先驗不算）
+  near <- put(state$values, edges, 0)
+  no_prior <- setup
+  no_prior$use_prior <- FALSE
+  decls <- unlist(lapply(usable[unique(edges$var)], child_decls))
+  lost <- Filter(\(b) {
+    if (!is_open(b) || !any(child_decls(b) %in% decls)) return(FALSE)
+    f <- function(x) {
+      v <- near
+      v[[b$var]][] <- x
+      if (is.null(b$unit)) expected_block_target(cm, no_prior, b, v, state$weights) else expected_unit_target(cm, no_prior, b, v, state$weights)
+    }
+    x <- as.numeric(near[[b$var]])
+    f0 <- f(x)
+    any(abs(f(x + 0.5 * pmax(1, abs(x))) - f0) <= 1e-10 * (1 + abs(f0)))
+  }, usable)
+  if (length(lost) == 0) return(NULL)
+  setup$sizes <- new.env(parent = emptyenv())
+  try_edges <- function(edge) {
+    best <- NULL
+    for (frac in c(0.1, 0.5)) {
+      v <- put(state$values, edge, frac)
+      for (k in 1:4) for (b in lost) v <- enforce_fixed(cm, cm_newton(cm, setup, b, v, state$weights, n_steps = 5))
+      new <- evaluate(v)
+      if (is.finite(new$objective) && new$objective > (best$objective %||% (state$objective + min_gain))) best <- new
+    }
+    best
+  }
+  best <- try_edges(edges)
+  if (is.null(best) && nrow(edges) > 1 && nrow(edges) <= max_alone) {
+    for (i in seq_len(nrow(edges))) {
+      best <- try_edges(edges[i, ])
+      if (!is.null(best)) break
+    }
+  }
+  if (is.null(best)) return(NULL)
+  list(state = best, names = unique(unlist(lapply(seq_len(nrow(edges)), \(i) element_names(edges$var[i], state$values[[edges$var[i]]])[edges$elem[i]]))))
+}
+
+# 觀測宣告的寬度（標準差、尺度）依參數而定，而且有些列的寬度幾乎是 0（相對於資料的標準差）：概似沒有上界
 # （混合模式的一類縮到一個人身上）。回傳那些宣告的名字
 zero_scales <- function(cm, setup, values) {
-  out <- character()
+  size <- scale_sizes(cm, setup, values)
+  names(size)[size < 1e-6] %||% character()
+}
+
+# 每個寬度依參數而定的觀測宣告：最小的寬度除以資料的標準差
+scale_sizes <- function(cm, setup, values) {
+  out <- numeric()
+  # 寬度的引數，以及寬度在哪個尺度上（log：和 log y 比）。形狀參數越大，分配越窄
+  width <- list(dnorm = "sd", dlnorm = "sdlog", dt = "sigma", dlogis = "scale", dald = "sigma", dshash = "sigma",
+    dweib = "shape", dgamma = "shape", dinvgamma = "shape")
+  on_log <- c("dlnorm", "dweib", "dgamma", "dinvgamma")
   for (k in setdiff(setup$active_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"))) {
     d <- cm$ir$decls[[k]]
-    fam <- cm$families[[k]]
-    if (!identical(fam$type, "gauss") || d$target %in% cm$est_vars || !any(all.vars(fam$scale) %in% setup$params)) next
+    dist <- sub("^d_cens_", "", d$dist)
+    if (is.null(width[[dist]]) || d$target %in% cm$est_vars) next
+    arg <- jaba.ir::ir_dist_args(d)[[width[[dist]]]]
+    if (!any(all.vars(arg) %in% setup$params)) next
     y <- decl_target(cm, k, values)
+    if (dist %in% on_log) y <- log(y[y > 0])
     s <- numeric()
     states <- if (isTRUE(setup$discrete)) lapply(seq_len(nrow(setup$nodes)), \(q) set_node(setup, values, q)) else list(values)
-    for (v in states) s <- c(s, tryCatch(min(eval_decl(cm, k, fam$scale, v)), error = function(e) Inf))
-    if (isTRUE(min(s) < 1e-6 * stats::sd(y))) out <- c(out, d$target)
+    for (v in states) {
+      a <- tryCatch(eval_decl(cm, k, arg, v), error = function(e) if (width[[dist]] == "shape") 0 else Inf)
+      s <- c(s, min(if (dist == "dweib") 1 / a else if (width[[dist]] == "shape") 1 / sqrt(a) else a))
+    }
+    ratio <- min(s) / stats::sd(y)
+    if (is.finite(ratio)) out <- c(out, stats::setNames(ratio, d$target))
   }
   out
 }
@@ -977,7 +1175,7 @@ ecm_rows_used <- function(cm, setup) {
 went_down <- function(old, new) is.finite(old$objective) && !isTRUE(new$objective >= old$objective - 1e-6 * (1 + abs(old$objective)))
 
 ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(state) FALSE, halt = \() FALSE,
-                      settle = \(state) NULL, degenerate = \(state) FALSE) {
+                      settle = \(state) NULL, degenerate = \(old, new) FALSE) {
   trace <- state$objective
   converged <- moved <- FALSE
   not_stationary <- character()
@@ -995,8 +1193,8 @@ ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(s
         history <- list()
       }
     }
-    # 標準差縮到幾乎是 0：目標函數剩下捨入誤差，往下掉時停在前一點
-    if (went_down(state, new) && degenerate(state)) {
+    # 標準差縮到幾乎是 0：目標函數只剩下捨入誤差或沒有上界，停在前一點
+    if ((it %% 5 == 0 || went_down(state, new)) && degenerate(state, new)) {
       trace <- trace[-length(trace)]
       break
     }
@@ -1026,7 +1224,7 @@ ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(s
 # 再跑一步 F(xa)。F(xa) 的目標函數不低於 s2 才採用，否則保留兩步普通的 ECM。
 # 軌跡記的是 s1 的目標函數，所以不會下降。
 ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, stale = \(state) FALSE,
-                        halt = \() FALSE, settle = \(state) NULL, degenerate = \(state) FALSE) {
+                        halt = \() FALSE, settle = \(state) NULL, degenerate = \(old, new) FALSE) {
   not_stationary <- character()
   tries <- 0
   s1 <- step(s0)
@@ -1086,7 +1284,7 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
         moved <- stale(new_s1)
       }
     }
-    if (went_down(s1, new_s1) && degenerate(s1)) {
+    if ((it %% 5 == 0 || went_down(s1, new_s1)) && degenerate(s1, new_s1)) {
       trace <- trace[-length(trace)]
       break
     }
@@ -1597,12 +1795,28 @@ set_joint <- function(setup, values, X) {
   values
 }
 
+# 每個維度的先驗標準差（給定其他維度；各單位取最大的）
+latent_prior_sd <- function(cm, setup, values) {
+  out <- numeric(ncol(setup$grid_z))
+  for (p in setup$parts) {
+    k <- p$block$prior_decl
+    out[p$cols] <- if (p$discrete) 1 else if (p$block$update == "mvnormal") {
+      do.call(pmax, lapply(mvn_prior(cm, k, values)$prec, \(P) 1 / sqrt(diag(P))))
+    } else max(decl_args(cm, k, values)$sd)
+  }
+  out[!is.finite(out) | out <= 0] <- 1
+  out
+}
+
 # 通用的適應式積分：每個人的條件眾數用數值牛頓法（梯度與 Hessian 用中央差分，所有人一起算），
-# 曲率取眾數的負 Hessian。和 adapt_setup() 一樣把格點放成 mu_i + A_i z
+# 曲率取眾數的負 Hessian。和 adapt_setup() 一樣把格點放成 mu_i + A_i z。
+# 整個計算在 X / S 上做，S 是每個人、每個維度的條件標準差（從先驗的標準差開始，之後由曲率更新）：
+# 差分的步長、曲率的下限、停止的門檻都是相對於 S，所以和資料的單位無關
 adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
   X <- get_joint(setup, values)
   n <- nrow(X)
   D <- ncol(X)
+  S0 <- S <- matrix(rep(latent_prior_sd(cm, setup, values), each = n), n)
   f <- function(X) unit_logjoint(cm, setup, set_joint(setup, values, X))
   derivs <- function(X) {
     f0 <- f(X)
@@ -1611,7 +1825,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
     fp <- fm <- matrix(0, n, D)
     for (j in seq_len(D)) {
       E <- matrix(0, n, D)
-      E[, j] <- h
+      E[, j] <- h * S[, j]
       fp[, j] <- f(X + E)
       fm[, j] <- f(X - E)
       g[, j] <- (fp[, j] - fm[, j]) / (2 * h)
@@ -1619,12 +1833,10 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
     }
     for (j in seq_len(D)) for (k in seq_len(D)) {
       if (k <= j) next
-      E <- matrix(0, n, D)
-      E[, j] <- h
-      E[, k] <- h
-      F <- matrix(0, n, D)
-      F[, j] <- h
-      F[, k] <- -h
+      E <- F <- matrix(0, n, D)
+      E[, j] <- F[, j] <- h * S[, j]
+      E[, k] <- h * S[, k]
+      F[, k] <- -E[, k]
       H[, j, k] <- H[, k, j] <- (f(X + E) - f(X + F) - f(X - F) + f(X - E)) / (4 * h^2)
     }
     list(f = f0, g = g, H = H)
@@ -1637,6 +1849,10 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
   }
   for (it in seq_len(max_newton)) {
     d <- derivs(X)
+    curv <- vapply(seq_len(D), \(j) -d$H[, j, j], numeric(n))
+    # 步長太大，走到密度是 0 的地方：縮小再算
+    d$g[!is.finite(d$g)] <- 0
+    d$H[!is.finite(d$H)] <- 0
     step <- if (D == 1) {
       matrix(d$g[, 1] / pmax(-d$H[, 1, 1], 1e-6), n)
     } else {
@@ -1646,7 +1862,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
     todo <- rep(TRUE, n)
     for (halving in 1:30) {
       Xn <- X
-      Xn[todo, ] <- X[todo, ] + step[todo, ]
+      Xn[todo, ] <- X[todo, ] + step[todo, ] * S[todo, ]
       fn <- f(Xn)
       ok <- todo & is.finite(fn) & fn >= d$f - 1e-12
       X[ok, ] <- Xn[ok, ]
@@ -1654,7 +1870,9 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
       if (!any(todo)) break
       step[todo, ] <- step[todo, ] / 2
     }
-    if (max(abs(step)) < 1e-8) break
+    old <- S
+    S[] <- ifelse(is.finite(curv), pmin(S0, S / sqrt(pmax(curv, 1e-6))), S / 30)
+    if (max(abs(step)) < 1e-8 && max(abs(log(S / old))) < 1) break
   }
   d <- derivs(X)
   Z <- setup$grid_z
@@ -1664,14 +1882,14 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3) {
   log_base <- matrix(0, n, Q)
   if (D == 1) {
     # 一維：每個人的尺度就是曲率的平方根倒數，不用逐人分解矩陣
-    scale <- 1 / sqrt(pmax(-d$H[, 1, 1], 1e-6))
+    scale <- S[, 1] / sqrt(pmax(-d$H[, 1, 1], 1e-6))
     arr[, , 1] <- X[, 1] + outer(scale, Z[, 1])
     log_base[] <- outer(-log(scale) - 0.5 * log(2 * pi), 0.5 * Z[, 1]^2, "-")
   } else for (i in seq_len(n)) {
     # o 是維度的順序：排在後面的維度在給定前面的維度時的條件分配上放節點
-    S <- solve(neg_hess(d$H, i))
+    V <- solve(neg_hess(d$H, i)) * outer(S[i, ], S[i, ])
     A <- matrix(0, D, D)
-    A[o, o] <- t(chol(S[o, o]))
+    A[o, o] <- t(chol(V[o, o]))
     arr[i, , ] <- sweep(Z %*% t(A), 2, X[i, ], "+")
     log_base[i, ] <- -sum(log(diag(A))) - D / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)
   }
@@ -1694,16 +1912,23 @@ gauss_hermite <- function(n) {
   x <- sort(eigen(jacobi, symmetric = TRUE, only.values = TRUE)$values)
   x <- (x - rev(x)) / 2
   # 權重 1 / sum p_k(x)^2（p_k 是標準化的 Hermite 多項式）。取特徵向量的平方時，尾端的權重（1e-40 以下）只剩捨入誤差
-  p0 <- numeric(n)
-  p1 <- rep(1, n)
-  total <- p1^2
+  # 節點多時尾端的 p_k 超過浮點數的上限：太大就縮小，縮了多少記在 shift（對數）
+  p0 <- shift <- numeric(n)
+  p1 <- total <- rep(1, n)
   for (k in seq_len(n - 1)) {
     p2 <- (x * p1 - sqrt(k - 1) * p0) / sqrt(k)
     p0 <- p1
     p1 <- p2
     total <- total + p1^2
+    big <- total > 1e200
+    if (any(big)) {
+      p0[big] <- p0[big] * 1e-100
+      p1[big] <- p1[big] * 1e-100
+      total[big] <- total[big] * 1e-200
+      shift[big] <- shift[big] + 200 * log(10)
+    }
   }
-  w <- 1 / total
+  w <- exp(-log(total) - shift)
   list(nodes = x, weights = w / sum(w))
 }
 
@@ -2336,22 +2561,56 @@ warn_not_number <- function(cm, v, f, setup = NULL) {
     call. = FALSE)
 }
 
-# 一維的牛頓步 grad / |hess|：曲率的方向不對時（往上彎）仍然往上坡走。曲率幾乎是 0 時就是梯度
-newton_ratio <- function(grad, hess) {
-  a <- abs(hess)
+# 差分的步長是 h * size。有範圍的元素在對數或 logit 尺度上，沒有單位，size 是 1。沒有範圍的元素帶著資料的單位：
+# 二階差分小到只剩捨入誤差就放大，大於 1（走了超過一個標準差）就縮小。先用上一次的 size，合適時不多花任何求值。
+# f 回傳每個元素（或每個單位，unit 是元素的單位）的目標，linear 是沒有範圍的元素，sel 是一起動的元素。
+# 回傳 size、兩邊的目標 fp、fm（每個元素一個值），以及導數
+diff_pair <- function(f, u, f0, h, linear, cache = NULL, key = "", sel = rep(TRUE, length(u)), unit = seq_along(u)) {
+  old <- cache[[key]] %||% list(size = rep(1, length(u)), flat = logical(length(u)), n = 0)
+  size <- old$size
+  linear <- sel & linear
+  # 怎麼走都不變的元素（遮掉的負荷）每 20 次才再試一次
+  look <- linear & (!old$flat | old$n %% 20 == 0)
+  flat <- old$flat & !look
+  for (k in 1:12) {
+    fp <- f(u + h * size * sel)[unit]
+    fm <- f(u - h * size * sel)[unit]
+    d <- abs(fp - 2 * f0[unit] + fm)
+    small <- look & is.finite(d) & d <= 100 * .Machine$double.eps * (1 + abs(f0[unit]))
+    big <- look & !(is.finite(d) & d <= 1) & is.finite(f0[unit])
+    if (!any(small | big) || k == 12) break
+    size[small] <- 30 * size[small]
+    size[big] <- size[big] * ifelse(is.finite(d[big]), sqrt(1e-4 / d[big]), 1 / 30)
+  }
+  flat[look] <- small[look]
+  size[flat] <- 1
+  if (!is.null(cache)) {
+    new <- old
+    new$size[sel] <- size[sel]
+    new$flat[sel] <- flat[sel]
+    new$n <- old$n + 1
+    cache[[key]] <- new
+  }
+  list(size = size, fp = fp, fm = fm, grad = (fp - fm) / (2 * h * size), hess = (fp - 2 * f0[unit] + fm) / (h * size)^2)
+}
+
+# 一維的牛頓步 grad / |hess|：曲率的方向不對時（往上彎）仍然往上坡走。曲率幾乎是 0 時就是梯度。
+# size 是參數的單位（diff_pair()）
+newton_ratio <- function(grad, hess, size = 1) {
+  a <- abs(hess) * size^2
   a[is.finite(a) & a < 1e-6] <- 1
-  grad / a
+  grad * size^2 / a
 }
 
 # 步長的上限（乘在步上的倍數）：對數或 logit 尺度一步最多 5，走太遠會落到界上，那裡的導數是 0，回不來。
 # 沒有範圍的參數只在曲率方向不對時限制，相對於目前的大小
-step_scale <- function(step, u, uphill, support, cap = 5) {
-  limit <- if (any(is.finite(support))) rep(cap, length(step)) else ifelse(uphill, cap * pmax(1, abs(u)), Inf)
+step_scale <- function(step, u, uphill, support, cap = 5, size = 1) {
+  limit <- if (any(is.finite(support))) rep(cap, length(step)) else ifelse(uphill, cap * pmax(size, abs(u)), Inf)
   ifelse(abs(step) > limit, limit / abs(step), 1)
 }
 
 # 一組區塊的同一件事：每個單位整條步乘上同一個倍數，方向不變。H 是負的 Hessian
-group_step_scale <- function(g, step, u, H) {
+group_step_scale <- function(g, step, u, H, unit_size = rep(1, length(u))) {
   size <- tabulate(g$tab$unit, g$n_unit)
   uphill <- vapply(seq_len(g$n_unit), \(j) {
     d <- seq_len(size[j])
@@ -2361,7 +2620,7 @@ group_step_scale <- function(g, step, u, H) {
   k <- numeric(length(step)) + 1
   for (i in seq_along(g$vars)) {
     r <- g$tab$var == i
-    k[r] <- step_scale(step[r], u[r], uphill[g$tab$unit[r]], g$blocks[[i]]$support)
+    k[r] <- step_scale(step[r], u[r], uphill[g$tab$unit[r]], g$blocks[[i]]$support, size = unit_size[r])
   }
   low <- rep(1, g$n_unit)
   m <- tapply(k, g$tab$unit, min)
@@ -2379,13 +2638,10 @@ cm_newton <- function(cm, setup, b, values, weights, n_steps = 10, h = 1e-4) {
   f0 <- f(u)
   warn_not_number(cm, b$var, f0, setup)
   for (s in seq_len(n_steps)) {
-    f_plus <- f(u + h)
-    f_minus <- f(u - h)
-    grad <- (f_plus - f_minus) / (2 * h)
-    hess <- (f_plus - 2 * f0 + f_minus) / h^2
-    step <- newton_ratio(grad, hess) * (b$free %||% 1)
+    d <- diff_pair(f, u, f0, h, all(is.infinite(b$support)), setup$sizes, b$var)
+    step <- newton_ratio(d$grad, d$hess, d$size) * (b$free %||% 1)
     step[!is.finite(step)] <- 0
-    step <- step * step_scale(step, u, hess >= 0, b$support)
+    step <- step * step_scale(step, u, d$hess >= 0, b$support, size = d$size)
     for (halving in 1:20) {
       f_new <- f(u + step)
       better <- is.finite(f_new) & f_new >= f0
@@ -2438,6 +2694,18 @@ print.jaba_cond_ecm <- function(x, ...) {
 }
 
 
+# 沒收斂時最後幾次迭代還在動的元素：移動量和元素自己的大小比，留下最大的 0.3 倍以上，由大到小
+still_moving <- function(fit) {
+  U <- do.call(cbind, fit$history)
+  if (NCOL(U) < 2) return(character())
+  U <- U[, seq(max(1, ncol(U) - 10), ncol(U)), drop = FALSE]
+  r <- abs(U[, ncol(U)] - U[, 1]) / pmax(abs(U[, ncol(U)]), abs(U[, 1]))
+  r[!is.finite(r)] <- 0
+  nm <- unlist(lapply(fit$plan[fit$setup$params], \(b) elem_names(b$var, block_n_free(b))), use.names = FALSE)
+  o <- order(-r)
+  nm[o[r[o] > 0.3 * max(r)]]
+}
+
 # 沒收斂時，最後 20 次迭代在無界尺度上一直往同一方向移動、而且步伐沒有等比縮小的元素。
 # 線性收斂時步伐會等比縮小。步伐幾乎不縮小，通常是 ML 解落在邊界（例如某題的猜測機率趨近 0），
 # EM 在邊界附近是次線性收斂，加一個弱先驗（prior = "map"）就會離開邊界
@@ -2449,7 +2717,9 @@ drifting_elements <- function(blocks, history) {
   first <- abs(rowSums(steps[, 1:10, drop = FALSE]))
   last <- abs(rowSums(steps[, 11:20, drop = FALSE]))
   total <- first + last
-  keep <- monotone & last >= 0.8 * first & total >= 0.1 * max(total) & total > 1e-6 & is.finite(total)
+  # 停在界上的元素在無界尺度上是 -Inf，差是 NaN，不參加比較
+  top <- max(0, total[is.finite(total)])
+  keep <- (monotone & last >= 0.8 * first & total >= 0.1 * top & total > 1e-6 & is.finite(total)) %in% TRUE
   nm <- unlist(lapply(blocks, \(b) elem_names(b$var, block_n_free(b))))
   unname(nm[keep][order(-total[keep])])
 }
@@ -2717,6 +2987,7 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
   u <- group_free(g, values)
   f <- function(u) expected_group_target(cm, setup, g, values, u, weights)
   at <- cbind(g$tab$unit, g$tab$pos)
+  linear <- vapply(g$blocks, \(b) all(is.infinite(b$support)), logical(1))[g$tab$var]
   f0 <- f(u)
   for (s in seq_len(n_steps)) {
     old <- cache[[key]]
@@ -2727,34 +2998,44 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
     # 二階差分的步長大一點，捨入誤差才小
     h2 <- 1e-3
     bump <- lapply(seq_len(D), \(k) g$tab$pos == k)
-    if (fresh) plus <- lapply(bump, \(b) f(u + h2 * b))
+    if (fresh) {
+      d <- lapply(bump, \(b) diff_pair(f, u, f0, h2, linear, setup$sizes, key, b, g$tab$unit))
+      size <- rep(1, length(u))
+      for (k in seq_len(D)) size[bump[[k]]] <- d[[k]]$size[bump[[k]]]
+    } else {
+      size <- old$size
+    }
+    # G 與 H 都在 u / size 上
     for (k in seq_len(D)) {
+      f_plus <- if (fresh) d[[k]]$fp else f(u + h * size * bump[[k]])[g$tab$unit]
+      f_minus <- if (fresh) d[[k]]$fm else f(u - h * size * bump[[k]])[g$tab$unit]
       hk <- if (fresh) h2 else h
-      f_plus <- if (fresh) plus[[k]] else f(u + hk * bump[[k]])
-      f_minus <- f(u - hk * bump[[k]])
-      G[, k] <- (f_plus - f_minus) / (2 * hk)
-      if (fresh) H[, k, k] <- -(f_plus - 2 * f0 + f_minus) / hk^2
+      e <- which(bump[[k]])
+      G[cbind(g$tab$unit[e], k)] <- ((f_plus - f_minus) / (2 * hk))[e]
+      if (fresh) H[cbind(g$tab$unit[e], k, k)] <- -((f_plus - 2 * f0[g$tab$unit] + f_minus) / hk^2)[e]
     }
     if (fresh) {
+      # 沒有第 k 個位置的單位沒有動，目標就是 f0
+      plus <- lapply(seq_len(D), \(k) replace(f0, g$tab$unit[bump[[k]]], d[[k]]$fp[bump[[k]]]))
       for (i in seq_len(D)) for (j in seq_len(i - 1)) {
-        H[, i, j] <- H[, j, i] <- -(f(u + h2 * (bump[[i]] + bump[[j]])) - plus[[i]] - plus[[j]] + f0) / h2^2
+        H[, i, j] <- H[, j, i] <- -(f(u + h2 * size * (bump[[i]] + bump[[j]])) - plus[[i]] - plus[[j]] + f0) / h2^2
       }
     }
     G[!is.finite(G)] <- 0
     L <- if (fresh) curvature_chol(g, H, absolute = TRUE) else old$L
-    if (!isTRUE(setup$trial_env$active)) cache[[key]] <- list(n = n, H = H, L = L)
-    step <- solve_upper(L, solve_lower(L, G))[at]
+    if (!isTRUE(setup$trial_env$active)) cache[[key]] <- list(n = n, H = H, L = L, size = size)
+    step <- solve_upper(L, solve_lower(L, G))[at] * size
     step[!is.finite(step)] <- 0
-    step <- step * group_step_scale(g, step, u, H)
+    step <- step * group_step_scale(g, step, u, H, size)
     left <- rep(TRUE, g$n_unit)
     for (halving in 1:24) {
       # 牛頓方向走不動的單位，最後幾次改走照對角曲率縮放的梯度
       if (halving == 17) {
         r <- left[g$tab$unit]
         diag_h <- vapply(seq_len(nrow(at)), \(i) H[at[i, 1], at[i, 2], at[i, 2]], numeric(1))
-        grad_step <- newton_ratio(G[at], -diag_h) / D
+        grad_step <- newton_ratio(G[at], -diag_h) / D * size
         grad_step[!is.finite(grad_step)] <- 0
-        step[r] <- (grad_step * group_step_scale(g, grad_step, u, H))[r]
+        step[r] <- (grad_step * group_step_scale(g, grad_step, u, H, size))[r]
       }
       f_new <- f(u + step)
       take <- left & is.finite(f_new) & f_new >= f0
@@ -2783,17 +3064,11 @@ cm_newton_unit <- function(cm, setup, b, values, weights, n_steps, h) {
       sel <- b$pos == p & (b$free %||% TRUE)
       if (!any(sel)) next
       e <- which(sel)
-      un <- b$unit[e]
-      d <- numeric(length(u))
-      d[e] <- h
-      f_plus <- f(u + d)[un]
-      f_minus <- f(u - d)[un]
-      grad <- (f_plus - f_minus) / (2 * h)
-      hess <- (f_plus - 2 * f0[un] + f_minus) / h^2
+      d <- diff_pair(f, u, f0, h, all(is.infinite(b$support)), setup$sizes, b$var, sel, b$unit)
       step <- numeric(length(u))
-      step[e] <- newton_ratio(grad, hess)
+      step[e] <- newton_ratio(d$grad[e], d$hess[e], d$size[e])
       step[!is.finite(step)] <- 0
-      step[e] <- step[e] * step_scale(step[e], u[e], hess >= 0, b$support)
+      step[e] <- step[e] * step_scale(step[e], u[e], d$hess[e] >= 0, b$support, size = d$size[e])
       for (halving in 1:20) {
         f_new <- f(u + step)
         better <- is.finite(f_new) & f_new >= f0

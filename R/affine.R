@@ -343,18 +343,19 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
     vals[[b$var]][] <- x
     rep_len(eval_decl(cm, k, fam$eta, set_latent_units(setup, vals, Tm)), n_rows)
   }
+  t1 <- affine_step(b, values)
   coef <- function(vals) {
     z <- matrix(0, n, D)
     A <- f(vals, 0, z)
-    Bc <- f(vals, 1, z) - A
+    Bc <- f(vals, t1, z) - A
     C <- Dm <- matrix(0, n_rows, D)
     for (d in seq_len(D)) {
       e <- z
       e[, d] <- 1
       C[, d] <- f(vals, 0, e) - A
-      Dm[, d] <- f(vals, 1, e) - A - Bc - C[, d]
+      Dm[, d] <- f(vals, t1, e) - A - Bc - C[, d]
     }
-    list(A = A, B = Bc, C = C, D = Dm)
+    list(A = A, B = Bc / t1, C = C, D = Dm / t1)
   }
   key <- paste0("bil:", k, ":", b$var)
   cache <- setup$stack_cache

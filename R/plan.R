@@ -139,8 +139,23 @@ plan_block <- function(cm, v) {
     children = children,
     update = if (normal_ok) "normal" else if (lasso_ok) "lasso" else if (gamma_ok) "gamma" else if (invgamma_ok) "invgamma"
       else if (beta_ok) "beta" else "mh",
-    support = block_support(cm, prior_decl)
+    support = block_support(cm, prior_decl),
+    reach = if (normal_ok || lasso_ok) prior_reach(cm, prior_decl)
   )
+}
+
+# 先驗容許這個變數有多大
+prior_reach <- function(cm, k) {
+  a <- tryCatch(decl_args(cm, k, cm$values), error = function(e) NULL)
+  s <- max(1, unlist(a[c("sd", "sigma")]))
+  if (is.finite(s)) s else 1
+}
+
+# 仿射係數用 eta(t) - eta(0) 求。變數的單位很大（1e16，係數 1e-8）時 t = 1 的差被 eta 的捨入誤差蓋掉，
+# 所以 t 跟著變數的大小走。平常的單位是 1；2 的次方，除回去沒有捨入
+affine_step <- function(b, values) {
+  m <- max(b$reach, abs(values[[b$var]]), 1)
+  if (is.finite(m) && m > 1e4) 2^ceiling(log2(m)) else 1
 }
 
 # 式子裡出現的所有函數名稱（用來判斷是否含使用者自訂 R 函數而需退回數值檢查）
