@@ -167,3 +167,18 @@ test_that("a missing response with censor() is left out, with its limit", {
   d$L[4] <- NA
   expect_error(cond_model(m, d), "`L` has missing values")
 })
+
+test_that("a limit or an index that another statement reads is not filled in", {
+  m <- jaba.ir::jaba_model({
+    a ~ normal(0, 1)
+    y ~ normal(a, 1, observed = TRUE) |> censor(upper = C)
+    z ~ normal(a, 2, observed = TRUE) |> censor(upper = C)
+  })
+  expect_error(cond_model(m, list(y = c(1, NA, 0.5), z = c(1, 2, 0.4), C = c(2, NA, 1))), "`C` has missing values")
+  m2 <- jaba.ir::jaba_model({
+    b ~ normal(0, 1, dim = 2)
+    y ~ normal(b[g], 1, observed = TRUE)
+    z ~ normal(b[g], 2, observed = TRUE)
+  })
+  expect_error(suppressMessages(cond_model(m2, list(y = c(1, NA, 0.5), z = c(1, 2, 0.4), g = c(2, NA, 1)))), "`g`.*missing")
+})

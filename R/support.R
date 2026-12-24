@@ -199,20 +199,22 @@ censor_bounds <- function(e) {
   unique(c(own, unlist(lapply(as.list(e)[-1], censor_bounds))))
 }
 
-# jaba.ir 不收有缺失值的設限反應。先把缺的列填成觀測到的值，讓翻譯過得去；join_censored() 再換回原來的
-# 資料，之後 drop_missing() 拿掉這些列。只有這些列用到的界限可以跟著缺
-fill_censored <- function(model, data) {
-  for (s in model_statements(model)) {
+# jaba.ir 不收有缺失值的設限反應，也不收缺失的索引，即使那一列的反應缺失、之後會拿掉。翻譯時先把這些列
+# 填成同一個變數的其他值；join_censored() 與 drop_missing() 用的是原來的資料。別的敘述也讀的變數不填
+fill_missing <- function(model, data) {
+  stmts <- model_statements(model)
+  for (k in seq_along(stmts)) {
+    s <- stmts[[k]]
     if (length(s) != 3 || !identical(s[[1]], as.name("~")) || !is.name(s[[2]])) next
-    if (!"censor" %in% peel_statement(s[[3]])$verbs) next
     v <- as.character(s[[2]])
     y <- data[[v]]
     na <- is.na(y)
-    if (!is.numeric(y) || !any(na) || all(na)) next
-    data[[v]][na] <- y[!na][1]
-    for (w in setdiff(censor_bounds(s[[3]]), v)) {
-      b <- data[[w]]
-      if (is.numeric(b) && length(b) == length(y) && any(!is.na(b) & !na)) data[[w]][na] <- b[!na & !is.na(b)][1]
+    if (!any(na) || all(na)) next
+    if (is.numeric(y) && "censor" %in% peel_statement(s[[3]])$verbs) data[[v]][na] <- y[!na][1]
+    for (w in setdiff(all.vars(s[[3]]), c(v, unlist(lapply(stmts[-k], all.vars))))) {
+      x <- data[[w]]
+      gone <- is.na(x)
+      if (length(x) == length(y) && any(gone) && !any(gone & !na)) data[[w]][gone] <- x[!gone][1]
     }
   }
   data
