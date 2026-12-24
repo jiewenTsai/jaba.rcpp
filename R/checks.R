@@ -221,7 +221,7 @@ cml_spread <- function(cm, b, values, n_points) {
     v <- values
     if (i > 1) for (w in b$vars) {
       e <- which(b$free[[w]])
-      v[[w]][e] <- from_free(to_free(values[[w]][e], b$support[[w]]) + stats::rnorm(length(e), 0, 0.5), b$support[[w]])
+      v[[w]][e] <- from_free(to_free(values[[w]][e], sup_at(b$support[[w]], e)) + stats::rnorm(length(e), 0, 0.5), sup_at(b$support[[w]], e))
     }
     cml_logpost(cm, v) - ref(v)
   }, numeric(1))
@@ -232,8 +232,8 @@ cml_spread <- function(cm, b, values, n_points) {
 random_point_block <- function(cm, b, values, sd = 0.7) {
   x <- values[[b$var]]
   k <- b$prior_decl
-  lo <- rep(b$support[1], length(x))
-  hi <- rep(b$support[2], length(x))
+  lo <- rep_len(sup_side(b$support, 1), length(x))
+  hi <- rep_len(sup_side(b$support, 2), length(x))
   if (!is.null(k) && isTRUE(cm$ir$decls[[k]]$truncated)) {
     bd <- decl_bounds(cm, k, values)
     e <- cm$elem_of_row[[k]]
@@ -443,13 +443,13 @@ batch_mcse <- function(x, n_batches = 50) {
 cond_check_ecm <- function(fit) {
   if (inherits(fit, "jaba_cond_cml")) {
     b <- fit$plan$.cml
-    pack <- \(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], b$support[[v]])))
+    pack <- \(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], sup_at(b$support[[v]], b$free[[v]]))))
     unpack <- function(u) {
       values <- fit$values
       at <- 0
       for (v in b$vars) {
         idx <- which(b$free[[v]])
-        values[[v]][idx] <- from_free(u[at + seq_along(idx)], b$support[[v]])
+        values[[v]][idx] <- from_free(u[at + seq_along(idx)], sup_at(b$support[[v]], idx))
         at <- at + length(idx)
       }
       values
@@ -518,7 +518,7 @@ cond_check_ecm <- function(fit) {
       ev <- eigen(matrix(x, b$dim), symmetric = TRUE, only.values = TRUE)$values
       return(rep(min(ev) < 1e-8, block_n_free(b)))
     }
-    abs(x - b$support[1]) < 1e-8 | abs(x - b$support[2]) < 1e-8
+    abs(x - sup_side(b$support, 1)) < 1e-8 | abs(x - sup_side(b$support, 2)) < 1e-8
   }))
   opt <- tryCatch(stats::optim(u_hat[free], objective, method = "BFGS",
     control = list(fnscale = -1, reltol = 1e-14, maxit = 500)),
@@ -559,10 +559,12 @@ bound_gradient <- function(blocks, values, value_at) {
     }
     if (!b$update %in% grid_updates || !is.null(b$ordered_tr) || length(x) == 0) next
     free <- rep_len(b$free %||% TRUE, length(x))
-    for (side in which(is.finite(b$support))) {
-      h <- 1e-5 * (if (all(is.finite(b$support))) diff(b$support) else max(1, abs(b$support[side])))
-      for (e in which(free & abs(x - b$support[side]) < 1e-8 * max(1, abs(b$support[side])))) {
-        out <- c(out, slope(b$var, replace(x, e, b$support[side] + if (side == 1) h else -h), h))
+    for (side in 1:2) {
+      s <- rep_len(sup_side(b$support, side), length(x))
+      other <- rep_len(sup_side(b$support, 3 - side), length(x))
+      for (e in which(free & is.finite(s) & abs(x - s) < 1e-8 * pmax(1, abs(s)))) {
+        h <- 1e-5 * (if (is.finite(other[e])) abs(other[e] - s[e]) else max(1, abs(s[e])))
+        out <- c(out, slope(b$var, replace(x, e, s[e] + if (side == 1) h else -h), h))
       }
     }
   }

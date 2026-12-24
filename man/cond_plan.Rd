@@ -37,10 +37,11 @@ as numerical ones.
 Otherwise the block gets random-walk Metropolis–Hastings
 (\code{"mh"}), one independent proposal per element.
 
-The affine check is numerical: the linear predictor is evaluated with the
-block at 0, at 1 and at random values, under two random states of the
-other variables. A block passes only if the predictor equals
-\code{c0 + c1 * x} to about 1e-8 in every case.
+The affine check reads the expression itself: sums, differences, and products
+or quotients in which one factor reads the block. A block inside \code{max()},
+\code{abs()}, \code{ifelse()} or a function of your own does not pass and gets a
+numerical update. For indexes that depend on a class the predictor is also
+evaluated at random values and compared with \code{c0 + c1 * x}.
 
 Every row of a child declaration has to read at most one element of
 a block, with no deterministic declaration in between.

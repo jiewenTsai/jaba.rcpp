@@ -248,7 +248,7 @@ free_is_linear <- function(b) {
     at <- which(lower.tri(diag(b$dim), diag = TRUE), arr.ind = TRUE)
     return(at[, 1] != at[, 2])
   }
-  rep(all(is.infinite(b$support)), n)
+  rep_len(sup_open(b$support), n)
 }
 
 element_names <- function(var, x) {

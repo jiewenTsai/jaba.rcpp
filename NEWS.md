@@ -1,5 +1,22 @@
 # jaba 0.10.0
 
+- Wrong estimates fixed: a predictor that bends far from 0 (`min(theta - b, 1.5)`, `ifelse(theta > 1.2, 1.2, theta)`)
+  was taken for a straight line, because it was tried at a few numbers only. `cond_ecm()` then put persons with different
+  answers in one group. The planner now reads the expression itself. A block inside `max()`, `abs()`, `ifelse()` or a
+  function of your own gets a numerical update.
+- Bounds with one value for each element (`lower = lo`, `uniform(lo, hi)`) hold for each element in every step of
+  `cond_ecm()`, in `cond_se()` and in conditional ML. Before, the fit ended in `NaN` or stopped away from the maximum.
+- Starting values lie inside the bounds for every distribution (`lognormal(0, 1, upper = 0.4)`, `beta(2, 3, lower = 0.8)`).
+  An empty range, or a starting value of yours outside its range, stops with the name of the element.
+- `cond_ecm()` refuses `b ~ uniform(-s, s)` with an unknown `s`. It gave a small `s` with `converged = TRUE`.
+- A kink in an integrated variable (`min(t1 - b1, t2 - b2)`, `max()`, `abs()`) uses a dense fixed grid, as
+  `asymmetric_laplace()` did. The adaptive grid gave a log likelihood that was wrong by 3 in an example.
+- `quadrature(points = )` in the model now sets the number of nodes of `cond_ecm()`. It was ignored. `n_nodes` goes first.
+  When `points` is too few on the grid, more nodes are used and a message says so.
+- `cond_ecm()` stops for a likelihood that jumps in an integrated variable (`step(theta - b)`, `theta > b`,
+  `ifelse(theta > 0, 0.5, theta)`). The result was wrong for every number of nodes. An `ifelse()` without a jump works.
+- A truncated latent variable stops with the reason, and with a form that `cond_ecm()` can fit.
+
 - Wrong estimates fixed in `cond_ecm()`: a latent variable or a class inside the thresholds or the discrimination of an
   ordinal response (`partial_credit(0, k[item, ] - theta[person])`, `k[z[person], ]`, `disc = a[z[person]]`) was held at
   its starting value, so mixture graded response and mixture partial credit models were wrong. `max()` and `min()` with several
