@@ -35,8 +35,8 @@
   probabilities of the responses and of the total score under the model. It used to give 0 for every model.
 - `cond_gibbs()` finds the same group moves whatever the unit of the data. With data in units of 1e8 it accepted a wrong
   move and the posterior was wrong.
-- `cond_gibbs()` warns when the spike of a spike-and-slab prior is so narrow (a variance ratio above 1e4) that the
-  inclusion indicator cannot change.
+- `cond_gibbs()` warns when the spike of a spike-and-slab prior is so narrow (a variance ratio above 1000) that
+  the inclusion indicator rarely changes.
 - A vignette, `vignette("jaba")`: one 2PL model fitted by ECM and by Gibbs sampling, the steps of the fit, a callback
   and the standard methods.
 - `cond_ecm()` fits have the standard methods: `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`,

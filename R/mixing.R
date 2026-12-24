@@ -348,7 +348,7 @@ group_moves <- function(cm, plan) {
 
 # 尖峰與平板先驗（lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))）：尖峰比平板窄太多時，Gibbs 只有在 lam 剛好
 # 落進尖峰的寬度裡才換得過去，gam 停在起始值附近，納入機率是錯的。列舉的 gam 由 ECM 積分掉，沒有這個問題
-warn_narrow_spike <- function(cm, plan, ratio = 1e4) {
+warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
   for (b in plan) {
     if (!b$update %in% c("normal", "mh")) next
     d <- cm$ir$decls[[b$prior_decl]]
@@ -361,9 +361,9 @@ warn_narrow_spike <- function(cm, plan, ratio = 1e4) {
         max(decl_args(cm, b$prior_decl, v)$sd)^2
       }, numeric(1))
       if (isTRUE(max(s2) > ratio * min(s2))) {
-        warning(sprintf(paste0("jaba: the prior variance of `%s` is %.0e times larger for one value of `%s` than for the other. ",
-          "With such a narrow spike the Gibbs sampler almost never changes `%s`, and its probabilities are wrong. ",
-          "Use a wider spike (a variance ratio of at most %.0e)"), b$var, max(s2) / min(s2), g, g, ratio), call. = FALSE)
+        warning(sprintf(paste0("jaba: the prior variance of `%s` is %.3g times larger for one value of `%s` than for the other. ",
+          "With such a narrow spike the Gibbs sampler rarely changes `%s`, and its probabilities can be wrong. ",
+          "Use a wider spike (a variance ratio of at most %g)"), b$var, max(s2) / min(s2), g, g, ratio), call. = FALSE)
       }
     }
   }

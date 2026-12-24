@@ -10,7 +10,8 @@ test_that("a good fit passes every check", {
   expect_lt(abs(chk$grid_change), 0.01)
   expect_equal(chk$rows_wrong, 0)
   expect_lt(abs(chk$collapse_diff), 1e-8)
-  expect_length(chk$unbounded, 0)
+  expect_equal(chk$unbounded, 0)
+  expect_type(unlist(chk), "double")
 })
 
 test_that("a corner that is not the maximum shows in bound_gradient", {

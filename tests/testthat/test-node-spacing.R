@@ -106,7 +106,8 @@ test_that("a mixture class that shrinks to one person is reported", {
   expect_warning(f <- cond_ecm(cm, prior = "ml", init = start), "no upper limit")
   expect_false(f$converged)
   expect_gt(min(diff(f$objective)), -1e-6)
-  expect_equal(suppressWarnings(cond_check_ecm(f))$unbounded, "y")
+  expect_equal(f$unbounded, "y")
+  expect_equal(suppressWarnings(cond_check_ecm(f))$unbounded, 1)
 })
 
 test_that("asymmetric Laplace responses: a dense fixed grid, checked against a trapezoid sum", {
