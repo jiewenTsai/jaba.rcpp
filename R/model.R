@@ -71,8 +71,9 @@ cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL) {
 
 cond_model_impl <- function(model, data, inits, strict, cml) {
   # 規劃之前：引擎不會算的寫法、缺失值、超出範圍的索引都在這裡處理（R/support.R）
-  check_support(model, data)
-  translated <- jaba.ir::dsl_translate(model, data, strict = strict)
+  filled <- fill_censored(model, data)
+  check_support(model, filled)
+  translated <- jaba.ir::dsl_translate(model, filled, strict = strict)
   if (length(translated$cut$vars) > 0) check_support(call("~", as.name(translated$cut$vars[1]), quote(cut(x))), data)
   if (length(translated$tie) > 0) check_support(call("~", as.name(names(translated$tie)[1]), quote(tie(x, y))), data)
   censored <- join_censored(translated$code, data, utils::modifyList(data, c(translated$constants, translated$data)))
@@ -172,6 +173,13 @@ slim_ir <- function(ir, est_vars) {
 # 讀到變數 v 的列與元素（data.frame：row 是全域的列號，elem 是 v 的元素）
 var_reads <- function(cm, v) cm$ir$reads[[v]]
 
+# 多類別的宣告有幾類。起始值上算不出來時是 NA
+n_categories <- function(cm, k) {
+  d <- cm$ir$decls[[k]]
+  tryCatch(if (is_cat_dist(d$dist)) ncol(cat_prob_matrix(cm, k, cm$values)) else ncol(ordinal_args(cm, k, cm$values)$cut) + 1,
+    error = function(e) NA_real_)
+}
+
 # 觀測資料的定義域檢查：該錯就錯，不讓超出範圍的資料靜默變成 -Inf 或被當成別的值
 # （例如 bernoulli 的 y = 2、poisson 的負數或小數、觀測值是 NA）
 check_observed <- function(cm) {
@@ -195,7 +203,15 @@ check_observed <- function(cm) {
     lo <- switch(dist, dbern = 0, dbin = 0, dpois = 0, dnegbin = 0, dzipois = 0, dexp = 0, dgamma = 0, dbeta = 0, dpc_sd = 0, NA)
     lo_open <- switch(dist, dlnorm = 0, dinvgamma = 0, dweib = 0, dpc_prec = 0, NA)
     hi <- switch(dist, dbern = 1, dbeta = 1, NA)
-    if (d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) lo <- 1
+    if (d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) {
+      lo <- 1
+      hi <- n_categories(cm, k)
+      if (isTRUE(hi == 1)) {
+        stop(sprintf("jaba: the probabilities of `%s` are one number per row; %s() needs a vector with one element per category",
+          d$target, if (is_cat_dist(d$dist)) "categorical" else support_table$name[match(d$dist, support_table$ir)]), call. = FALSE)
+      }
+      if (!is.na(hi) && any(x > hi)) bad(sprintf("values above %d, the number of categories", as.integer(hi)), which(x > hi))
+    }
     if (!is.na(lo) && any(x < lo)) bad(sprintf("values below %g", lo), which(x < lo))
     if (!is.na(lo_open) && any(x <= lo_open)) bad(sprintf("values not above %g", lo_open), which(x <= lo_open))
     if (!is.na(hi) && any(x > hi)) bad(sprintf("values above %g", hi), which(x > hi))

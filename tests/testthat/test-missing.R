@@ -149,3 +149,21 @@ test_that("a missing censoring limit stops; a row without a limit has Inf", {
   expect_equal(full_logjoint(cm, v), dnorm(0.4, log = TRUE) + dnorm(1, 0.4, log = TRUE) + pnorm(2, 0.4, lower.tail = FALSE, log.p = TRUE),
     tolerance = 1e-10)
 })
+
+test_that("a missing response with censor() is left out, with its limit", {
+  m <- jaba.ir::jaba_model({
+    a ~ normal(0, 1)
+    y ~ weibull(1.3, exp(a), observed = TRUE) |> censor(lower = L, upper = 3)
+  })
+  d <- list(y = c(0.4, NA, 3, 0.2, 1.1), L = c(0.1, NA, 0.1, 0.2, 0.1))
+  expect_message(cm <- cond_model(m, d), "`y` has missing values: 1 of 5")
+  v <- cm$values
+  v$a[] <- 0.3
+  s <- exp(0.3)
+  hand <- dnorm(0.3, log = TRUE) + sum(dweibull(c(0.4, 1.1), 1.3, s, log = TRUE)) +
+    pweibull(3, 1.3, s, lower.tail = FALSE, log.p = TRUE) + pweibull(0.2, 1.3, s, log.p = TRUE)
+  expect_equal(full_logjoint(cm, v), hand, tolerance = 1e-10)
+  # 有反應而沒有界限的列照樣停下來
+  d$L[4] <- NA
+  expect_error(cond_model(m, d), "`L` has missing values")
+})

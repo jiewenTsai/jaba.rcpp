@@ -199,6 +199,25 @@ censor_bounds <- function(e) {
   unique(c(own, unlist(lapply(as.list(e)[-1], censor_bounds))))
 }
 
+# jaba.ir 不收有缺失值的設限反應。先把缺的列填成觀測到的值，讓翻譯過得去；join_censored() 再換回原來的
+# 資料，之後 drop_missing() 拿掉這些列。只有這些列用到的界限可以跟著缺
+fill_censored <- function(model, data) {
+  for (s in model_statements(model)) {
+    if (length(s) != 3 || !identical(s[[1]], as.name("~")) || !is.name(s[[2]])) next
+    if (!"censor" %in% peel_statement(s[[3]])$verbs) next
+    v <- as.character(s[[2]])
+    y <- data[[v]]
+    na <- is.na(y)
+    if (!is.numeric(y) || !any(na) || all(na)) next
+    data[[v]][na] <- y[!na][1]
+    for (w in setdiff(censor_bounds(s[[3]]), v)) {
+      b <- data[[w]]
+      if (is.numeric(b) && length(b) == length(y) && any(!is.na(b) & !na)) data[[w]][na] <- b[!na & !is.na(b)][1]
+    }
+  }
+  data
+}
+
 check_censor <- function(v, fn, ir, arg_names) {
   if (!ir %in% censor_dists || fn == "half_normal" || any(c("lower", "upper") %in% arg_names)) {
     stop(sprintf("jaba: `%s`: censor() is available for observed %s, without lower = or upper =; use jaba.torch or jaba.rtmb",
@@ -552,7 +571,7 @@ gibbs_only_reasons <- function(cm, partial) {
     out <- c(out, sprintf("`%s` has missing values, and cond_ecm() does not integrate them out", partial))
   }
   for (d in cm$ir$decls) {
-    if (d$type != "stoch" || !isTRUE(d$truncated) || !d$target %in% cm$est_vars) next
+    if (d$type != "stoch" || !isTRUE(d$truncated)) next
     rhs <- as.list(d$rhs)
     if (any(c(all.vars(rhs$lower_), all.vars(rhs$upper_)) %in% cm$est_vars)) {
       out <- c(out, sprintf("the bound of `%s` depends on an unknown", d$target))
