@@ -17,15 +17,22 @@
 \usage{
 \method{coef}{jaba_cond_ecm}(object, ...)
 
-\method{vcov}{jaba_cond_ecm}(object, method = c("hessian", "xpd"), ...)
+\method{vcov}{jaba_cond_ecm}(object, method = c("auto", "louis", "hessian", "xpd", "sandwich"), ...)
 
 \method{logLik}{jaba_cond_ecm}(object, ...)
 
 \method{nobs}{jaba_cond_ecm}(object, ...)
 
-\method{confint}{jaba_cond_ecm}(object, parm, level = 0.95, ...)
+\method{confint}{jaba_cond_ecm}(
+  object,
+  parm = NULL,
+  level = 0.95,
+  scale = c("free", "natural"),
+  method = "auto",
+  ...
+)
 
-\method{summary}{jaba_cond_ecm}(object, se = TRUE, level = 0.95, ...)
+\method{summary}{jaba_cond_ecm}(object, pars = NULL, se = TRUE, level = 0.95, method = "auto", ...)
 
 \method{summary}{jaba_cond_gibbs}(object, probs = c(0.025, 0.5, 0.975), ...)
 
@@ -42,13 +49,19 @@
 
 \item{...}{Not used.}
 
-\item{method}{Passed to \code{\link[=cond_se]{cond_se()}}.}
+\item{method}{How to compute the standard errors, passed to \code{\link[=cond_se]{cond_se()}}.}
 
-\item{parm}{Names or positions of the elements; all by default.}
+\item{parm}{Variables (\code{"b"}), elements (\code{"b[2]"}) or positions; all by
+default.}
 
 \item{level}{Confidence level.}
 
-\item{se}{\code{FALSE} skips the standard errors (no Hessian).}
+\item{scale}{\code{"free"} computes the interval on the log or logit scale of a
+parameter with limits; \code{"natural"} on the scale of the model.}
+
+\item{pars}{Variables (\code{"a"}) or elements (\code{"a[3]"}) to report; all by default.}
+
+\item{se}{\code{FALSE} skips the standard errors.}
 
 \item{probs}{Quantiles of the draws to report.}
 }
@@ -67,8 +80,11 @@ For an ECM fit:
 \item \code{coef()} gives the estimates as a named vector (\code{a[3]}), on the scale
 of the model.
 \item \code{vcov()} and \code{confint()} call \code{\link[=cond_se]{cond_se()}} (observed information and the
-delta method), so they cost a numerical Hessian. Elements held by
-\code{fix()} or ending on a bound are \code{NA}.
+delta method). Elements held by \code{fix()} or ending on a bound are \code{NA}.
+\item \code{confint()} works on the free scale by default: the log of a positive
+parameter and the logit of a parameter between two limits (a probability,
+a correlation). The limits are transformed back, so they stay inside the
+allowed range. \code{scale = "natural"} gives estimate plus or minus z times se.
 \item \code{logLik()} gives the marginal log-likelihood at the estimate, with the
 latent variables of \code{quadrature()} or \code{enumerate()} summed out, and
 \code{df} is the number of free parameters. \code{AIC()} and \code{BIC()} use both.
@@ -81,8 +97,14 @@ with \code{prior = "ml"}, and with strong priors \code{df} overstates how flexib
 the model is.
 \item \code{nobs()} gives the number of units of the integrated variable (persons),
 or the number of observed rows when the model has none.
-\item \code{summary()} gives a data frame with the estimates, standard errors and
-Wald intervals.
+\item \code{summary()} gives a data frame with the estimates, the standard errors,
+the Wald test of 0 (\code{z}, \code{p}) and the intervals of \code{confint()}. \code{z} and \code{p}
+are empty when 0 is not inside the allowed range, for example for a
+variance. With \code{prior = "map"} the standard errors, \code{z} and \code{p} include the
+prior.
+\item \link[=anova.jaba_cond_ecm]{anova()} compares fits, \code{\link[=cond_score_test]{cond_score_test()}} and
+\code{\link[=cond_lm_test]{cond_lm_test()}} test a fit without fitting a larger model, and
+\code{\link[=cond_derived]{cond_derived()}} gives functions of the parameters.
 }
 
 For Gibbs draws:

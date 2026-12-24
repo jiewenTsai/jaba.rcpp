@@ -2,26 +2,49 @@
 % Please edit documentation in R/check_ecm.R
 \name{cond_check_ecm}
 \alias{cond_check_ecm}
+\alias{$.jaba_cond_check}
 \title{Checks of an ECM fit}
 \usage{
-cond_check_ecm(fit)
+cond_check_ecm(fit, n_start = 3, seed = NULL)
+
+\method{$}{jaba_cond_check}(x, name)
 }
 \arguments{
 \item{fit}{A result of \code{\link[=cond_ecm]{cond_ecm()}}.}
+
+\item{n_start}{Number of random starting values to fit again from; 0 skips this
+check.}
+
+\item{seed}{Seed for the starting values. The random numbers of the session
+are then not touched.}
+
+\item{x}{A check.}
+
+\item{name}{A column, or the name of a check.}
 }
 \value{
-A list with the entries above. \code{node_spacing}, \code{grid_change} and
-\code{collapse_diff} are \code{NA} when they do not apply.
+A data frame of class \code{jaba_cond_check} with \code{check}, \code{worst},
+\code{limit}, \code{passed} and \code{detail}. \code{passed} is \code{NA} for a check that does not
+apply or has no limit; \code{attr(x, "passed")} is \code{TRUE} when no check
+failed. \code{x$gradient} gives the value \code{worst} of the check \code{gradient}, and
+so on for the others.
 }
 \description{
+One row per check:
 \itemize{
-\item \code{monotone}: the smallest change of the objective between iterations
-(it must not be below \code{-1e-8});
+\item \code{monotone}: the smallest change of the objective between iterations. It must
+not fall;
 \item \code{gradient}: the largest absolute numerical gradient of the marginal
-objective over the free (not at a bound) elements;
-\item \code{optim}: the objective and the largest parameter difference after
-\code{stats::optim()} (BFGS on the unconstrained scale) starts from the ECM
-solution and maximizes the same marginal objective;
+objective over the free elements (not at a bound), on the unconstrained
+scale. The limit grows with the square root of the number of units, like the
+precision of the estimates;
+\item \code{optim_gain}: how much higher the objective gets when \code{stats::optim()}
+(BFGS on the unconstrained scale) starts from the ECM solution;
+\item \code{optim_diff}: the largest change of a parameter in that search. It has no
+limit, because a flat objective moves a parameter without a gain;
+\item \code{starts}: how much higher the objective gets from \code{n_start} random starting
+values. A gain means that the fit is a local maximum. The best values found are
+then in \code{attr(x, "better")}, ready for \code{cond_ecm(init = )};
 \item \code{bound_gradient}: the largest one-sided derivative, from the bound into the
 allowed range, over the elements that end on a bound. At a maximum it is
 not above 0;
