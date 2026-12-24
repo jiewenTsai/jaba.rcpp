@@ -65,7 +65,8 @@ test_that("matrix products and inprod() are taken row by row", {
     expect_equal(decl_loglik(cm, k, v), ref)
     # 融合迴圈也要走同一個逐列加總
     expect_equal(loglik_by(cm, k, v, rep_len(1:2, N), 2), as.vector(rowsum(ref, rep_len(1:2, N))))
-    expect_lt(max(cond_check_mixing(cm)), 1e-7)
+    # b 是整段一起抽的常態向量
+    expect_lt(max(cond_check_conditionals(cm)), 1e-7)
   }
 })
 
