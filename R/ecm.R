@@ -194,6 +194,7 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
     if (missing(plan)) plan <- g$plan
     cm <- g$cm
   }
+  check_engine(cm, "ecm")
   prior <- match.arg(prior)
   fit_from <- function(init) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases,
     bounds, newton, cm_steps, collapse, report = FALSE)

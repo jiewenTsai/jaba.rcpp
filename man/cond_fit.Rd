@@ -22,7 +22,9 @@ largest number of iterations (default 1000).}
 }
 \value{
 What \code{\link[=cond_gibbs]{cond_gibbs()}} or \code{\link[=cond_ecm]{cond_ecm()}} returns, with \code{records} (the
-values stored by \code{ctx$log()}) when there are callbacks or own steps.
+values stored by \code{ctx$log()}) when there are callbacks or own steps. With
+\code{chains} above 1 in \code{\link[=cond_setup]{cond_setup()}} the chains are run one after another,
+as in \code{\link[=cond_gibbs]{cond_gibbs()}}, and \code{records} is a list with one entry per chain.
 }
 \description{
 The loop is fixed. One iteration is one Gibbs sweep, or one ECM pass (the

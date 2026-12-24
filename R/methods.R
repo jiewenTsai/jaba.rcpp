@@ -12,7 +12,18 @@ ecm_elements <- function(fit) {
   est <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
   u_hat <- ecm_pack(blocks, fit$values, ordered_free = TRUE)
   fixed_ok <- unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, block_n_free(b)) else b$free))
-  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(is.finite(u_hat) & fixed_ok))
+  read <- if (identical(fit$prior, "ml")) unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b))) else TRUE
+  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(is.finite(u_hat) & fixed_ok & read))
+}
+
+# prior = "ml" 的目標函數讀到區塊的哪些自由參數。先驗不在目標函數裡，所以只出現在先驗裡的超參數、
+# 沒有資料的題目都不算。simplex 與共變數矩陣的自由參數不對應元素：讀到就全算
+likelihood_reads <- function(cm, setup, b) {
+  n <- block_n_free(b)
+  reads <- var_reads(cm, b$var)
+  elem <- unique(reads$elem[cm$ir$row_decl[reads$row] %in% setup$active_decls])
+  if (n != length(cm$values[[b$var]])) return(rep(length(elem) > 0, n))
+  seq_len(n) %in% elem
 }
 
 # 估計變數的先驗在目標函數裡的那一部分。prior = "ml" 時這些宣告本來就不在目標函數裡，回 0
@@ -42,13 +53,15 @@ ecm_prior_part <- function(fit) {
 #' * `logLik()` gives the marginal log-likelihood at the estimate, with the
 #'   latent variables of `quadrature()` or `enumerate()` summed out, and
 #'   `df` is the number of free parameters. `AIC()` and `BIC()` use both.
+#'   With `prior = "ml"` a parameter that the likelihood does not read (a
+#'   hyperparameter of a prior, an item without data) does not count.
 #'   With `prior = "map"` the estimate is a posterior mode: the value is the
 #'   log-likelihood there, without the priors of the estimated variables. It
 #'   is below the maximum, so `AIC()` and `BIC()` are a little larger than
 #'   with `prior = "ml"`, and with strong priors `df` overstates how flexible
 #'   the model is.
 #' * `nobs()` gives the number of units of the integrated variable (persons),
-#'   or the number of observed values when the model has none.
+#'   or the number of observed rows when the model has none.
 #' * `summary()` gives a data frame with the estimates, standard errors and
 #'   Wald intervals.
 #'
@@ -128,9 +141,9 @@ logLik.jaba_cond_ecm <- function(object, ...) {
 #' @export
 nobs.jaba_cond_ecm <- function(object, ...) {
   if (!is.null(object$weights)) return(nrow(object$weights))
+  # 沒有積分變數：觀測到的列數（缺失的列在建模型時已經拿掉）
   cm <- object$cm
-  obs <- which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && d$target %in% names(cm$data), logical(1)))
-  sum(vapply(obs, \(k) sum(!is.na(cm$data[[cm$ir$decls[[k]]$target]])), numeric(1)))
+  sum(vapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && !d$target %in% cm$est_vars) as.numeric(d$n_rows) else 0, numeric(1)))
 }
 
 #' @rdname jaba-methods

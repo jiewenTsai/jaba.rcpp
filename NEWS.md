@@ -37,6 +37,31 @@
   move and the posterior was wrong.
 - `cond_gibbs()` warns when the spike of a spike-and-slab prior is so narrow (a variance ratio above 1000) that
   the inclusion indicator rarely changes.
+- A linear combination with one element per category was read wrongly inside a vector argument:
+  `lw <- X %*% g; z ~ categorical(logit = lw)`, steps of `partial_credit()` from a contrast matrix, class weights or
+  `dirichlet()` parameters by regression. The sum ran over all categories, or was recycled. These models gave wrong
+  estimates in `cond_ecm()` and `cond_gibbs()`; fit them again.
+- `cond_support()` lists what the engines can compute. `cond_model()` checks a model against the same table and stops,
+  with the names of your variables and what to write instead, before anything is computed: `cut()`, `tie()`,
+  `loglik()`, `mixture()`, `ar1()`, `random_walk()`, `markov()`, `lkj_corr()`, counts as unknowns.
+- New distributions: `weibull()`, `negative_binomial()`, `zero_inflated_poisson()`, `shash()`, `pc_sd()`, `pc_prec()`.
+- `|> censor()` works for observed `normal()`, `lognormal()`, `student_t()`, `logistic()`, `exponential()`, `gamma()`,
+  `inv_gamma()`, `weibull()` and `beta()` data. A censored row adds the log probability of its tail.
+- Rows with a missing response are left out, with a message that gives the count. A missing index or covariate stops.
+  `cond_gibbs()` draws the missing values of a covariate that has a distribution.
+- A response above the number of categories of `categorical()`, `ordered_logistic()`, `ordered_probit()` or
+  `partial_credit()` stops in `cond_model()`. `cond_ecm()` used to return estimates with an objective of `-Inf`.
+- An index of 0, or one larger than its variable, stops. Elements that no row reads are named in a message.
+- `cond_model()` stops when an observed response has no variation and its standard deviation can go to 0.
+- `cond_model()` warns when the elements of an `ordered()` variable have different priors with unknown parameters: the
+  density is not divided by the probability of the order. `cond_simulate()` and `cond_geweke()` refuse such a model.
+  With known but different priors the simulation now draws given the order; it used to sort the draws.
+- `cond_gibbs()` stops, and returns no draws, when a density is `NaN` at the starting values, a draw is not finite, or
+  an element never moved.
+- `cond_fit()` runs the number of `chains` given to `cond_setup()`; it used to run one chain without a message.
+- `nobs()` of a `cond_ecm()` fit without an integrated variable was 0, so `BIC()` was `-Inf`. It is the number of rows.
+- With `prior = "ml"`, `df` counts only parameters that the likelihood reads. A hyperparameter of a prior does not count.
+- `?cond_model` says how elements held by `fix()` count for the hyperparameters of their prior. They still do.
 - A vignette, `vignette("jaba")`: one 2PL model fitted by ECM and by Gibbs sampling, the steps of the fit, a callback
   and the standard methods.
 - `cond_ecm()` fits have the standard methods: `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`,

@@ -92,6 +92,11 @@ expr_entry <- function(cm, k, expr, r_eval) {
   const <- !any(used %in% changing_vars(cm))
   # 沒有迴圈變數：整個式子只有一個值（或每列共用的一段），沒有逐列配對的問題
   if (!any(used %in% d$index_names)) {
+    # jitter_values() 自己也要算這種式子，所以這裡只把讀到的參數各加一點不同的量
+    values <- cm$values
+    for (v in intersect(used, cm$est_vars)) values[[v]][] <- values[[v]] + 0.1 + 0.2 * seq_along(values[[v]]) / length(values[[v]])
+    ref <- tryCatch(as.numeric(eval(expr, list(), eval_env(cm, values))), error = function(e) NULL)
+    if (!is.null(ref) && !same_values(tryCatch(r_eval(values), error = function(e) NULL), ref)) return(list(kind = "rows"))
     return(if (const) list(kind = "const", x = r_eval(cm$values)) else list(kind = "r"))
   }
   # 起始值常是 0，看不出錯：在擾動後的值上比對

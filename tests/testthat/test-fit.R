@@ -201,3 +201,28 @@ test_that("ECM moves when a probability reaches 0 or 1 at some nodes", {
   expect_lt(max(abs(fit$values$b - b0)), 0.4)
   expect_lt(cond_check_ecm(fit)$gradient, 1e-2)
 })
+
+test_that("cond_fit() runs the chains asked for in cond_setup(), like cond_gibbs()", {
+  cm <- cond_model(model_2pl, sim_2pl(N = 30, J = 3))
+  run <- function(f) {
+    set.seed(4)
+    f()
+  }
+  a <- run(\() cond_fit(cond_setup(cm, "gibbs", chains = 2, monitor = "b"), n_iter = 40, n_burn = 60))
+  b <- run(\() cond_gibbs(cm, n_iter = 40, n_burn = 60, monitor = "b", chains = 2))
+  expect_identical(a$draws, b$draws)
+  expect_identical(a$chain, rep(1:2, each = 40))
+  expect_equal(a$n_chains, 2)
+  # 自己的步驟與回呼：每條鏈各一份紀錄
+  mine <- set_step(cond_setup(cm, "gibbs", chains = 2, monitor = "b"), "b", function(ctx) ctx$log("n", ctx$iter))
+  f <- cond_fit(mine, n_iter = 10, n_burn = 5)
+  expect_equal(nrow(f$draws), 20)
+  expect_equal(f$records, list(list(n = 1:15), list(n = 1:15)))
+  # 每條鏈自己的起始值
+  inits <- list(list(b = c(-1, 0, 1)), list(b = c(1, 0, -1)))
+  s <- cond_setup(cm, "gibbs", chains = 2, init = inits, monitor = "a")
+  expect_identical(run(\() cond_fit(s, n_iter = 20, n_burn = 20))$draws,
+    run(\() cond_gibbs(cm, n_iter = 20, n_burn = 20, chains = 2, init = inits, monitor = "a"))$draws)
+  expect_error(cond_fit(cond_setup(cm, "gibbs", chains = 0), n_iter = 5, n_burn = 5), "chains")
+  expect_error(cond_fit(cond_setup(cm, "gibbs", chains = 3, init = inits), n_iter = 5, n_burn = 5), "2 sets")
+})
