@@ -99,8 +99,8 @@ expr_entry <- function(cm, k, expr, r_eval) {
     if (!is.null(ref) && !same_values(tryCatch(r_eval(values), error = function(e) NULL), ref)) return(list(kind = "rows"))
     return(if (const) list(kind = "const", x = r_eval(cm$values)) else list(kind = "r"))
   }
-  # 起始值常是 0，看不出錯：在擾動後的值上比對
-  values <- jitter_values(cm, cm$values)
+  # 起始值常是 0，看不出錯：在擾動後的值上比對。只讀資料的式子不必擾動（截斷界也走這裡，擾動又要算截斷界）
+  values <- if (const) cm$values else jitter_values(cm, cm$values)
   out <- tryCatch(r_eval(values), error = function(e) NULL)
   rows <- unique(round(seq(1, n, length.out = min(n, 5))))
   by_row <- tryCatch(eval_rows_vec(cm, k, expr, values, rows), error = function(e) NULL)

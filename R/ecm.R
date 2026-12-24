@@ -1529,6 +1529,8 @@ check_unit_rows <- function(cm, setup) {
     whole <- all(vapply(index_calls(d$rhs, v), \(e) length(e) == 3 && !any(all.vars(e[[3]]) %in% d$index_names), logical(1)))
     stop(sprintf("jaba: %d of %d rows of `%s` read more than one element of `%s`, which is integrated one element at a time. ",
       length(bad), d$n_rows, d$target, v),
+      if (!whole && length(dim(cm$values[[v]])) == 2) sprintf(paste0("If the rows of `%s` are persons, write each column as ",
+        "its own variable, like %s1 ~ normal(0, 1, dim = N) |> quadrature(), or the whole row with multi_normal(). "), v, v),
       if (whole) sprintf("If every row has its own element, write `%s` without the index, or `%s[id]` with a data vector `id`. ", v, v),
       sprintf("If a row depends on several elements (like %s[p1] - %s[p2]), use cond_gibbs() or the package jaba.torch", v, v),
       call. = FALSE)
@@ -1635,7 +1637,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     }
     ue <- if (lb$update %in% c("mvnormal", "discrete_joint")) lb$unit_elems else matrix(seq_len(lb$n_elem))
     if (!is.null(n_units) && nrow(ue) != n_units) {
-      stop("jaba: variables integrated together need the same number of units (persons)", call. = FALSE)
+      stop_unit_mismatch(cm, names(unit_of)[length(unit_of)], n_units, v, nrow(ue))
     }
     n_units <- nrow(ue)
     u <- integer(length(cm$values[[v]]))
@@ -2392,7 +2394,7 @@ cm_dirichlet <- function(cm, setup, b, values, weights) {
       "Use alpha of at least 1, prior = \"ml\", or cond_gibbs()"), b$var, prior_term[k] + 1, k, counts[k], b$var, k), call. = FALSE)
   }
   num <- pmax(num, 0)
-  if (sum(num) > 0) values[[b$var]][] <- num / sum(num)
+  values[[b$var]][] <- simplex_normalize(b, num, values[[b$var]])
   values
 }
 
@@ -2720,7 +2722,7 @@ drifting_elements <- function(blocks, history) {
   # 停在界上的元素在無界尺度上是 -Inf，差是 NaN，不參加比較
   top <- max(0, total[is.finite(total)])
   keep <- (monotone & last >= 0.8 * first & total >= 0.1 * top & total > 1e-6 & is.finite(total)) %in% TRUE
-  nm <- unlist(lapply(blocks, \(b) elem_names(b$var, block_n_free(b))))
+  nm <- unlist(lapply(blocks, block_free_names))
   unname(nm[keep][order(-total[keep])])
 }
 
@@ -2796,7 +2798,7 @@ jump_to_bounds <- function(blocks, state, history, evaluate) {
 newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_double = 12) {
   drift <- drifting_elements(blocks, history)
   if (length(drift) == 0) return(NULL)
-  nm <- unlist(lapply(blocks, \(b) elem_names(b$var, block_n_free(b))))
+  nm <- unlist(lapply(blocks, block_free_names))
   u0 <- ecm_pack(blocks, state$values)
   idx <- match(drift, nm)
   idx <- idx[is.finite(u0[idx])]
