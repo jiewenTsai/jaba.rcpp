@@ -83,12 +83,12 @@ dirichlet_spread <- function(cm, b, values, n_points) {
   a <- dirichlet_conditional(cm, b, values)
   diffs <- vapply(seq_len(n_points), \(i) {
     x <- values[[b$var]]
-    for (el in (cm$row_elems[[b$prior_decl]] %||% list(seq_len(b$n_elem)))) {
+    for (el in simplex_rows(b)) {
       g <- stats::rgamma(length(el), 1)
       x[el] <- g / sum(g)
     }
     values[[b$var]][] <- x
-    log_q <- lgamma(sum(a)) - sum(lgamma(a)) + sum(ifelse(a == 1, 0, (a - 1) * log(x)))
+    log_q <- sum(ifelse(a == 1, 0, (a - 1) * log(x)))
     log_q - full_logjoint(cm, values)
   }, numeric(1))
   diff(range(diffs))
@@ -502,7 +502,7 @@ cond_check_ecm <- function(fit) {
   x_hat <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
   at_bound <- unlist(lapply(blocks, \(b) {
     x <- fit$values[[b$var]]
-    if (b$update == "dirichlet") return(rep(any(x < 1e-8), block_n_free(b)))
+    if (b$update == "dirichlet") return(unlist(lapply(simplex_rows(b), \(e) rep(any(x[e] < 1e-8), length(e) - 1))))
     if (!is.null(b$ordered_tr)) {
       ab <- logical(length(x))
       lo <- b$ordered_tr$lower
@@ -551,7 +551,9 @@ bound_gradient <- function(blocks, values, value_at) {
     if (b$update == "dirichlet") {
       for (e in which(x < 1e-8)) {
         h <- 1e-6
-        out <- c(out, slope(b$var, (x + h * (seq_along(x) == e)) / (1 + h), h))
+        el <- Find(\(r) e %in% r, simplex_rows(b))
+        x_h <- replace(x, el, (x[el] + h * (el == e)) / (1 + h))
+        out <- c(out, slope(b$var, x_h, h))
       }
       next
     }

@@ -1,5 +1,15 @@
 # jaba 0.10.0
 
+- Wrong estimates fixed in `cond_ecm()`: a latent variable or a class inside the thresholds or the discrimination of an
+  ordinal response (`partial_credit(0, k[item, ] - theta[person])`, `k[z[person], ]`, `disc = a[z[person]]`) was held at
+  its starting value, so mixture graded response and mixture partial credit models were wrong. `max()` and `min()` with several
+  arguments (DINO, noncompensatory models) gave one number for all rows and nodes. `categorical(logit = )` with a
+  function of theta that bends below 0 (`abs()`, `pmax()`) was taken for a straight line.
+- `p ~ dirichlet(a, dim = J)` with one probability vector for each item, class or group works in `cond_gibbs()` and
+  `cond_ecm()`: `p[item, ]`, `p[item, z[person], ]`, `w[g, ]`, `A[z1, ]`.
+- `categorical(logit = lg[item, z[person], ])` works in `cond_ecm()`, and a prior bound with one value for each element
+  (`lower = lo`) no longer ends in endless recursion.
+- `cond_ecm()` says how to write a latent matrix (`dim = c(N, 2)`, a testlet effect `g[person, k]`) as separate variables.
 - Wrong estimates fixed: `cond_ecm()` groups persons with the same data (`collapse = TRUE`, the default). Two or more
   scalar coefficients with equal starting values made rows with different covariates look the same, so an LLTM, an item
   covariate model or a latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows
