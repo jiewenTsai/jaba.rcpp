@@ -446,6 +446,7 @@ batch_mcse <- function(x, n_batches = 50) {
 #'   `collapse_diff` are `NA` when they do not apply.
 #' @export
 cond_check_ecm <- function(fit) {
+  if (!inherits(fit, "jaba_cond_ecm")) stop("jaba: cond_check_ecm() needs a cond_ecm() fit, not a model", call. = FALSE)
   if (inherits(fit, "jaba_cond_cml")) {
     b <- fit$plan$.cml
     pack <- \(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], b$support[[v]])))

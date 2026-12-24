@@ -136,8 +136,11 @@
 #' Each E-step finds the mode of `w` by Newton steps, with the
 #' `quadrature()` variable summed out. The CM steps then use the covariance of
 #' `w`: every normal density gets the expected square of what `w` adds to its
-#' residual. For normal rows this is exact. For logit and probit rows a small
-#' term is left out; `curve_sd` was within 1% of the exact mode in the tests.
+#' residual. For normal rows this is exact. For logit and probit rows that
+#' read `w` they also use the third derivative of the rows, and the fit is at
+#' the mode of the objective too. When the curve is in the mean of a
+#' `quadrature()` variable that logit or probit rows read, a small term is
+#' left out; `curve_sd` was within 1% of the exact mode in the tests.
 #'
 #' `w` must have a normal prior without bounds, and it must enter normal,
 #' lognormal, logit or probit rows through a sum such as `wiggle %*% w`. The
@@ -145,13 +148,21 @@
 #' variable. Several vectors can be marked. Other models stop, with the name
 #' of [cond_gibbs()].
 #'
+#' An effect per person or per group can be marked too:
+#' `u ~ normal(0, u_sd, dim = N) |> laplace()`, read as `u[person]`. This
+#' is how a growth curve gets a person effect. The limit is 1000 elements,
+#' but it gets slow long before that: a 2PL with 300 persons and 4 occasions
+#' took 110 seconds, and [cond_gibbs()] 11 seconds.
+#'
 #' `coef()`, `vcov()` and `summary()` list `w` after the parameters, and its
 #' covariance contains the uncertainty of the parameters.
 #' [jaba.ir::smooth_curve()] gives the curve with its band. The band uses a
 #' normal approximation at the mode, so it is a little narrower than the band
 #' from [cond_gibbs()]. With `curve_sd ~ gamma(2, 2)` the SD stays above 0.
 #' With a prior like `half_normal(1)` it can be exactly 0. The curve is then
-#' a straight line and the band ignores any bend.
+#' a straight line and the band ignores any bend. When the objective stops
+#' changing, the fit compares the SD with 0 and takes 0 when that is not lower.
+#' With few data per bend the band is too narrow; see [jaba.ir::smooth_basis()].
 #'
 #' @section Quadrature check:
 #' The nodes are `pi / sqrt(n_nodes + 1/2)` prior standard deviations apart. After the
@@ -767,6 +778,8 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   }
   # 目標函數不再變動時看一階條件。還有元素能往上走就從那裡繼續，走不動就不算收斂
   settle <- function(state) {
+    zero <- laplace_try_zero(cm, setup, blocks, state, evaluate)
+    if (!is.null(zero)) return(list(state = zero, names = character()))
     laplace_use(setup, state)
     g <- first_order_gap(cm, setup, blocks, state)
     bad <- g$gap > max(1e-5, 100 * tol)
@@ -799,7 +812,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     rows_used = ecm_rows_used(cm, setup),
     drifting = if (run$converged) character() else drifting_elements(blocks, run$history),
     at_bounds = elements_at_bounds(blocks, final$values),
-    toward_boundary = toward_boundary,
+    toward_boundary = if (is.null(setup$laplace)) toward_boundary else setdiff(toward_boundary, laplace_inside(cm, setup, final$values)),
     history = run$history,
     accelerate = accelerate,
     prior = prior,

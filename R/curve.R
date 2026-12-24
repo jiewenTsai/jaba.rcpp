@@ -8,6 +8,7 @@
 # constant：Z 不依賴任何未知數；joint：可以和 w 一起抽的標準差（每個元素一筆），cols 是它管的 w
 plan_curve <- function(cm, b) {
   v <- b$var
+  b$basis <- basis_data(cm, v)
   k <- b$prior_decl
   prior <- cm$ir$decls[[k]]
   marked <- v %in% cm$latent$laplace
@@ -248,10 +249,4 @@ curve_spread <- function(cm, b, values, aug, aug_decls, n_points) {
     }))
   }
   max(out)
-}
-
-#' @importFrom jaba.ir smooth_curve
-#' @export
-smooth_curve.jaba_cond_gibbs <- function(fit, basis, slope = "slope", w = "w", at = NULL, level = 0.95, ...) {
-  smooth_curve(as.matrix(fit), basis, slope = slope, w = w, at = at, level = level)
 }

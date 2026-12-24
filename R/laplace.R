@@ -14,11 +14,12 @@
 # CM 步：給定 V = H^-1，每個常態宣告的殘差平方要加上 u 的不確定性
 #   x_r = g_r' V g_r，g_r = d E[殘差_r] / du = -z_r + C_r T_i，T_i = d E[積分變數_i] / du = Cov(積分變數_i, S_i)。
 # 殘差是 e0 + C_r t（t 是積分變數）。只讀積分變數的列 z_r = 0，但第二項還在。u 自己的先驗 x_k = V_kk。
-# 列是 logit、probit 時沒有這一項，所以是近似（和直接求 L 的眾數差不到百分之一）。
+# u 直接進 logit、probit 列時還有三階的項，在 R/laplace_skew.R。標準誤在 R/laplace_se.R。
+# 積分變數的列是 logit、probit（曲線在能力的平均上）時省略這一項，標準差和直接求 L 的眾數差不到百分之一。
 
 laplace_text <- function(v) {
   sprintf(paste("jaba: cond_ecm() can integrate `%s` with laplace() only when it has a normal prior and enters normal, logit or",
-    "probit rows through a sum such as Z %%*%% %s"), v, v)
+    "probit rows through a sum such as Z %%*%% %s or as %s[index]"), v, v, v)
 }
 
 laplace_stop <- function(v, why = NULL) {
@@ -29,6 +30,8 @@ laplace_stop <- function(v, why = NULL) {
 laplace_setup <- function(cm, plan, setup) {
   vars <- intersect(cm$est_vars, cm$latent$laplace)
   if (length(vars) == 0) return(setup)
+  # u[person]：索引就是一個 0、1 的矩陣，和 Z %*% u 一樣算
+  plan[vars] <- keep_seed(lapply(plan[vars], \(b) if (is.null(b$curve)) plan_curve(cm, b) else b))
   laplace_check(cm, plan, setup, vars)
   blocks <- plan[vars]
   n <- vapply(blocks, `[[`, numeric(1), "n_elem")
@@ -50,6 +53,10 @@ laplace_setup <- function(cm, plan, setup) {
     plain = setdiff(kids, setup$weighted_decls), on_latent = intersect(kids, setup$weighted_decls), weighted = weighted,
     now = new.env(parent = emptyenv()))
   setup$laplace$closed <- all(vapply(setup$laplace$on_latent, gauss, logical(1)))
+  setup$laplace$skew <- !all(vapply(kids, gauss, logical(1)))
+  setup$laplace$straight <- if (!setup$laplace$closed) {
+    keep_seed(Filter(\(k) !is.null(laplace_straight(cm, setup, k, jitter_values(cm, cm$values), TRUE)), setup$laplace$on_latent))
+  }
   setup$laplace$slopes <- keep_seed(laplace_slopes(cm, setup, weighted))
   setup
 }
@@ -116,6 +123,33 @@ laplace_residual <- function(cm, setup, k, values, check = TRUE) {
   list(e0 = e0, C = C)
 }
 
+# 列的線性預測式 = e0 + C t。是的話每個節點只要乘加，不必整個式子再算一次。不是線性時是 NULL
+laplace_straight <- function(cm, setup, k, values, check = FALSE) {
+  n <- affine_n_units(setup, values)
+  D <- ncol(setup$nodes)
+  at <- \(Tm) eval_decl(cm, k, cm$families[[k]]$eta, set_latent_units(setup, values, Tm))
+  zero <- matrix(0, n, D)
+  e0 <- at(zero)
+  C <- matrix(vapply(seq_len(D), \(d) at(replace(zero, cbind(seq_len(n), d), 1)) - e0, numeric(length(e0))), ncol = D)
+  if (check) {
+    Tm <- probe_units(n, D)
+    if (!near(at(Tm), e0 + rowSums(C * Tm[latent_elem(setup, k), , drop = FALSE]))) return(NULL)
+  }
+  list(e0 = e0, C = C)
+}
+
+# 回傳函數 (放好節點 q 的 values, q) -> 線性預測式。X 是 node_values()
+laplace_eta <- function(cm, setup, k, values, X) {
+  if (!k %in% setup$laplace$straight) return(\(vq, q) eval_decl(cm, k, cm$families[[k]]$eta, vq))
+  line <- laplace_straight(cm, setup, k, values)
+  unit <- latent_elem(setup, k)
+  function(vq, q) {
+    eta <- line$e0
+    for (d in seq_len(ncol(line$C))) eta <- eta + line$C[, d] * X[unit, q, d]
+    eta
+  }
+}
+
 laplace_put <- function(lap, values, u) {
   for (v in lap$vars) values[[v]][] <- u[lap$at[[v]]]
   values
@@ -133,9 +167,8 @@ laplace_prior <- function(cm, lap, values) {
 }
 
 # 一列的對數密度在線性預測式上的一階導數與負的二階導數
-laplace_deriv <- function(cm, k, values) {
+laplace_deriv <- function(cm, k, values, eta = eval_decl(cm, k, cm$families[[k]]$eta, values)) {
   fam <- cm$families[[k]]
-  eta <- eval_decl(cm, k, fam$eta, values)
   y <- decl_target(cm, k, values)
   if (fam$type == "gauss") {
     prec <- 1 / eval_decl_short(cm, k, fam$scale, values)^2
@@ -215,20 +248,26 @@ laplace_info <- function(cm, setup, values, u, weights, fixed) {
     }
   } else {
     mean_s <- matrix(0, n, lap$K)
+    eta <- lapply(lap$on_latent, \(k) laplace_eta(cm, setup, k, values, X))
+    d2 <- lapply(lap$on_latent, \(k) 0)
     for (q in seq_len(ncol(weights))) {
       vq <- set_node(setup, values, q)
       s <- matrix(0, n, lap$K)
-      for (k in lap$on_latent) {
+      for (i in seq_along(lap$on_latent)) {
+        k <- lap$on_latent[i]
         unit <- latent_elem(setup, k)
-        Z <- lap$Z[[as.character(k)]]
-        d <- laplace_deriv(cm, k, vq)
-        s <- s + by_unit(d$d1 * Z, unit, n)
-        G <- G + crossprod(Z, (weights[unit, q] * d$d2) * Z)
+        d <- laplace_deriv(cm, k, vq, eta[[i]](vq, q))
+        s <- s + by_unit(d$d1 * lap$Z[[as.character(k)]], unit, n)
+        d2[[i]] <- d2[[i]] + weights[unit, q] * d$d2
       }
       ws <- weights[, q] * s
       mean_s <- mean_s + ws
       G <- G - crossprod(s, ws)
       for (d in seq_len(D)) Tm[[d]] <- Tm[[d]] + X[, q, d] * ws
+    }
+    for (i in seq_along(d2)) {
+      Z <- lap$Z[[as.character(lap$on_latent[i])]]
+      G <- G + crossprod(Z, d2[[i]] * Z)
     }
     g <- g + colSums(mean_s)
     G <- G + crossprod(mean_s)
@@ -287,6 +326,7 @@ laplace_objective <- function(cm, setup, values) {
     k <- lap$priors[[i]]
     x$rows[[as.character(k)]] <- diag(V)[lap$at[[i]]][cm$elem_of_row[[k]]]
   }
+  if (lap$skew) x <- laplace_skewed(cm, setup, now$values, now$u, now$weights, x, p)
   list(value = now$h - sum(log(diag(R))), weights = now$weights, values = now$values, x = x)
 }
 
@@ -323,18 +363,28 @@ laplace_target <- function(cm, setup, b, values, rows, n) {
   out <- numeric(n)
   if (is.null(setup$laplace)) return(out)
   for (ch in b$children) {
-    x <- laplace_x(cm, setup, ch$decl, values)
-    if (is.null(x)) next
     e <- ch[[rows]]
     ok <- !is.na(e)
-    out <- out + sum_by((-0.5 * x / eval_decl(cm, ch$decl, cm$families[[ch$decl]]$scale, values)^2)[ok], e[ok], n)
+    x <- laplace_x(cm, setup, ch$decl, values)
+    if (!is.null(x)) {
+      # 標準差是 0 時 x 也是 0
+      add <- -0.5 * x / eval_decl(cm, ch$decl, cm$families[[ch$decl]]$scale, values)^2
+      out <- out + sum_by(ifelse(x == 0, 0, add)[ok], e[ok], n)
+    }
+    q <- laplace_linear_term(cm, setup, ch$decl, values)
+    if (!is.null(q)) out <- out + sum_by(q[ok], e[ok], n)
   }
   out
 }
 
-# 斜率依賴的區塊（常態列的因素負荷）：封閉解沒有包含 x_r，改用牛頓步
+# 封閉解沒有包含 x_r 與線性項的區塊改用牛頓步：斜率依賴的（常態列的因素負荷），以及和 u 一起進 logit 列的
 laplace_blocks <- function(blocks, setup) {
-  for (v in intersect(setup$laplace$slopes, names(blocks))) if (blocks[[v]]$update %in% c("normal", "lasso")) blocks[[v]]$update <- "mh"
+  lap <- setup$laplace
+  if (is.null(lap)) return(blocks)
+  reads <- \(b) lap$skew && any(vapply(b$children, `[[`, integer(1), "decl") %in% lap$plain)
+  for (v in names(blocks)) {
+    if (blocks[[v]]$update %in% c("normal", "lasso") && (v %in% lap$slopes || reads(blocks[[v]]))) blocks[[v]]$update <- "mh"
+  }
   blocks
 }
 
@@ -381,6 +431,12 @@ zero_sd_vectors <- function(cm, plan, setup, values) {
   out
 }
 
+# 標了 laplace() 就積得掉的向量
+can_laplace <- function(cm, b) {
+  cm$latent$laplace <- b$var
+  length(cm$latent$sum) == 0 && isTRUE(keep_seed(plan_curve(cm, b))$curve$constant)
+}
+
 report_zero_sd <- function(fit) {
   found <- fit$zero_sd
   sd_of <- \(v) paste(sprintf("`%s`", intersect(all.vars(fit$cm$families[[fit$plan[[v]]$prior_decl]]$scale), fit$cm$est_vars)), collapse = ", ")
@@ -390,109 +446,11 @@ report_zero_sd <- function(fit) {
   }
   for (v in found$zero) {
     warning(sprintf(paste("jaba: the SD of `%s` went to 0. This is not an estimate: the joint density has no upper limit there",
-      "(converged = FALSE). %s"), v, if (v %in% found$joint) "Write |> laplace() after its prior, or use cond_gibbs()" else "Use cond_gibbs()"),
+      "(converged = FALSE). %s"), v, if (v %in% found$joint || can_laplace(fit$cm, fit$plan[[v]])) "Write |> laplace() after its prior, or use cond_gibbs()" else "Use cond_gibbs()"),
       call. = FALSE)
   }
   for (s in found$flat) {
     message(sprintf(paste("jaba: `%s` is 0, so the curve is a straight line and its band ignores any bend. gamma(2, 2) keeps the",
       "SD above 0"), s))
   }
-}
-
-# ---- 標準誤 --------------------------------------------------------------------------
-
-# phi 的負 Hessian 與 J = d u_hat / d phi，都在自由尺度上，用中央差分。
-# 差分的是梯度：權重、u_hat 與 V 取在那一點，期望目標（含 x_r）的導數就是 L 的梯度，每一點只要解一次 u。
-# 有不是逐元素的區塊（Dirichlet、共變數矩陣）時，梯度直接差分 L
-laplace_information <- function(cm, setup, blocks, values_at, v0, free, h = 1e-3) {
-  setup$laplace$tol <- 1e-16
-  blocks <- laplace_blocks(lapply(blocks, ecm_filter_block, setup = setup), setup)
-  p <- length(v0)
-  n_eval <- 0
-  at <- function(v) {
-    n_eval <<- n_eval + 1
-    ecm_objective(cm, setup, values_at(v))
-  }
-  easy <- all(vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1)))
-  # 可以一起動的元素：同一個區塊、在各自單位裡的同一個位置
-  offset <- 0
-  groups <- list()
-  if (easy) for (b in blocks) {
-    unit <- b$unit %||% seq_len(b$n_elem)
-    pos <- rep_len(b$pos %||% 1L, b$n_elem)
-    for (q in unique(pos)) {
-      e <- which(pos == q & free[offset + seq_len(b$n_elem)])
-      if (length(e) > 0) groups[[length(groups) + 1]] <- list(b = b, index = cumsum(free)[offset + e], unit = unit[e])
-    }
-    offset <- offset + b$n_elem
-  }
-  gradient <- function(v, o, d = 1e-4) {
-    if (!easy) return(vapply(seq_len(p), \(j) (at(replace(v, j, v[j] + h))$value - at(replace(v, j, v[j] - h))$value) / (2 * h), numeric(1)))
-    laplace_use(setup, o)
-    g <- numeric(p)
-    for (gr in groups) {
-      f <- function(move) {
-        values <- o$values
-        w <- v
-        w[gr$index] <- w[gr$index] + move
-        values[[gr$b$var]] <- values_at(w)[[gr$b$var]]
-        (if (is.null(gr$b$unit)) expected_block_target(cm, setup, gr$b, values, o$weights) else
-          expected_unit_target(cm, setup, gr$b, values, o$weights))[gr$unit]
-      }
-      g[gr$index] <- (f(d) - f(-d)) / (2 * d)
-    }
-    g
-  }
-  u_of <- \(o) unlist(lapply(setup$laplace$vars, \(v) as.numeric(o$values[[v]])))
-  H <- matrix(0, p, p)
-  J <- matrix(0, setup$laplace$K, p)
-  for (i in seq_len(p)) {
-    up <- replace(v0, i, v0[i] + h)
-    down <- replace(v0, i, v0[i] - h)
-    o_up <- at(up)
-    g_up <- gradient(up, o_up)
-    o_down <- at(down)
-    H[, i] <- (g_up - gradient(down, o_down)) / (2 * h)
-    J[, i] <- (u_of(o_up) - u_of(o_down)) / (2 * h)
-  }
-  list(info = -(H + t(H)) / 2, J = J, V = at(v0)$x$V, n_eval = n_eval)
-}
-
-# u 的估計值與名稱
-laplace_estimate <- function(fit) {
-  lap <- fit$setup$laplace
-  if (is.null(lap)) return(NULL)
-  unlist(lapply(unname(lap$vars), \(v) stats::setNames(as.numeric(fit$values[[v]]), element_names(v, fit$values[[v]]))))
-}
-
-# 把 u 接在 cond_se() 的結果後面。cross 是 Cov(phi, u)，V 是 Cov(u)，都含 phi 的不確定性
-laplace_join <- function(out, fit, cross = NA_real_, V = NA_real_) {
-  u <- laplace_estimate(fit)
-  if (is.null(u)) return(out)
-  p <- length(out$estimate)
-  K <- length(u)
-  cross <- matrix(cross, p, K)
-  V <- matrix(V, K, K)
-  out$vcov <- rbind(cbind(out$vcov, cross), cbind(t(cross), V))
-  dimnames(out$vcov) <- rep(list(c(names(out$estimate), names(u))), 2)
-  out$estimate <- c(out$estimate, u)
-  se <- stats::setNames(sqrt(diag(V)), names(u))
-  out$se_vector <- c(out$se_vector, se)
-  lap <- fit$setup$laplace
-  for (v in lap$vars) {
-    x <- fit$values[[v]]
-    x[] <- se[lap$at[[v]]]
-    out$se[[v]] <- x
-  }
-  out
-}
-
-#' @export
-smooth_curve.jaba_cond_ecm <- function(fit, basis, slope = "slope", w = "w", at = NULL, level = 0.95, ...) {
-  if (w %in% fit$zero_sd$zero) {
-    stop(sprintf("jaba: the SD of `%s` went to 0, so the fit has no curve. Write |> laplace() after its prior, or use cond_gibbs()", w),
-      call. = FALSE)
-  }
-  se <- cond_se(fit)
-  smooth_curve(list(estimate = se$estimate, vcov = se$vcov), basis, slope = slope, w = w, at = at, level = level)
 }

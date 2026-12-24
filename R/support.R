@@ -64,7 +64,7 @@ support_modifiers <- local({
     row("quadrature()", "yes", "yes", "cond_gibbs() draws the variable, or sums it out with collapse = TRUE"),
     row("enumerate()", "yes", "yes", "cond_gibbs() draws the variable"),
     row("laplace()", "yes", "yes", paste("cond_ecm(): for a vector with a normal prior that normal, logit or probit rows read",
-      "as a sum (a matrix product); cond_gibbs() draws the variable")),
+      "as a sum (a matrix product) or through an index; cond_gibbs() draws the variable")),
     row("variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature()"),
     row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
     row("cut()", "no", "no", other),

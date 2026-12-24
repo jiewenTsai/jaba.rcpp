@@ -46,7 +46,7 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     setup <- fit$setup
   }
   blocks <- fit$plan[setup$params]
-  if (method == "xpd" && !is.null(setup$laplace)) stop("jaba: method = \"xpd\" is not available with laplace()", call. = FALSE)
+  if (!is.null(setup$laplace)) return(laplace_se(fit, blocks, method, h))
   if (method == "xpd" && fit$prior != "ml") stop("jaba: method = \"xpd\" needs prior = \"ml\"", call. = FALSE)
   if (method == "xpd" && is.null(setup$latent) && !isTRUE(setup$joint)) {
     stop("jaba: method = \"xpd\" needs a quadrature or enumerated variable (per-unit scores)", call. = FALSE)
@@ -79,9 +79,9 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     })
     names(se_list) <- vapply(blocks, `[[`, "", "var")
     V <- matrix(NA_real_, length(nm), length(nm), dimnames = list(nm, nm))
-    return(laplace_join(structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = matrix(numeric(0), 0, 0),
+    return(structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = matrix(numeric(0), 0, 0),
       estimate = stats::setNames(x0, nm), method = method, n_eval = 0L, info_free = matrix(numeric(0), 0, 0)),
-      class = "jaba_cond_se"), fit))
+      class = "jaba_cond_se"))
   }
   full <- function(v) {
     u <- u_hat
@@ -95,12 +95,7 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     ecm_objective(cm, setup, values_at(v))$value
   }
   v0 <- u_hat[free]
-  if (!is.null(setup$laplace)) {
-    # laplace()：差分梯度，並解出 u_hat 隨參數的變化（R/laplace.R）
-    lap <- laplace_information(cm, setup, blocks, values_at, v0, free, h)
-    info <- lap$info
-    n_eval <- lap$n_eval
-  } else if (method == "hessian") {
+  if (method == "hessian") {
     f0 <- f(v0)
     H <- matrix(0, p, p)
     fp <- fm <- numeric(p)
@@ -180,11 +175,8 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     pos <- pos + n
   }
   names(se) <- nm
-  out <- structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = vcov_free, estimate = stats::setNames(x0, nm),
+  structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = vcov_free, estimate = stats::setNames(x0, nm),
     method = method, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
-  if (is.null(setup$laplace)) return(out)
-  spread <- lap$J[, !flat, drop = FALSE] %*% vcov_free[!flat, !flat, drop = FALSE]
-  laplace_join(out, fit, Jm[, !flat, drop = FALSE] %*% t(spread), lap$V + spread %*% t(lap$J[, !flat, drop = FALSE]))
 }
 
 element_names <- function(var, x) {
