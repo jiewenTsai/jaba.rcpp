@@ -166,6 +166,7 @@ test_that("shape: long data without person and item, repeated ids and cells", {
   expect_error(cond_data("correct", time = "rt", id = "pid", data = long), "long format (1 item, 60 distinct ids on 240 rows)", fixed = TRUE)
   expect_error(cond_data("correct", time = "rt", id = "pid", data = long),
     "cond_data(resp = \"correct\", time = \"rt\", person = \"pid\", item = \"task\", data = ...)", fixed = TRUE)
+  expect_error(cond_data("correct", data = long), "long format (1 item", fixed = TRUE)
   expect_error(cond_data(q, id = "pid", data = rbind(w, w)), "60 distinct ids on 120 rows")
   twice <- w
   twice$pid[2] <- twice$pid[1]

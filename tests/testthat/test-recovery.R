@@ -12,9 +12,9 @@ test_that("the numbers are those of birtRcpp", {
     want <- ref[[w]]
     r <- r[match(name[want$par], r$par), ]
     expect_equal(r$n, want$n)
-    expect_equal(r$bias, want$bias, tolerance = 1e-4)
-    expect_equal(r$rmse, want$rmse, tolerance = 1e-4)
-    expect_equal(r$corr, want$corr, tolerance = 1e-4)
+    expect_lt(max(abs(r$bias - want$bias)), 1e-5)
+    expect_lt(max(abs(r$rmse - want$rmse)), 1e-5)
+    expect_lt(max(abs(r$corr - want$corr)), 1e-5)
   }
 })
 
