@@ -200,7 +200,7 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   text <- "with laplace() only when it has a normal prior and enters normal, logit or probit rows through a sum such as Z %*%"
   stops <- function(code, dat, also = "cond_gibbs()") {
     cm <- cond_model(do.call(jaba.ir::jaba_model, list(code)), dat)
-    err <- tryCatch(cond_ecm(cm), error = conditionMessage)
+    err <- suppressWarnings(tryCatch(cond_ecm(cm), error = conditionMessage))
     expect_match(err, text, fixed = TRUE)
     expect_match(err, also, fixed = TRUE)
   }
@@ -215,6 +215,15 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   stops(quote({ s ~ gamma(2, 2); w ~ student_t(4, 0, s, dim = K) |> laplace(); y ~ normal(wiggle %*% w, 1, observed = TRUE) }), d)
   stops(quote({ s ~ gamma(2, 2); c ~ normal(1, 1); w ~ normal(0, s, dim = K) |> laplace(); y ~ normal(c * (wiggle %*% w), 1, observed = TRUE) }),
     d, "multiplied by another unknown")
+  d$r <- sample(1:3, n, TRUE)
+  d$Y <- cbind(d$y, rnorm(n))
+  d$S <- diag(2)
+  d$K2 <- 2
+  stops(quote({ s ~ gamma(2, 2); cut ~ normal(0, 2, dim = 2) |> ordered(); w ~ normal(0, s, dim = K) |> laplace()
+    r ~ ordered_logistic(wiggle %*% w, cut, observed = TRUE) }), d)
+  stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); y ~ asymmetric_laplace(wiggle %*% w, 1, 0.5, observed = TRUE) }), d)
+  stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); m ~ normal(0, 1, dim = K2)
+    z1 ~ categorical(c(0.5, 0.5), dim = n) |> enumerate(); y ~ normal(m[z1] + wiggle %*% w, 1, observed = TRUE) }), d, "enumerate()")
   # collapse = TRUE 的抽樣器不積掉 w
   cm <- smooth_cm(smooth_m2, smooth_data2(N = 40, J = 4))
   expect_error(cond_gibbs(cm, collapse = TRUE), "Use collapse = FALSE", fixed = TRUE)
@@ -222,5 +231,11 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   own <- set_step(cond_setup(cm, "ecm"), "w", \(ctx) NULL)
   expect_error(cond_fit(own), "no step to replace", fixed = TRUE)
   s <- cond_steps(cond_setup(cm, "ecm"))
+  # 步驟的介面與其他方法照常能用
+  fit <- cond_ecm(cm)
+  expect_equal(cond_fit(cond_setup(cm, "ecm"))$values, fit$values)
+  expect_equal(nrow(cond_scores(fit)), 40)
+  expect_equal(nrow(confint(fit)), length(coef(fit)))
+  expect_true(is.finite(BIC(fit)))
   expect_equal(s$variables[s$step == "(Laplace)"], "w")
 })
