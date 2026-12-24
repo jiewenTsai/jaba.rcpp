@@ -50,6 +50,7 @@ cond_plan_impl <- function(cm) {
     }
     blocks[[v]]$free <- free_mask(cm, v, b$n_elem)
   }
+  for (v in intersect(names(cm$labels), cm$est_vars)) blocks[[v]]$labels <- elem_names(v, length(cm$values[[v]]), cm)
   for (v in names(cm$ordered)) {
     if (blocks[[v]]$update != "mh") {
       stop(sprintf("jaba: ordered() on `%s` needs an MH block; it is a %s block", v, blocks[[v]]$update),

@@ -933,7 +933,7 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
       }
     }
     values[[b$var]][] <- x
-    gap <- c(gap, stats::setNames(out, element_names(b$var, x)))
+    gap <- c(gap, stats::setNames(out, block_names(b, length(x))))
   }
   list(gap = gap, values = values)
 }
@@ -2450,7 +2450,7 @@ drifting_elements <- function(blocks, history) {
   last <- abs(rowSums(steps[, 11:20, drop = FALSE]))
   total <- first + last
   keep <- monotone & last >= 0.8 * first & total >= 0.1 * max(total) & total > 1e-6 & is.finite(total)
-  nm <- unlist(lapply(blocks, \(b) elem_names(b$var, block_n_free(b))))
+  nm <- unlist(lapply(blocks, \(b) block_names(b, block_n_free(b))))
   unname(nm[keep][order(-total[keep])])
 }
 
@@ -2484,7 +2484,7 @@ elements_at_bounds <- function(blocks, values) {
     if (!isTRUE(b$bounded)) next
     x <- values[[b$var]]
     hit <- abs(x - b$support[1]) < 1e-10 | abs(x - b$support[2]) < 1e-10
-    out <- c(out, elem_names(b$var, length(x))[hit])
+    out <- c(out, block_names(b, length(x))[hit])
   }
   out
 }
@@ -2504,7 +2504,7 @@ jump_to_bounds <- function(blocks, state, history, evaluate) {
   for (b in blocks) {
     n <- block_n_free(b)
     if (isTRUE(b$bounded)) {
-      nm <- elem_names(b$var, n)
+      nm <- block_names(b, n)
       hit <- which(nm %in% drift)
       for (e in hit) {
         values[[b$var]][e] <- if (direction[pos + e] < 0) b$support[1] else b$support[2]
@@ -2526,7 +2526,7 @@ jump_to_bounds <- function(blocks, state, history, evaluate) {
 newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_double = 12) {
   drift <- drifting_elements(blocks, history)
   if (length(drift) == 0) return(NULL)
-  nm <- unlist(lapply(blocks, \(b) elem_names(b$var, block_n_free(b))))
+  nm <- unlist(lapply(blocks, \(b) block_names(b, block_n_free(b))))
   u0 <- ecm_pack(blocks, state$values)
   idx <- match(drift, nm)
   idx <- idx[is.finite(u0[idx])]

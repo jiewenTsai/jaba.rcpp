@@ -1,5 +1,5 @@
 # 反應時間、testlet、條件相依、設限、MNLFA、rank-1 TPPCM：盤點 birt、birtRcpp、tppcm 後補的模型。
-# ECM 的參考值：birtRcpp（有裝時），或測試裡另外寫的梯形積分（引擎 B）
+# ECM 的參考值：birtRcpp 的結果（helper-birt.R），或測試裡另外寫的梯形積分（引擎 B）
 
 sim_joint <- function(N = 200, J = 6, seed = 101) {
   set.seed(seed)
@@ -68,18 +68,11 @@ m_joint <- list(
 )
 
 test_that("joint response time models match birtRcpp", {
-  skip_if_not_installed("birtRcpp")
-  B <- asNamespace("birtRcpp")
+  ref <- birt_ref("ecm")
   for (w in names(m_joint)) {
-    set.seed(11)
-    cond <- B$set_cond(n_subj = 200, n_item = 6, n_feat = 1)
-    sim <- B$sim_data(cond, B$sim_para(cond, w), w)
-    ref <- suppressWarnings(B$ecm(sim, model = w))
-    d <- list(N = 200, J = 6, person = rep(1:200, 6), item = rep(1:6, each = 200), y = c(sim$Y), lt = c(sim$log_t))
-    if (w == "latreg") d$x <- c(sim$X)
-    fit <- cond_ecm(cond_model(m_joint[[w]], d), prior = "ml", n_nodes = 21, tol = 1e-9)
+    fit <- cond_ecm(cond_model(m_joint[[w]], birt_data(w)), prior = "ml", n_nodes = 21, tol = 1e-9)
     expect_true(fit$converged)
-    expect_close(last(fit), as.numeric(logLik(ref)), 1e-3)
+    expect_close(last(fit), ref[[paste0(w, "_2pl_free")]]$logLik, 1e-3)
   }
 })
 

@@ -20,6 +20,14 @@
 #'   parameters from that posterior (Bayesian CML). The person variable and
 #'   its hyperparameters are not estimated. Fix one item parameter with
 #'   `fix()`: the conditional likelihood only sets the differences.
+#' @param coords Labels of the dimensions, a named list such as
+#'   `list(item = c("item01", "item02"))`. The model then uses the names:
+#'   `dim = "item"`. An index in `data` may hold the labels instead of numbers.
+#' @section Labels:
+#' With `coords`, or when an index in `data` is a factor or a character vector,
+#' the elements get the labels in [coef()], [summary()], [vcov()] and the draws:
+#' `b[item01]` instead of `b[1]`, `L[item01,2]` for a matrix with labels on its
+#' first axis. The values themselves (`fit$values$b`) keep their order.
 #' @section Checks:
 #' The model is checked before anything is planned. A distribution or a
 #' modifier that the engines cannot compute stops here; [cond_support()] lists
@@ -65,15 +73,15 @@
 #' cm
 #' cond_plan(cm)                       # the update of each block
 #' @export
-cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL) {
-  keep_seed(cond_model_impl(model, data, inits, strict, cml))
+cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL, coords = NULL) {
+  keep_seed(cond_model_impl(model, data, inits, strict, cml, coords))
 }
 
-cond_model_impl <- function(model, data, inits, strict, cml) {
+cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   # 規劃之前：引擎不會算的寫法、缺失值、超出範圍的索引都在這裡處理（R/support.R）
   filled <- fill_missing(model, data)
   check_support(model, filled)
-  translated <- jaba.ir::dsl_translate(model, filled, strict = strict)
+  translated <- jaba.ir::dsl_translate(model, filled, coords = coords, strict = strict)
   if (length(translated$cut$vars) > 0) check_support(call("~", as.name(translated$cut$vars[1]), quote(cut(x))), data)
   if (length(translated$tie) > 0) check_support(call("~", as.name(names(translated$tie)[1]), quote(tie(x, y))), data)
   censored <- join_censored(translated$code, data, utils::modifyList(data, c(translated$constants, translated$data)))
@@ -95,7 +103,11 @@ cond_model_impl <- function(model, data, inits, strict, cml) {
     code = translated$code,
     latent = translated$latent,
     rules = translated$rules %||% list(),
-    fun_env = cond_fun_env()
+    fun_env = cond_fun_env(),
+    # 標籤：coef() 與抽樣值的名稱（R/labels.R）
+    labels = translated$labels,
+    # 收到的模型與資料，要換一部分再建一次時用（R/source.R）
+    source = list(model = model, data = data, inits = inits, strict = strict, cml = cml, coords = coords)
   )
   cm$input_env <- list2env(ir$inputs, parent = cm$fun_env)
   cm$decl_order <- decl_topo_order(ir)
@@ -1249,6 +1261,12 @@ custom_dists <- new.env(parent = emptyenv())
 #'
 #' The registration lasts for the R session. It sets the option
 #' `jaba.ir.custom_dists`, which is how `jaba.ir::jaba_model()` learns the name.
+#'
+#' jaba registers two distributions when it loads. `half_t(df, scale)` is the
+#' prior of a standard deviation. `half_t_var(df, scale)` is the same prior
+#' written for the variance: `v ~ half_t_var(3, 1)` says that `sqrt(v)` is
+#' half-t with 3 degrees of freedom and scale 1. Load jaba before you write a
+#' [jaba.ir::jaba_model()] that uses them.
 #'
 #' @param name The name used in the model (letters, digits and `_`).
 #' @param args Names of the arguments, in order.
