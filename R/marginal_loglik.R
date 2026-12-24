@@ -24,7 +24,7 @@
 #' The number of nodes is checked against a finer grid at the posterior mean and
 #' at four draws (the lowest and the highest likelihood, the first and the
 #' last), and raised until no person changes by
-#' more than 1e-5. A warning tells when a change is above 0.01.
+#' more than 1e-6. A warning tells when a change is above 0.01.
 #'
 #' Models with an integrated variable in `asymmetric_laplace()` data are refused,
 #' because the kinks make the quadrature inaccurate. Use `type = "conditional"`
@@ -90,7 +90,7 @@ spaced_draws <- function(n, n_draws) {
 draw_mean <- function(fit) t(colMeans(fit$draws))
 
 # 每次抽樣（與事後平均）的邊際對數概似
-marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-5) {
+marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   cm <- fit$cm
   if (!is.null(cm$cml)) stop("jaba: the marginal likelihood is not available for a model with conditional ML (cml = )", call. = FALSE)
   if (length(cm$gibbs_only) > 0) {
