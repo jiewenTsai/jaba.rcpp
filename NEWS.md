@@ -1,5 +1,21 @@
 # jaba 0.10.0
 
+- New `anova()` for `cond_ecm()` fits: `logLik`, `AIC`, `BIC` and the likelihood ratio test. Fits with `prior = "map"`
+  get `AIC` and `BIC` but no test. Fits of different data stop.
+- New `cond_score_test()`: do parameters change along a variable of the persons (differential item functioning)? One fit
+  is enough. `by = "item"` tests each item. Needs the package strucchange.
+- New `cond_lm_test()`: is a term needed that the model does not have, `add = y ~ delta[item] * z[person]`? The larger
+  model is not fitted. `add = lt ~ delta[item] * y` is the test of conditional independence of responses and times.
+- New `cond_derived()`: functions of the parameters with standard errors (delta method) or from every posterior draw.
+- `sandwich::estfun()` and `sandwich::bread()` work for `cond_ecm()` fits with `prior = "ml"`.
+- `cond_se()` has the methods `"auto"` (new default, much faster), `"louis"`, `"hessian"` (the old default), `"xpd"` and
+  `"sandwich"`. The numbers change in the third or a later digit. With `asymmetric_laplace()` data the standard errors are `NA`
+  with a warning, because the log-likelihood has no second derivative; the old numbers were not usable.
+- **`confint()` and `summary()` of a `cond_ecm()` fit give other limits** for positive and bounded parameters: the
+  interval is computed on the log or logit scale and stays inside the range. `confint(scale = "natural")` gives the old
+  one. `summary()` also has `z` and `p`, and `pars` and `method`.
+- **`cond_check_ecm()` returns a table** with `check`, `worst`, `limit`, `passed` and `detail`, and fits again from
+  `n_start = 3` random starting values. `x$gradient` and the other names still give the value; `unlist(x)` does not.
 - `coef()`, `summary()`, `vcov()`, the draws and the messages use the labels of the data. When an index is a factor or a
   character vector, or when `cond_model(coords = )` gives labels, an element is `b[item01]` and not `b[1]`. Models with
   integer indexes print as before.
