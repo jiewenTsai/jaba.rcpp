@@ -14,7 +14,8 @@ jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新�
 | 規劃 | `cond_plan()` | 每個參數區塊一列：支撐、讀到它的宣告、更新方式（常態、Gamma、離散、多變量常態、MH 等） |
 | Gibbs 抽樣 | `cond_gibbs()` | logit 用 Pólya–Gamma 擴充，probit 用 Albert–Chib，共軛區塊精確抽，其餘用 MH。`collapse = TRUE` 把能力積掉再抽 |
 | ECM | `cond_ecm()` | Gauss–Hermite 求積的邊際最大概似或事後眾數，含 SQUAREM 加速與離開鞍點 |
-| 標準誤與分數 | `cond_se()`、`cond_scores()` | 觀察資訊加 delta 法。個人分數 |
+| 標準誤與分數 | `cond_se()`、`cond_scores()` | 觀察資訊或 sandwich，加 delta 法。個人分數 |
+| 檢定與參數的函數 | `anova()`、`cond_score_test()`、`cond_lm_test()`、`cond_derived()` | 概似比檢定、參數沿著人的變數變不變、模型沒有的一項要不要加、參數的函數 |
 | 條件最大概似 | `cond_model(..., cml = "theta")` | Rasch 家族的 CML 與貝氏 CML |
 | 看步驟、換步驟 | `cond_setup()`、`set_step()`、`add_step()`、`cond_fit()`、`cond_callback()` | 仿 luz：演算法是一串有名字的步驟，可以換掉一步或掛回呼 |
 | 檢查 | `cond_check_conditionals()`、`cond_geweke()`、`cond_check_ecm()`、`cond_check_mixing()`、`cond_check_grid()` | 任何規劃得出來的模型都能跑的通用檢查 |
@@ -294,7 +295,7 @@ E 步與目標函數每一類算一次，乘上人數。結果和不合併相同
 |---|---|
 | `cond_check_conditionals()` | 常態、多變量常態、Gamma、逆 Gamma、Beta、Dirichlet、Wishart 與逆 Wishart 區塊的 log q(x) 減掉從宣告直接算的（擴充）全條件，在亂數點上是不是常數 |
 | `cond_geweke()` | 前向模擬（從 IR 自動產生）和逐次條件鏈的動差是否一致 |
-| `cond_check_ecm()` | 目標函數單調、梯度接近 0、optim 從解出發爬不上去 |
+| `cond_check_ecm()` | 目標函數單調、梯度接近 0、optim 從解出發爬不上去、從隨機的起始值再跑也沒有更高 |
 
 ## 已經驗證的結果
 

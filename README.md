@@ -99,24 +99,25 @@ fit_ecm
 #> Nodes: theta 61
 #> SQUAREM: 87 ECM steps, 42 of 43 extrapolations accepted
 #> E-step on 80 response patterns of 200 persons
-print(summary(fit_ecm), digits = 3)             # estimates, standard errors, Wald intervals
-#>     par estimate    se   lower  upper
-#> 1  a[1]    1.383 0.487  0.4299  2.337
-#> 2  a[2]    0.371 0.280 -0.1775  0.920
-#> 3  a[3]    1.538 0.369  0.8136  2.262
-#> 4  a[4]    2.125 0.567  1.0130  3.237
-#> 5  a[5]    1.014 0.257  0.5101  1.519
-#> 6  a[6]    0.901 0.250  0.4108  1.392
-#> 7  a[7]    0.891 0.241  0.4182  1.364
-#> 8  a[8]    1.359 0.320  0.7312  1.987
-#> 9  b[1]   -1.968 0.464 -2.8774 -1.059
-#> 10 b[2]    5.509 3.993 -2.3172 13.335
-#> 11 b[3]    0.551 0.154  0.2501  0.853
-#> 12 b[4]    0.272 0.119  0.0384  0.505
-#> 13 b[5]    0.190 0.174 -0.1506  0.530
-#> 14 b[6]    0.526 0.217  0.1002  0.952
-#> 15 b[7]   -0.134 0.188 -0.5024  0.234
-#> 16 b[8]    0.526 0.162  0.2077  0.844
+print(summary(fit_ecm), digits = 3)             # estimates, standard errors, intervals
+#> Maximum likelihood, 95% intervals
+#> par   estimate     se       z       p   lower   upper
+#> a[1]     1.383  0.487                   0.694   2.756
+#> a[2]     0.371  0.280                   0.085   1.627
+#> a[3]     1.538  0.369                   0.960   2.463
+#> a[4]     2.125  0.567                   1.259   3.586
+#> a[5]     1.014  0.257                   0.617   1.668
+#> a[6]     0.901  0.250                   0.523   1.553
+#> a[7]     0.891  0.241                   0.524   1.515
+#> a[8]     1.359  0.320                   0.856   2.157
+#> b[1]    -1.968  0.464  -4.244  <0.001  -2.877  -1.059
+#> b[2]     5.509  3.993   1.380   0.168  -2.317  13.335
+#> b[3]     0.551  0.154   3.586  <0.001   0.250   0.853
+#> b[4]     0.272  0.119   2.282   0.022   0.038   0.505
+#> b[5]     0.190  0.174   1.092   0.275  -0.151   0.530
+#> b[6]     0.526  0.217   2.421   0.015   0.100   0.952
+#> b[7]    -0.134  0.188  -0.713   0.476  -0.502   0.234
+#> b[8]     0.526  0.162   3.238   0.001   0.208   0.844
 logLik(fit_ecm)
 #> 'log Lik.' -886.2155 (df=16)
 AIC(fit_ecm)
@@ -124,11 +125,11 @@ AIC(fit_ecm)
 
 fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000)
 print(head(summary(fit_gibbs), 4), digits = 3)  # posterior mean, SD, quantiles, ess, rhat
-#>    par  mean    sd  q2.5  q50 q97.5 ess rhat
-#> 1 a[1] 1.410 0.329 0.846 1.38  2.11 124 1.01
-#> 2 a[2] 0.773 0.193 0.445 0.75  1.20 126 1.00
-#> 3 a[3] 1.398 0.282 0.885 1.38  1.97 333 1.00
-#> 4 a[4] 1.585 0.315 1.012 1.57  2.25 205 1.01
+#> par    mean     sd   q2.5    q50  q97.5      ess   rhat
+#> a[1]  1.410  0.329  0.846  1.382  2.107  124.046  1.013
+#> a[2]  0.773  0.193  0.445  0.750  1.198  125.939  1.004
+#> a[3]  1.398  0.282  0.885  1.382  1.972  332.682  1.003
+#> a[4]  1.585  0.315  1.012  1.574  2.245  204.910  1.013
 ```
 
 A `cond_ecm()` fit has `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`, `BIC()` and `summary()`. `prior = "map"` (the default) finds a posterior mode. `logLik()` then gives the log-likelihood at the mode, without the priors, and `AIC()` and `BIC()` use it. They are a little larger than with `prior = "ml"`, which maximizes the likelihood.
@@ -198,7 +199,8 @@ One chain gives a largest `rhat` of 1.002. The two chains together give 8.974. N
 | Plan | `cond_plan()` | One row per block: its support, the declarations that read it, and its update (normal, gamma, discrete, multivariate normal, MH and others) |
 | Gibbs sampling | `cond_gibbs()` | Pólya–Gamma augmentation for logit, Albert–Chib for probit, exact draws for conjugate blocks, MH for the rest. `collapse = TRUE` integrates the ability out before sampling |
 | ECM | `cond_ecm()` | Marginal maximum likelihood or the posterior mode by Gauss–Hermite quadrature, with SQUAREM acceleration and an exit from saddle points |
-| Standard errors and scores | `cond_se()`, `cond_scores()` | Observed information and the delta method. Person scores |
+| Standard errors and scores | `cond_se()`, `cond_scores()` | Observed information or sandwich, and the delta method. Person scores |
+| Tests and derived quantities | `anova()`, `cond_score_test()`, `cond_lm_test()`, `cond_derived()` | Likelihood ratio tests, parameter invariance along a variable of the persons, a term that the model does not have, and functions of the parameters |
 | Conditional maximum likelihood | `cond_model(..., cml = "theta")` | CML and Bayesian CML for the Rasch family |
 | Show and change the steps | `cond_setup()`, `set_step()`, `add_step()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
 | Checks | `cond_check_conditionals()`, `cond_geweke()`, `cond_check_ecm()`, `cond_check_mixing()`, `cond_check_grid()` | Generic checks that run on any model that can be planned |
@@ -539,17 +541,27 @@ These checks read only the IR, so they run on any model that can be planned.
 |---|---|
 | `cond_check_conditionals()` | For normal, multivariate normal, gamma, inverse gamma, beta, Dirichlet, Wishart and inverse Wishart blocks: whether log q(x) minus the (augmented) full conditional computed directly from the declarations is constant over random points |
 | `cond_geweke()` | Whether the moments of forward simulation (generated from the IR) and of the successive-conditional chain agree |
-| `cond_check_ecm()` | That the objective is monotone, that the gradient is near 0, and that `optim()` started at the solution cannot climb further. Also the derivative on a bound, the distance between the nodes, a finer grid, the number of rows used, and the merging of persons |
+| `cond_check_ecm()` | That the objective is monotone, that the gradient is near 0, and that `optim()` started at the solution cannot climb further. Fits again from random starting values. Also the derivative on a bound, the distance between the nodes, a finer grid, the number of rows used, and the merging of persons |
 
 ```r
 cond_check_conditionals(cm, plan) < 1e-10   # the spread of the difference, per block (about 1e-13 here)
 #>     a     b theta 
 #>  TRUE  TRUE  TRUE
-unlist(cond_check_ecm(fit_ecm))
-#>       monotone       gradient     optim_gain     optim_diff bound_gradient   node_spacing 
-#>   5.525067e-09   4.973174e-04   2.813874e-08   4.136912e-04   0.000000e+00   7.506033e-01 
-#>    grid_change     rows_wrong  collapse_diff      unbounded 
-#>  -1.901867e-09   0.000000e+00  -1.136868e-13   0.000000e+00 
+cond_check_ecm(fit_ecm, seed = 1)
+#> Checks of a cond_ecm() fit (converged = TRUE)
+#> check               worst      limit  passed  detail
+#> monotone         5.53e-09  -0.000887  TRUE
+#> gradient         0.000497      0.141  TRUE    largest at a[1]
+#> optim_gain       2.81e-08   0.000887  TRUE
+#> optim_diff       0.000414                     no limit
+#> starts           2.55e-08      0.001  TRUE    3 of 3 starts end at the same height
+#> bound_gradient          0      0.141  TRUE
+#> node_spacing        0.751        1.5  TRUE    posterior sds
+#> grid_change      -1.9e-09        0.1  TRUE
+#> rows_wrong              0          0  TRUE
+#> collapse_diff   -1.14e-13   0.000887  TRUE
+#> unbounded               0          0  TRUE
+#> All checks passed
 ```
 
 ## Speed
