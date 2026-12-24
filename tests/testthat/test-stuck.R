@@ -31,5 +31,5 @@ test_that("draws that are not finite stop the sampler", {
   cm <- cond_model(m, list(y = c(1, 2)))
   cm2 <- cm
   cm2$values$a[] <- NaN
-  expect_error(gibbs_run(cm2, cond_plan(cm), 60, 0, cm2$values, "a", "r", "rw", FALSE), "NaN|not finite")
+  expect_error(gibbs_run(cm2, cond_plan(cm), gibbs_settings(cm, list(monitor = "a", rng = "r", mh = "rw", moves = FALSE), 60, 0), cm2$values), "NaN|not finite")
 })

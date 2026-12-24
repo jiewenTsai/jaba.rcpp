@@ -242,7 +242,8 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
     stop("jaba: `keep_mean` is not available with collapse = TRUE; the result has `eap` and `psd` of the quadrature variable", call. = FALSE)
   }
   thin <- o$thin %||% 1
-  check_kept(n_iter, thin)
+  # n_iter = 0 只跑燒入期，不留抽樣值
+  if (n_iter > 0) check_kept(n_iter, thin)
   run_chains(cm, init, chains, random = FALSE, run = \(init, k) {
     if (!is.null(init)) init <- init[intersect(names(init), setdiff(names(init), cm$latent$quadrature))]
     thin_draws(gibbs_grid(cm, plan, n_iter, n_burn, o$monitor, o$n_nodes, n_weights = o$n_weights, init = init), thin)
@@ -483,7 +484,9 @@ gibbs_steps <- function(cm, plan, custom = list()) {
       state
     })
   }
-  for (b in own) {
+  # 有 cut 時先抽 cut 的區塊：讀到它的參數（迴歸係數）要配合這一次的值，
+  # 否則下一步的變異數看到的是舊係數配新的能力，會偏大
+  for (b in own[order(vapply(own, \(b) is.null(b$cut), logical(1)))]) {
     local({
       b <- b
       if (b$var %in% grouped) {
