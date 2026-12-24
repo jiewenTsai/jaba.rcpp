@@ -46,8 +46,11 @@ ecm_prior_part <- function(fit) {
 #' * `coef()` gives the estimates as a named vector (`a[3]`), on the scale
 #'   of the model.
 #' * `vcov()` and `confint()` call [cond_se()] (observed information and the
-#'   delta method), so they cost a numerical Hessian. Elements held by
-#'   `fix()` or ending on a bound are `NA`.
+#'   delta method). Elements held by `fix()` or ending on a bound are `NA`.
+#' * `confint()` works on the free scale by default: the log of a positive
+#'   parameter and the logit of a parameter between two limits (a probability,
+#'   a correlation). The limits are transformed back, so they stay inside the
+#'   allowed range. `scale = "natural"` gives estimate plus or minus z times se.
 #' * `logLik()` gives the marginal log-likelihood at the estimate, with the
 #'   latent variables of `quadrature()` or `enumerate()` summed out, and
 #'   `df` is the number of free parameters. `AIC()` and `BIC()` use both.
@@ -60,8 +63,14 @@ ecm_prior_part <- function(fit) {
 #'   the model is.
 #' * `nobs()` gives the number of units of the integrated variable (persons),
 #'   or the number of observed rows when the model has none.
-#' * `summary()` gives a data frame with the estimates, standard errors and
-#'   Wald intervals.
+#' * `summary()` gives a data frame with the estimates, the standard errors,
+#'   the Wald test of 0 (`z`, `p`) and the intervals of `confint()`. `z` and `p`
+#'   are empty when 0 is not inside the allowed range, for example for a
+#'   variance. With `prior = "map"` the standard errors, `z` and `p` include the
+#'   prior.
+#' * [anova()][anova.jaba_cond_ecm] compares fits, [cond_score_test()] and
+#'   [cond_lm_test()] test a fit without fitting a larger model, and
+#'   [cond_derived()] gives functions of the parameters.
 #'
 #' For Gibbs draws:
 #' * `summary()` gives the posterior mean, standard deviation and quantiles
@@ -79,10 +88,13 @@ ecm_prior_part <- function(fit) {
 #'   matrix, and `as.matrix()` the draws.
 #'
 #' @param object,x A fit from [cond_ecm()] or draws from [cond_gibbs()].
-#' @param method Passed to [cond_se()].
-#' @param se `FALSE` skips the standard errors (no Hessian).
-#' @param parm Names or positions of the elements; all by default.
+#' @param method How to compute the standard errors, passed to [cond_se()].
+#' @param se `FALSE` skips the standard errors.
+#' @param parm Variables (`"b"`), elements (`"b[2]"`) or positions; all by
+#'   default.
 #' @param level Confidence level.
+#' @param scale `"free"` computes the interval on the log or logit scale of a
+#'   parameter with limits; `"natural"` on the scale of the model.
 #' @param probs Quantiles of the draws to report.
 #' @param pars Variables (`"a"`) or elements (`"a[3]"`) to report; all by default.
 #' @param diagnostics `"classic"` gives `ess` and split `rhat`. `"rank"` gives
@@ -124,7 +136,7 @@ coef.jaba_cond_ecm <- function(object, ...) ecm_elements(object)$estimate
 
 #' @rdname jaba-methods
 #' @export
-vcov.jaba_cond_ecm <- function(object, method = c("hessian", "xpd"), ...) {
+vcov.jaba_cond_ecm <- function(object, method = c("auto", "louis", "hessian", "xpd", "sandwich"), ...) {
   cond_se(object, method = match.arg(method))$vcov
 }
 
@@ -152,29 +164,106 @@ nobs.jaba_cond_ecm <- function(object, ...) {
 
 #' @rdname jaba-methods
 #' @export
-confint.jaba_cond_ecm <- function(object, parm, level = 0.95, ...) {
-  se <- cond_se(object)
-  z <- stats::qnorm(0.5 + level / 2)
-  out <- cbind(se$estimate - z * se$se_vector, se$estimate + z * se$se_vector)
+confint.jaba_cond_ecm <- function(object, parm = NULL, level = 0.95, scale = c("free", "natural"), method = "auto", ...) {
+  scale <- match.arg(scale)
+  check_level(level)
+  se <- cond_se(object, method = method)
+  limits <- element_limits(object)
+  if (scale == "natural") limits[] <- rep(c(-Inf, Inf), each = nrow(limits))
+  out <- wald_interval(se$estimate, se$se_vector, limits, level)
   dimnames(out) <- list(names(se$estimate), sprintf("%g %%", 100 * c(0.5 - level / 2, 0.5 + level / 2)))
-  if (missing(parm)) out else out[parm, , drop = FALSE]
+  out[chosen_elements(parm, rownames(out)), , drop = FALSE]
 }
 
 #' @rdname jaba-methods
 #' @export
-summary.jaba_cond_ecm <- function(object, se = TRUE, level = 0.95, ...) {
+summary.jaba_cond_ecm <- function(object, pars = NULL, se = TRUE, level = 0.95, method = "auto", ...) {
+  check_level(level)
   est <- ecm_elements(object)$estimate
-  out <- data.frame(par = names(est), estimate = unname(est), se = NA_real_, lower = NA_real_, upper = NA_real_)
+  out <- data.frame(par = names(est), estimate = unname(est), se = NA_real_, z = NA_real_, p = NA_real_, lower = NA_real_,
+    upper = NA_real_)
+  keep <- chosen_elements(pars, out$par)
   if (isTRUE(se)) {
-    s <- cond_se(object)
-    z <- stats::qnorm(0.5 + level / 2)
+    s <- cond_se(object, method = method)
+    limits <- element_limits(object)
     out$se <- unname(s$se_vector)
-    out$lower <- out$estimate - z * out$se
-    out$upper <- out$estimate + z * out$se
+    # 0 不在範圍內部的參數（變異數、正的斜率）沒有「等於 0」的 Wald 檢定
+    inside <- limits[, 1] < 0 & limits[, 2] > 0
+    out$z <- ifelse(inside, out$estimate / out$se, NA_real_)
+    out$p <- 2 * stats::pnorm(-abs(out$z))
+    out[c("lower", "upper")] <- wald_interval(out$estimate, out$se, limits, level)
   }
+  map <- identical(object$prior, "map")
+  out <- as_cond_table(out[keep, ], title = sprintf("%s%s", if (map) "Posterior mode" else "Maximum likelihood",
+    if (isTRUE(se)) sprintf(", %g%% intervals", 100 * level) else ""),
+    note = if (map && isTRUE(se)) "The standard errors, z and p include the priors.")
+  rownames(out) <- NULL
   attr(out, "prior") <- object$prior
   attr(out, "converged") <- object$converged
   out
+}
+
+check_level <- function(level) {
+  if (!is.numeric(level) || length(level) != 1 || !isTRUE(level > 0 && level < 1)) {
+    stop("jaba: `level` must be one number between 0 and 1, for example 0.95", call. = FALSE)
+  }
+}
+
+# 每個元素的範圍（元素 × 下界、上界），區間在它的 log 或 logit 尺度上算。
+# 共變異數矩陣只有對角線是正的，機率在 0 與 1 之間
+element_limits <- function(fit) {
+  if (inherits(fit, "jaba_cond_cml")) stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
+  do.call(rbind, lapply(fit$plan[fit$setup$params], \(b) {
+    n <- length(fit$values[[b$var]])
+    if (b$update == "dirichlet") return(cbind(rep(0, n), rep(1, n)))
+    if (b$update %in% c("wishart", "invwishart")) return(cbind(ifelse(as.vector(diag(b$dim)) == 1, 0, -Inf), rep(Inf, n)))
+    s <- b$support %||% c(-Inf, Inf)
+    cbind(rep(s[1], n), rep(s[2], n))
+  }))
+}
+
+# Wald 區間：有界的在 log 或 logit 尺度上算再轉回來
+wald_interval <- function(x, se, limits, level = 0.95) {
+  z <- stats::qnorm(0.5 + level / 2)
+  lo <- limits[, 1]
+  hi <- limits[, 2]
+  side <- function(sign) {
+    out <- x + sign * z * se
+    k <- which(is.finite(lo) & !is.finite(hi))
+    out[k] <- lo[k] + (x - lo)[k] * exp(sign * z * (se / (x - lo))[k])
+    k <- which(!is.finite(lo) & is.finite(hi))
+    out[k] <- hi[k] - (hi - x)[k] * exp(-sign * z * (se / (hi - x))[k])
+    k <- which(is.finite(lo) & is.finite(hi))
+    w <- hi - lo
+    out[k] <- (lo + w * stats::plogis(stats::qlogis((x - lo) / w) + sign * z * se * w / ((x - lo) * (hi - x))))[k]
+    out
+  }
+  unname(cbind(side(-1), side(1)))
+}
+
+# 元素或座標的名稱屬於哪個變數：b[2]、alr(b)[1]、chol(b)[1] 都是 b
+coordinate_vars <- function(names) sub("^(alr|chol)\\((.*)\\)$", "\\2", sub("\\[.*$", "", names))
+
+# 使用者點名的元素在 names 裡的位置：變數名稱（全部元素）、元素名稱或位置
+chosen_elements <- function(pars, names, what = "parameter") {
+  if (is.null(pars)) return(seq_along(names))
+  if (is.numeric(pars)) {
+    if (anyNA(pars) || any(pars != round(pars)) || any(abs(pars) > length(names)) || any(pars == 0)) {
+      stop(sprintf("jaba: positions must be whole numbers from 1 to %d", length(names)), call. = FALSE)
+    }
+    return(seq_along(names)[pars])
+  }
+  if (!is.character(pars)) stop(sprintf("jaba: give the names of the %ss, for example \"b\" or \"b[2]\"", what), call. = FALSE)
+  vars <- coordinate_vars(names)
+  unique(unlist(lapply(pars, \(x) {
+    at <- which(names == x)
+    if (length(at) == 0) at <- which(vars == x)
+    if (length(at) == 0) {
+      stop(sprintf("jaba: no %s is called `%s`.%s The variables are %s", what, x, did_you_mean(x, c(unique(vars), names)),
+        paste(utils::head(unique(vars), 10), collapse = ", ")), call. = FALSE)
+    }
+    at
+  })))
 }
 
 # ---- cond_gibbs() ----------------------------------------------------------------
@@ -253,6 +342,7 @@ summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), pars =
   diag <- if (diagnostics == "rank") draws_diagnostics(d, object$chain)[-1L] else
     data.frame(ess = apply(d, 2L, mcmc_ess_chains, chain = object$chain), rhat = apply(d, 2L, mcmc_rhat, chain = object$chain))
   out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q, diag, row.names = NULL, check.names = FALSE)
+  out <- as_cond_table(out)
   attr(out, "n_draws") <- nrow(d)
   attr(out, "n_chains") <- object$n_chains %||% 1L
   out
@@ -284,7 +374,7 @@ print.jaba_cond_gibbs <- function(x, ...) {
   }
   if (ncol(d) > 0L && nrow(d) >= 4L) {
     s <- summary(x)
-    print(utils::head(s, 20L), digits = 4L, row.names = FALSE)
+    print(utils::head(as.data.frame(s), 20L), digits = 4L, row.names = FALSE)
     if (nrow(s) > 20L) cat(sprintf("... %d more elements; summary() gives all\n", nrow(s) - 20L))
     low <- sum(s$ess < 100, na.rm = TRUE)
     drift <- sum(s$rhat > 1.05, na.rm = TRUE)

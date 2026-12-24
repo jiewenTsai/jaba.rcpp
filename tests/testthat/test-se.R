@@ -82,3 +82,53 @@ test_that("CFA standard errors match lavaan's observed information", {
     ph$se[ph$lhs == "f2" & ph$rhs == "f2"])
   expect_lt(max(abs(se$se$Phi[c(1, 2, 4)] / phi_se - 1)), 0.02)
 })
+
+test_that("auto takes Louis, and the other ways to the Hessian agree", {
+  d <- sim_2pl(N = 150, J = 4, seed = 6)
+  for (prior in c("ml", "map")) {
+    fit <- cond_ecm(cond_model(model_2pl, d), prior = prior, tol = 1e-10)
+    s <- cond_se(fit)
+    expect_equal(s$method, "louis")
+    expect_equal(cond_se(fit, "louis")$se_vector, s$se_vector)
+    expect_equal(cond_se(fit, "hessian")$se_vector, s$se_vector, tolerance = 1e-4)
+    # map 的 sandwich：H 含先驗，分數對平均算
+    fr <- fit_frame(fit, collapse = FALSE)
+    S <- unit_scores(fr$unit_loglik, fr$v0)
+    V <- s$vcov_free %*% (crossprod(S) - nrow(S) * tcrossprod(colMeans(S))) %*% s$vcov_free
+    expect_equal(cond_se(fit, "sandwich")$vcov_free, V, tolerance = 1e-8, ignore_attr = TRUE)
+  }
+})
+
+test_that("models outside Louis' identity use the differences of the gradient", {
+  d <- c(sim_cfa(N = 120), list(mk = rep(c(1, 0, 0), 2)))
+  fit <- suppressWarnings(cond_ecm(cond_model(model_cfa_q, d), prior = "ml", n_nodes = 5))
+  a <- cond_se(fit)
+  expect_equal(a$method, "gradient")
+  expect_equal(a$se_vector, cond_se(fit, "hessian")$se_vector, tolerance = 1e-3)
+  expect_error(cond_se(fit, "louis"), "Use method = \"auto\"")
+})
+
+test_that("the prior of a lasso does not count as data with kinks", {
+  m <- jaba.ir::jaba_model({
+    d ~ double_exponential(0, 0.05, dim = 3)
+    s ~ half_normal(5)
+    y ~ normal(d[g], s, observed = TRUE)
+  })
+  set.seed(1)
+  g <- rep(1:3, each = 30)
+  y <- rnorm(90, c(0, 0, 3)[g])
+  fit <- cond_ecm(cond_model(m, list(y = y, g = g)), tol = 1e-12)
+  expect_no_warning(s <- cond_se(fit))
+  zero <- fit$values$d == 0
+  expect_true(any(zero) && !all(zero))
+  expect_true(all(is.na(s$se$d[zero])))
+  # 直接寫的目標函數：設成 0 的元素固定，其他元素與 s 的 Hessian
+  f <- \(v) {
+    d <- replace(fit$values$d, which(!zero), v[-1])
+    sum(dnorm(y, d[g], v[1], log = TRUE)) + dnorm(v[1], 0, 5, log = TRUE) - sum(abs(d)) / 0.05
+  }
+  H <- stats::optimHess(c(fit$values$s, fit$values$d[!zero]), f)
+  expect_equal(unname(c(s$se$s, s$se$d[!zero])), sqrt(diag(solve(-H))), tolerance = 1e-3)
+  # map 的檢查也不把它當成分位數模型
+  expect_no_warning(cond_check_ecm(fit, n_start = 0))
+})
