@@ -39,7 +39,8 @@ the model, the data included) and writes the new values back, as in
 \item Gibbs: \code{ctx$burn} (\code{TRUE} during burn-in), \code{ctx$n_iter}, \code{ctx$n_burn};
 \item ECM: \code{ctx$weights} (posterior weights, one row per element of the
 quadrature variable, one column per node), \code{ctx$nodes} (the nodes, one
-column per dimension), \code{ctx$latent}, \code{ctx$objective};
+column per dimension; when every person has its own nodes, a matrix with one
+row per person, or with several dimensions an array), \code{ctx$latent}, \code{ctx$objective};
 \item \code{ctx$log(name, value)} stores a value, returned in \code{fit$records};
 \item \code{ctx$stop <- TRUE} ends the fit after this iteration.
 }

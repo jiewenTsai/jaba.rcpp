@@ -259,7 +259,7 @@ gibbs_run <- function(cm, plan, n_iter, n_burn, init, monitor, rng, mh, moves, c
   own <- own_blocks(plan, custom)
   state <- gibbs_state(cm, own, init)
   state$steps <- gibbs_steps(cm, plan, custom)
-  col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(init[[v]]))))
+  col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(init[[v]]), cm)))
   draws <- matrix(NA_real_, n_iter, length(col_names), dimnames = list(NULL, col_names))
   if (moves) state <- add_moves(cm, plan, state)
   if (mh == "newton" && n_burn >= 200) state$groups <- mh_groups(cm, own)
@@ -295,8 +295,8 @@ gibbs_run <- function(cm, plan, n_iter, n_burn, init, monitor, rng, mh, moves, c
     tr <- sum(state$tries[[v]])
     if (tr > 0) sum(state$accepted[[v]]) / tr else NA_real_
   }, numeric(1))
-  out <- structure(list(draws = draws[seq_len(kept), , drop = FALSE], accept = accept, values = state$values, plan = plan),
-    class = "jaba_cond_gibbs")
+  out <- structure(list(draws = draws[seq_len(kept), , drop = FALSE], accept = accept, values = state$values, plan = plan,
+    cm = cm), class = "jaba_cond_gibbs")
   if (!is.null(ctx)) {
     ctx$fit <- out
     state <- ctx_call(state, "on_fit_end")
@@ -330,7 +330,7 @@ check_state <- function(cm, state, it) {
     if (!all(is.finite(x))) {
       e <- which(!is.finite(x))[1]
       stop(sprintf("jaba: the draw of `%s` is %s at sweep %d. The posterior may have no upper limit; check the priors and the data",
-        elem_names(v, length(x))[e], format(x[e]), it), call. = FALSE)
+        elem_names(v, length(x), cm)[e], format(x[e]), it), call. = FALSE)
     }
   }
 }
@@ -343,7 +343,7 @@ check_moved <- function(cm, state, min_tries = 200) {
     if (length(stuck) == 0) next
     why <- bad_density(cm, state$values, na_only = FALSE)
     e <- stuck[1]
-    stop(sprintf("jaba: `%s` never moved: all %d proposals were rejected%s. %s", elem_names(v, length(tries))[e], as.integer(tries[e]),
+    stop(sprintf("jaba: `%s` never moved: all %d proposals were rejected%s. %s", elem_names(v, length(tries), cm)[e], as.integer(tries[e]),
       if (is.null(why)) "" else paste0(" (", why, ")"),
       if (is.null(why)) "Use a longer burn-in, so that the step size can adapt, or other starting values in `init`" else
         "Check the data and the priors, or give other starting values in `init`"), call. = FALSE)
@@ -353,7 +353,6 @@ check_moved <- function(cm, state, min_tries = 200) {
 # 平行亂數流的種子：由 R 的亂數決定，所以 set.seed() 照樣能重現
 stream_seed <- function() floor(stats::runif(1) * 2^31)
 
-elem_names <- function(v, n) if (n == 1) v else sprintf("%s[%d]", v, seq_len(n))
 
 gibbs_state <- function(cm, plan, values) {
   mh <- Filter(\(b) b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate)), plan)

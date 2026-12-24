@@ -466,7 +466,7 @@ block_n_free <- function(b) {
 # 自由參數的名稱（好幾個機率向量時，每個向量的最後一個元素不是自由參數）
 block_free_names <- function(b) {
   rows <- simplex_rows(b)
-  if (b$update != "dirichlet" || length(rows) == 1) return(elem_names(b$var, block_n_free(b)))
+  if (b$update != "dirichlet" || length(rows) == 1) return(block_names(b, block_n_free(b)))
   sprintf("%s[%d]", b$var, unlist(lapply(rows, \(e) e[-length(e)])))
 }
 
