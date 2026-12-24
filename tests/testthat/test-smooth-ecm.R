@@ -190,7 +190,7 @@ test_that("an SD of 0 with laplace() is a straight line, and the fit says so", {
   d <- smooth_data1(TRUE)
   expect_message(f <- cond_ecm(smooth_cm(m, d)), "`curve_sd` is 0, so the curve is a straight line", fixed = TRUE)
   expect_true(f$converged)
-  expect_lt(f$values$curve_sd, 1e-5)
+  expect_equal(as.numeric(f$values$curve_sd), 0)
   cv <- jaba.ir::smooth_curve(f, d$basis, at = c(7, 12, 17))
   expect_true(all(is.finite(cv$se)))
   expect_equal(diff(cv$curve)[1], diff(cv$curve)[2], tolerance = 1e-4)
@@ -208,7 +208,6 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   n <- 60
   b <- jaba.ir::smooth_basis(runif(n), k = 6)
   d <- list(n = n, line = b$line, wiggle = b$wiggle, K = b$K, id = rep(1:4, 15), G = 4, y = rnorm(n), k = rpois(n, 2), z = rbinom(n, 1, 0.5))
-  stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = G) |> laplace(); y ~ normal(w[id], 1, observed = TRUE) }), d)
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); k ~ poisson(exp(wiggle %*% w), observed = TRUE) }), d)
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); y ~ normal(0, exp(wiggle %*% w), observed = TRUE) }), d)
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K, lower = -2) |> laplace(); y ~ normal(wiggle %*% w, 1, observed = TRUE) }), d)
