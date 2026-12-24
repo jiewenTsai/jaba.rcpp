@@ -147,6 +147,9 @@ grid_init <- function(cm, init) {
 
 gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL, verbose = FALSE, n_weights = NULL, init = NULL) {
   if (!is.null(cm$cml)) stop("jaba: collapse = TRUE is not for conditional likelihood models (they do not depend on the number of persons)", call. = FALSE)
+  if (length(cm$latent$laplace) > 0) {
+    stop(sprintf("jaba: collapse = TRUE does not integrate `%s`, which is marked laplace(). Use collapse = FALSE", cm$latent$laplace[1]), call. = FALSE)
+  }
   # 掃描裡的擴充變數用平行亂數流（種子來自 R 的亂數，set.seed() 照樣重現），不看使用者的設定
   old <- options(jaba.rng = "stream")
   on.exit(options(old), add = TRUE)

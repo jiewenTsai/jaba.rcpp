@@ -154,7 +154,8 @@ curve_draw <- function(cm, b, state) {
     p <- curve_group(cm, values, part, prior, j, w)
     s <- exp(slice_step(\(t) p$log_sd(exp(t)) + t, log(max(values[[j$var]][j$elem], 1e-300))))
     q <- p$l + 1 / s^2
-    w[j$cols] <- prior$mean[j$cols] + drop(p$Q %*% (p$g / q + stats::rnorm(length(q)) / sqrt(q)))
+    # 亂數先轉到特徵向量上：抽到的值和特徵向量的正負號無關
+    w[j$cols] <- prior$mean[j$cols] + drop(p$Q %*% (p$g / q + drop(crossprod(p$Q, stats::rnorm(length(q)))) / sqrt(q)))
     values[[j$var]][j$elem] <- s
   }
   i <- curve_rest(b)
