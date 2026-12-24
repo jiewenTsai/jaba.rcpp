@@ -1,5 +1,16 @@
 # jaba 0.10.0
 
+- New `cond_fit_indices()`: DIC, WAIC and LOO for draws of `cond_gibbs()`, and `logLik`, `AIC` and `BIC` for
+  `cond_ecm()` fits, with priors too. The latent variables are integrated out for every draw, so models with different
+  latent variables can be compared; `type = "conditional"` uses the drawn values. `anova()` compares several
+  draws, and `loo::loo()` and `loo::waic()` work on them.
+- New `cond_marginal_loglik()`: the log-likelihood of every person for every draw, with the latent variables integrated out.
+- New `cond_reliability()`: the reliability of the person estimates, one value per latent variable.
+- New `cond_person_fit()`: person fit of the response times, from draws or from a `cond_ecm()` fit.
+- New `cond_preknowledge()`: is a person faster or better on a set of items that may have been known before the test?
+- `cond_scores()` works with several latent variables and with draws of `cond_gibbs()`, and has a column `unit` with the
+  number or the label of the person. **The default is now `"eap"`**, it was `"wle"`; write `cond_scores(fit, "wle")`
+  for the old scores.
 - New `anova()` for `cond_ecm()` fits: `logLik`, `AIC`, `BIC` and the likelihood ratio test. Fits with `prior = "map"`
   get `AIC` and `BIC` but no test. Fits of different data stop.
 - New `cond_score_test()`: do parameters change along a variable of the persons (differential item functioning)? One fit
