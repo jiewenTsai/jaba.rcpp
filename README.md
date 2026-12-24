@@ -245,7 +245,7 @@ A categorical variable often sits in the index of another parameter, as in `p[it
 
 Two more conjugate blocks:
 
-- `dirichlet`: `w ~ dirichlet(alpha)`, and every declaration that reads `w` is `categorical(w)`. The conditional is Dirichlet(alpha + the number of units in each class).
+- `dirichlet`: `w ~ dirichlet(alpha)`, and every declaration that reads `w` is `categorical(w)`. The conditional is Dirichlet(alpha + the number of units in each class). With `p ~ dirichlet(alpha, dim = J)` every row is its own probability vector, read as `categorical(p[item, ])` or `categorical(p[item, z[person], ])`.
 - `beta`: `p ~ beta(a, b)` without truncation, and every declaration that reads it is `bernoulli(p = p[...])` or `binomial` with the element itself as the probability (checked numerically). The conditional is Beta(a + successes, b + failures). A probability that is not the element itself, such as `0.2 + 0.6 * g`, gets MH.
 
 Tested models (the latent class model is `lca` above):
