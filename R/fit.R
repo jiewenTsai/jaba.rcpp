@@ -402,7 +402,8 @@ cond_steps <- function(object) {
   } else {
     o <- object$options
     plan <- ald_blocks_numeric(object$plan)
-    setup <- keep_seed(ecm_setup(cm, plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes))
+    setup <- keep_seed(ecm_setup(cm, plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
+      o$adaptive %||% default_adaptive(cm, plan, o$n_nodes, object$custom), o$analytic %||% TRUE))
     setup$custom <- object$custom
     blocks <- lapply(plan[setup$params], ecm_filter_block, setup = setup)
     e_step <- list(name = "(E)", update = "E", vars = setup$latent %||% character(),

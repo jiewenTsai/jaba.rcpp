@@ -109,6 +109,14 @@ test_that("the default grid gives the integral of a dense sum for steep and flat
   }
 })
 
+test_that("cond_setup() shows the number of nodes the fit uses", {
+  cm <- cond_model(model_2pl, sim_2pl(N = 100, J = 4))
+  nodes <- \(...) cond_steps(cond_setup(cm, "ecm", ...))$about[1]
+  expect_match(nodes(), "15 nodes")
+  expect_match(nodes(adaptive = FALSE), "61 nodes")
+  expect_equal(cond_fit(cond_setup(cm, "ecm"))$n_nodes, c(theta = 15L))
+})
+
 test_that("answers that are nearly a step function fall back to the fixed grid", {
   # ML 的斜率往無限遠跑，事後不像常態：適應式的 15 點差了 100 以上
   cm <- cond_model(model_2pl, sim_2pl(N = 80, J = 5, seed = 3))
