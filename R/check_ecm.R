@@ -55,7 +55,7 @@ cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
     starts <- list(gain = NA_real_, detail = "not used for conditional ML")
   } else {
     n_unit <- max(1, stats::nobs(fit))
-    kinks <- has_kinks(fit$cm, seq_along(fit$cm$families))
+    kinks <- data_kinks(fit)
     starts <- if (n_start == 0) list(gain = NA_real_, detail = "not run") else if (is.null(seed)) other_starts(fit, n_start) else
       keep_seed({
         set.seed(seed)

@@ -42,7 +42,7 @@ need_ml <- function(fit, what) {
     stop(sprintf(paste0("jaba: %s needs a fit that converged. Continue it: ",
       "cond_ecm(fit$cm, prior = \"ml\", init = fit$values, max_iter = 10000)"), what), call. = FALSE)
   }
-  if (has_kinks(fit$cm, seq_along(fit$cm$families))) {
+  if (data_kinks(fit)) {
     stop(sprintf("jaba: %s is not available for asymmetric_laplace() data: the log-likelihood has kinks. Compare models by cond_gibbs()",
       what), call. = FALSE)
   }

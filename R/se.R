@@ -73,7 +73,7 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
   p <- fr$p
   # 節點太疏時目標函數的曲率是格點造成的，不是資料的資訊
   coarse <- coarse_grid(fit)
-  kinks <- has_kinks(fit$cm, seq_along(fit$cm$families))
+  kinks <- data_kinks(fit)
   if (coarse) {
     warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
       "Fit again with more `n_nodes`", call. = FALSE)
@@ -109,6 +109,11 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
     warning("jaba: the objective is not finite near the estimate; standard errors of those elements are NA", call. = FALSE)
   }
   flat <- apply(abs(info), 1, max, na.rm = TRUE) <= 1e-8 * max(abs(info), na.rm = TRUE) | apply(!is.finite(info), 1, any)
+  # lasso 的元素剛好在 mu（軟門檻設成 0）：目標在那裡不可微，沒有標準誤，其他元素把它當成固定的
+  for (b in Filter(\(b) b$update == "lasso" && fit$setup$use_prior, blocks)) {
+    at_mu <- which(fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu)
+    flat[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
+  }
   vcov_free <- matrix(NA_real_, p, p)
   inv <- tryCatch(solve(info[!flat, !flat, drop = FALSE]), error = function(e) NULL)
   if (is.null(inv)) {
@@ -137,12 +142,6 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
   se <- sqrt(ifelse(diag(V) < 0, NA_real_, diag(V)))
   # 沒有估的元素（固定、在範圍上）在原尺度的 Jacobian 也是 0，標準誤設成 NA
   se[lost | rowSums(abs(Jm)) == 0] <- NA
-  # lasso 的元素剛好在 mu（軟門檻設成 0）：目標在那裡不可微，差分會跨過尖點，標準誤沒有意義
-  for (b in Filter(\(b) b$update == "lasso", blocks)) {
-    if (!fit$setup$use_prior) next
-    at_mu <- fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu
-    se[match(block_names(b, length(at_mu))[at_mu], nm)] <- NA
-  }
   names(se) <- nm
   V[is.na(se), ] <- NA
   V[, is.na(se)] <- NA
@@ -161,6 +160,12 @@ shape_elements <- function(blocks, values, x) {
     at <- at + length(v)
   }
   out
+}
+
+# 資料（或潛在變數）的 asymmetric_laplace 有尖點。參數的先驗（lasso）只在 mu 有，另外處理
+data_kinks <- function(fit) {
+  target <- vapply(fit$cm$ir$decls, `[[`, "", "target")
+  has_kinks(fit$cm, which(!target %in% fit$setup$params))
 }
 
 coarse_grid <- function(fit) isTRUE(fit$grid_check$collapsed) || any(!(fit$grid_check$spacing %||% 0 <= 2))
