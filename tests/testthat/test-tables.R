@@ -1,0 +1,48 @@
+# 寬表與 knitr 的表
+
+test_that("one row per item, for ECM and Gibbs", {
+  s <- birt_ref("data")$cross
+  d <- cond_data(s$Y, log_time = s$lt)
+  cm <- cond_model(rt_model("cross"), d)
+  fit <- cond_ecm(cm)
+  w <- as.data.frame(summary(fit), wide = TRUE)
+  expect_equal(class(w), "data.frame")
+  expect_equal(w$index, sprintf("item%02d", 1:6))
+  expect_equal(names(w), c("index", rbind(c("a", "b", "lambda", "sigma2", "rho"), paste0(c("a", "b", "lambda", "sigma2", "rho"), "_se"))))
+  expect_equal(w$rho, as.numeric(fit$values$rho))
+  expect_equal(w$b_se, summary(fit)$se[7:12])
+  long <- as.data.frame(summary(fit))
+  expect_equal(class(long), "data.frame")
+  expect_equal(nrow(long), 31)
+  g <- cond_gibbs(cm, n_iter = 100, n_burn = 20)
+  expect_message(w <- as.data.frame(summary(g), wide = TRUE), "left out of the wide table.*theta")
+  expect_equal(w$a, unname(colMeans(g$draws)[1:6]))
+  expect_equal(names(w)[3], "a_sd")
+  expect_message(p <- as.data.frame(summary(g), wide = TRUE, by = "theta"), "left out")
+  expect_equal(dim(p), c(200, 5))
+})
+
+test_that("matrices, labels with commas, nothing to widen", {
+  x <- as_cond_table(data.frame(par = c("L[i1,1]", "L[i2,1]", "L[i1,2]", "L[i2,2]", "d[i2]", "d[i1]", "s"), estimate = 1:7, se = 0.1))
+  w <- as.data.frame(x, wide = TRUE)
+  expect_equal(names(w), c("index", "L.1", "L.1_se", "L.2", "L.2_se", "d", "d_se"))
+  expect_equal(w$L.2, 3:4)
+  expect_equal(w$d, c(6, 5))
+  x <- as_cond_table(data.frame(par = c("b[a, then b]", "b[c]"), estimate = 1:2))
+  expect_equal(as.data.frame(x, wide = TRUE), data.frame(index = c("a, then b", "c"), b = 1:2))
+  expect_error(as.data.frame(x[0, ], wide = TRUE), "no parameter")
+  expect_error(as.data.frame(as_cond_table(data.frame(z = 1)), wide = TRUE), "needs summary")
+  expect_error(as.data.frame(x, wide = TRUE, by = "q"), "not an indexed variable")
+})
+
+test_that("knit_print(): a markdown table with title, note and result", {
+  skip_if_not_installed("knitr")
+  x <- as_cond_check(data.frame(check = c("one", "two"), value = c(1.23456, 2), passed = c(TRUE, FALSE)), title = "My check", note = "A note.")
+  out <- as.character(knitr::knit_print(x))
+  expect_match(out, "Table: My check", fixed = TRUE)
+  expect_match(out, "|one   | 1.235|TRUE   |", fixed = TRUE)
+  expect_match(out, "A note.", fixed = TRUE)
+  expect_match(out, "Some checks failed", fixed = TRUE)
+  expect_match(as.character(knitr::knit_print(as_cond_table(data.frame(a = 1:50)))), "first 40 of 50 rows")
+  expect_match(as.character(knitr::knit_print(cond_equations(rt_model("irt"), "latex"))), "\\$\\$\n\\\\begin\\{aligned\\}")
+})

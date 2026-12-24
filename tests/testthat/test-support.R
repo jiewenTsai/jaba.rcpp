@@ -67,7 +67,7 @@ test_that("the table and the densities agree", {
   s <- cond_support()
   expect_setequal(names(s), c("name", "gibbs_observed", "ecm_observed", "gibbs_unknown", "ecm_unknown", "note"))
   yes <- support_table$ir[support_table$observed == "yes" | support_table$unknown == "yes"]
-  here <- c(names(dist_table), "dcat", "ddirch", "dmnorm", mat_dists, ordinal_dists)
+  here <- c(names(dist_table), names(as.list(custom_dists)), "dcat", "ddirch", "dmnorm", mat_dists, ordinal_dists)
   expect_true(all(yes %in% here))
   # 模型語言的每個分配都在表上
   expect_equal(setdiff(names(getFromNamespace("dsl_dists", "jaba.ir")), s$name), character())
