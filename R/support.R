@@ -12,6 +12,8 @@ support_table <- local({
   rbind(
     row("normal", "dnorm", "yes", "yes"),
     row("half_normal", "dnorm", "yes", "yes"),
+    row("half_t", "d_half_t", "yes", "yes"),
+    row("half_t_var", "d_half_t_var", "yes", "yes", "a half_t() prior written for the variance"),
     row("lognormal", "dlnorm", "yes", "yes"),
     row("student_t", "dt", "yes", "yes"),
     row("logistic", "dlogis", "yes", "yes"),

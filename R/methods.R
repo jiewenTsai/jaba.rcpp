@@ -168,6 +168,7 @@ summary.jaba_cond_ecm <- function(object, se = TRUE, level = 0.95, ...) {
     out$lower <- out$estimate - z * out$se
     out$upper <- out$estimate + z * out$se
   }
+  out <- as_cond_table(out)
   attr(out, "prior") <- object$prior
   attr(out, "converged") <- object$converged
   out
@@ -246,6 +247,7 @@ summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
   out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q,
     ess = apply(d, 2L, mcmc_ess_chains, chain = object$chain), rhat = apply(d, 2L, mcmc_rhat, chain = object$chain),
     row.names = NULL, check.names = FALSE)
+  out <- as_cond_table(out)
   attr(out, "n_draws") <- nrow(d)
   attr(out, "n_chains") <- object$n_chains %||% 1L
   out

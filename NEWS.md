@@ -1,5 +1,20 @@
 # jaba 0.10.0
 
+- Response times: `cond_data()` turns a wide or a long data frame into the data of a model. It checks the coding, the unit
+  of the times and the covariates, and its messages say what to write instead. Missing cells are left out one by one.
+- `rt_model()` writes five models for responses and response times (`"irt"`, `"null"`, `"latreg"`, `"latent"`, `"cross"`), as
+  1PL or 2PL, with covariates, a fixed speed variance or a quantile. The result is ordinary model code. `rt_priors()` sets
+  the priors: proper by default, `"flat"` for one of them, or `"julia"` for those of ExtendedRtIrtModeling.jl.
+- `cond_equations()` writes any model as equations, in Unicode or in LaTeX, before or after a fit.
+- `cond_simulate()` also takes a model that is not compiled, a design from `rt_design()` and true values (`at = `). The
+  result keeps the true values, and `cond_recovery()` compares a fit with them. `cond_simstudy()` repeats this.
+- `cond_fit_set()` fits one model for several values of a constant, such as quantile levels, with `coef()`, `summary()` and
+  `plot()` for the set.
+- `as.data.frame(summary(fit), wide = TRUE)` has one row per item. Tables print as tables in knitr documents.
+- `plot()` of a fit shows the estimates with intervals, or the trace.
+- New vignette "Responses and response times", a tutorial in Traditional Chinese (`inst/tutorial/jaba_rt.qmd`) and six
+  examples (`inst/examples/rt_*.R`). Three of them are compared with published results on the data of LNIRT.
+- `cond_support()` lists `half_t()` and `half_t_var()`.
 - `coef()`, `summary()`, `vcov()`, the draws and the messages use the labels of the data. When an index is a factor or a
   character vector, or when `cond_model(coords = )` gives labels, an element is `b[item01]` and not `b[1]`. Models with
   integer indexes print as before.
