@@ -72,13 +72,15 @@ delta method), so they cost a numerical Hessian. Elements held by
 \item \code{logLik()} gives the marginal log-likelihood at the estimate, with the
 latent variables of \code{quadrature()} or \code{enumerate()} summed out, and
 \code{df} is the number of free parameters. \code{AIC()} and \code{BIC()} use both.
+With \code{prior = "ml"} a parameter that the likelihood does not read (a
+hyperparameter of a prior, an item without data) does not count.
 With \code{prior = "map"} the estimate is a posterior mode: the value is the
 log-likelihood there, without the priors of the estimated variables. It
 is below the maximum, so \code{AIC()} and \code{BIC()} are a little larger than
 with \code{prior = "ml"}, and with strong priors \code{df} overstates how flexible
 the model is.
 \item \code{nobs()} gives the number of units of the integrated variable (persons),
-or the number of observed values when the model has none.
+or the number of observed rows when the model has none.
 \item \code{summary()} gives a data frame with the estimates, standard errors and
 Wald intervals.
 }

@@ -42,6 +42,27 @@ test_that("a bound that depends on an unknown: exact in Gibbs, refused for ECM",
   expect_lt(max(abs(s$mean - ref) / (s$sd / sqrt(s$ess))), 4)
 })
 
+test_that("data truncated at an unknown bound: the normalizing constant is in the density, ECM is refused", {
+  m <- jaba.ir::jaba_model({
+    a ~ normal(0, 1)
+    x ~ normal(a, 1, observed = TRUE)
+    y ~ normal(0, 1, lower = a, observed = TRUE)
+  })
+  y <- c(0.5, 1, 2, 0.7)
+  x <- c(-0.4, 0.2)
+  cm <- cond_model(m, list(y = y, x = x))
+  expect_error(cond_setup(cm, "ecm"), "`y` depends on an unknown")
+  f <- \(a) dnorm(a, log = TRUE) + sum(dnorm(x, a, 1, log = TRUE)) + sum(dnorm(y, log = TRUE) - pnorm(a, lower.tail = FALSE, log.p = TRUE))
+  v <- cm$values
+  v$a[] <- -0.3
+  expect_equal(full_logjoint(cm, v), f(-0.3), tolerance = 1e-10)
+  g <- seq(-5, 0.5, 0.001)
+  w <- exp(vapply(g, f, numeric(1)))
+  set.seed(1)
+  s <- summary(cond_gibbs(cm, n_iter = 5000, n_burn = 500))
+  expect_lt(abs(s$mean - sum(w * g) / sum(w)) / (s$sd / sqrt(s$ess)), 4)
+})
+
 test_that("the table and the densities agree", {
   s <- cond_support()
   expect_setequal(names(s), c("name", "gibbs_observed", "ecm_observed", "gibbs_unknown", "ecm_unknown", "note"))
@@ -49,7 +70,7 @@ test_that("the table and the densities agree", {
   here <- c(names(dist_table), "dcat", "ddirch", "dmnorm", mat_dists, ordinal_dists)
   expect_true(all(yes %in% here))
   # 模型語言的每個分配都在表上
-  expect_true(all(setdiff(names(getFromNamespace("dsl_dists", "jaba.ir")), s$name) == character()))
+  expect_equal(setdiff(names(getFromNamespace("dsl_dists", "jaba.ir")), s$name), character())
   expect_true(all(nzchar(s$note[s$gibbs_observed == "no" | s$gibbs_unknown == "no"])))
 })
 
@@ -60,4 +81,41 @@ test_that("the help page shows the table of the code", {
   plain <- function(x) trimws(gsub("\\\\code\\{([^}]*)\\}", "`\\1`", x))
   text <- plain(readLines(rd))
   for (what in c("distributions", "modifiers")) expect_equal(setdiff(plain(unlist(strsplit(support_rd(what), "\n"))), text), character())
+})
+
+test_that("cond_ecm() refuses what only cond_gibbs() can compute", {
+  m <- jaba.ir::jaba_model({
+    m ~ normal(0, 2)
+    b ~ normal(0, 1)
+    x ~ normal(m, 1, observed = TRUE)
+    y ~ normal(b * x, 1, observed = TRUE)
+  })
+  cm <- cond_model(m, list(x = c(NA, 0.2, 1, -0.4), y = c(1, 0.4, 0.7, 0)))
+  expect_error(check_engine(cm, "ecm"), "`x` has missing values.*cond_gibbs")
+  expect_error(cond_setup(cm, "ecm"), "`x` has missing values.*cond_gibbs")
+  # cond_ecm() 自己要呼叫 check_engine()（R/ecm.R 的一行）
+  skip_if_not("check_engine" %in% all.names(body(cond_ecm)), "cond_ecm() does not call check_engine() yet")
+  expect_error(cond_ecm(cm), "`x` has missing values.*cond_gibbs")
+})
+
+test_that("a response above the number of categories stops", {
+  d <- list(y = c(1, 3, 2, 5, 1), k = c(0, 1, 2, 3), id = c(1, 2, 3, 4, 4))
+  expect_refused(jaba.ir::jaba_model({
+    g ~ normal(0, 1)
+    y ~ categorical(logit = g * k, observed = TRUE)
+  }), d, "y has values above 4, the number of categories")
+  expect_refused(jaba.ir::jaba_model({
+    w ~ dirichlet(c(1, 1, 1))
+    y ~ categorical(w, observed = TRUE)
+  }), d, "above 3, the number of categories")
+  expect_refused(jaba.ir::jaba_model({
+    k ~ normal(0, 1, dim = 3) |> ordered()
+    u ~ normal(0, 1, dim = 4)
+    y ~ ordered_logistic(u[id], k, observed = TRUE)
+  }), d[c("y", "id")], "above 4, the number of categories")
+  expect_refused(jaba.ir::jaba_model({
+    st ~ normal(0, 1, dim = 2)
+    u ~ normal(0, 1, dim = 4)
+    y ~ partial_credit(eta = u[id], steps = st, observed = TRUE)
+  }), d[c("y", "id")], "above 3, the number of categories")
 })

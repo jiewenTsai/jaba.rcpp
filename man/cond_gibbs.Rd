@@ -189,6 +189,10 @@ do not enter it. So the sweep leaves the posterior invariant.
 MH steps work on an unconstrained scale (log or logit of the prior
 support), with the Jacobian; see \code{mh} for the proposals. During burn-in the
 random walk step of each element is tuned toward an acceptance rate of 0.44.
+
+The sampler stops with an error, and does not return draws, when a log
+density is \code{NaN} at the starting values, when a draw is not finite, or when
+an element never moved in 200 or more proposals.
 }
 \section{Graphs and rules}{
 
@@ -201,6 +205,7 @@ built-in \code{"gibbs"} rules is what this function does already: it is run as
 \code{cond_gibbs(cm, ...)}, with all settings. Rules with a summed-out node
 (\code{"marginal"}) are always run as the written program.
 }
+
 \examples{
 # A Rasch model with an estimated SD of theta: 100 persons, 5 items
 set.seed(1)

@@ -12,6 +12,8 @@
   `inv_gamma()`, `weibull()` and `beta()` data. A censored row adds the log probability of its tail.
 - Rows with a missing response are left out, with a message that gives the count. A missing index or covariate stops.
   `cond_gibbs()` draws the missing values of a covariate that has a distribution.
+- A response above the number of categories of `categorical()`, `ordered_logistic()`, `ordered_probit()` or
+  `partial_credit()` stops in `cond_model()`. `cond_ecm()` used to return estimates with an objective of `-Inf`.
 - An index of 0, or one larger than its variable, stops. Elements that no row reads are named in a message.
 - `cond_model()` stops when an observed response has no variation and its standard deviation can go to 0.
 - `cond_model()` warns when the elements of an `ordered()` variable have different priors with unknown parameters: the
