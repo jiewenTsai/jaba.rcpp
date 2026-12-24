@@ -2,39 +2,70 @@
 % Please edit documentation in R/scores.R
 \name{cond_scores}
 \alias{cond_scores}
-\title{Person scores after an ECM fit}
+\title{Person scores}
 \usage{
 cond_scores(
   fit,
-  method = c("wle", "jeffreys", "map", "eap"),
+  method = c("eap", "wle", "jeffreys", "map"),
+  vars = NULL,
   range = c(-7, 7),
   tol = 1e-09
 )
 }
 \arguments{
-\item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}}.}
+\item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}} or draws from \code{\link[=cond_gibbs]{cond_gibbs()}}.}
 
-\item{method}{\code{"wle"}, \code{"jeffreys"}, \code{"map"} or \code{"eap"}.}
+\item{method}{\code{"eap"}, \code{"wle"}, \code{"jeffreys"} or \code{"map"}.}
 
-\item{range}{Search interval for the estimate.}
+\item{vars}{Latent variables, by name. By default all variables marked
+\code{quadrature()}. Draws of a model without marks need it.}
 
-\item{tol}{Stop when the interval is shorter than \code{tol}.
-The standard error of wle and jeffreys is the classical \code{1 / sqrt(I)} at the
-estimate (as in \code{TAM::tam.wle()}); \code{mirt::fscores()} reports a different one.}
+\item{range}{Search interval for the estimate (not for \code{"eap"}).}
+
+\item{tol}{Stop when the interval is shorter than \code{tol}.}
 }
 \value{
-A data frame with \code{theta} and \code{se} (\code{1 / sqrt(I)} for wle and
-jeffreys, \verb{1 / sqrt(I + prior precision)} for map, the posterior sd for
-eap), one row per person.
+A data frame with one row per person. \code{unit} is the number or the label
+of the person. With one latent variable the columns are \code{theta} and \code{se}
+(\code{1 / sqrt(I)} for wle and jeffreys, \verb{1 / sqrt(I + prior precision)} for
+map, the posterior sd for eap). With several, each variable has two columns
+with its own name, such as \code{theta}, \code{theta_se}, \code{zeta}, \code{zeta_se}; a
+variable with several values per person has \code{theta_1}, \code{theta_1_se}, and so on.
 }
 \description{
-With the item parameters fixed at the ECM solution, each person's latent
-value (one dimension, \verb{|> quadrature()}) is estimated by Warm's weighted
+One row per person with an estimate of each latent variable and its standard
+error. The posterior mean (\code{"eap"}) works for every \code{\link[=cond_ecm]{cond_ecm()}} fit with
+\code{quadrature()} variables and for the draws of \code{\link[=cond_gibbs]{cond_gibbs()}}.
+}
+\details{
+The other methods need a \code{\link[=cond_ecm]{cond_ecm()}} fit with one one-dimensional latent
+variable. The item parameters stay at the ECM solution, and each person's value
+is estimated by Warm's weighted
 likelihood (\code{"wle"}), the posterior mode under the Jeffreys prior
 (\code{"jeffreys"}, the score \code{kits} calls WLE; it equals Warm's WLE when the
 latent value is the canonical parameter of an exponential family, as in
 Rasch, PCM, GPCM, 2PL logit and NRM; numerically also for the logistic graded
-response model, but not for probit models), the
-posterior mode under the model's prior (\code{"map"}), or the posterior mean
-(\code{"eap"}).
+response model, but not for probit models), or the
+posterior mode under the model's prior (\code{"map"}).
+
+The standard error of wle and jeffreys is the classical \code{1 / sqrt(I)} at the
+estimate (as in \code{TAM::tam.wle()}); \code{mirt::fscores()} reports a different one.
+After \code{\link[=cond_ecm]{cond_ecm()}} the standard deviation of \code{"eap"} treats the parameters as
+known. After \code{\link[=cond_gibbs]{cond_gibbs()}} it includes their uncertainty.
+}
+\examples{
+set.seed(1)
+d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
+d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
+m <- jaba.ir::jaba_model({
+  b ~ normal(0, 2, dim = J)
+  theta ~ normal(0, 1, dim = N) |> quadrature()
+  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+})
+fit <- cond_ecm(cond_model(m, d))
+head(cond_scores(fit))
+head(cond_scores(fit, "wle"))
+}
+\seealso{
+\code{\link[=cond_reliability]{cond_reliability()}}
 }
