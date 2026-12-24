@@ -174,6 +174,37 @@ exceeds half of the physical memory (macOS \code{hw.memsize}, Linux \code{MemTot
 \code{options(jaba.memory_limit_gb = )} sets another limit in GB; \code{Inf}
 turns the check off.
 }
+\section{Vectors marked laplace()}{
+
+\code{w ~ normal(0, curve_sd, dim = K) |> laplace()} says that the vector \code{w} is
+integrated out before the other parameters are estimated. This is needed
+for the weights of a smooth curve (\code{\link[jaba.ir:smooth_basis]{jaba.ir::smooth_basis()}}): estimated
+together with \code{curve_sd}, they pull it toward 0. The fit is the mode of all
+other parameters after \code{w} is integrated out with the Laplace
+approximation. The parameters themselves (items, level, slope) are not
+integrated out.
+
+Each E-step finds the mode of \code{w} by Newton steps, with the
+\code{quadrature()} variable summed out. The CM steps then use the covariance of
+\code{w}: every normal density gets the expected square of what \code{w} adds to its
+residual. For normal rows this is exact. For logit and probit rows a small
+term is left out; \code{curve_sd} was within 1\% of the exact mode in the tests.
+
+\code{w} must have a normal prior without bounds, and it must enter normal,
+lognormal, logit or probit rows through a sum such as \code{wiggle \%*\% w}. The
+curve can be in the mean of a response or in the mean of a \code{quadrature()}
+variable. Several vectors can be marked. Other models stop, with the name
+of \code{\link[=cond_gibbs]{cond_gibbs()}}.
+
+\code{coef()}, \code{vcov()} and \code{summary()} list \code{w} after the parameters, and its
+covariance contains the uncertainty of the parameters.
+\code{\link[jaba.ir:smooth_curve]{jaba.ir::smooth_curve()}} gives the curve with its band. The band uses a
+normal approximation at the mode, so it is a little narrower than the band
+from \code{\link[=cond_gibbs]{cond_gibbs()}}. With \code{curve_sd ~ gamma(2, 2)} the SD stays above 0.
+With a prior like \code{half_normal(1)} it can be exactly 0. The curve is then
+a straight line and the band ignores any bend.
+}
+
 \section{Quadrature check}{
 
 The nodes are \code{pi / sqrt(n_nodes + 1/2)} prior standard deviations apart. After the
@@ -208,6 +239,7 @@ The result is the list the program returns, with \code{code} and \code{rules}.
 An unchanged graph with the built-in rules is what this function does
 already: it is run as \code{cond_ecm(cm, ...)}, with all settings.
 }
+
 \examples{
 # A Rasch model with an estimated SD of theta: 100 persons, 5 items
 set.seed(1)

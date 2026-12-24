@@ -124,6 +124,35 @@
 #'   and for the bifactor reduction), and is skipped when a parameter ends
 #'   on a bound. It took up to a third of the time of the fit in what was
 #'   measured (2PL, 3000 persons, 20 items), usually much less.
+#' @section Vectors marked laplace():
+#' `w ~ normal(0, curve_sd, dim = K) |> laplace()` says that the vector `w` is
+#' integrated out before the other parameters are estimated. This is needed
+#' for the weights of a smooth curve ([jaba.ir::smooth_basis()]): estimated
+#' together with `curve_sd`, they pull it toward 0. The fit is the mode of all
+#' other parameters after `w` is integrated out with the Laplace
+#' approximation. The parameters themselves (items, level, slope) are not
+#' integrated out.
+#'
+#' Each E-step finds the mode of `w` by Newton steps, with the
+#' `quadrature()` variable summed out. The CM steps then use the covariance of
+#' `w`: every normal density gets the expected square of what `w` adds to its
+#' residual. For normal rows this is exact. For logit and probit rows a small
+#' term is left out; `curve_sd` was within 1% of the exact mode in the tests.
+#'
+#' `w` must have a normal prior without bounds, and it must enter normal,
+#' lognormal, logit or probit rows through a sum such as `wiggle %*% w`. The
+#' curve can be in the mean of a response or in the mean of a `quadrature()`
+#' variable. Several vectors can be marked. Other models stop, with the name
+#' of [cond_gibbs()].
+#'
+#' `coef()`, `vcov()` and `summary()` list `w` after the parameters, and its
+#' covariance contains the uncertainty of the parameters.
+#' [jaba.ir::smooth_curve()] gives the curve with its band. The band uses a
+#' normal approximation at the mode, so it is a little narrower than the band
+#' from [cond_gibbs()]. With `curve_sd ~ gamma(2, 2)` the SD stays above 0.
+#' With a prior like `half_normal(1)` it can be exactly 0. The curve is then
+#' a straight line and the band ignores any bend.
+#'
 #' @section Quadrature check:
 #' The nodes are `pi / sqrt(n_nodes + 1/2)` prior standard deviations apart. After the
 #' fit this distance is divided by the smallest posterior standard deviation of a

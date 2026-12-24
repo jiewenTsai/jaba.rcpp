@@ -370,6 +370,39 @@ Three more things let the DINA model be used as it is written in jaba.ir (golden
 
 Verified: the ML estimates of DINA and G-DINA (logit) agree with the GDINA package (independent attributes), and the higher-order DINA agrees with the higher-order 2PL of GDINA (GDINA needs a strict convergence criterion).
 
+### Smooth curves
+
+A covariate such as age may have a curved effect on a response, an ability or a speed. `smooth_basis()` of jaba.ir makes the data for the curve (a P-spline). The curve is a straight line plus bends, and the data decide how much it bends.
+
+```r
+set.seed(1)
+N <- 500
+J <- 10
+age <- round(runif(N, 6, 18), 1)
+theta <- 0.8 * sin((age - 6) / 12 * 1.5 * pi) + rnorm(N)
+person <- rep(1:N, J)
+item <- rep(1:J, each = N)
+y <- rbinom(N * J, 1, plogis(runif(J, 0.8, 1.8)[item] * theta[person] + rnorm(J)[item]))
+
+sm <- smooth_basis(age)                                  # one age per person
+model <- jaba_model({
+  a ~ lognormal(0, 0.5, dim = J)
+  d ~ normal(0, 2, dim = J)
+  slope    ~ normal(0, 1)
+  curve_sd ~ gamma(2, 2)                                 # typical distance of the curve from a straight line
+  w        ~ normal(0, curve_sd, dim = K) |> laplace()   # the bends, integrated out
+  curve   <- slope * line + wiggle %*% w
+  theta    ~ normal(curve, 1, dim = N) |> quadrature()
+  y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+})
+cm <- cond_model(model, list(y = y, person = person, item = item, N = N, J = J, line = sm$line, wiggle = sm$wiggle, K = sm$K))
+fit <- cond_ecm(cm)
+curve <- smooth_curve(fit, sm)                           # x, curve, se, lower, upper
+matplot(curve$x, curve[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 2), col = 1, xlab = "age", ylab = "ability")
+```
+
+`smooth_curve()` also works on `cond_gibbs()` draws, and there the band is a little wider. `?smooth_basis` shows a curve on a response, one curve per group, and how to choose the priors. `inst/examples/smooth_curve.R` has a complete script.
+
 ### Polytomous items (PCM, GPCM, TPPCM, GRM, NRM)
 
 `partial_credit()` of jaba.ir (with `disc` it is the GPCM, with `disc = a[item, ]` the TPPCM), `ordered_logistic()` and `ordered_probit()` (GRM) and `categorical(logit = ...)` (NRM) can all be used.
