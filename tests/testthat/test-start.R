@@ -69,8 +69,17 @@ test_that("the location expansion does not change the ML solution (2PL groups)",
   expect_close(one$values$mu, two$values$mu, 2e-3)
 })
 
-test_that("models outside the scope keep their own starting values", {
+test_that("other models start their intercepts from the data and keep the rest", {
   cm <- cond_model(model_2pl, sim_2pl(N = 60, J = 4))
-  expect_identical(cond_start(cm), cm$values)
+  # 只有難度從資料開始，斜率與能力不動
+  s <- cond_start(cm)
+  expect_identical(s[c("a", "theta")], cm$values[c("a", "theta")])
+  expect_gt(stats::cor(s$b, -tapply(cm$data$y %||% cm$input_env$y, cm$input_env$item, mean)), 0.9)
+  # 沒有積分變數的模型完全不動
+  flat <- cond_model(jaba.ir::jaba_model({
+    mu ~ normal(0, 1)
+    y ~ normal(mu, 1, observed = TRUE)
+  }), list(y = c(5, 6)))
+  expect_identical(cond_start(flat), flat$values)
   expect_null(location_relax(cm, cond_plan(cm)))
 })

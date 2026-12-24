@@ -6,14 +6,12 @@
 
 # 估計的元素：名稱、值、自由參數個數（和 cond_se() 的算法相同）
 ecm_elements <- function(fit) {
-  setup <- fit$collapse$setup %||% fit$setup
-  blocks <- fit$plan[setup$params]
-  nm <- unlist(lapply(blocks, \(b) element_names(b$var, fit$values[[b$var]])), use.names = FALSE)
+  blocks <- fit$plan[(fit$collapse$setup %||% fit$setup)$params]
+  nm <- unlist(lapply(blocks, \(b) block_names(b, length(fit$values[[b$var]]))), use.names = FALSE)
   est <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
-  u_hat <- ecm_pack(blocks, fit$values, ordered_free = TRUE)
-  fixed_ok <- unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, block_n_free(b)) else b$free))
+  free <- free_space(blocks, fit$values)$free
   read <- if (identical(fit$prior, "ml")) unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b))) else TRUE
-  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(is.finite(u_hat) & fixed_ok & read))
+  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(free & read))
 }
 
 # prior = "ml" 的目標函數讀到區塊的哪些自由參數。先驗不在目標函數裡，所以只出現在先驗裡的超參數、
@@ -140,6 +138,8 @@ logLik.jaba_cond_ecm <- function(object, ...) {
 #' @rdname jaba-methods
 #' @export
 nobs.jaba_cond_ecm <- function(object, ...) {
+  # bifactor 的權重一列是一個人的一組，單位還是人
+  if (!is.null(object$setup$bifactor)) return(object$setup$bifactor$n_person)
   if (!is.null(object$weights)) return(nrow(object$weights))
   # 沒有積分變數：觀測到的列數（缺失的列在建模型時已經拿掉）
   cm <- object$cm

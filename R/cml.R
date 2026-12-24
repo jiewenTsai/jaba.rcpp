@@ -236,7 +236,7 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     !isTRUE(d[1] > 1e-4 && d[1] < 1.6e-3 && d[2] < 8 * d[1])
   }, logical(1))
   sd_u[open] <- NA
-  if (any(open)) warn_infinite(unlist(lapply(b$vars, \(v) element_names(v, values[[v]])[b$free[[v]]]))[open])
+  if (any(open)) warn_infinite(unlist(lapply(b$vars, \(v) element_names(v, values[[v]], cm)[b$free[[v]]]))[open])
   if (!isTRUE(fit$converged) && max_iter > 1) {
     warning(sprintf("jaba: conditional ML has not converged after %d iterations (converged = FALSE). Use a larger `max_iter`",
       as.integer(fit$iterations)), call. = FALSE)

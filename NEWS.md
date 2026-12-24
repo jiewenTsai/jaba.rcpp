@@ -10,6 +10,15 @@
 - `categorical(logit = lg[item, z[person], ])` works in `cond_ecm()`, and a prior bound with one value for each element
   (`lower = lo`) no longer ends in endless recursion.
 - `cond_ecm()` says how to write a latent matrix (`dim = c(N, 2)`, a testlet effect `g[person, k]`) as separate variables.
+- `coef()`, `summary()`, `vcov()`, the draws and the messages use the labels of the data. When an index is a factor or a
+  character vector, or when `cond_model(coords = )` gives labels, an element is `b[item01]` and not `b[1]`. Models with
+  integer indexes print as before.
+- `cond_model()` keeps the model, the data and the starting values it was given (`cm$source`), and the results of
+  `cond_gibbs()` keep the model (`fit$cm`).
+- New priors `half_t(df, scale)` for a standard deviation and `half_t_var(df, scale)` for a variance whose square root is
+  half-t. They are registered when jaba loads.
+- `nobs()` and `BIC()` of a fit with the bifactor reduction count persons. They used to count persons times groups.
+- birtRcpp is no longer needed for the tests. Its results are stored in `tests/testthat/fixtures`.
 - Wrong estimates fixed: `cond_ecm()` groups persons with the same data (`collapse = TRUE`, the default). Two or more
   scalar coefficients with equal starting values made rows with different covariates look the same, so an LLTM, an item
   covariate model or a latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows
@@ -29,7 +38,7 @@
   12 random starts of a 2PL with 10 items reach the maximum. An item with a negative discrimination has no finite
   maximum with `a >= 0`: `a` goes to 0 and `b` to infinity.
 - `cond_ecm()` warns when it reaches `max_iter`, and names the elements that still move. Before, only
-  `converged = FALSE` told it.
+  `converged = FALSE` told it. `max_iter` now counts the iterations over all placements of an adaptive grid.
 - **Wrong estimates and standard errors fixed**: the results no longer depend on the unit of the data. A random
   intercept model with a response in units of 1e5 (or 1e-5) could stop at a wrong standard deviation with
   `converged = TRUE`, and `cond_se()` gave wrong values or `NA` for small units. The adaptive grid, the Newton steps and
@@ -39,9 +48,22 @@
 - Quadrature with more than 726 nodes gave `NaN` weights. Fixed.
 - `cond_se()` and conditional ML give `NA` with a warning for an estimate that runs to infinity (complete separation, an
   item that everyone passes). They used to give a number such as 16271.
-- **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated variable on a fixed grid now has 61 nodes by default
-  (21 before), and more when a person's posterior is narrow. The new values are closer to the exact integral. Give
-  `n_nodes = 21` for the old grid. `cond_gibbs(collapse = TRUE)` uses the same default.
+- **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated normal variable with a known mean and standard
+  deviation now has 15 nodes placed at the posterior of every person (21 fixed nodes before). With many or steep items
+  this is much closer to the exact integral, and faster than a dense fixed grid. When the grid check fails, the fixed
+  grid is run too and the better fit is kept. A fixed grid (`adaptive = FALSE`, your own CM steps, a prior that differs
+  between persons, `cond_gibbs(collapse = TRUE)`) has 61 nodes by default, and more when a person's posterior is narrow.
+  `adaptive = FALSE, n_nodes = 21` gives the old grid.
+- New `cond_newton()`: the same objective as `cond_ecm()`, maximized directly by Newton's method (Louis Hessian) or a
+  quasi-Newton method. It returns the same kind of fit and is a check of an ECM fit that uses none of its steps.
+- `cond_check_grid()` also takes a `cond_ecm()` or `cond_newton()` fit. It gives the objective on a finer grid and how
+  far the estimates would move, in standard errors.
+- `cond_ecm(analytic = FALSE)` switches off the exact integral of a variable that is normal given the others. The print
+  says which variable is integrated exactly.
+- The warnings of `cond_ecm()` have classes: `jaba_not_converged`, `jaba_boundary` and `jaba_coarse_grid`. There is a new
+  warning when an estimate has no finite maximum (an item everybody solves, under ML).
+- `cond_ecm()` starts intercepts and residual standard deviations from the data. The response time models
+  tried were 3 to 6 times faster, and data far from 0 no longer need many placements of the grid.
 - `cond_ecm()` checks the grid after the fit. It warns when the nodes are more than 1.5 posterior standard deviations
   apart, when a finer grid moves the objective by more than 0.1 (one integrated variable: two finer grids with different
   node positions, which also finds an item that jumps from 0 to 1 between two nodes), and when the standard deviation of

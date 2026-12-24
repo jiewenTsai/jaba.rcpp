@@ -36,7 +36,7 @@ remotes::install_github("jiewenTsai/libjaba")
 remotes::install_local("jaba")          # 這個套件的資料夾
 ```
 
-測試要用到 pgladder 與 birtRcpp 時，也一起裝。沒有裝的話，那幾個測試會自動略過。
+有幾個測試要用到 pgladder，也一起裝。沒有裝的話，那幾個測試會自動略過。
 
 ## 相關套件
 

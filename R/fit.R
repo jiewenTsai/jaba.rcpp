@@ -30,7 +30,7 @@
 #' @param ... Settings of the method: any argument of [cond_gibbs()]
 #'   (`init`, `monitor`, `rng`, `mh`, `moves`, `collapse`, `chains`) or of [cond_ecm()] (`prior`,
 #'   `n_nodes`, `tol`, `init`, `accelerate`, `adaptive`, `max_phases`,
-#'   `bounds`, `newton`, `cm_steps`, `collapse`, `saddle`). The number of
+#'   `bounds`, `newton`, `cm_steps`, `collapse`, `saddle`, `analytic`). The number of
 #'   iterations goes to [cond_fit()].
 #' @return An object of class `jaba_cond_setup`.
 #' @examples
@@ -83,7 +83,8 @@ cond_setup <- function(cm, method = c("gibbs", "ecm"), plan = cond_plan(cm), ...
 #' * Gibbs: `ctx$burn` (`TRUE` during burn-in), `ctx$n_iter`, `ctx$n_burn`;
 #' * ECM: `ctx$weights` (posterior weights, one row per element of the
 #'   quadrature variable, one column per node), `ctx$nodes` (the nodes, one
-#'   column per dimension), `ctx$latent`, `ctx$objective`;
+#'   column per dimension; when every person has its own nodes, a matrix with one
+#'   row per person, or with several dimensions an array), `ctx$latent`, `ctx$objective`;
 #' * `ctx$log(name, value)` stores a value, returned in `fit$records`;
 #' * `ctx$stop <- TRUE` ends the fit after this iteration.
 #'
@@ -216,7 +217,8 @@ cond_fit <- function(object, n_iter = NULL, n_burn = NULL, callbacks = list()) {
   }
   fit_from <- function(init) ecm_fit(cm, object$plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
     n_iter %||% 1000, o$tol %||% 1e-8, init, o$accelerate %||% TRUE, o$adaptive, o$max_phases %||% 6, o$bounds,
-    o$newton %||% TRUE, o$cm_steps %||% 1, o$collapse %||% TRUE, object$custom, callbacks)
+    o$newton %||% TRUE, o$cm_steps %||% 1, o$collapse %||% TRUE, object$custom, callbacks,
+    analytic = o$analytic %||% TRUE)
   fit <- fit_from(o$init)
   # 鞍點的檢查會重跑 ECM。有自己的步驟或回呼時不做：回呼會看到兩次擬合
   if (length(object$custom) == 0 && length(callbacks) == 0 && !isFALSE(o$saddle)) fit <- ecm_leave_saddle(cm, fit, fit_from)
@@ -400,7 +402,8 @@ cond_steps <- function(object) {
   } else {
     o <- object$options
     plan <- ald_blocks_numeric(object$plan)
-    setup <- keep_seed(ecm_setup(cm, plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes))
+    setup <- keep_seed(ecm_setup(cm, plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
+      o$adaptive %||% default_adaptive(cm, plan, o$n_nodes, object$custom), o$analytic %||% TRUE))
     setup$custom <- object$custom
     blocks <- lapply(plan[setup$params], ecm_filter_block, setup = setup)
     e_step <- list(name = "(E)", update = "E", vars = setup$latent %||% character(),
