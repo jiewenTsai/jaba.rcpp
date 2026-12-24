@@ -62,7 +62,7 @@ test_that("conditional independence of responses and times equals birtRcpp", {
 
 test_that("close to the likelihood ratio, and `model` gives the same as `add`", {
   d <- sim_dif(dif = 0.6, seed = 2)
-  fit <- cond_ecm(cond_model(twopl, d[names(d) != "z"]), prior = "ml", tol = 1e-10, n_nodes = 41)
+  fit <- cond_ecm(cond_model(twopl, d[names(d) != "z"]), prior = "ml", tol = 1e-10)
   x <- cond_lm_test(fit, add = y ~ delta[item] * z[person], data = list(z = d$z))
   larger <- jaba.ir::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
@@ -80,7 +80,8 @@ test_that("close to the likelihood ratio, and `model` gives the same as `add`", 
   one <- cond_lm_test(fit, add = y ~ d2 * zi, data = list(zi = d$z[d$person] * (d$item == 2)))
   expect_equal(nrow(one), 1)
   expect_equal(one$test, "d2")
-  expect_equal(one$statistic, x$statistic[3], tolerance = 1e-6)
+  # 資訊矩陣是數值微分，兩個模型的捨入誤差不同
+  expect_equal(one$statistic, x$statistic[3], tolerance = 1e-5)
   expect_lt(abs(one$estimate - fit1$values$delta[2]), 0.1)
   # 兩個有同一個索引的新參數：一題兩個自由度
   two <- cond_lm_test(fit, add = y ~ delta[item] * z[person] + gam[item] * z[person] * theta[person], data = list(z = d$z))
