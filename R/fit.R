@@ -441,6 +441,7 @@ step_about <- function(method, update) {
     augment = "augmentation variables given everything: omega ~ Polya-Gamma(size, eta) for logit rows, z ~ N(eta, 1) truncated by y for probit rows",
     normal = "x | omega, rest ~ N(m, 1 / P). With eta = c0 + c1 x and kappa = y - size / 2: P = 1 / sd0^2 + sum(omega c1^2), m = (mean0 / sd0^2 + sum(c1 (kappa - omega c0))) / P; normal rows enter with 1 / sd^2 in place of omega",
     lasso = "as a normal step with prior variance tau2[j] for each element; then 1 / tau2[j] | x ~ InverseGaussian (Laplace prior as a scale mixture)",
+    curve = "s and x together, x ~ N(mean0, s^2) read as Z x. First s with x integrated out, one slice step on log(s): with Z' Omega Z = Q diag(l) Q' and g = Q' Z' Omega r, log p(s | rest) = log prior(s) - sum(log(1 + l s^2)) / 2 + sum(g^2 / (l + 1 / s^2)) / 2. Then x | s, rest ~ N(Q (g / q), Q diag(1 / q) Q'), q = l + 1 / s^2. An s that other rows read too keeps its own step",
     mvnormal = "x[i, ] | omega, rest ~ MVN(Q^-1 h, Q^-1): Q = Sigma^-1 + sum(omega c1 c1'), h = Sigma^-1 mu + sum(c1 (kappa - omega c0))",
     gamma = "x | rest ~ Gamma(shape0 + n / 2, rate0 + sum(c r^2) / 2), r = y - mean, over the rows whose precision is c x",
     invgamma = "x | rest ~ InvGamma(shape0 + n / 2, scale0 + sum(r^2 / c) / 2), r = y - mean, over the rows whose variance is c x",
@@ -489,7 +490,7 @@ step_about <- function(method, update) {
 cond_log_conditional <- function(ctx, var, values = ctx$values) {
   b <- ctx$plan[[var]]
   if (is.null(b)) stop(sprintf("jaba: no block named %s", var), call. = FALSE)
-  if (!b$update %in% c("mh", "normal", "lasso", "gamma", "invgamma", "beta") || length(b$mvn_children) > 0) {
+  if (!b$update %in% c("mh", "curve", "normal", "lasso", "gamma", "invgamma", "beta") || length(b$mvn_children) > 0) {
     stop(sprintf("jaba: cond_log_conditional() is not available for the %s block `%s`", b$update, var), call. = FALSE)
   }
   if (!is.null(b$unit)) unit_logtarget(ctx$cm, b, values) else block_logtarget(ctx$cm, b, values)

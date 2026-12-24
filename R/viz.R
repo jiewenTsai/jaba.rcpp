@@ -2,7 +2,7 @@
 
 # 計畫裡哪些更新有閉式（直接抽或直接取眾數），哪些要 Metropolis 或牛頓步
 viz_closed_updates <- c("normal", "mvnormal", "gamma", "invgamma", "wishart", "invwishart", "dirichlet", "beta",
-  "discrete", "discrete_joint", "lasso", "collapse")
+  "discrete", "discrete_joint", "lasso", "collapse", "curve")
 
 # 一個節點的顏色：閉式、沒有閉式、被加總掉、使用者自己的步驟
 viz_node_colour <- function(kind) {

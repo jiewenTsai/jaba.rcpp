@@ -30,8 +30,16 @@
 #' other variables. A block passes only if the predictor equals
 #' `c0 + c1 * x` to about 1e-8 in every case.
 #'
-#' Every row of a child declaration has to read at most one element of
-#' a block, with no deterministic declaration in between.
+#' A vector with a normal prior that the rows read as a sum, such as the
+#' weights of a smooth curve `Z %*% w`, is drawn as one normal vector
+#' (`"curve"`). When its SD is an unknown that only this prior reads, SD and
+#' vector are drawn together: first the SD with the vector integrated out, then
+#' the vector. This holds for logit, probit and normal rows and up to 200
+#' elements (1000 when the vector is marked `laplace()`).
+#'
+#' In all other cases every row of a child declaration has to read at most one
+#' element of a block, with no deterministic declaration in between, for an
+#' exact draw.
 #'
 #' @param cm A `jaba_cond` object from [cond_model()].
 #' @return An object of class `jaba_cond_plan`: one entry per block.
@@ -112,7 +120,7 @@ plan_block <- function(cm, v) {
   }
   is_ord <- v %in% names(cm$ordered)
   if (is_ord || any(vapply(children, \(ch) isTRUE(ch$multi), logical(1)))) {
-    return(plan_unit_block(cm, v, prior_decl, children))
+    return(plan_curve(cm, plan_unit_block(cm, v, prior_decl, children)))
   }
   child_types <- vapply(children, `[[`, character(1), "type")
   normal_ok <- !is_ord && prior$dist == "dnorm" &&

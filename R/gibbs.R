@@ -451,6 +451,9 @@ gibbs_steps <- function(cm, plan, custom = list()) {
         })
       }
       if (b$update == "lasso") add(b$var, "lasso", \(state) lasso_draw(cm, b, state, state$aug))
+      if (b$update == "curve") {
+        add(b$var, "curve", \(state) curve_draw(cm, b, state), vars = unique(c(vapply(b$curve$joint, `[[`, "", "var"), b$var)))
+      }
       if (b$update == "mvnormal" && !isFALSE(b$conjugate)) {
         add(b$var, "mvnormal", function(state) {
           state$values <- mvn_draw(cm, b, state$values, state$aug)
@@ -479,7 +482,7 @@ gibbs_steps <- function(cm, plan, custom = list()) {
 
 # 使用者沒有取代的區塊
 own_blocks <- function(plan, custom = list()) {
-  plan[setdiff(names(plan), unlist(lapply(custom, `[[`, "replaces")))]
+  curve_own(plan[setdiff(names(plan), unlist(lapply(custom, `[[`, "replaces")))])
 }
 
 # ---- 精確度與變異數區塊（Gamma、逆 Gamma 共軛）-----------------------------------------------------
@@ -544,7 +547,7 @@ gamma_logq <- function(b, part, x) {
 # 需要擴充的宣告：常態區塊的 logit 或 probit 子宣告
 augmented_decls <- function(plan) {
   kids <- unlist(lapply(plan, \(b) {
-    if (!b$update %in% c("normal", "lasso", "mvnormal") || isFALSE(b$conjugate)) return(NULL)
+    if (!b$update %in% c("normal", "lasso", "mvnormal", "curve") || isFALSE(b$conjugate)) return(NULL)
     vapply(Filter(\(ch) ch$type %in% c("logit", "probit", "ald"), b$children), `[[`, integer(1), "decl")
   }))
   sort(unique(kids))
