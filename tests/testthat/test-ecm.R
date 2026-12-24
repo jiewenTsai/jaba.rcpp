@@ -11,8 +11,8 @@ test_that("ECM for the 2PL (ML) is monotone and reaches the optim maximum", {
 
 test_that("SQUAREM reaches the plain ECM solution in fewer ECM steps, and stays monotone", {
   cm <- cond_model(model_2pl, sim_2pl(N = 300, J = 5, seed = 5))
-  plain <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = FALSE)
-  fast <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = TRUE)
+  plain <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = FALSE, adaptive = FALSE)
+  fast <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = TRUE, adaptive = FALSE)
   expect_true(plain$converged)
   expect_true(fast$converged)
   expect_gt(min(diff(fast$objective)), -1e-8)
@@ -80,7 +80,7 @@ test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
   expect_true(all(as.numeric(fit$values$sl)[4:9] > 0.3))
   expect_gt(cor(as.numeric(fit$eap), as.numeric(tapply(d$y, d$person, sum))), 0.9)
   # 新的解是眾數：再檢查一次沒有往上彎的方向
-  expect_null(ecm_downhill(fit))
+  expect_null(ecm_downhill(fit)$downhill)
   # ML 也一樣；cond_fit() 沒有自己的步驟與回呼時走同一條路
   ml <- cond_ecm(cm, prior = "ml")
   expect_equal(ml$left_saddle, 1L)
