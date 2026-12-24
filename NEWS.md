@@ -1,5 +1,16 @@
 # jaba 0.10.0
 
+- Smooth curves of a covariate (age, time, position) on a response, an ability or a speed. `smooth_basis()` in jaba.ir
+  makes the data, the model has four lines for the curve, and `smooth_curve(fit, basis)` gives the curve with its band,
+  for `cond_ecm()` and `cond_gibbs()` fits. How much the curve bends is learned from the data. See
+  `inst/examples/smooth_curve.R`.
+- `cond_ecm()` accepts `|> laplace()` for a vector with a normal prior that is read as a sum (`wiggle %*% w`). The vector
+  is integrated out before the other parameters are estimated. `coef()`, `vcov()` and `summary()` list it last.
+- `cond_gibbs()` draws a vector that is read as a sum together with its SD. The SD of a curve used to mix very slowly.
+  With the same seed, models with `X %*% b` give other draws than before.
+- `cond_ecm()` gives `converged = FALSE` and a warning when the SD of a normal vector goes to 0 (`b ~ normal(0, sg, dim = J)`).
+  The joint density has no upper limit there, so this is not an estimate. It also warns when a vector that is read as a
+  sum and its SD are estimated together without `laplace()`.
 - Wrong estimates fixed: `cond_ecm()` groups persons with the same data (`collapse = TRUE`, the default). Two or more
   scalar coefficients with equal starting values made rows with different covariates look the same, so an LLTM, an item
   covariate model or a latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows

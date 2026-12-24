@@ -82,7 +82,8 @@ lower =, upper = (with unknowns) \tab yes \tab no \tab write the unknown bound a
 censor() \tab yes \tab yes \tab observed normal, lognormal, student_t, logistic, exponential, gamma, inv_gamma, weibull and beta, without lower = or upper = \cr
 quadrature() \tab yes \tab yes \tab cond_gibbs() draws the variable, or sums it out with collapse = TRUE \cr
 enumerate() \tab yes \tab yes \tab cond_gibbs() draws the variable \cr
-laplace(), variational() \tab yes \tab no \tab cond_gibbs() draws the variable; for cond_ecm() write |> quadrature() \cr
+laplace() \tab yes \tab yes \tab cond_ecm(): for a vector with a normal prior that normal, logit or probit rows read as a sum such as Z \\%*\\% w; cond_gibbs() draws the variable \cr
+variational() \tab yes \tab no \tab cond_gibbs() draws the variable; for cond_ecm() write |> quadrature() \cr
 tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch or jaba.rtmb \cr
 cut() \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
 missing responses \tab yes \tab yes \tab the rows are dropped, with a message \cr

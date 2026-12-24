@@ -28,6 +28,8 @@ scale, carried to the natural scale by the delta method. Elements fixed by
 \code{fix()} or ending on a bound get \code{NA}. When the quadrature nodes are more
 than 2 posterior standard deviations apart (\code{fit$grid_check$spacing}), the
 curvature comes from the grid and not from the data: all standard errors are
-\code{NA}, with a warning. Gibbs output needs none of this: its
+\code{NA}, with a warning. A vector marked \code{laplace()} (the weights of a smooth
+curve) comes after the parameters. Its covariance contains the uncertainty
+of the other parameters, the SD of the curve included. Gibbs output needs none of this: its
 posterior standard deviations come from the draws.
 }
