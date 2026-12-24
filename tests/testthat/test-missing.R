@@ -14,14 +14,14 @@ test_that("rows with a missing response are left out, for every fit", {
   d <- na_2pl()
   expect_message(a <- cond_model(model_2pl, d$with), "`y`.*5 of 200")
   b <- cond_model(model_2pl, d$without)
-  ea <- cond_ecm(a, prior = "ml", n_nodes = 15)
-  eb <- cond_ecm(b, prior = "ml", n_nodes = 15)
+  ea <- cond_ecm(a, prior = "ml", n_nodes = 31)
+  eb <- cond_ecm(b, prior = "ml", n_nodes = 31)
   expect_equal(coef(ea), coef(eb))
   expect_equal(logLik(ea), logLik(eb))
   expect_equal(BIC(ea), BIC(eb))
   expect_equal(cond_scores(ea), cond_scores(eb))
   expect_equal(cond_se(ea)$se_vector, cond_se(eb)$se_vector)
-  for (args in list(list(), list(rng = "r", mh = "rw"), list(collapse = TRUE, n_nodes = 15))) {
+  for (args in list(list(), list(rng = "r", mh = "rw"), list(collapse = TRUE, n_nodes = 31))) {
     run <- \(cm) {
       set.seed(1)
       do.call(cond_gibbs, c(list(cm, n_iter = 60, n_burn = 220), args))$draws
