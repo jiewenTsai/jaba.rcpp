@@ -30,6 +30,8 @@ of your variables and what to write or which package to use instead.
 \strong{Distribution} \tab \strong{Data} \tab \strong{Unknown} \tab \strong{Note} \cr
 normal \tab yes \tab yes \tab  \cr
 half_normal \tab yes \tab yes \tab  \cr
+half_t \tab yes \tab yes \tab  \cr
+half_t_var \tab yes \tab yes \tab a half_t() prior written for the variance \cr
 lognormal \tab yes \tab yes \tab  \cr
 student_t \tab yes \tab yes \tab  \cr
 logistic \tab yes \tab yes \tab  \cr

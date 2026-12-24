@@ -1,0 +1,194 @@
+---
+title: "Responses and response times"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Responses and response times}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.5)
+options(width = 100)
+```
+
+This vignette analyses a test with scored responses and response times: data, model, estimates, model comparison, a quantile model and a small simulation. Every ready-made model is ordinary model code, so you can print it, change a line and fit it again.
+
+## 1. Data
+
+The data are simulated: 150 persons, 6 items and one covariate. `rt_design()` gives the design, `cond_simulate()` draws the responses and the log times.
+
+```{r simulate}
+library(jaba)
+
+set.seed(1)
+group <- rep(c(-0.5, 0.5), each = 75)
+truth <- list(
+  a = c(0.8, 1.0, 1.2, 1.4, 1.0, 1.2), b = c(-1.0, -0.5, 0.0, 0.5, 1.0, 0.0),
+  lambda = c(3.0, 3.2, 3.4, 3.6, 3.8, 3.5), sigma2 = 0.25,
+  beta_theta_group = 0.5, beta_zeta_group = 0.3, cc = 0.3, v = 0.2
+)
+sim <- cond_simulate(rt_model("latreg", cov = "group"), rt_design(150, 6, cov = cbind(group = group)), at = truth)
+```
+
+Your own data are usually a data frame with one row per person. Give `cond_data()` the names of the columns:
+
+```{r data}
+wide <- data.frame(id = sprintf("P%03d", 1:150), group = group)
+wide[paste0("q", 1:6)] <- matrix(sim$y, 150)
+wide[paste0("sec", 1:6)] <- exp(matrix(sim$lt, 150))
+head(round(wide[-1], 1), 3)
+
+d <- cond_data(paste0("q", 1:6), time = paste0("sec", 1:6), cov = "group", id = "id", data = wide)
+d
+```
+
+Times are in seconds; the models use their logarithms. Missing responses and missing times are left out cell by cell. `cond_data()` stops when responses are not coded 0/1, a time is 0 or a covariate is text, and it says how to fix it.
+
+Data with one row per person and item work as well, and give the same result:
+
+```r
+cond_data("correct", time = "seconds", cov = "group", person = "id", item = "task", data = long)
+```
+
+## 2. Model
+
+`rt_model()` writes the model. There are five:
+
+| Name | Model |
+|---|---|
+| `"irt"` | responses only: 2PL or 1PL, with or without covariates |
+| `"null"` | 2PL and lognormal times (van der Linden, 2007) |
+| `"latreg"` | the same, with covariates for ability and for speed |
+| `"latent"` | speed regressed on ability and covariates |
+| `"cross"` | ability also has an effect on each log time, `rho[item]` |
+
+```{r model}
+model <- rt_model("latreg", cov = "group")
+model
+```
+
+`cond_equations()` writes any model as equations. `format = "latex"` is for a paper.
+
+```{r equations, results = "asis"}
+cond_equations(model, format = "latex")
+```
+
+The priors are proper and weak. `rt_priors()` changes them: `rt_model("null", priors = rt_priors(a = c(1, 0.3)))`.
+
+## 3. Fit
+
+`cond_ecm()` finds the posterior mode, with ability and speed integrated out.
+
+```{r fit}
+fit <- cond_ecm(cond_model(model, d))
+fit
+```
+
+`summary()` has one row per parameter. The wide form has one row per item and is ready for a paper.
+
+```{r items}
+s <- summary(fit)
+knitr::kable(as.data.frame(s, wide = TRUE), digits = 2)
+subset(as.data.frame(s), grepl("beta|cc|^v$", par))
+```
+
+`cc` is the slope of speed on ability. The model carries the formula of the correlation:
+
+```{r derived}
+eval(attr(model, "derived")$cor_ability_speed, as.list(coef(fit)))
+```
+
+The posterior means of ability and speed of each person are in `fit$eap`, in the order of the data. `plot(fit)` shows the item parameters with their intervals.
+
+```{r persons}
+head(data.frame(id = attr(d, "id"), round(fit$eap, 2)), 3)
+```
+
+## 4. Compare models
+
+Does ability have its own effect on the times of some items? The model `"cross"` says yes; `"null"` says no. Smaller is better:
+
+```{r compare}
+null <- cond_ecm(cond_model(rt_model("null"), d))
+cross <- cond_ecm(cond_model(rt_model("cross"), d))
+data.frame(model = c("null", "cross"), AIC = c(AIC(null), AIC(cross)), BIC = c(BIC(null), BIC(cross)))
+```
+
+The data have a correlation between ability and speed and no cross effects, and `"null"` has the smaller BIC.
+
+## 5. Posterior draws
+
+The same model runs in the Gibbs sampler. Use longer chains in your own work.
+
+```{r gibbs}
+set.seed(2)
+draws <- cond_gibbs(cond_model(model, d), n_iter = 800, n_burn = 300, monitor = c("beta_theta_group", "beta_zeta_group", "cc", "v"))
+summary(draws)
+```
+
+## 6. Quantiles
+
+A quantile model describes, for example, the slow end of the times. `quantile = "q"` leaves the level open, and `cond_fit_set()` fits one model per level:
+
+```{r quantiles}
+set.seed(3)
+levels <- cond_fit_set(rt_model("cross", quantile = "q"), d, over = list(q = c(0.25, 0.5, 0.75)),
+  fit = cond_gibbs, n_iter = 400, n_burn = 150, monitor = c("lambda", "rho"))
+round(coef(levels), 2)
+```
+
+```{r plot}
+plot(levels, pars = "lambda")
+```
+
+`lambda` grows with the level, as it must. The likelihood of these models is a working likelihood: it finds the quantile, and its standard errors and AIC are not those of a model for the whole distribution.
+
+## 7. Change the model
+
+Copy the printed model and change what you need. Here the log times have heavier tails than a normal distribution:
+
+```{r own}
+heavy <- jaba.ir::jaba_model({
+  a ~ normal(1, 1, dim = J, lower = 0)
+  b ~ normal(0, 3, dim = J)
+  lambda ~ normal(0, 10, dim = J)
+  sigma2 ~ half_t_var(3, 1, dim = J)
+  cc ~ normal(0, 1)
+  v ~ half_t_var(3, 1)
+  theta ~ normal(0, 1, dim = N) |> quadrature()
+  zeta ~ normal(cc * theta, sqrt(v), dim = N) |> quadrature()
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  lt ~ student_t(5, lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)
+})
+set.seed(4)
+t_fit <- cond_gibbs(cond_model(heavy, d), n_iter = 600, n_burn = 200, monitor = c("lambda", "cc", "v"))
+summary(t_fit)
+```
+
+`shash()` in the same place is for skewed times.
+
+## 8. Does the method find the truth?
+
+The simulated data keep the true values. `cond_recovery()` compares. `coverage = FALSE` skips the intervals of the item parameters, which take a few seconds:
+
+```{r recovery}
+cond_recovery(fit, sim, pars = c("a", "b", "lambda", "theta", "zeta"), coverage = FALSE)
+```
+
+`cond_simstudy()` repeats this for many data sets. To plan a study, change the number of persons in the design and look at `rmse`:
+
+```{r simstudy}
+study <- cond_simstudy(rt_model("irt"), rt_design(250, 6), at = truth[c("a", "b")], n_rep = 10, seed = 5, pars = c("a", "b"))
+aggregate(cbind(bias, rmse, coverage) ~ par, study, mean)
+```
+
+## 9. More models
+
+The scripts in `system.file("examples", package = "jaba")` fit published models with response times: testlets, two abilities, conditional dependence, the model of LNIRT, speed that changes during the test, and item preknowledge.
+
+## References
+
+Fox, J.-P., & Marianti, S. (2017). Person-fit statistics for joint models for accuracy and speed. *Journal of Educational Measurement, 54*, 243-262.
+
+van der Linden, W. J. (2007). A hierarchical framework for modeling speed and accuracy on test items. *Psychometrika, 72*, 287-308.

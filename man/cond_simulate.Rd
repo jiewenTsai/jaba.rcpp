@@ -4,20 +4,57 @@
 \alias{cond_simulate}
 \title{Forward simulation from the declarations}
 \usage{
-cond_simulate(cm, values = cm$values, what = c("all", "data"))
+cond_simulate(
+  x,
+  values = x$values,
+  what = c("all", "data"),
+  data = NULL,
+  at = NULL
+)
 }
 \arguments{
-\item{cm}{A \code{jaba_cond} object.}
+\item{x}{A model (\code{jaba_dsl}) or a \code{jaba_cond} object.}
 
-\item{values}{Current values.}
+\item{values}{Current values (compiled model only).}
 
-\item{what}{\code{"all"} or \code{"data"}.}
+\item{what}{\code{"all"} or \code{"data"} (compiled model only).}
+
+\item{data}{The design: everything the model reads except the variables to
+simulate, for example from \code{\link[=rt_design]{rt_design()}}. Observed variables that are already
+there are drawn again.}
+
+\item{at}{A named list of true values. A single number is used for every element.}
 }
 \value{
-Values with the simulated variables filled in.
+A list of values, or, with \code{data} or \code{at}, the data list. Its attribute
+\code{truth} is a named list with the value of every unknown variable, persons
+included; \code{\link[=cond_recovery]{cond_recovery()}} reads it.
 }
 \description{
-Draws stochastic declarations in topological order. \code{what = "all"} draws
-the estimated variables from their priors and then the data, \code{"data"}
-draws only the observed variables given the current values.
+Draws data from a model. There are two ways to call it.
+}
+\details{
+With a model from \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}} or \code{\link[=rt_model]{rt_model()}}, and \code{data} with the
+design (sizes, index vectors, covariates), it returns the data with the observed
+variables filled in. \code{at} gives the true parameter values. A variable that is not
+in \code{at} is drawn from its prior, so the persons are new in every call. The
+result goes straight to \code{\link[=cond_model]{cond_model()}}.
+
+With a compiled model from \code{\link[=cond_model]{cond_model()}} it draws the declarations in order
+and returns the values: \code{what = "all"} draws the estimated variables from their
+priors and then the data, \code{"data"} draws only the observed variables given the
+current values. With \code{at} it returns data, as above.
+}
+\examples{
+set.seed(1)
+m <- jaba.ir::jaba_model({
+  b ~ normal(0, 1, dim = J)
+  theta ~ normal(0, 1, dim = N) |> quadrature()
+  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+})
+d <- cond_simulate(m, rt_design(N = 300, J = 4), at = list(b = c(-1, 0, 0, 1)))
+tapply(d$y, d$item, mean)
+attr(d, "truth")$b
+fit <- cond_ecm(cond_model(m, d))
+cond_recovery(fit, d)
 }

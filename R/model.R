@@ -8,7 +8,8 @@
 #' object to decide how each block is updated.
 #'
 #' @param model A `jaba_dsl` object from [jaba.ir::jaba_model()].
-#' @param data A named list of data and constants.
+#' @param data A named list of data and constants, or a result of [cond_data()],
+#'   which brings its own `coords`.
 #' @param inits A named list of starting values (optional).
 #' @param strict Passed to [jaba.ir::dsl_translate()].
 #' @param cml Name of a person variable to condition out (conditional
@@ -74,7 +75,8 @@
 #' cond_plan(cm)                       # the update of each block
 #' @export
 cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL, coords = NULL) {
-  keep_seed(cond_model_impl(model, data, inits, strict, cml, coords))
+  # cond_data() 的標籤跟著資料走
+  keep_seed(cond_model_impl(model, data, inits, strict, cml, coords %||% attr(data, "coords")))
 }
 
 cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
