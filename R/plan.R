@@ -462,7 +462,8 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
       if (max(unit) > 1) {
         stop(sprintf("jaba: `%s` has multiple coupled units and is read through a discrete index", v), call. = FALSE)
       }
-      ch$unit_row <- rep(NA_integer_, length(ch$elem))
+      # 只有一個單位：不管讀到哪個元素，每一列都屬於它（ECM 的期望目標用這張表加總）
+      ch$unit_row <- rep(1L, length(ch$elem))
     } else {
       ch$unit_row <- unit[ch$elem]
     }

@@ -17,7 +17,10 @@
 #' observed-data objective (marginal log-likelihood under `prior = "ml"`, log
 #' posterior under `"map"`), by central differences on ECM's unconstrained
 #' scale, carried to the natural scale by the delta method. Elements fixed by
-#' `fix()` or ending on a bound get `NA`. Gibbs output needs none of this: its
+#' `fix()` or ending on a bound get `NA`. When the quadrature nodes are more
+#' than 2 posterior standard deviations apart (`fit$grid_check$spacing`), the
+#' curvature comes from the grid and not from the data: all standard errors are
+#' `NA`, with a warning. Gibbs output needs none of this: its
 #' posterior standard deviations come from the draws.
 #'
 #' @param fit Output of [cond_ecm()].
@@ -56,8 +59,14 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   fixed_ok <- unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, block_n_free(b)) else b$free))
   free <- is.finite(u_hat) & fixed_ok
   p <- sum(free)
+  # 節點太疏時目標函數的曲率是格點造成的，不是資料的資訊
+  coarse <- isTRUE(fit$grid_check$collapsed) || any(!(fit$grid_check$spacing %||% 0 <= 2))
+  if (coarse) {
+    warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
+      "Fit again with more `n_nodes`", call. = FALSE)
+  }
   nm <- unlist(lapply(blocks, \(b) element_names(b$var, fit$values[[b$var]])), use.names = FALSE)
-  if (p == 0) {
+  if (p == 0 || coarse) {
     x0 <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
     se <- stats::setNames(rep(NA_real_, length(nm)), nm)
     se_list <- lapply(blocks, \(b) {

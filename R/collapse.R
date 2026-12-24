@@ -89,6 +89,8 @@ collapse_setup <- function(cm, plan, setup) {
   unit_of <- \(k) units[[as.character(k)]]
   setup_c <- setup
   setup_c$n_units <- pat$n_patterns
+  setup_c$rep <- pat$rep
+  setup_c$n_rows_full <- vapply(ir$decls, `[[`, numeric(1), "n_rows")
   if (joint) {
     setup_c$parts[[1]]$unit_elems <- matrix(pat$rep)
     setup_c$row_unit <- units

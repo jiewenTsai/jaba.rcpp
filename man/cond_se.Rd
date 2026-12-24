@@ -25,6 +25,9 @@ Observed information at the ECM solution: the negative Hessian of the
 observed-data objective (marginal log-likelihood under \code{prior = "ml"}, log
 posterior under \code{"map"}), by central differences on ECM's unconstrained
 scale, carried to the natural scale by the delta method. Elements fixed by
-\code{fix()} or ending on a bound get \code{NA}. Gibbs output needs none of this: its
+\code{fix()} or ending on a bound get \code{NA}. When the quadrature nodes are more
+than 2 posterior standard deviations apart (\code{fit$grid_check$spacing}), the
+curvature comes from the grid and not from the data: all standard errors are
+\code{NA}, with a warning. Gibbs output needs none of this: its
 posterior standard deviations come from the draws.
 }

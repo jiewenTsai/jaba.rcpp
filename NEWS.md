@@ -4,6 +4,39 @@
   scalar coefficients with equal starting values made rows with different covariates look the same, so an LLTM, an item
   covariate model or a latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows
   are now compared by the data they read. `collapse = FALSE` was not affected.
+- `cond_ecm()` stops when a row of data reads more than one element of an integrated or enumerated variable
+  (`theta[p1] - theta[p2]`, `mu[k[1:N]]`). Such rows used to be left out of the objective, and the fit said
+  `converged = TRUE`. The message names `cond_gibbs()` and jaba.torch. Every fit now counts the rows it uses
+  (`fit$rows_used`) and stops when one is missing. Means of an `ordered()` variable read through an enumerated class
+  were left out of the M-step in the same way and stayed at their starting values; they are estimated now.
+- `cond_ecm()` no longer stops at points that are not a maximum. The Newton steps use the absolute curvature with a
+  limit on the step, and a gradient step when that fails. `converged = TRUE` also needs a slope of 0, or on a bound no
+  gain from moving back into the range; otherwise the fit is `converged = FALSE` with a warning that names the elements.
+  Of 30 random starts of a 3PL, 7 used to stop too early; now all 30 reach the same maximum.
+- **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated variable on a fixed grid now has 61 nodes by default
+  (21 before), and more when a person's posterior is narrow. The new values are closer to the exact integral. Give
+  `n_nodes = 21` for the old grid. `cond_gibbs(collapse = TRUE)` uses the same default.
+- `cond_ecm()` checks the grid after the fit. It warns when the nodes are more than 1.5 posterior standard deviations
+  apart, when a finer grid moves the objective by more than 0.1, and when the standard deviation of the integrated
+  variable falls between the nodes of a fixed grid (the objective then grows without limit). `cond_se()` gives `NA` when
+  the distance is above 2.
+- `cond_ecm(n_nodes = )` takes one number per integrated variable, by name: `c(theta = 21, zeta = 3)`. Before, only the
+  first element of a vector was used. A variable that is normal given the other integrated variables (speed given
+  ability) gets 3 nodes by default, which is exact and several times faster.
+- `cond_ecm()` with an `asymmetric_laplace()` likelihood and a `quadrature()` variable uses a dense fixed grid with the
+  grid check. The adaptive grid gave wrong values there, so `adaptive = TRUE` stops.
+- `cond_ecm(prior = "map")` with a `dirichlet()` prior with alpha below 1 stops with the reason when a class becomes so
+  small that the posterior has no mode. It used to print an objective of `-Inf`.
+- `cond_ecm()` gives `converged = FALSE` and a warning when the standard deviation of a mixture class goes to 0, where the
+  objective has no upper limit. It used to end with a mixture of rounding errors.
+- `cond_check_ecm()` also reports the one-sided derivative on a bound, the distance between the nodes, the change on a
+  finer grid, the rows that are not used once, the effect of merging persons, and standard deviations that go to 0.
+- `cond_check_conditionals()` really checks conditional ML (`cml = `): it compares the conditional likelihood with the
+  probabilities of the responses and of the total score under the model. It used to give 0 for every model.
+- `cond_gibbs()` finds the same group moves whatever the unit of the data. With data in units of 1e8 it accepted a wrong
+  move and the posterior was wrong.
+- `cond_gibbs()` warns when the spike of a spike-and-slab prior is so narrow (a variance ratio above 1e4) that the
+  inclusion indicator cannot change.
 - A vignette, `vignette("jaba")`: one 2PL model fitted by ECM and by Gibbs sampling, the steps of the fit, a callback
   and the standard methods.
 - `cond_ecm()` fits have the standard methods: `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`,

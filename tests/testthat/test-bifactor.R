@@ -76,7 +76,8 @@ test_that("bifactor refuses adaptive quadrature; xpd scores are per person", {
   dd <- sim_bifactor(N = 60, S = 2, per = 3)
   cm <- cond_model(model_bifactor, dd)
   expect_error(cond_ecm(cm, prior = "ml", n_nodes = 7, adaptive = TRUE), "bifactor")
-  fit <- cond_ecm(cm, prior = "ml", n_nodes = 7, tol = 1e-8)
+  # 7 個節點太疏，有警告；這裡只比兩種算法
+  expect_warning(expect_warning(fit <- cond_ecm(cm, prior = "ml", n_nodes = 7, tol = 1e-8), "too far apart"), "finer grid")
   setup <- fit$setup
   setup$stack_cache <- new.env(parent = emptyenv())
   lp <- jaba:::unit_log_marginal(cm, setup, fit$values)

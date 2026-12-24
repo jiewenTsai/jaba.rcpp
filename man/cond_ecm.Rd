@@ -30,9 +30,15 @@ cond_ecm(
 \item{prior}{\code{"map"} keeps the priors of the blocks, \code{"ml"} drops them
 (truncation bounds are kept).}
 
-\item{n_nodes}{Number of Gauss–Hermite nodes per dimension (default 21 for
-one dimension, 9 for two, 5 for more; a \code{multi_normal()} variable uses
-the product grid).}
+\item{n_nodes}{Number of Gauss–Hermite nodes: one number for every dimension, or one per
+integrated variable, by name, like \code{c(theta = 41, zeta = 3)}. The default is 61
+for one variable on a fixed grid, 21 on an adaptive grid, 121 with an
+\code{asymmetric_laplace()} likelihood, 9 per dimension for two dimensions and 5 for
+more. A normal variable that is conditionally normal given the other integrated
+variables (speed given ability) needs only 3 nodes on an adaptive grid, which is
+exact. When a posterior is too narrow for the default, the number is increased
+(at most 241, 31 or 11 per dimension); your own number is never changed. See the
+section on the quadrature check.}
 
 \item{max_iter}{Maximum number of iterations.}
 
@@ -44,7 +50,8 @@ the product grid).}
 
 \item{adaptive}{Adaptive Gauss–Hermite quadrature for a \code{multi_normal() |> quadrature()} variable: each person's grid is centred at the conditional
 mode with the curvature there, and the fit is rerun until the parameters
-stop moving. \code{NULL} (default) turns it on when the covariance is estimated.}
+stop moving. \code{NULL} (default) turns it on when the covariance is estimated.
+It is not available for an \code{asymmetric_laplace()} likelihood, which has kinks.}
 
 \item{max_phases}{Maximum number of adaptive phases. A phase cut short because the grid no longer covers
 the posteriors is not counted.}
@@ -110,7 +117,8 @@ iteration), \code{eap} and \code{psd} of the quadrature variable, \code{iteratio
 (SQUAREM cycles, or ECM iterations without acceleration), \code{n_steps} (ECM
 iterations run in all), \code{n_accepted} (accepted extrapolations),
 \code{converged}, \code{n_patterns} (the number of groups of persons when the fit
-was collapsed, otherwise \code{NULL}), \code{left_saddle} (see \code{saddle}), and the
+was collapsed, otherwise \code{NULL}), \code{left_saddle} (see \code{saddle}), \code{n_nodes},
+\code{grid_check}, \code{rows_used}, \code{not_stationary} (see the sections), and the
 settings.
 }
 \description{
@@ -166,6 +174,29 @@ exceeds half of the physical memory (macOS \code{hw.memsize}, Linux \code{MemTot
 \code{options(jaba.memory_limit_gb = )} sets another limit in GB; \code{Inf}
 turns the check off.
 }
+\section{Quadrature check}{
+
+The nodes are \code{pi / sqrt(n_nodes + 1/2)} prior standard deviations apart. After the
+fit this distance is divided by the smallest posterior standard deviation of a
+person (\code{fit$grid_check$spacing}), and the objective is computed once more on a
+finer grid (\code{fit$grid_check$change}). You get a warning when the distance is above
+1.5 posterior standard deviations or the objective moves by more than 0.1. Above
+2 there are no standard errors either. When the standard deviation of the
+integrated variable itself becomes smaller than the distance between the nodes of
+a fixed grid, the objective has no maximum, and the fit reports \code{converged = FALSE}.
+}
+
+\section{Convergence}{
+
+\code{converged} is \code{TRUE} only when the objective stopped changing and no element of a
+block with Newton steps can still raise it: a slope of 0 inside the range, or, on
+a bound, no gain by moving back into the range. Otherwise it is \code{FALSE}, with a
+warning that names the elements (\code{fit$not_stationary}). A row of data that reads
+more than one person's value of an integrated variable (\code{theta[p1] - theta[p2]})
+cannot be integrated one person at a time: the function stops before the fit.
+\code{fit$rows_used} shows that every row was used once.
+}
+
 \section{Graphs and rules}{
 
 \code{cm} can also be a graph from \code{\link[jaba.code:cond_messages]{jaba.code::cond_messages()}} (with your changes to
