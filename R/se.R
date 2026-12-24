@@ -8,6 +8,7 @@
 # 同 ecm_pack()）上以中央差分算 Hessian，再用 delta 法轉回原尺度：
 #   Cov(x) = J (−H_u)^{-1} J'，J = dx/du。
 # 停在範圍上（u 是 ±Inf）或固定（fix()）的元素不估，標準誤是 NA。
+# 差分的步長依每個元素的曲率調整（curve_step()），所以標準誤和資料的單位無關。
 # "xpd" 是每個單位分數的外積（Mislevy 1984 的 cross-product），只要 2p 次目標函數，
 # 大模型較快，但只適用 ML 且是近似。
 
@@ -17,7 +18,10 @@
 #' observed-data objective (marginal log-likelihood under `prior = "ml"`, log
 #' posterior under `"map"`), by central differences on ECM's unconstrained
 #' scale, carried to the natural scale by the delta method. Elements fixed by
-#' `fix()` or ending on a bound get `NA`. When the quadrature nodes are more
+#' `fix()` or ending on a bound get `NA`. So do elements whose estimate runs to
+#' infinity (complete separation, an item that everyone passes): the objective has
+#' no curvature there that a standard error could be computed from, and a warning
+#' names them. When the quadrature nodes are more
 #' than 2 posterior standard deviations apart (`fit$grid_check$spacing`), the
 #' curvature comes from the grid and not from the data: all standard errors are
 #' `NA`, with a warning. Gibbs output needs none of this: its
@@ -27,7 +31,9 @@
 #' @param method `"hessian"` (observed information, the default) or `"xpd"`
 #'   (cross-product of per-unit scores, ML only, needs 2p evaluations instead
 #'   of about 2p^2).
-#' @param h Step on the unconstrained scale.
+#' @param h First step of the differences on the unconstrained scale. Where it changes
+#'   the objective too little or too much, the step is set to about 2 percent of
+#'   the element's conditional standard error, so the unit of the data does not matter.
 #' @return A list with `se` (a list shaped like the estimated values),
 #'   `vcov` (natural scale, rows and columns named like `a[3]`), `vcov_free`
 #'   (unconstrained scale), `estimate`, `method`, and `n_eval`.
@@ -92,60 +98,72 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     ecm_objective(cm, setup, values_at(v))$value
   }
   v0 <- u_hat[free]
+  g <- function(v) {
+    n_eval <<- n_eval + 1
+    unit_log_marginal(cm, setup, values_at(v))
+  }
+  # "xpd" 要每個單位的值，"hessian" 只要總和
+  eval_at <- if (method == "xpd") g else f
+  total <- \(x) if (length(x) > 1 && !is.null(setup$freq)) sum(x * setup$freq) else sum(x)
+  at0 <- eval_at(v0)
+  f0 <- total(at0)
+  linear <- unlist(lapply(blocks, free_is_linear))[free]
+  steps <- lapply(seq_len(p), \(i) curve_step(\(t) {
+    e <- replace(numeric(p), i, t)
+    list(up = eval_at(v0 + e), down = eval_at(v0 - e))
+  }, f0, total, h, linear[i], abs(v0[i])))
+  size <- vapply(steps, `[[`, numeric(1), "step")
+  curv <- vapply(steps, `[[`, numeric(1), "curv")
+  # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
+  flat <- vapply(steps, `[[`, logical(1), "flat") | (!linear & abs(curv) <= 1e-8 * max(0, abs(curv[!linear]), na.rm = TRUE))
+  open <- vapply(steps, `[[`, logical(1), "open")
   if (method == "hessian") {
-    f0 <- f(v0)
-    H <- matrix(0, p, p)
-    fp <- fm <- numeric(p)
-    for (i in seq_len(p)) {
-      e <- replace(numeric(p), i, h)
-      fp[i] <- f(v0 + e)
-      fm[i] <- f(v0 - e)
-      H[i, i] <- (fp[i] - 2 * f0 + fm[i]) / h^2
-    }
+    H <- diag(-curv, p)
     if (p >= 2) {
       for (i in seq_len(p - 1)) for (j in (i + 1):p) {
-        ei <- replace(numeric(p), i, h)
-        ej <- replace(numeric(p), j, h)
-        H[i, j] <- H[j, i] <- (f(v0 + ei + ej) - f(v0 + ei - ej) - f(v0 - ei + ej) + f(v0 - ei - ej)) / (4 * h^2)
+        if (flat[i] || flat[j] || open[i] || open[j]) next
+        ei <- replace(numeric(p), i, size[i])
+        ej <- replace(numeric(p), j, size[j])
+        H[i, j] <- H[j, i] <- (f(v0 + ei + ej) - f(v0 + ei - ej) - f(v0 - ei + ej) + f(v0 - ei - ej)) / (4 * size[i] * size[j])
       }
     }
     info <- -H
   } else {
-    g <- function(v) {
-      n_eval <<- n_eval + 1
-      unit_log_marginal(cm, setup, values_at(v))
-    }
-    S <- vapply(seq_len(p), \(i) {
-      e <- replace(numeric(p), i, h)
-      (g(v0 + e) - g(v0 - e)) / (2 * h)
-    }, numeric(length(g(v0))))
+    S <- vapply(seq_len(p), \(i) (steps[[i]]$up - steps[[i]]$down) / (2 * size[i]), numeric(length(at0)))
     S <- matrix(S, ncol = p)
     # 壓縮過：每列是一個組型，外積乘上人數
     info <- if (is.null(setup$freq)) crossprod(S) else crossprod(S, S * setup$freq)
   }
+  free_names <- unlist(lapply(blocks, \(b) if (block_n_free(b) == length(fit$values[[b$var]])) element_names(b$var, fit$values[[b$var]]) else
+    rep(b$var, block_n_free(b))), use.names = FALSE)[free]
+  if (any(open)) warn_infinite(free_names[open])
   # 目標函數完全不依賴的元素（例如被 mk = 1 遮掉的負荷）：資訊為 0，不可識別，標準誤 NA
-  if (any(!is.finite(info))) {
+  bad <- apply(!is.finite(info), 1, any) & !flat & !open
+  if (any(bad)) {
     warning("jaba: the objective is not finite near the estimate; standard errors of those elements are NA", call. = FALSE)
   }
-  flat <- apply(abs(info), 1, max, na.rm = TRUE) <= 1e-8 * max(abs(info), na.rm = TRUE) | apply(!is.finite(info), 1, any)
+  flat <- flat | open | bad
   vcov_free <- matrix(NA_real_, p, p)
-  inv <- tryCatch(solve(info[!flat, !flat, drop = FALSE]), error = function(e) NULL)
-  if (is.null(inv)) {
+  # 各元素的單位可以差很多：先把對角化成 1 再求反矩陣
+  unit <- 1 / sqrt(abs(diag(info)[!flat]))
+  sub_info <- info[!flat, !flat, drop = FALSE] * outer(unit, unit)
+  inv <- tryCatch(solve(sub_info), error = function(e) NULL)
+  if (is.null(inv) && !all(flat)) {
     warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
-  } else {
-    sub_info <- info[!flat, !flat, drop = FALSE]
-    if (nrow(sub_info) > 0 && any(eigen((sub_info + t(sub_info)) / 2, symmetric = TRUE, only.values = TRUE)$values <= 0)) {
+  } else if (!all(flat)) {
+    if (any(eigen((sub_info + t(sub_info)) / 2, symmetric = TRUE, only.values = TRUE)$values <= 0)) {
       warning("jaba: the information matrix is not positive definite (the fit may not be at a mode); non-positive variances get NA",
         call. = FALSE)
     }
-    vcov_free[!flat, !flat] <- inv
+    vcov_free[!flat, !flat] <- inv * outer(unit, unit)
   }
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
   x_of <- function(v) unlist(lapply(blocks, \(b) values_at(v)[[b$var]]), use.names = FALSE)
   x0 <- x_of(v0)
   Jm <- vapply(seq_len(p), \(i) {
-    e <- replace(numeric(p), i, 1e-6)
-    (x_of(v0 + e) - x_of(v0 - e)) / 2e-6
+    d <- 1e-6 * max(1, abs(v0[i]))
+    e <- replace(numeric(p), i, d)
+    (x_of(v0 + e) - x_of(v0 - e)) / (2 * d)
   }, numeric(length(x0)))
   Jm <- matrix(Jm, ncol = p)
   Jm[, flat] <- 0
@@ -174,6 +192,63 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   names(se) <- nm
   structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = vcov_free, estimate = stats::setNames(x0, nm),
     method = method, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
+}
+
+warn_infinite <- function(who) {
+  who <- unique(who)
+  warning("jaba: no standard error for ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
+    ": the objective is not curved like that of a finite estimate. The estimate probably goes to infinity ",
+    "(complete separation, or an item that everyone passes). Use prior = \"map\"", call. = FALSE)
+}
+
+# 一個元素的差分步長：讓目標函數的二階差分落在 4e-4 上下，也就是走 0.02 個（條件）標準誤。先試 t，不合適才換。
+# 對數與 logit 尺度（linear = FALSE）沒有單位，最多走 0.05；原尺度的元素可以一直放大。
+# flat：怎麼走都不變。open：換過步長之後，走兩倍遠時二階差分不是四倍。有限的估計值在 0.02 個標準誤以內
+# 一定是拋物線，所以這是估計值跑到無窮遠（完全分離），那裡的曲率不能當成資訊
+curve_step <- function(pair, f0, total, t, linear, size) {
+  aim <- 4e-4
+  noise <- 1e3 * .Machine$double.eps * (1 + abs(f0))
+  cap <- if (linear) 1e12 * max(1, size) else max(0.05, t)
+  second <- \(p) 2 * f0 - total(p$up) - total(p$down)
+  out <- function(p, t, flat = FALSE, open = FALSE) {
+    list(up = p$up, down = p$down, step = t, curv = if (flat || open) 0 else second(p) / t^2, flat = flat, open = open)
+  }
+  lo <- 0
+  hi <- Inf
+  first <- t
+  for (k in 1:60) {
+    p <- pair(t)
+    d <- abs(second(p))
+    ok <- is.finite(d)
+    if (ok && d > noise && (d >= aim / 100 && d <= 10 * aim || d < aim && t >= cap)) {
+      if (t == first) return(out(p, t))
+      far <- abs(second(pair(2 * t))) / d
+      return(out(p, t, open = !isTRUE(far > 1.5 && far < 8)))
+    }
+    if (ok && d <= aim) lo <- t else hi <- t
+    if (lo >= cap) return(out(p, t, flat = TRUE))
+    if (hi < 1.01 * lo) break
+    new <- if (!ok) t / 30 else if (d > noise) t * sqrt(aim / d) else 30 * t
+    if (new <= lo || new >= hi) new <- if (lo > 0) sqrt(lo * hi) else t / 30
+    t <- min(new, cap)
+  }
+  out(p, t, open = TRUE)
+}
+
+# 無界尺度上的元素是不是原尺度（有單位）：沒有範圍的元素、次序變數的第一個、共變數矩陣 Cholesky 因子的非對角
+free_is_linear <- function(b) {
+  n <- block_n_free(b)
+  if (!is.null(b$ordered_tr)) {
+    out <- logical(n)
+    if (!is.finite(b$ordered_tr$lower)) out[vapply(b$ordered_tr$blocks, `[`, numeric(1), 1L)] <- TRUE
+    return(out)
+  }
+  if (b$update == "dirichlet") return(logical(n))
+  if (b$update %in% c("invwishart", "wishart")) {
+    at <- which(lower.tri(diag(b$dim), diag = TRUE), arr.ind = TRUE)
+    return(at[, 1] != at[, 2])
+  }
+  rep(all(is.infinite(b$support)), n)
 }
 
 element_names <- function(var, x) {

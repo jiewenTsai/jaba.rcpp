@@ -9,17 +9,34 @@
   `converged = TRUE`. The message names `cond_gibbs()` and jaba.torch. Every fit now counts the rows it uses
   (`fit$rows_used`) and stops when one is missing. Means of an `ordered()` variable read through an enumerated class
   were left out of the M-step in the same way and stayed at their starting values; they are estimated now.
-- `cond_ecm()` no longer stops at points that are not a maximum. The Newton steps use the absolute curvature with a
+- `cond_ecm()` stops less often at points that are not a maximum. The Newton steps use the absolute curvature with a
   limit on the step, and a gradient step when that fails. `converged = TRUE` also needs a slope of 0, or on a bound no
   gain from moving back into the range; otherwise the fit is `converged = FALSE` with a warning that names the elements.
-  Of 30 random starts of a 3PL, 7 used to stop too early; now all 30 reach the same maximum.
+  Of 30 random starts of one simulated 3PL, 7 used to stop too early; now all 30 reach the same maximum. Other data can
+  still have several maxima, and `converged = TRUE` does not say that the highest one was found.
+- `cond_ecm()` leaves `a = 0` in `a * (theta - b)` with `a >= 0`. There the likelihood does not depend on `b`, so random
+  starts stopped 20 to 308 below the maximum with `converged = TRUE`. The slope and the location now move together. All
+  12 random starts of a 2PL with 10 items reach the maximum. An item with a negative discrimination has no finite
+  maximum with `a >= 0`: `a` goes to 0 and `b` to infinity.
+- `cond_ecm()` warns when it reaches `max_iter`, and names the elements that still move. Before, only
+  `converged = FALSE` told it.
+- **Wrong estimates and standard errors fixed**: the results no longer depend on the unit of the data. A random
+  intercept model with a response in units of 1e5 (or 1e-5) could stop at a wrong standard deviation with
+  `converged = TRUE`, and `cond_se()` gave wrong values or `NA` for small units. The adaptive grid, the Newton steps and
+  the differences of `cond_se()` now use steps relative to the curvature. Estimates agree with lme4 from 1e-6 to 1e6.
+- `cond_gibbs()` returned the prior of a coefficient near 1e16 (a response in units of 1e8, a covariate in units of
+  1e-8), because the design was lost to rounding. Fixed; `cond_ecm()` had the same error.
+- Quadrature with more than 726 nodes gave `NaN` weights. Fixed.
+- `cond_se()` and conditional ML give `NA` with a warning for an estimate that runs to infinity (complete separation, an
+  item that everyone passes). They used to give a number such as 16271.
 - **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated variable on a fixed grid now has 61 nodes by default
   (21 before), and more when a person's posterior is narrow. The new values are closer to the exact integral. Give
   `n_nodes = 21` for the old grid. `cond_gibbs(collapse = TRUE)` uses the same default.
 - `cond_ecm()` checks the grid after the fit. It warns when the nodes are more than 1.5 posterior standard deviations
-  apart, when a finer grid moves the objective by more than 0.1, and when the standard deviation of the integrated
-  variable falls between the nodes of a fixed grid (the objective then grows without limit). `cond_se()` gives `NA` when
-  the distance is above 2.
+  apart, when a finer grid moves the objective by more than 0.1 (one integrated variable: two finer grids with different
+  node positions, which also finds an item that jumps from 0 to 1 between two nodes), and when the standard deviation of
+  the integrated variable falls between the nodes of a fixed grid (the objective then grows without limit). `cond_se()`
+  gives `NA` when the distance is above 2.
 - `cond_ecm(n_nodes = )` takes one number per integrated variable, by name: `c(theta = 21, zeta = 3)`. Before, only the
   first element of a vector was used. A variable that is normal given the other integrated variables (speed given
   ability) gets 3 nodes by default, which is exact and several times faster.
@@ -27,8 +44,9 @@
   grid check. The adaptive grid gave wrong values there, so `adaptive = TRUE` stops.
 - `cond_ecm(prior = "map")` with a `dirichlet()` prior with alpha below 1 stops with the reason when a class becomes so
   small that the posterior has no mode. It used to print an objective of `-Inf`.
-- `cond_ecm()` gives `converged = FALSE` and a warning when the standard deviation of a mixture class goes to 0, where the
-  objective has no upper limit. It used to end with a mixture of rounding errors.
+- `cond_ecm()` gives `converged = FALSE` and a warning when the standard deviation (scale) of a mixture class goes to 0,
+  where the objective has no upper limit. It used to end with a mixture of rounding errors. This covers `normal()`,
+  `lognormal()`, `student_t()`, `logistic()`, `asymmetric_laplace()`, `shash()`, `weibull()`, `gamma()` and `inv_gamma()`.
 - `cond_check_ecm()` also reports the one-sided derivative on a bound, the distance between the nodes, the change on a
   finer grid, the rows that are not used once, the effect of merging persons, and standard deviations that go to 0.
 - `cond_check_conditionals()` really checks conditional ML (`cml = `): it compares the conditional likelihood with the
@@ -41,6 +59,8 @@
   `lw <- X %*% g; z ~ categorical(logit = lw)`, steps of `partial_credit()` from a contrast matrix, class weights or
   `dirichlet()` parameters by regression. The sum ran over all categories, or was recycled. These models gave wrong
   estimates in `cond_ecm()` and `cond_gibbs()`; fit them again.
+- `cond_scores()` and `cond_ecm()` name distributions as you write them (`normal()`), not by their internal names, when
+  they stop.
 - `cond_support()` lists what the engines can compute. `cond_model()` checks a model against the same table and stops,
   with the names of your variables and what to write instead, before anything is computed: `cut()`, `tie()`,
   `loglik()`, `mixture()`, `ar1()`, `random_walk()`, `markov()`, `lkj_corr()`, counts as unknowns.
@@ -76,8 +96,8 @@
   labels: R-hat 1.002 from one chain, 8.974 from two.
 - `cond_ecm()` warns when a mixture ends with identical classes (every unit has the same class probabilities).
   That is the symmetric point where ECM stops when it starts from equal classes; it used to be reported as
-  converged with no message. `print()` says so too. When only some of the classes coincide (two of three, say) it
-  names them. Classes that the model cannot tell apart by design are not reported.
+  converged with no message, and now has `converged = FALSE`. `print()` says so too. When only some of the classes
+  coincide (two of three, say) it names them. Classes that the model cannot tell apart by design are not reported.
 - A Gibbs sweep is faster with the same draws, bit for bit. One thread, time per sweep: 2PL with 200 persons and 10
   items 1.75 times faster, 2000 persons and 20 items 1.18 times, a normal hierarchy 1.62 times, a 2-class LCA 1.66
   times. The group moves evaluate the arguments of the priors once per move, and rewritten expressions are kept.

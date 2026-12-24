@@ -99,6 +99,7 @@ test_that("a mixture left at the symmetric point is reported", {
   # 預設起始值兩類相同：停在對稱點，以前回報收斂而沒有任何訊息
   expect_warning(fit <- cond_ecm(cm, prior = "ml"), "classes are identical")
   expect_true(fit$identical_classes)
+  expect_false(fit$converged)
   expect_output(print(fit), "The classes are identical")
   init <- cm$values
   init$p <- rbind(rep(0.3, J), rep(0.7, J))

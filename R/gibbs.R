@@ -602,8 +602,9 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
     values[[b$var]][] <- x
     values
   }
+  t <- affine_step(b, values)
   v0 <- at(0)
-  v1 <- at(1)
+  v1 <- at(t)
   fixed <- \(x) list(x = dbl(x), rows = length(x), cols = 1L)
   # C++ 迴圈的種類與每列的常數：logit 是 size，常態是變異數，ALD 化成平均平移後的常態。
   # 沒讀到區塊的列（elem 是 NA）在加總時略過
@@ -623,8 +624,10 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
     if (fam$log_response) y <- log(y)
     a1 <- fixed(eval_decl_short(cm, k, fam$scale, values)^2)
   }
-  .normal_part(kind, row_arg(cm, k, fam$eta, v0), row_arg(cm, k, fam$eta, v1), a1, v0, v1, dbl(y), aug_k,
+  p <- .normal_part(kind, row_arg(cm, k, fam$eta, v0), row_arg(cm, k, fam$eta, v1), a1, v0, v1, dbl(y), aug_k,
     dbl(if (length(weight) == 1) weight else rep_len(weight, n)), as.integer(child$elem), as.integer(b$n_elem))
+  if (t != 1) p[c("prec", "num")] <- list(p$prec / t^2, p$num / t)
+  p
 }
 
 # 讀到區塊的列。每列都讀到時給 NULL，pick() 就不複製
@@ -679,7 +682,7 @@ lasso_draw <- function(cm, b, state, aug) {
 # lasso 的尺度變數 | 係數：1 / tau2 ~ 逆高斯(1 / (s |x - mu|), 1 / s^2)
 lasso_tau2_draw <- function(cm, b, values) {
   la <- laplace_args(cm, b, values)
-  d <- pmax(abs(values[[b$var]] - la$mu), 1e-12)
+  d <- pmax(abs(values[[b$var]] - la$mu), 1e-12 * la$s)
   1 / .draw_invgauss(1 / (la$s * d), rep_len(1 / la$s^2, b$n_elem))
 }
 

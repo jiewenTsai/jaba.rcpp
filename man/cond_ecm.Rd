@@ -191,7 +191,10 @@ a fixed grid, the objective has no maximum, and the fit reports \code{converged 
 \code{converged} is \code{TRUE} only when the objective stopped changing and no element of a
 block with Newton steps can still raise it: a slope of 0 inside the range, or, on
 a bound, no gain by moving back into the range. Otherwise it is \code{FALSE}, with a
-warning that names the elements (\code{fit$not_stationary}). A row of data that reads
+warning that names the elements (\code{fit$not_stationary}). When an element on a bound
+takes the slope away from another one (\code{b} in \code{a * (theta - b)} at \code{a = 0}), both
+are moved together, and ECM goes on from the better point. A fit that reaches \code{max_iter}
+has \code{converged = FALSE} and a warning. A row of data that reads
 more than one person's value of an integrated variable (\code{theta[p1] - theta[p2]})
 cannot be integrated one person at a time: the function stops before the fit.
 \code{fit$rows_used} shows that every row was used once.

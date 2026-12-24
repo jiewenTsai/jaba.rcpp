@@ -442,14 +442,16 @@ mvn_mean_children <- function(cm, v) {
 
 # 平均 = c0 + C x：c0 是 列 × D，C 是 列 × D × 元素（v 設成 0 與單位向量）
 mvn_mean_coef <- function(cm, v, child, values) {
+  x <- values
   values[[v]][] <- 0
   c0 <- mvn_prior(cm, child$decl, values)$mean
   n <- length(values[[v]])
   C <- array(0, c(nrow(c0), ncol(c0), n))
+  t <- affine_step(list(var = v, reach = prior_reach(cm, defining_decl(cm, v))), x)
   for (j in seq_len(n)) {
     vj <- values
-    vj[[v]][j] <- 1
-    C[, , j] <- mvn_prior(cm, child$decl, vj)$mean - c0
+    vj[[v]][j] <- t
+    C[, , j] <- (mvn_prior(cm, child$decl, vj)$mean - c0) / t
   }
   list(c0 = c0, C = C)
 }

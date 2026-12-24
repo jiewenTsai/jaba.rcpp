@@ -51,6 +51,14 @@ support_table <- local({
   )
 })
 
+# IR 的分配名稱換回模型裡的寫法，給訊息用
+dist_label <- function(dist) {
+  base <- sub("^d_cens_", "", dist)
+  base <- switch(base, dtppcm = "dpcm", dcatlogit = "dcat", base)
+  name <- support_table$name[match(base, support_table$ir)]
+  paste0(if (is.na(name)) dist else name, "()")
+}
+
 support_modifiers <- local({
   row <- function(name, gibbs, ecm, note = "") data.frame(name = name, gibbs = gibbs, ecm = ecm, note = note)
   other <- "use jaba.torch or jaba.rtmb"
@@ -550,11 +558,11 @@ check_ir_support <- function(ir, est_vars) {
     known <- d$dist %in% c(names(dist_table), "dcat", "dcatlogit", "dtppcm", "ddirch", "dmnorm", mat_dists, ordinal_dists) ||
       startsWith(d$dist, "d_cens_") || !is.null(custom_dists[[d$dist]])
     if (!known) {
-      stop(sprintf("jaba: the distribution %s() of `%s` is not available; cond_support() lists the distributions", d$dist, d$target),
+      stop(sprintf("jaba: the distribution %s of `%s` is not available; cond_support() lists the distributions", dist_label(d$dist), d$target),
         call. = FALSE)
     }
     if (d$target %in% est_vars && d$dist %in% c("dbin", "dpois", "dnegbin", "dzipois", ordinal_dists)) {
-      stop(sprintf("jaba: `%s` is an unknown with the distribution %s(); %s", d$target, d$dist,
+      stop(sprintf("jaba: `%s` is an unknown with the distribution %s; %s", d$target, dist_label(d$dist),
         support_table$note[match(sub("dtppcm", "dpcm", d$dist), support_table$ir)]), call. = FALSE)
     }
   }

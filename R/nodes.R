@@ -143,14 +143,15 @@ child_normal_part_nodes <- function(cm, setup, b, child, values, weights) {
   v0 <- values
   v0[[b$var]][] <- 0
   v1 <- values
-  v1[[b$var]][] <- 1
+  t <- affine_step(b, values)
+  v1[[b$var]][] <- t
   if (b$var %in% names(st)) return(NULL)
   eta0 <- eval_decl_nodes(cm, setup, child$decl, fam$eta, v0, st)
   eta1 <- eval_decl_nodes(cm, setup, child$decl, fam$eta, v1, st)
   if (is.null(eta0) || is.null(eta1)) return(NULL)
   all_rows <- all(rows)
   c0 <- if (all_rows) eta0 else eta0[rows, , drop = FALSE]
-  c1 <- (if (all_rows) eta1 else eta1[rows, , drop = FALSE]) - c0
+  c1 <- ((if (all_rows) eta1 else eta1[rows, , drop = FALSE]) - c0) / t
   e <- child$elem[rows]
   eta <- if (fam$type == "logit") NULL else c0 + c1 * values[[b$var]][e]
   W <- weights[latent_elem(setup, child$decl)[rows], , drop = FALSE]

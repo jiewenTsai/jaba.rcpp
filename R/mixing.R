@@ -220,10 +220,13 @@ curvature_chol <- function(g, P, absolute = FALSE) {
     if (d > 0) {
       M <- matrix(P[j, seq_len(d), seq_len(d)], d)
       if (all(is.finite(M))) {
-        e <- eigen(M, symmetric = TRUE)
+        # 各元素的單位可以差很多：先把對角化成 1，特徵值的下限才和單位無關
+        s <- if (absolute) sqrt(abs(diag(M))) else rep(1, d)
+        s[s == 0] <- 1
+        e <- eigen(M / outer(s, s), symmetric = TRUE)
         if (absolute) e$values <- abs(e$values)
         lam <- pmax(e$values, max(e$values, 1e-6) * 1e-6)
-        A[seq_len(d), seq_len(d)] <- e$vectors %*% (lam * t(e$vectors))
+        A[seq_len(d), seq_len(d)] <- e$vectors %*% (lam * t(e$vectors)) * outer(s, s)
       }
     }
     L[j, , ] <- t(chol(A))

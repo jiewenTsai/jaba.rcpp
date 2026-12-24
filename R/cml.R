@@ -67,7 +67,7 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
     if (v %in% names(cm$ordered)) stop(sprintf("jaba: ordered() on `%s` is not supported with CML", v), call. = FALSE)
     kp <- which(vapply(decls, \(dd) dd$target == v && dd$type == "stoch", logical(1)))[1]
     if (!is.na(kp) && decls[[kp]]$dist %in% c("dcat", "dcatlogit", "dbern", "dbin", "dpois", "ddirch", mat_dists)) {
-      stop(sprintf("jaba: CML item parameter `%s` cannot have a %s prior", v, decls[[kp]]$dist), call. = FALSE)
+      stop(sprintf("jaba: CML item parameter `%s` cannot have a %s prior", v, dist_label(decls[[kp]]$dist)), call. = FALSE)
     }
   }
   supports <- lapply(item_vars, \(v) var_support(cm, v))
@@ -225,6 +225,22 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
   values <- unpack(u)
   V <- tryCatch(solve(-H), error = function(e) matrix(NA_real_, length(u), length(u)))
   sd_u <- sqrt(ifelse(diag(V) < 0, NA, diag(V)))  # 非正定時給 NA，不靜默變成 0
+  # 有限的估計值在 0.02 個標準誤以內是拋物線；不是的話 ML 在無窮遠（每個人都答對的題），曲率不能當成資訊
+  f0 <- f(u)
+  open <- vapply(seq_along(u), \(k) {
+    if (is.na(sd_u[k]) || !isTRUE(H[k, k] < 0)) return(FALSE)
+    d <- vapply(c(1, 2), \(m) {
+      e <- replace(numeric(length(u)), k, m * 0.02 / sqrt(-H[k, k]))
+      2 * f0 - f(u + e) - f(u - e)
+    }, numeric(1))
+    !isTRUE(d[1] > 1e-4 && d[1] < 1.6e-3 && d[2] < 8 * d[1])
+  }, logical(1))
+  sd_u[open] <- NA
+  if (any(open)) warn_infinite(unlist(lapply(b$vars, \(v) element_names(v, values[[v]])[b$free[[v]]]))[open])
+  if (!isTRUE(fit$converged) && max_iter > 1) {
+    warning(sprintf("jaba: conditional ML has not converged after %d iterations (converged = FALSE). Use a larger `max_iter`",
+      as.integer(fit$iterations)), call. = FALSE)
+  }
   se <- list()
   at <- 0
   for (v in b$vars) {
