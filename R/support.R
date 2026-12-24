@@ -63,7 +63,9 @@ support_modifiers <- local({
       "weibull and beta, without lower = or upper =")),
     row("quadrature()", "yes", "yes", "cond_gibbs() draws the variable, or sums it out with collapse = TRUE"),
     row("enumerate()", "yes", "yes", "cond_gibbs() draws the variable"),
-    row("laplace(), variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature()"),
+    row("laplace()", "yes", "yes", paste("cond_ecm(): for a vector with a normal prior that normal, logit or probit rows read",
+      "as a sum such as Z %*% w; cond_gibbs() draws the variable")),
+    row("variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature()"),
     row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
     row("cut()", "no", "no", other),
     row("missing responses", "yes", "yes", "the rows are dropped, with a message"),
@@ -579,7 +581,7 @@ gibbs_only_reasons <- function(cm, partial) {
       out <- c(out, sprintf("the bound of `%s` depends on an unknown", d$target))
     }
   }
-  for (how in setdiff(names(cm$latent), c("quadrature", "sum"))) {
+  for (how in setdiff(names(cm$latent), c("quadrature", "sum", "laplace"))) {
     v <- cm$latent[[how]]
     if (is.character(v)) out <- c(out, sprintf("cond_ecm() cannot integrate `%s` with %s(); write |> quadrature()", v, how))
   }

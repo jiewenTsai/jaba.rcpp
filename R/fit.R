@@ -405,7 +405,13 @@ cond_steps <- function(object) {
     blocks <- lapply(plan[setup$params], ecm_filter_block, setup = setup)
     e_step <- list(name = "(E)", update = "E", vars = setup$latent %||% character(),
       about = sprintf("%s (%d nodes)", step_about("ecm", "E"), NROW(setup$nodes)))
-    steps <- c(list(e_step), ecm_steps(cm, setup, blocks, o$cm_steps %||% 1))
+    if (!is.null(setup$laplace)) {
+      e_step <- list(e_step, list(name = "(Laplace)", update = "laplace", vars = setup$laplace$vars))
+      blocks <- laplace_blocks(blocks, setup)
+    } else {
+      e_step <- list(e_step)
+    }
+    steps <- c(e_step, ecm_steps(cm, setup, blocks, o$cm_steps %||% 1))
   }
   data.frame(
     step = vapply(steps, `[[`, character(1), "name"),
@@ -452,6 +458,7 @@ step_about <- function(method, update) {
   )
   ecm <- c(
     E = "w[i, q] is proportional to prior(node q) times the likelihood of unit i's rows at node q; the objective is the sum over units of the log of that sum",
+    laplace = "w is integrated out: Newton to the mode of w given the parameters, H = the negative second derivative there; the objective gets - log det(H) / 2. V = H^-1 is the uncertainty of w, and every normal density in the steps below gets the expected square g' V g of what w adds to its residual",
     normal = "closed form: maximizes the expected augmented log likelihood, a weighted least squares with E(omega) and the weights w",
     lasso = "closed form: the normal update followed by soft thresholding (Laplace prior)",
     gamma = "closed form from the expected sum of squared residuals",

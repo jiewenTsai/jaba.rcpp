@@ -13,7 +13,9 @@ ecm_elements <- function(fit) {
   u_hat <- ecm_pack(blocks, fit$values, ordered_free = TRUE)
   fixed_ok <- unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, block_n_free(b)) else b$free))
   read <- if (identical(fit$prior, "ml")) unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b))) else TRUE
-  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(is.finite(u_hat) & fixed_ok & read))
+  # laplace() 的向量排在參數後面。它已經積掉，不算自由參數
+  u <- laplace_estimate(fit)
+  list(names = c(nm, names(u)), estimate = c(stats::setNames(est, nm), u), n_free = sum(is.finite(u_hat) & fixed_ok & read))
 }
 
 # prior = "ml" 的目標函數讀到區塊的哪些自由參數。先驗不在目標函數裡，所以只出現在先驗裡的超參數、
@@ -46,13 +48,15 @@ ecm_prior_part <- function(fit) {
 #'
 #' For an ECM fit:
 #' * `coef()` gives the estimates as a named vector (`a[3]`), on the scale
-#'   of the model.
+#'   of the model. A vector marked `laplace()`, such as the weights of a
+#'   smooth curve, comes last.
 #' * `vcov()` and `confint()` call [cond_se()] (observed information and the
 #'   delta method), so they cost a numerical Hessian. Elements held by
 #'   `fix()` or ending on a bound are `NA`.
 #' * `logLik()` gives the marginal log-likelihood at the estimate, with the
-#'   latent variables of `quadrature()` or `enumerate()` summed out, and
-#'   `df` is the number of free parameters. `AIC()` and `BIC()` use both.
+#'   latent variables of `quadrature()`, `enumerate()` or `laplace()` summed
+#'   out, and `df` is the number of free parameters: the SD of a smooth curve
+#'   counts, its weights do not. `AIC()` and `BIC()` use both.
 #'   With `prior = "ml"` a parameter that the likelihood does not read (a
 #'   hyperparameter of a prior, an item without data) does not count.
 #'   With `prior = "map"` the estimate is a posterior mode: the value is the
