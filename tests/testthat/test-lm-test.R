@@ -62,7 +62,7 @@ test_that("conditional independence of responses and times equals birtRcpp", {
 
 test_that("close to the likelihood ratio, and `model` gives the same as `add`", {
   d <- sim_dif(dif = 0.6, seed = 2)
-  fit <- cond_ecm(cond_model(twopl, d[names(d) != "z"]), prior = "ml", tol = 1e-10)
+  fit <- cond_ecm(cond_model(twopl, d[names(d) != "z"]), prior = "ml", tol = 1e-10, n_nodes = 41)
   x <- cond_lm_test(fit, add = y ~ delta[item] * z[person], data = list(z = d$z))
   larger <- jaba.ir::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)

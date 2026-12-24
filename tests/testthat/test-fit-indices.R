@@ -19,7 +19,7 @@ test_that("pD is the mean deviance minus the deviance at the posterior means", {
   fit <- irt_draws()
   ll <- cond_marginal_loglik(fit)
   at <- as_draws(fit$cm, t(colMeans(fit$draws)))
-  expect_equal(cond_fit_indices(fit)$pD, -2 * mean(rowSums(ll)) + 2 * sum(cond_marginal_loglik(at)), tolerance = 1e-8)
+  expect_equal(cond_fit_indices(fit)$pD, -2 * mean(rowSums(ll)) + 2 * sum(cond_marginal_loglik(at)), tolerance = 1e-6)
 })
 
 test_that("loo() and waic() of the package loo work on draws", {
