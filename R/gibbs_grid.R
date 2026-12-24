@@ -142,7 +142,9 @@ grid_init <- function(cm, init) {
     attributes(x) <- attributes(values[[v]])
     values[[v]] <- x
   }
-  enforce_fixed(cm, values)
+  values <- enforce_fixed(cm, values)
+  check_start(cm, values, names(init), "`init` value")
+  values
 }
 
 gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL, verbose = FALSE, n_weights = NULL, init = NULL) {
@@ -543,7 +545,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   # （資料的單位很大或很小），所以先照原值找眾數，找不到才用 clamp_far 把它們當成在界上（見 grid_start()）
   bounded <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
-    rep(b$update %in% grid_updates && length(b$mvn_children) == 0 && any(is.finite(b$support)), block_n_free(b))
+    rep(b$update %in% grid_updates && length(b$mvn_children) == 0 & !sup_open(b$support), length.out = block_n_free(b))
   }))
   kink <- unlist(lapply(blocks, \(b) {
     if (b$update == "lasso" && isTRUE(setup$use_prior)) {
@@ -564,7 +566,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   # 可以做座標切片的元素：有界的參數（含 ordered 的對數差座標）、共變異數矩陣、機率向量
   soft <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
-    rep(b$update %in% c("invwishart", "wishart", "dirichlet") || any(is.finite(b$support)), block_n_free(b))
+    rep(b$update %in% c("invwishart", "wishart", "dirichlet") | !sup_open(b$support), length.out = block_n_free(b))
   }))
   support <- lapply(blocks, \(b) b$support)
   full <- function(v) {

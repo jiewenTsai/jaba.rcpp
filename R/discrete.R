@@ -245,6 +245,8 @@ simplex_ids <- function(cm, child, values) {
 is_prob_identity <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
   if (fam$type != "prob") return(FALSE)
+  # 乘上 min(1, a) 這種有轉折的量時，代幾個點可能剛好相等
+  if (!affine_in(fam$prob, v) || bends(fam$prob, moving_vars(cm, v))) return(FALSE)
   if (!isTRUE(child$dynamic) && all(expr_call_heads(fam$prob) %in% std_ast_funs) &&
       all(expr_call_heads(fam$size) %in% std_ast_funs)) {
     if (v %in% all.vars(fam$size)) return(FALSE)

@@ -200,6 +200,12 @@ row_score <- function(cm, v, k, probes) {
   } else {
     return(NULL)
   }
+  # 總分只在整條直線上才是充分統計量：由式子的結構決定，不看代入的幾個點
+  if (!affine_in(eta, v)) return(NULL)
+  slope <- jaba.ir::ir_linear_form(eta, v, env = cm$input_env)
+  others <- moving_vars(cm, v)
+  # 斜率裡有轉折（max(a[item], .5)）時，兩組參數值的比例相同說明不了別處
+  if (bends(if (slope$ok && slope$single_elem) slope$c1 else eta, others) || bends(args$disc, others)) return(NULL)
   # 符號快速判定：eta 對 v 為單一元素仿射，且斜率與 disc 完全不含自由估計參數時，無需多點探測
   if (all(expr_call_heads(eta) %in% std_ast_funs) &&
       (is.null(args$disc) || all(expr_call_heads(args$disc) %in% std_ast_funs))) {

@@ -165,7 +165,7 @@ cml_logpost <- function(cm, values, prior = TRUE) {
 
 var_support <- function(cm, v) {
   k <- which(vapply(cm$ir$decls, \(d) d$target == v && d$type == "stoch", logical(1)))
-  block_support(cm, k)
+  elem_support(cm, k)
 }
 
 # Gibbs：題目參數逐元素的隨機漫步 MH，目標是 CL 乘上先驗
@@ -173,8 +173,8 @@ cml_step <- function(cm, b, state) {
   values <- state$values
   lp <- cml_logpost(cm, values)
   for (v in b$vars) {
-    s <- b$support[[v]]
     for (e in which(b$free[[v]])) {
+      s <- sup_at(b$support[[v]], e)
       u <- to_free(values[[v]][e], s)
       u_new <- u + state$step[[v]][e] * stats::rnorm(1)
       vn <- values
@@ -204,13 +204,13 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     stop(sprintf("jaba: cond_ecm() with cml cannot estimate the hyperparameter `%s`; use cond_gibbs()", hyper[1]), call. = FALSE)
   }
   init <- if (identical(init, cm$values)) enforce_fixed(cm, init) else grid_init(cm, init)
-  pack <- function(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], b$support[[v]])))
+  pack <- function(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], sup_at(b$support[[v]], b$free[[v]]))))
   unpack <- function(u) {
     values <- init
     at <- 0
     for (v in b$vars) {
       idx <- which(b$free[[v]])
-      values[[v]][idx] <- from_free(u[at + seq_along(idx)], b$support[[v]])
+      values[[v]][idx] <- from_free(u[at + seq_along(idx)], sup_at(b$support[[v]], idx))
       at <- at + length(idx)
     }
     values
@@ -236,7 +236,15 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     !isTRUE(d[1] > 1e-4 && d[1] < 1.6e-3 && d[2] < 8 * d[1])
   }, logical(1))
   sd_u[open] <- NA
-  if (any(open)) warn_infinite(unlist(lapply(b$vars, \(v) element_names(v, values[[v]])[b$free[[v]]]))[open])
+  # 停在使用者給的界上的估計值是有限的，只是沒有標準誤
+  edge <- unlist(lapply(b$vars, \(v) {
+    x <- as.numeric(values[[v]])[b$free[[v]]]
+    s <- sup_at(b$support[[v]], b$free[[v]])
+    pmin(abs(x - sup_side(s, 1)), abs(x - sup_side(s, 2))) < 1e-3 * pmax(1, abs(x))
+  }))
+  if (any(open & !edge)) {
+    warn_infinite(unlist(lapply(b$vars, \(v) element_names(v, values[[v]])[b$free[[v]]]))[open & !edge])
+  }
   if (!isTRUE(fit$converged) && max_iter > 1) {
     warning(sprintf("jaba: conditional ML has not converged after %d iterations (converged = FALSE). Use a larger `max_iter`",
       as.integer(fit$iterations)), call. = FALSE)
@@ -245,7 +253,7 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
   at <- 0
   for (v in b$vars) {
     idx <- which(b$free[[v]])
-    s <- b$support[[v]]
+    s <- sup_at(b$support[[v]], idx)
     out <- array(0, dim(values[[v]]) %||% length(values[[v]]))
     out[idx] <- sd_u[at + seq_along(idx)] * exp(log_jacobian(u[at + seq_along(idx)], s))
     se[[v]] <- out
@@ -277,9 +285,9 @@ cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, 
       (delta(u + e) - delta(u - e)) / (2 * h)
     }, numeric(cml$J * cml$L))
   }
-  # delta 是不是 u 的一次式：兩個方向各走一大步，和一階展開比
+  # delta 是不是 u 的一次式：沒有轉折，而且兩個方向各走一大步，和一階展開比
   J <- matrix(jac(u), ncol = p)
-  linear <- all(vapply(c(0.7, -1.3), \(a) {
+  linear <- !bends(cml$pred, cml$item_vars) && !bends(cml$cut, cml$item_vars) && all(vapply(c(0.7, -1.3), \(a) {
     e <- a * sin(seq_len(p) * 1.7 + 0.4)
     isTRUE(all.equal(delta(u + e), delta(u) + as.vector(J %*% e), tolerance = 1e-7))
   }, logical(1)))
