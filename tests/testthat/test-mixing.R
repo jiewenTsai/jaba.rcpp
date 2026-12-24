@@ -132,6 +132,6 @@ test_that("group means travel with the shift, and the moves of weakly linked gro
   cm <- cond_model(model_groups, sim_groups(12, 3L))
   set.seed(21)
   res <- cond_geweke(cm, n_iter = 20000, n_forward = 20000)
-  res <- res[!grepl("mu[2]", res$moment, fixed = TRUE), ]
+  res <- res[!grepl("mu[2]", res$check, fixed = TRUE), ]
   expect_lt(max(abs(res$z)), z_max)
 })

@@ -84,6 +84,10 @@ ecm_prior_part <- function(fit) {
 #' @param parm Names or positions of the elements; all by default.
 #' @param level Confidence level.
 #' @param probs Quantiles of the draws to report.
+#' @param pars Variables (`"a"`) or elements (`"a[3]"`) to report; all by default.
+#' @param diagnostics `"classic"` gives `ess` and split `rhat`. `"rank"` gives
+#'   the rank-normalized `ess_bulk`, `ess_tail` and `rhat` of
+#'   [cond_convergence()].
 #' @param ... Not used.
 #' @return See above.
 #' @references
@@ -181,7 +185,8 @@ mcmc_autocov <- function(x) {
   x <- x - mean(x)
   m <- stats::nextn(2L * n)
   f <- stats::fft(c(x, numeric(m - n)))
-  Re(stats::fft(Mod(f)^2, inverse = TRUE))[seq_len(n)] / (m * n)
+  # 整數相乘在三萬多次抽樣以上會溢位
+  Re(stats::fft(Mod(f)^2, inverse = TRUE))[seq_len(n)] / (as.numeric(m) * n)
 }
 
 # 有效樣本數：Geyer (1992) 的 initial monotone sequence。相鄰兩個自相關的和，
@@ -235,17 +240,19 @@ mcmc_ess_chains <- function(x, chain = NULL) {
 
 #' @rdname jaba-methods
 #' @export
-summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
+summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), pars = NULL, diagnostics = c("classic", "rank"), ...) {
+  diagnostics <- match.arg(diagnostics)
   d <- object$draws
+  if (!is.null(d) && !is.null(pars)) d <- d[, draws_columns(object, pars), drop = FALSE]
   if (is.null(d) || ncol(d) == 0L) {
     return(data.frame(par = character(), mean = numeric(), sd = numeric(), ess = numeric(), rhat = numeric()))
   }
   q <- t(apply(d, 2L, stats::quantile, probs = probs, names = FALSE, na.rm = TRUE))
   if (length(probs) == 1L) q <- t(q)
   colnames(q) <- paste0("q", 100 * probs)
-  out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q,
-    ess = apply(d, 2L, mcmc_ess_chains, chain = object$chain), rhat = apply(d, 2L, mcmc_rhat, chain = object$chain),
-    row.names = NULL, check.names = FALSE)
+  diag <- if (diagnostics == "rank") draws_diagnostics(d, object$chain)[-1L] else
+    data.frame(ess = apply(d, 2L, mcmc_ess_chains, chain = object$chain), rhat = apply(d, 2L, mcmc_rhat, chain = object$chain))
+  out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q, diag, row.names = NULL, check.names = FALSE)
   attr(out, "n_draws") <- nrow(d)
   attr(out, "n_chains") <- object$n_chains %||% 1L
   out
