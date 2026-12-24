@@ -3,9 +3,15 @@
 - Smooth curves of a covariate (age, time, position) on a response, an ability or a speed. `smooth_basis()` in jaba.ir
   makes the data, the model has four lines for the curve, and `smooth_curve(fit, basis)` gives the curve with its band,
   for `cond_ecm()` and `cond_gibbs()` fits. How much the curve bends is learned from the data. See
-  `inst/examples/smooth_curve.R`.
+  `inst/examples/smooth_curve.R`. `smooth_curve()` compares the basis with the data of the model and stops when it is
+  the basis of another curve. It gives no band when the slope or the SD has no standard error, and warns when the fit
+  did not converge.
 - `cond_ecm()` accepts `|> laplace()` for a vector with a normal prior that is read as a sum (`wiggle %*% w`). The vector
   is integrated out before the other parameters are estimated. `coef()`, `vcov()` and `summary()` list it last.
+  An effect per person or group works too: `u ~ normal(0, u_sd, dim = N) |> laplace()`, read as `u[person]`. The fit is
+  at the mode of the objective, also for logit and probit rows that read the vector. An SD whose mode is 0 ends at
+  exactly 0. The standard errors do not depend on the unit of the response, and they are computed once per fit.
+- `cond_check_ecm()` stops when it gets a model in place of a fit. It used to return zeros, as if the check had passed.
 - `cond_gibbs()` draws a vector that is read as a sum together with its SD. The SD of a curve used to mix very slowly.
   With the same seed, models with `X %*% b` give other draws than before.
 - `cond_ecm()` gives `converged = FALSE` and a warning when the SD of a normal vector goes to 0 (`b ~ normal(0, sg, dim = J)`).

@@ -187,8 +187,11 @@ integrated out.
 Each E-step finds the mode of \code{w} by Newton steps, with the
 \code{quadrature()} variable summed out. The CM steps then use the covariance of
 \code{w}: every normal density gets the expected square of what \code{w} adds to its
-residual. For normal rows this is exact. For logit and probit rows a small
-term is left out; \code{curve_sd} was within 1\% of the exact mode in the tests.
+residual. For normal rows this is exact. For logit and probit rows that
+read \code{w} they also use the third derivative of the rows, and the fit is at
+the mode of the objective too. When the curve is in the mean of a
+\code{quadrature()} variable that logit or probit rows read, a small term is
+left out; \code{curve_sd} was within 1\% of the exact mode in the tests.
 
 \code{w} must have a normal prior without bounds, and it must enter normal,
 lognormal, logit or probit rows through a sum such as \code{wiggle \%*\% w}. The
@@ -196,13 +199,21 @@ curve can be in the mean of a response or in the mean of a \code{quadrature()}
 variable. Several vectors can be marked. Other models stop, with the name
 of \code{\link[=cond_gibbs]{cond_gibbs()}}.
 
+An effect per person or per group can be marked too:
+\code{u ~ normal(0, u_sd, dim = N) |> laplace()}, read as \code{u[person]}. This
+is how a growth curve gets a person effect. The limit is 1000 elements,
+but it gets slow long before that: a 2PL with 300 persons and 4 occasions
+took 110 seconds, and \code{\link[=cond_gibbs]{cond_gibbs()}} 11 seconds.
+
 \code{coef()}, \code{vcov()} and \code{summary()} list \code{w} after the parameters, and its
 covariance contains the uncertainty of the parameters.
 \code{\link[jaba.ir:smooth_curve]{jaba.ir::smooth_curve()}} gives the curve with its band. The band uses a
 normal approximation at the mode, so it is a little narrower than the band
 from \code{\link[=cond_gibbs]{cond_gibbs()}}. With \code{curve_sd ~ gamma(2, 2)} the SD stays above 0.
 With a prior like \code{half_normal(1)} it can be exactly 0. The curve is then
-a straight line and the band ignores any bend.
+a straight line and the band ignores any bend. When the objective stops
+changing, the fit compares the SD with 0 and takes 0 when that is not lower.
+With few data per bend the band is too narrow; see \code{\link[jaba.ir:smooth_basis]{jaba.ir::smooth_basis()}}.
 }
 
 \section{Quadrature check}{
