@@ -62,7 +62,7 @@ test_that("a scale move is found for 2PL slopes at any size, and never a wrong o
 test_that("a spike that is far too narrow gives a warning before the sampling", {
   m <- jaba.ir::jaba_model({
     gam ~ bernoulli(0.5, dim = J)
-    lam ~ normal(0, sqrt(gam[1:J] * 1 + (1 - gam[1:J]) * v0), dim = J)
+    lam ~ normal(0, sqrt(gam * 1 + (1 - gam) * v0), dim = J)
     y ~ normal(lam[g], 1, observed = TRUE)
   })
   set.seed(1)
