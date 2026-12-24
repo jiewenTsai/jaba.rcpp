@@ -16,7 +16,8 @@ cond_model(
 \arguments{
 \item{model}{A \code{jaba_dsl} object from \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}}.}
 
-\item{data}{A named list of data and constants.}
+\item{data}{A named list of data and constants, or a result of \code{\link[=cond_data]{cond_data()}},
+which brings its own \code{coords}.}
 
 \item{inits}{A named list of starting values (optional).}
 
