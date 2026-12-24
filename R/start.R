@@ -144,10 +144,13 @@ location_relax_impl <- function(cm, plan) {
     jitter_values(cm, cm$values)
   })
   ll <- total(base)
+  # 步長要大到看得出能力動了（資料的單位很大時 0.731 動了也看不出來）
+  by <- 0.731
+  while (by < 1e20 && isTRUE(all.equal(total(replace(base, latent, list(base[[latent]] + by))), ll, tolerance = 1e-6))) by <- by * 10
   for (v in item_vars) {
     if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !identical(from_free(0.37, plan[[v]]$support), 0.37)) next
     for (sign in c(1, -1)) {
-      if (!isTRUE(all.equal(total(move(base, v, sign, 0.731)), ll, tolerance = 1e-10))) next
+      if (!isTRUE(all.equal(total(move(base, v, sign, by)), ll, tolerance = 1e-10))) next
       cm2 <- cm
       cm2$fixed[[mu]] <- NULL
       target <- cm$values[[mu]][at]

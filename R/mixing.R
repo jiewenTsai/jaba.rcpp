@@ -202,11 +202,14 @@ group_curvature <- function(cm, g, values, u, h = 1e-3) {
   P
 }
 
-# 每個單位的精確度取平均、修成正定，再給 Cholesky 因子 L（P = L L'）
-curvature_chol <- function(g, P) {
+# 每個單位的精確度取平均、修成正定，再給 Cholesky 因子 L（P = L L'）。
+# absolute = TRUE（ECM 的牛頓步）：負的特徵值取絕對值，步長是曲率大小的尺度。換成很小的正數時，
+# 步長會放大一百萬倍，減半 20 次仍然太遠，於是原地不動，看起來像收斂
+curvature_chol <- function(g, P, absolute = FALSE) {
   size <- tabulate(g$tab$unit, g$n_unit)
   if (g$D == 1) {
     p <- P[, 1, 1]
+    if (absolute) p <- abs(p)
     p[size < 1 | !is.finite(p) | p < 1e-6] <- 1
     return(array(sqrt(p), dim(P)))
   }
@@ -218,6 +221,7 @@ curvature_chol <- function(g, P) {
       M <- matrix(P[j, seq_len(d), seq_len(d)], d)
       if (all(is.finite(M))) {
         e <- eigen(M, symmetric = TRUE)
+        if (absolute) e$values <- abs(e$values)
         lam <- pmax(e$values, max(e$values, 1e-6) * 1e-6)
         A[seq_len(d), seq_len(d)] <- e$vectors %*% (lam * t(e$vectors))
       }
@@ -304,7 +308,12 @@ group_set_some <- function(g, values, u, take) {
 # 移動時概似不變，所以沿著軌道的目標只剩先驗。目標是二次式時直接抽常態，
 # 其他用切片抽樣（Neal, 2003）抽 delta 或 kappa
 
+#
+# 檢查用的步長跟著變數的大小走（trial_sizes()）：資料的單位很大時，固定的步長動了看不出差別，什麼移動都像是不變
+
 group_moves <- function(cm, plan) {
+  warn_narrow_spike(cm, plan)
+  sizes <- trial_sizes(cm, plan)
   # lasso 區塊不動：它的擴充變數 tau2 跨掃描保留，移動會打破兩者的關係
   cont <- Filter(\(b) b$update %in% c("mh", "normal", "gamma", "invgamma") &&
     length(b$mvn_children) == 0 && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
@@ -320,7 +329,7 @@ group_moves <- function(cm, plan) {
     along <- Filter(\(w) length(cm$values[[w]]) == t$n_elem && length(dim(cm$values[[w]])) < 2, names(near))
     kinds <- c(list(list(type = "shift"), list(type = "scale")), lapply(along, \(w) list(type = "shear", by = w)))
     for (kind in kinds) {
-      move <- find_move(cm, t, near[setdiff(names(near), kind$by)], others, readers, kind)
+      move <- find_move(cm, t, near[setdiff(names(near), kind$by)], others, readers, kind, sizes)
       if (is.null(move)) next
       moved <- c(t$var, names(move$coef))
       orbit <- paste(c(move$type, sort(moved), move$by), collapse = " ")
@@ -330,17 +339,42 @@ group_moves <- function(cm, plan) {
       move$n_scaled <- t$n_elem + sum(vapply(names(move$coef), \(v)
         if (move$type == "scale") move$coef[[v]] * sum(rep_len(plan[[v]]$free %||% TRUE, plan[[v]]$n_elem)) else 0, numeric(1)))
       move$quadratic <- is_quadratic(cm, plan, move)
+      move$size <- move_size(cm, plan, move)
       out <- c(out, list(move), carry_means(cm, plan, move))
     }
   }
   out
 }
 
+# 尖峰與平板先驗（lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))）：尖峰比平板窄太多時，Gibbs 只有在 lam 剛好
+# 落進尖峰的寬度裡才換得過去，gam 停在起始值附近，納入機率是錯的。列舉的 gam 由 ECM 積分掉，沒有這個問題
+warn_narrow_spike <- function(cm, plan, ratio = 1e4) {
+  for (b in plan) {
+    if (!b$update %in% c("normal", "mh")) next
+    d <- cm$ir$decls[[b$prior_decl]]
+    if (d$dist != "dnorm") next
+    on <- Filter(\(v) is_discrete_var(cm, v), intersect(all.vars(jaba.ir::ir_dist_args(d)$sd), names(plan)))
+    for (g in on) {
+      s2 <- vapply(range(plan[[g]]$levels), \(l) {
+        v <- cm$values
+        v[[g]][] <- l
+        max(decl_args(cm, b$prior_decl, v)$sd)^2
+      }, numeric(1))
+      if (isTRUE(max(s2) > ratio * min(s2))) {
+        warning(sprintf(paste0("jaba: the prior variance of `%s` is %.0e times larger for one value of `%s` than for the other. ",
+          "With such a narrow spike the Gibbs sampler almost never changes `%s`, and its probabilities are wrong. ",
+          "Use a wider spike (a variance ratio of at most %.0e)"), b$var, max(s2) / min(s2), g, g, ratio), call. = FALSE)
+      }
+    }
+  }
+  invisible()
+}
+
 # 一種移動的伴隨變數：先對讀到 t 的每個宣告各自列出讓它不變的組合，再把共用的變數接起來，
 # 最後檢查所有相關宣告。動到的變數少的先試
-find_move <- function(cm, t, near, others, readers, kind, max_try = 1000) {
+find_move <- function(cm, t, near, others, readers, kind, sizes = list(), max_try = 1000) {
   opts <- lapply(near, \(b) move_options(cm, b, others, t$var, kind$type))
-  base <- list(type = kind$type, t = t$var, by = kind$by)
+  base <- list(type = kind$type, t = t$var, by = kind$by, sizes = sizes)
   as_move <- function(idx) {
     coef <- lapply(names(idx), \(v) opts[[v]][[idx[[v]]]])
     names(coef) <- names(idx)
@@ -413,10 +447,37 @@ apply_move <- function(move, values, delta) {
   new
 }
 
+# 沒有範圍的變數，擾動要多大才看得出對數密度的變化，又不會大到只剩捨入誤差：10 的次方，1 就合適時不變
+trial_sizes <- function(cm, plan) {
+  out <- list()
+  for (b in plan) {
+    x <- cm$values[[b$var]]
+    if (!b$update %in% c("mh", "normal") || !all(is.infinite(b$support)) || length(b$children) == 0) next
+    decls <- unique(vapply(b$children, `[[`, integer(1), "decl"))
+    ll <- function(v) unlist(lapply(decls, \(k) decl_loglik(cm, k, v)))
+    a <- ll(cm$values)
+    ok <- is.finite(a)
+    z <- 0.3 * cos(2.4 * seq_along(x) + 0.4)
+    change <- function(size) {
+      values <- cm$values
+      values[[b$var]][] <- as.vector(x) + size * z
+      max(abs(ll(values) - a)[ok], 0)
+    }
+    size <- 1
+    d <- change(1)
+    if (!any(ok) || !is.finite(d)) next
+    low <- 1e-4 * (1 + max(abs(a[ok])))
+    while (is.finite(d) && d < low && size < 1e20) d <- change(size <- size * 10)
+    if (size == 1) while (is.finite(d) && d > 1e6 && size > 1e-20) d <- change(size <- size / 10)
+    if (is.finite(d) && size != 1 && size < 1e20) out[[b$var]] <- size
+  }
+  out
+}
+
 is_invariant <- function(cm, move, n_state = 3) {
   for (s in seq_len(n_state)) {
-    values <- sorted_jitter(cm)
-    new <- apply_move(move, values, c(0.37, -0.23, 0.11)[(s - 1) %% 3 + 1])
+    values <- sorted_jitter(cm, move$sizes)
+    new <- apply_move(move, values, move_step(move) * c(0.37, -0.23, 0.11)[(s - 1) %% 3 + 1])
     fixed <- enforce_fixed(cm, new)
     for (v in names(cm$fixed)) if (!isTRUE(all.equal(fixed[[v]], new[[v]], tolerance = 1e-12))) return(FALSE)
     for (k in move$decls) {
@@ -426,6 +487,27 @@ is_invariant <- function(cm, move, n_state = 3) {
     }
   }
   TRUE
+}
+
+# 平移的單位（縮放是比例，沒有單位）
+move_step <- function(move) if (move$type == "scale") 1 else move$sizes[[move$t]] %||% 1
+
+# 切片抽樣的寬度要乘上的倍數：起始值附近，沿軌道的目標在預設寬度上的變化太小或太大時才改（10 的次方）
+move_size <- function(cm, plan, move) {
+  if (move$type == "scale") return(1)
+  f <- move_target(cm, plan, move, cm$values)
+  w <- 3 / sqrt(length(cm$values[[move$t]]))
+  f0 <- f(0)
+  drop_at <- function(s) {
+    d <- f0 - c(f(s * w), f(-s * w))
+    if (all(is.finite(d))) max(abs(d)) else Inf
+  }
+  if (!is.finite(f0)) return(1)
+  size <- 1
+  while (drop_at(size) < 1e-3 && size < 1e20) size <- size * 10
+  if (size > 1) return(if (size < 1e20) size * 10 else 1)
+  while (drop_at(size) > 1e5 && size > 1e-20) size <- size / 10
+  size
 }
 
 # 沿著軌道的對數密度（到常數）：動到的變數的先驗，縮放再加 Jacobian。回傳 delta 的函數：
@@ -466,20 +548,21 @@ is_quadratic <- function(cm, plan, move) {
   if (move$type == "scale") return(FALSE)
   normal <- vapply(move$priors, \(k) cm$ir$decls[[k]]$dist == "dnorm" && !cm$ir$decls[[k]]$truncated, logical(1))
   if (!all(normal)) return(FALSE)
+  step <- move_step(move)
   for (s in 1:2) {
-    values <- sorted_jitter(cm)
+    values <- sorted_jitter(cm, move$sizes)
     ord_vars <- intersect(c(move$t, names(move$coef)), names(cm$ordered))
     if (!all(vapply(ord_vars, \(v) all(vapply(c(-50, 50), \(d)
-      all(order_penalty(cm, plan[[v]], apply_move(move, values, d)[[v]]) == 0), logical(1))), logical(1)))) {
+      all(order_penalty(cm, plan[[v]], apply_move(move, values, d * step)[[v]]) == 0), logical(1))), logical(1)))) {
       return(FALSE)
     }
-    f <- vapply(c(-1, 0, 1), \(d) move_logtarget(cm, plan, move, values, d), numeric(1))
+    f <- vapply(c(-1, 0, 1), \(d) move_logtarget(cm, plan, move, values, d * step), numeric(1))
     if (!all(is.finite(f))) return(FALSE)
     a0 <- f[2]
     a1 <- (f[3] - f[1]) / 2
     a2 <- (f[3] - 2 * f[2] + f[1]) / 2
     for (d in c(-2.3, 1.7, 13.5)) {
-      fd <- move_logtarget(cm, plan, move, values, d)
+      fd <- move_logtarget(cm, plan, move, values, d * step)
       pred <- a0 + a1 * d + a2 * d^2
       if (!is.finite(fd) || abs(fd - pred) > 1e-7 * (1 + abs(a0) + abs(pred))) return(FALSE)
     }
@@ -504,29 +587,37 @@ carry_means <- function(cm, plan, move) {
   vars <- Filter(\(v) {
     values <- jitter_values(cm, cm$values)
     new <- values
-    new[[v]][] <- values[[v]] + 0.37
-    isTRUE(all.equal(decl_args(cm, k0, new)$mean, decl_args(cm, k0, values)$mean + 0.37))
+    old <- decl_args(cm, k0, values)$mean
+    by <- 0.37 * max(1, abs(old))
+    new[[v]][] <- values[[v]] + by
+    isTRUE(all.equal(decl_args(cm, k0, new)$mean, old + by))
   }, vars)
   if (length(vars) != 1) return(NULL)
   move$coef[[vars]] <- 1
   move$mask <- stats::setNames(list(as.numeric(free_mask(cm, vars, length(cm$values[[vars]])))), vars)
   move$priors <- c(move$priors, stats::setNames(plan[[vars]]$prior_decl, vars))
   move$quadratic <- is_quadratic(cm, plan, move)
+  move$size <- move_size(cm, plan, move)
   list(move)
 }
 
 move_draw <- function(cm, plan, move, values) {
   target <- move_target(cm, plan, move, values)
   if (isTRUE(move$quadratic)) {
-    # f(-1)、f(0)、f(1) 決定二次式，直接抽常態
-    f <- vapply(c(-1, 0, 1), target, numeric(1))
-    prec <- 2 * f[2] - f[1] - f[3]
+    # f(-1)、f(0)、f(1) 決定二次式，直接抽常態。參數的單位很大時一單位的變化只剩捨入誤差，間隔放大十倍再試
+    step <- 1
+    repeat {
+      f <- vapply(c(-1, 0, 1) * step, target, numeric(1))
+      prec <- 2 * f[2] - f[1] - f[3]
+      if (!is.finite(prec) || abs(prec) > 1e-6 * (1 + abs(f[2])) || step > 1e20) break
+      step <- step * 10
+    }
     if (is.finite(prec) && prec > 0) {
-      delta <- (f[3] - f[1]) / 2 / prec + stats::rnorm(1) / sqrt(prec)
+      delta <- step * ((f[3] - f[1]) / 2 / prec + stats::rnorm(1) / sqrt(prec))
       return(enforce_fixed(cm, apply_move(move, values, delta)))
     }
   }
-  width <- 3 / sqrt(length(values[[move$t]]))
+  width <- 3 / sqrt(length(values[[move$t]])) * (move$size %||% 1)
   if (!is.null(move$by)) width <- width / max(sqrt(mean(values[[move$by]]^2)), 1e-3)
   delta <- slice_draw(target, width)
   enforce_fixed(cm, apply_move(move, values, delta))
@@ -571,7 +662,8 @@ group_spread <- function(cm, g, values, n_points = 4) {
 
 # 群移動：沿軌道的目標減掉完整對數聯合密度（縮放先扣 Jacobian）是常數；並檢查二次式與縮放 Jacobian
 move_spread <- function(cm, plan, move, values, n_points = 6) {
-  d <- c(0, stats::rnorm(n_points, 0, 0.1))
+  step <- move_step(move)
+  d <- step * c(0, stats::rnorm(n_points, 0, 0.1))
   diffs <- vapply(d, \(x) move_logtarget(cm, plan, move, values, x) -
     (if (move$type == "scale") move$n_scaled * x else 0) - full_logjoint(cm, apply_move(move, values, x)), numeric(1))
   err <- diff(range(diffs))
@@ -587,8 +679,8 @@ move_spread <- function(cm, plan, move, values, n_points = 6) {
     err <- max(err, abs((vol(apply_move(move, values, 0.1)) - vol(values)) / 0.1 - move$n_scaled))
   }
   if (isTRUE(move$quadratic)) {
-    f <- vapply(c(-1, 0, 1), \(x) move_logtarget(cm, plan, move, values, x), numeric(1))
-    quad_err <- max(vapply(d, \(x) abs(move_logtarget(cm, plan, move, values, x) -
+    f <- vapply(c(-1, 0, 1), \(x) move_logtarget(cm, plan, move, values, x * step), numeric(1))
+    quad_err <- max(vapply(d / step, \(x) abs(move_logtarget(cm, plan, move, values, x * step) -
       (f[2] + (f[3] - f[1]) / 2 * x + (f[3] - 2 * f[2] + f[1]) / 2 * x^2)), numeric(1)))
     err <- max(err, quad_err)
   }
@@ -609,8 +701,8 @@ move_spread <- function(cm, plan, move, values, n_points = 6) {
 #' @return A named vector of absolute errors (rounding error when correct).
 #' @export
 cond_check_mixing <- function(cm, plan = cond_plan(cm), values = NULL) {
-  if (is.null(values)) values <- sorted_jitter(cm)
   groups <- mh_groups(cm, plan)
+  if (is.null(values)) values <- sorted_jitter(cm, trial_sizes(cm, plan))
   moves <- group_moves(cm, plan)
   out <- c(vapply(groups, \(g) group_spread(cm, g, values), numeric(1)),
     vapply(moves, \(m) move_spread(cm, plan, m, values), numeric(1)))
@@ -618,9 +710,11 @@ cond_check_mixing <- function(cm, plan = cond_plan(cm), values = NULL) {
   out
 }
 
-# 起始值加擾動，再把有次序限制的變數排回來
-sorted_jitter <- function(cm) {
-  values <- enforce_fixed(cm, jitter_values(cm, cm$values))
+# 起始值加擾動，再把有次序限制的變數排回來。sizes：擾動要放大幾倍（trial_sizes()）
+sorted_jitter <- function(cm, sizes = list()) {
+  values <- jitter_values(cm, cm$values)
+  for (v in names(sizes)) values[[v]][] <- as.vector(cm$values[[v]]) + sizes[[v]] * as.vector(values[[v]] - cm$values[[v]])
+  values <- enforce_fixed(cm, values)
   for (v in names(cm$ordered)) values[[v]][] <- sort_along(values[[v]], cm$ordered[[v]]$axis)
   values
 }

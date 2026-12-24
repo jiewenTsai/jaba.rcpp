@@ -177,10 +177,56 @@ mh_spread <- function(cm, b, values, n_points) {
   }, numeric(1)))
 }
 
+# CML：條件概似和原模型的概似比。給定任何能力，log p(作答 | theta) - log p(總分 | theta) 都等於條件概似，
+# 總分的機率由每一列各類別的機率逐題疊加算出（不經過 delta 與初等對稱函數）。回傳兩者差值的全距
 cml_spread <- function(cm, b, values, n_points) {
-  l0 <- cml_logpost(cm, values)
-  if (!is.finite(l0)) return(0)
-  0
+  cml <- cm$cml
+  k <- cml$decl
+  d <- cm$ir$decls[[k]]
+  base <- if (d$dist == "dpcm") 1 else 0
+  probe <- values
+  probe[[cml$latent]][] <- seq_along(probe[[cml$latent]])
+  zero <- values
+  zero[[cml$latent]][] <- 0
+  person <- as.integer(round(eval_decl(cm, k, cml$pred, probe) - eval_decl(cm, k, cml$pred, zero)))
+  nth <- stats::ave(person, person, FUN = seq_along)
+  score <- decl_target(cm, k, values) - base
+  N <- length(values[[cml$latent]])
+  total <- sum_by(score, person, N)
+  ref <- function(v) {
+    v[[cml$latent]][] <- stats::rnorm(N)
+    lp <- vapply(0:cml$L, \(s) {
+      vs <- v
+      vs[[d$target]][] <- s + base
+      decl_loglik(cm, k, vs)
+    }, numeric(d$n_rows))
+    lp <- matrix(lp, d$n_rows)
+    P <- matrix(0, N, cml$L * max(nth) + 1)
+    P[, 1] <- 1
+    for (j in seq_len(max(nth))) {
+      rows <- which(nth == j)
+      p <- person[rows]
+      new <- 0 * P[p, , drop = FALSE]
+      for (s in 0:cml$L) {
+        to <- seq_len(ncol(P) - s)
+        new[, to + s] <- new[, to + s] + P[p, to, drop = FALSE] * exp(lp[rows, s + 1])
+      }
+      P[p, ] <- new
+    }
+    out <- sum(lp[cbind(seq_along(score), score + 1)]) - sum(log(P[cbind(seq_len(N), total + 1)]))
+    for (kk in cml$other_decls) out <- out + sum(decl_loglik(cm, kk, v))
+    out
+  }
+  diffs <- vapply(seq_len(n_points + 1), \(i) {
+    v <- values
+    if (i > 1) for (w in b$vars) {
+      e <- which(b$free[[w]])
+      v[[w]][e] <- from_free(to_free(values[[w]][e], b$support[[w]]) + stats::rnorm(length(e), 0, 0.5), b$support[[w]])
+    }
+    cml_logpost(cm, v) - ref(v)
+  }, numeric(1))
+  if (!all(is.finite(diffs))) return(Inf)
+  diff(range(diffs))
 }
 
 random_point_block <- function(cm, b, values, sd = 0.7) {
@@ -375,10 +421,24 @@ batch_mcse <- function(x, n_batches = 50) {
 #'   objective over the free (not at a bound) elements;
 #' * `optim`: the objective and the largest parameter difference after
 #'   `stats::optim()` (BFGS on the unconstrained scale) starts from the ECM
-#'   solution and maximizes the same marginal objective.
+#'   solution and maximizes the same marginal objective;
+#' * `bound_gradient`: the largest one-sided derivative, from the bound into the
+#'   allowed range, over the elements that end on a bound. At a maximum it is
+#'   not above 0;
+#' * `node_spacing`: the largest distance between quadrature nodes in posterior
+#'   standard deviations (above 1.5 the integral is not accurate, above 2 the
+#'   standard errors are not usable);
+#' * `grid_change`: how much the objective moves on a finer grid;
+#' * `rows_wrong`: the number of data rows that are not in the objective exactly
+#'   once;
+#' * `collapse_diff`: the difference between the objective with and without
+#'   merging persons;
+#' * `unbounded`: variables whose estimated standard deviation goes to 0, where
+#'   the likelihood has no maximum.
 #'
 #' @param fit A result of [cond_ecm()].
-#' @return A list with `monotone`, `gradient`, `optim_gain` and `optim_diff`.
+#' @return A list with the entries above. `node_spacing`, `grid_change` and
+#'   `collapse_diff` are `NA` when they do not apply.
 #' @export
 cond_check_ecm <- function(fit) {
   if (inherits(fit, "jaba_cond_cml")) {
@@ -396,11 +456,13 @@ cond_check_ecm <- function(fit) {
     }
     u0 <- pack(fit$values)
     f <- \(u) { val <- cml_logpost(fit$cm, unpack(u), prior = fit$prior == "map"); if (is.finite(val)) val else -1e300 }
-    if (length(u0) == 0) return(list(monotone = 0, gradient = 0, optim_gain = 0, optim_diff = 0))
+    none <- list(bound_gradient = 0, node_spacing = NA_real_, grid_change = NA_real_, rows_wrong = 0,
+      collapse_diff = NA_real_, unbounded = character())
+    if (length(u0) == 0) return(c(list(monotone = 0, gradient = 0, optim_gain = 0, optim_diff = 0), none))
     opt <- stats::optim(u0, f, method = "BFGS", control = list(fnscale = -1, reltol = 1e-14, maxit = 500))
     x0 <- unlist(fit$values[b$vars], use.names = FALSE)
     x1 <- unlist(unpack(opt$par)[b$vars], use.names = FALSE)
-    return(list(monotone = 0, gradient = fit$gradient, optim_gain = opt$value - f(u0), optim_diff = max(abs(x1 - x0))))
+    return(c(list(monotone = 0, gradient = fit$gradient, optim_gain = opt$value - f(u0), optim_diff = max(abs(x1 - x0))), none))
   }
   cm <- fit$collapse$cm %||% fit$cm
   setup <- fit$collapse$setup %||% fit$setup
@@ -412,7 +474,19 @@ cond_check_ecm <- function(fit) {
   fixed_ok <- unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, block_n_free(b)) else b$free))
   free <- is.finite(u_hat) & fixed_ok
   monotone <- if (length(fit$objective) > 1) min(diff(fit$objective)) else 0
-  if (!any(free)) return(list(monotone = monotone, gradient = 0, optim_gain = 0, optim_diff = 0))
+  value_at <- function(values) ecm_objective(cm, setup, values)$value
+  chk <- fit$grid_check
+  rows <- fit$rows_used
+  more <- list(
+    bound_gradient = bound_gradient(blocks, fit$values, value_at),
+    node_spacing = if (is.null(chk)) NA_real_ else if (isTRUE(chk$collapsed)) Inf else max(chk$spacing),
+    grid_change = chk$change %||% NA_real_,
+    rows_wrong = if (is.null(rows)) NA_real_ else sum(abs(rows$used - rows$times)),
+    collapse_diff = if (is.null(fit$collapse) || isTRUE(setup$adaptive)) NA_real_ else
+      value_at(fit$values) - ecm_objective(fit$cm, fit$setup, fit$values)$value,
+    unbounded = as.character(fit$unbounded)
+  )
+  if (!any(free)) return(c(list(monotone = monotone, gradient = 0, optim_gain = 0, optim_diff = 0), more))
   objective <- function(u) {
     full <- u_hat
     full[free] <- u
@@ -454,12 +528,43 @@ cond_check_ecm <- function(fit) {
   u_opt[free] <- opt$par
   x_opt <- unlist(lapply(blocks, \(b) unpack(u_opt)[[b$var]]), use.names = FALSE)
   interior <- !at_bound & free
-  list(
+  c(list(
     monotone = monotone,
     gradient = if (any(interior)) max(abs(grad[interior])) else 0,
     optim_gain = opt$value - objective(u_hat[free]),
     optim_diff = max(abs(x_opt - x_hat))
-  )
+  ), more)
+}
+
+# 停在界上的元素往範圍裡面走的單邊導數（原尺度），取最大的。Dirichlet 的 0 是把一點機率分給那一類。
+# 沒有元素在界上時回傳 0
+bound_gradient <- function(blocks, values, value_at) {
+  f0 <- value_at(values)
+  slope <- function(v, x, h) {
+    values[[v]][] <- x
+    f <- value_at(values)
+    if (is.finite(f)) (f - f0) / h else -Inf
+  }
+  out <- numeric()
+  for (b in blocks) {
+    x <- as.numeric(values[[b$var]])
+    if (b$update == "dirichlet") {
+      for (e in which(x < 1e-8)) {
+        h <- 1e-6
+        out <- c(out, slope(b$var, (x + h * (seq_along(x) == e)) / (1 + h), h))
+      }
+      next
+    }
+    if (!b$update %in% grid_updates || !is.null(b$ordered_tr) || length(x) == 0) next
+    free <- rep_len(b$free %||% TRUE, length(x))
+    for (side in which(is.finite(b$support))) {
+      h <- 1e-5 * (if (all(is.finite(b$support))) diff(b$support) else max(1, abs(b$support[side])))
+      for (e in which(free & abs(x - b$support[side]) < 1e-8 * max(1, abs(b$support[side])))) {
+        out <- c(out, slope(b$var, replace(x, e, b$support[side] + if (side == 1) h else -h), h))
+      }
+    }
+  }
+  if (length(out) == 0) 0 else max(out)
 }
 
 # 全模型的對數聯合密度（含 ordered() 錐限制）

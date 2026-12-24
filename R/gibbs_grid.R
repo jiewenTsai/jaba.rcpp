@@ -56,7 +56,8 @@ grid_updates <- c("mh", "normal", "lasso", "gamma", "invgamma", "beta")
 # 沿最負的方向走出去，從那裡再跑一次 ECM，最多三次
 grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
   if (!is.null(init)) init <- grid_init(cm, init)
-  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, NULL, 6, NULL, FALSE, 1, TRUE)
+  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, NULL, 6, NULL, FALSE, 1, TRUE,
+    report = FALSE)
   start <- NULL
   jittered <- FALSE
   escapes <- 0
@@ -469,11 +470,9 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
 cond_check_grid <- function(fit, n_nodes = NULL) {
   g <- fit$grid
   if (is.null(g) || is.null(fit$start)) stop("jaba: cond_check_grid() needs the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
-  coarse <- if (is.numeric(g$n_nodes)) g$n_nodes else round(fit$n_nodes^(1 / g$dims))
+  coarse <- fit$start$n_nodes
   if (is.null(n_nodes)) {
-    if (!is.numeric(coarse) || abs(coarse^g$dims - fit$n_nodes) > 0.5) {
-      stop("jaba: the grid of this fit is not a regular one; give `n_nodes` for the finer grid", call. = FALSE)
-    }
+    if (is.null(coarse)) stop("jaba: the grid of this fit is not a regular one; give `n_nodes` for the finer grid", call. = FALSE)
     n_nodes <- 2 * coarse + 1
   }
   fine <- suppressWarnings(ecm_fit(g$cm, g$plan, "map", n_nodes, 1, 1e-6, fit$start$values, FALSE, fit$start$adaptive, 1, NULL,
@@ -492,7 +491,11 @@ cond_check_grid <- function(fit, n_nodes = NULL) {
   w[ok] <- exp(r[ok] - max(r[ok]))
   x <- fit$draws[g$index, , drop = FALSE]
   shift <- (colSums(w * x) / sum(w) - colMeans(x)) / pmax(apply(fit$draws, 2, stats::sd), 1e-12)
-  list(n_nodes = c(coarse = coarse, fine = n_nodes), n_draws = length(r), ess = sum(w)^2 / (length(w) * sum(w^2)),
+  # 每個變數的節點數相同時各寫一個數
+  one <- \(n) if (length(unique(n)) == 1) unname(n[1]) else n
+  coarse <- one(coarse %||% round(fit$n_nodes^(1 / g$dims)))
+  counts <- if (length(coarse) == 1 && length(one(n_nodes)) == 1) c(coarse = coarse, fine = one(n_nodes)) else list(coarse = coarse, fine = n_nodes)
+  list(n_nodes = counts, n_draws = length(r), ess = sum(w)^2 / (length(w) * sum(w^2)),
     sd_log_weight = stats::sd(r[ok]), shift = shift, max_shift = max(abs(shift)))
 }
 

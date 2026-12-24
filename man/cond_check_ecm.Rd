@@ -10,7 +10,8 @@ cond_check_ecm(fit)
 \item{fit}{A result of \code{\link[=cond_ecm]{cond_ecm()}}.}
 }
 \value{
-A list with \code{monotone}, \code{gradient}, \code{optim_gain} and \code{optim_diff}.
+A list with the entries above. \code{node_spacing}, \code{grid_change} and
+\code{collapse_diff} are \code{NA} when they do not apply.
 }
 \description{
 \itemize{
@@ -20,6 +21,19 @@ A list with \code{monotone}, \code{gradient}, \code{optim_gain} and \code{optim_
 objective over the free (not at a bound) elements;
 \item \code{optim}: the objective and the largest parameter difference after
 \code{stats::optim()} (BFGS on the unconstrained scale) starts from the ECM
-solution and maximizes the same marginal objective.
+solution and maximizes the same marginal objective;
+\item \code{bound_gradient}: the largest one-sided derivative, from the bound into the
+allowed range, over the elements that end on a bound. At a maximum it is
+not above 0;
+\item \code{node_spacing}: the largest distance between quadrature nodes in posterior
+standard deviations (above 1.5 the integral is not accurate, above 2 the
+standard errors are not usable);
+\item \code{grid_change}: how much the objective moves on a finer grid;
+\item \code{rows_wrong}: the number of data rows that are not in the objective exactly
+once;
+\item \code{collapse_diff}: the difference between the objective with and without
+merging persons;
+\item \code{unbounded}: variables whose estimated standard deviation goes to 0, where
+the likelihood has no maximum.
 }
 }
