@@ -61,6 +61,10 @@
     .Call(`_jaba_score_by`, kind, args, values, moved_args, moved_values, h, y, group, n_group)
 }
 
+.item_terms <- function(link, y, size, e0, t, s, a, d, elem) {
+    .Call(`_jaba_item_terms`, link, y, size, e0, t, s, a, d, elem)
+}
+
 .mvn_draw_prec <- function(Q, num) {
     .Call(`_jaba_mvn_draw_prec`, Q, num)
 }
