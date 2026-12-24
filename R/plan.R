@@ -601,9 +601,9 @@ print.jaba_cond_plan <- function(x, ...) {
       update = b$exact %||% b$update
     )
   })
-  tab <- do.call(rbind, rows)
+  tab <- do.call(rbind, unname(rows))
   cat("jaba plan: one block per variable\n")
-  print(tab, row.names = FALSE)
+  print(as_cond_table(tab), n = Inf)
   for (g in attr(x, "groups")) cat(group_line(g), "\n", sep = "")
   for (v in names(attr(x, "cut"))) {
     cat(sprintf("cut: %s is drawn without the declaration of %s\n", v, paste(attr(x, "cut")[[v]], collapse = ", ")))

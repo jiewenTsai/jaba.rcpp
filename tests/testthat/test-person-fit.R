@@ -72,7 +72,7 @@ test_that("what it cannot do stops with the names of the user", {
   fit <- suppressWarnings(cond_ecm(cond_model(birt_model("null"), d), max_iter = 2))
   expect_error(cond_person_fit(fit, "lt2"), "Did you mean `lt`")
   expect_error(cond_person_fit(fit, "y"), "normal or lognormal")
-  expect_error(cond_person_fit(fit, by = "persn"), "Did you mean `person`")
+  expect_error(cond_person_fit(fit, person = "persn"), "Did you mean `person`")
   expect_error(cond_person_fit(fit, flag = 2), "`flag`")
   q <- cond_model(birt_model("cross", quantile = 0.5), birt_small("cross"))
   expect_error(cond_person_fit(cond_gibbs(q, n_iter = 5, n_burn = 5)), "asymmetric_laplace")

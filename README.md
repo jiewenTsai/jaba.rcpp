@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-jaba reads a model written with `jaba_model()`, decides how each block of parameters is updated, and runs a Gibbs sampler and an ECM algorithm from that one plan. You write the model. You do not derive the full conditional distributions by hand.
+jaba reads a model written with `jaba_model()`, decides how each block of parameters is updated, and runs a Gibbs sampler, an ECM algorithm or variational inference from that one plan. You write the model. You do not derive the full conditional distributions by hand.
 
 Version: 0.10.0. See [NEWS.md](NEWS.md) for the changes in each version.
 
@@ -88,66 +88,88 @@ cm <- cond_model(model, data)
 plan <- cond_plan(cm)
 plan
 #> jaba plan: one block per variable
-#>  block   n     support  children update
-#>      a   8    (0, Inf) y (logit) normal
-#>      b   8 (-Inf, Inf) y (logit) normal
-#>  theta 200 (-Inf, Inf) y (logit) normal
+#> block    n  support      children   update
+#> a        8  (0, Inf)     y (logit)  normal
+#> b        8  (-Inf, Inf)  y (logit)  normal
+#> theta  200  (-Inf, Inf)  y (logit)  normal
+#> together: a + b (one proposal per item, before their own draws)
 
-fit_ecm <- cond_ecm(cm, plan, prior = "ml")     # marginal maximum likelihood
+fit_ecm <- cond_ecm(cm, plan)                   # posterior mode, with the ability integrated out
 fit_ecm
-#> jaba ECM (ml): 82 iterations, converged = TRUE, objective = -886.215522
-#> Nodes: theta 15; placed for every person, 8 times
-#> SQUAREM: 154 ECM steps, 34 of 74 extrapolations accepted
+#> jaba ECM (map): 18 iterations, converged = TRUE, objective = -904.468572
+#> Nodes: theta 15; placed for every person, 2 times
+#> SQUAREM: 34 ECM steps, 16 of 16 extrapolations accepted
 #> E-step on 80 response patterns of 200 persons
 print(summary(fit_ecm), digits = 3)             # estimates, standard errors, intervals
-#> Maximum likelihood, 95% intervals
+#> Posterior mode, 95% intervals
 #> par   estimate     se       z       p   lower   upper
-#> a[1]     1.383  0.486                   0.694   2.756
-#> a[2]     0.371  0.280                   0.084   1.629
-#> a[3]     1.538  0.369                   0.960   2.463
-#> a[4]     2.125  0.567                   1.259   3.586
-#> a[5]     1.014  0.257                   0.617   1.668
-#> a[6]     0.901  0.250                   0.523   1.553
-#> a[7]     0.891  0.241                   0.524   1.515
-#> a[8]     1.359  0.320                   0.856   2.157
-#> b[1]    -1.968  0.464  -4.244  <0.001  -2.878  -1.059
-#> b[2]     5.513  4.001   1.378   0.168  -2.329  13.356
-#> b[3]     0.551  0.154   3.586  <0.001   0.250   0.853
-#> b[4]     0.272  0.119   2.282   0.022   0.038   0.505
-#> b[5]     0.190  0.174   1.092   0.275  -0.151   0.530
-#> b[6]     0.526  0.217   2.421   0.015   0.100   0.952
-#> b[7]    -0.134  0.188  -0.713   0.476  -0.502   0.234
-#> b[8]     0.526  0.162   3.238   0.001   0.208   0.844
+#> a[1]     1.340  0.313                   0.847   2.119
+#> a[2]     0.780  0.196                   0.477   1.276
+#> a[3]     1.422  0.277                   0.971   2.085
+#> a[4]     1.597  0.297                   1.109   2.300
+#> a[5]     1.010  0.231                   0.645   1.580
+#> a[6]     0.998  0.232                   0.633   1.573
+#> a[7]     0.872  0.218                   0.535   1.423
+#> a[8]     1.259  0.258                   0.843   1.880
+#> b[1]    -1.989  0.337  -5.898  <0.001  -2.650  -1.328
+#> b[2]     2.735  0.590   4.634  <0.001   1.578   3.891
+#> b[3]     0.568  0.154   3.687  <0.001   0.266   0.871
+#> b[4]     0.304  0.133   2.278   0.023   0.042   0.565
+#> b[5]     0.183  0.172   1.063   0.288  -0.154   0.520
+#> b[6]     0.479  0.190   2.525   0.012   0.107   0.850
+#> b[7]    -0.140  0.189  -0.742   0.458  -0.511   0.230
+#> b[8]     0.543  0.165   3.286   0.001   0.219   0.866
+#> The standard errors, z and p include the priors.
 logLik(fit_ecm)
-#> 'log Lik.' -886.2155 (df=16)
+#> 'log Lik.' -887.9258 (df=16)
 AIC(fit_ecm)
-#> [1] 1804.431
+#> [1] 1807.852
 
 fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000)
 print(head(summary(fit_gibbs), 4), digits = 3)  # posterior mean, SD, quantiles, ess, rhat
 #> par    mean     sd   q2.5    q50  q97.5      ess   rhat
-#> a[1]  1.410  0.329  0.846  1.382  2.107  124.046  1.013
-#> a[2]  0.773  0.193  0.445  0.750  1.198  125.939  1.004
-#> a[3]  1.398  0.282  0.885  1.382  1.972  332.682  1.003
-#> a[4]  1.585  0.315  1.012  1.574  2.245  204.910  1.013
+#> a[1]  1.347  0.315  0.814  1.318  2.016  545.933  1.001
+#> a[2]  0.784  0.185  0.460  0.768  1.175  815.490  1.002
+#> a[3]  1.408  0.277  0.885  1.400  1.993  579.643  1.001
+#> a[4]  1.577  0.303  1.031  1.561  2.225  622.075  1.002
 ```
 
-A `cond_ecm()` fit has `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`, `BIC()` and `summary()`. `prior = "map"` (the default) finds a posterior mode. `logLik()` then gives the log-likelihood at the mode, without the priors, and `AIC()` and `BIC()` use it. They are a little larger than with `prior = "ml"`, which maximizes the likelihood.
+A `cond_ecm()` fit has `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`, `BIC()`, `anova()`, `summary()` and `plot()`. `prior = "map"` (the default) finds a posterior mode. `logLik()` then gives the log-likelihood at the mode, without the priors, and `AIC()` and `BIC()` use it. `prior = "ml"` maximizes the likelihood itself. In these data the second item hardly depends on the ability, and maximum likelihood gives it an extreme difficulty:
 
 ```r
-fit_map <- cond_ecm(cm, plan)                   # prior = "map"
-AIC(fit_map)
-#> [1] 1807.851
+fit_ml <- cond_ecm(cm, plan, prior = "ml")
+c(map = coef(fit_ecm)[["b[2]"]], ml = coef(fit_ml)[["b[2]"]])
+#>      map       ml
+#> 2.734533 5.513249
+c(map = AIC(fit_ecm), ml = AIC(fit_ml))
+#>      map       ml
+#> 1807.852 1804.431
 ```
+
+`cond_gibbs(cm, init = fit_ecm)` starts the chains at a fit. `cond_vi(cm)` gives a fast approximation with a lower bound; its standard deviations are too small.
 
 ### More than one chain
 
-`cond_gibbs()` runs one chain by default. The `rhat` of `summary()` then compares the first half of that chain with the second half. It shows a chain that is still drifting. It cannot show a chain that is stuck in one of several modes. To check for that, run several chains with `chains` and give each chain its own starting values.
+`cond_gibbs()` runs one chain by default. The `rhat` of `summary()` then compares the first half of that chain with the second half. It shows a chain that is still drifting. It cannot show a chain that is stuck in one of several modes. To check for that, run several chains. They start at different random points, or at the values you give in `init`.
 
 ```r
-fit_4 <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000, chains = 4)   # same starting values, different random numbers
+fit_4 <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000, chains = 4)
 max(summary(fit_4)$rhat)
-#> [1] 1.014267
+#> [1] 1.002804
+cond_convergence(fit_4)                         # rank-normalized R-hat and effective sample sizes
+#> Convergence: 4 chains, 8000 draws; effective draws >= 400, R-hat <= 1.01
+#> check    n  ess_ok  rhat_ok   min_ess  max_rhat  passed
+#> a        8   1.000    1.000  2141.918     1.003  TRUE
+#> b        8   1.000    1.000  3294.489     1.002  TRUE
+#> theta  200   1.000    1.000  3749.692     1.002  TRUE
+#> Worst elements:
+#> par        ess_bulk  ess_tail   rhat
+#> a[4]       2141.918  3134.850  1.003
+#> b[2]       4409.487  5846.621  1.002
+#> theta[24]  3749.692  6040.231  1.002
+#> theta[57]  5299.495  6607.565  1.002
+#> a[5]       2541.471  3429.288  1.002
+#> All checks passed
 ```
 
 With several chains, each chain is split in two and `rhat` compares all the halves. The example below is a latent class model with 2 classes (200 persons, 6 items). The two chains start from values with the class labels swapped.
@@ -189,29 +211,60 @@ max(summary(two)$rhat)
 #> [1] 8.974446
 ```
 
-One chain gives a largest `rhat` of 1.002. The two chains together give 8.974. Neither `rhat` nor `ess` is rank-normalized (they equal `posterior::rhat_basic()`, not `posterior::rhat()`). The chains run one after another, not in parallel.
+One chain looks fine. The two chains together show that they sit in different modes. `rhat` and `ess` of `summary()` are not rank-normalized (they equal `posterior::rhat_basic()`); `cond_convergence()` and `summary(draws, diagnostics = "rank")` are. The chains run one after another, not in parallel. `cond_continue(draws)` adds more sweeps to a fit.
 
 ## Functions
 
 | Task | Function | What it does |
 |---|---|---|
-| Build the model | `cond_model()` | Reads the jaba.ir model and the data, checks the observed values and builds the declaration-level graph |
-| Plan | `cond_plan()` | One row per block: its support, the declarations that read it, and its update (normal, gamma, discrete, multivariate normal, MH and others) |
-| Gibbs sampling | `cond_gibbs()` | Pólya–Gamma augmentation for logit, Albert–Chib for probit, exact draws for conjugate blocks, MH for the rest. `collapse = TRUE` integrates the ability out before sampling |
-| ECM | `cond_ecm()` | Marginal maximum likelihood or the posterior mode by Gauss–Hermite quadrature, with SQUAREM acceleration and an exit from saddle points |
-| Standard errors | `cond_se()` | Observed information or sandwich, and the delta method |
+| Data | `cond_data()`, `rt_design()` | Turns a data frame (one row per person, or per person and item) into the data of a model and checks the coding |
+| Ready-made models | `rt_model()`, `rt_priors()` | Models for responses and response times, written as ordinary model code |
+| Build the model | `cond_model()`, `cond_support()` | Reads the jaba.ir model and the data, checks the observed values and builds the declaration-level graph. `cond_support()` lists what the engines can compute |
+| Plan | `cond_plan()` | One row per block: its support, the declarations that read it, and its update (normal, gamma, discrete, multivariate normal, MH and others). `joint`, `marginalize` and `cut` change how blocks are drawn together |
+| Gibbs sampling | `cond_gibbs()`, `cond_continue()`, `cond_convergence()` | Pólya–Gamma augmentation for logit, Albert–Chib for probit, exact draws for conjugate blocks, MH for the rest. `collapse = TRUE` integrates the ability out before sampling |
+| ECM | `cond_ecm()` | The posterior mode or marginal maximum likelihood by Gauss–Hermite quadrature, with SQUAREM acceleration and an exit from saddle points |
+| Direct maximization | `cond_newton()` | The same objective, maximized by Newton's method. A check of an ECM fit that uses none of its steps |
+| Variational inference | `cond_vi()`, `cond_check_vi()` | A fast approximation with a lower bound that rises in every sweep |
+| Several values of a constant | `cond_fit_set()` | One fit for each value, for example each quantile level |
+| Standard errors | `cond_se()` | Louis' information, a numerical Hessian, the cross-product or the sandwich, and the delta method |
 | Persons | `cond_scores()`, `cond_reliability()`, `cond_person_fit()`, `cond_preknowledge()` | Person scores with standard errors, reliability, person fit of the response times, tests for items known before the test |
 | Compare models | `cond_fit_indices()`, `cond_marginal_loglik()`, `anova()` | DIC, WAIC and LOO from the likelihood with the persons integrated out; `AIC` and `BIC` after ECM, also with priors |
 | Tests and derived quantities | `anova()`, `cond_score_test()`, `cond_lm_test()`, `cond_derived()` | Likelihood ratio tests, parameter invariance along a variable of the persons, a term that the model does not have, and functions of the parameters |
 | Conditional maximum likelihood | `cond_model(..., cml = "theta")` | CML and Bayesian CML for the Rasch family |
-| Show and change the steps | `cond_setup()`, `set_step()`, `add_step()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
-| Checks | `cond_check_conditionals()`, `cond_geweke()`, `cond_check_ecm()`, `cond_check_mixing()`, `cond_check_grid()` | Generic checks that run on any model that can be planned |
-| Graphs | `cond_mermaid()`, `cond_dot()`, `plot()` | The DAG of the model, its moral graph or its plan, as Mermaid text, Graphviz DOT text or a base R plot |
+| Simulation | `cond_simulate()`, `cond_recovery()`, `cond_simstudy()` | Data from a model with true values, a comparison of a fit with them, and repetitions of both |
+| Show and change the steps | `cond_setup()`, `set_step()`, `add_step()`, `add_move()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
+| Your own algorithm | `cond_sampler()`, `cond_em()`, `cond_steps()` | Runs steps that you write, without a model declaration |
+| Pieces for steps | `cond_draw_*()`, `cond_step_mala()`, `cond_gradient()`, `cond_log_conditional()`, `cond_nodes()`, `cond_node_weights()`, `cond_expected_pg()`, `cond_artificial_data()`, `cond_item_step()` | Random draws, gradients and the E and M steps of item response models |
+| Checks | `cond_check_conditionals()`, `cond_geweke()`, `cond_sbc()`, `cond_check_ecm()`, `cond_check_mixing()`, `cond_check_grid()` | Generic checks that run on any model that can be planned |
+| Equations and graphs | `cond_equations()`, `cond_mermaid()`, `cond_dot()`, `plot()` | The model as equations (Unicode or LaTeX), and its DAG, moral graph or plan as Mermaid text, Graphviz DOT text or a base R plot |
 | Your own distribution | `cond_distribution()` | Registers a log density of your own |
 
 Two things are in the separate package jaba.code: `cond_code()`, which writes the sampler or the ECM as plain R code that you can read and change, and the message graph and rules (`cond_messages()`, `cond_rules()`).
 
-Supported models: IRT (2PL, probit, PCM, GPCM, GRM, NRM, TPPCM), multiple groups, bifactor, latent class and mixture models, cognitive diagnosis models, CFA, growth curves and SEM, response time models, the Bayesian lasso and spike-and-slab priors. The sections below describe most of them. Multiple groups, bifactor, response time models, the lasso and spike-and-slab priors have no section here; their models are in `tests/testthat/` (`test-start.R`, `test-bifactor.R`, `test-rt.R`, `test-lasso.R`, `test-spikeslab.R`).
+Supported models: IRT (2PL, probit, PCM, GPCM, GRM, NRM, TPPCM), multiple groups, bifactor, latent class and mixture models, cognitive diagnosis models, CFA, growth curves and SEM, response time models, the Bayesian lasso and spike-and-slab priors. The sections below describe most of them. Multiple groups, bifactor, the lasso and spike-and-slab priors have no section here; their models are in `tests/testthat/` (`test-start.R`, `test-bifactor.R`, `test-lasso.R`, `test-spikeslab.R`).
+
+## Responses and response times
+
+`rt_model()` writes five models: responses only (`"irt"`), responses and lognormal times (`"null"`), with covariates for ability and speed (`"latreg"`), with speed regressed on ability (`"latent"`), and with an effect of ability on every log time (`"cross"`). `quantile =` replaces the lognormal times by a quantile model. The result is model code that you can print and change.
+
+```r
+set.seed(1)
+rt_data <- cond_simulate(rt_model("null"), rt_design(300, 6), at = list(a = 1.2, b = c(-1, -0.5, 0, 0, 0.5, 1),
+  lambda = 3.5, sigma2 = 0.25, cc = 0.3, v = 0.2))
+fit_rt <- cond_ecm(cond_model(rt_model("null"), rt_data))
+print(head(as.data.frame(summary(fit_rt), wide = TRUE), 3), digits = 2)
+#>    index    a a_se     b b_se lambda lambda_se sigma2 sigma2_se
+#> 1 item01 1.15 0.25 -1.21 0.23    3.5     0.044   0.27     0.026
+#> 2 item02 0.81 0.20 -0.77 0.22    3.5     0.044   0.29     0.027
+#> 3 item03 1.26 0.26  0.22 0.12    3.5     0.043   0.24     0.023
+cond_derived(fit_rt)
+#> Derived quantities (delta method, 95% intervals)
+#> par                estimate     se  lower  upper
+#> var_speed             0.304  0.028  0.248  0.360
+#> cor_ability_speed     0.547  0.067  0.416  0.679
+```
+
+`vignette("response-times")` goes through an analysis from the data frame to person scores. `inst/examples/` has scripts for a testlet model, ability and times with several dimensions, a speed that changes during the test, conditional dependence, person fit and item preknowledge.
 
 ## How the planner decides
 
@@ -225,7 +278,9 @@ Condition 3 is checked numerically. The planner sets the block to 0, to 1 and to
 
 A precision block gets an exact gamma draw (`gamma`). The conditions: the prior is an untruncated `gamma(alpha, beta)`, every declaration that reads the block is a normal (or lognormal) likelihood whose mean does not contain the block, and the precision `1 / sd^2` equals `c * x` with `c` free of the block. Examples are `y ~ normal(mu, 1 / sqrt(tau))` and the hierarchical `beta ~ normal(0, 1 / sqrt(phi))`. This too is checked numerically. The conditional is Gamma(alpha + n / 2, beta + Σ c r² / 2), where r is the response minus the mean.
 
-A variance block gets an exact inverse gamma draw (`invgamma`). The conditions are the same, with the prior `inv_gamma(alpha, beta)` (Stan's parameterization: beta is a scale) and `sd^2 = c * x`, as in `y ~ normal(mu, sqrt(s2))`. The conditional is InvGamma(alpha + n / 2, beta + Σ r² / (2 c)). A standard deviation that is itself the parameter (`sigma ~ half_normal(1)` with `normal(mu, sigma)`) is not conjugate and gets MH.
+A variance block gets an exact inverse gamma draw (`invgamma`). The conditions are the same, with the prior `inv_gamma(alpha, beta)` (Stan's parameterization: beta is a scale) and `sd^2 = c * x`, as in `y ~ normal(mu, sqrt(s2))`. The conditional is InvGamma(alpha + n / 2, beta + Σ r² / (2 c)). A standard deviation or variance with a `half_t()` or `half_t_var()` prior is drawn exactly too, through a mixture of inverse gamma distributions. A standard deviation with another prior (`sigma ~ half_normal(1)` with `normal(mu, sigma)`) gets MH.
+
+Three more things are drawn together or exactly. The coefficients in `X %*% beta` are one vector. The rows of `asymmetric_laplace()` data become normal rows given one more latent variable. The slope and the difficulty of an item are also proposed together, because they are strongly correlated.
 
 Every other block gets Metropolis–Hastings (`mh`). The proposals are made on the log or logit scale of the prior's support, with the Jacobian. `cond_gibbs(mh = "rw")` is a random walk with one proposal per element. During burn-in the step size is tuned every 50 sweeps towards an acceptance rate of 0.44. The default, `mh = "newton"`, proposes the elements of a unit together (an item's slope and cutpoints, for example) from a normal approximation whose curvature is learned during burn-in, and uses the random walk in every fifth sweep. With fewer than 200 burn-in sweeps it is the random walk throughout.
 
@@ -335,7 +390,7 @@ round(matrix(fit_cfa$values$Phi, 2), 3)         # factor covariance matrix
 #> [2,] 0.493 1.265
 round(lavaan::lavInspect(fit_lavaan, "cov.lv"), 3)
 #>       f1    f2
-#> f1 0.972      
+#> f1 0.972
 #> f2 0.493 1.265
 ```
 
@@ -396,7 +451,7 @@ The augmentation variables are drawn after the MH step and do not enter its acce
 
 ## ECM
 
-A variable marked with `|> quadrature()` in the model is integrated out by Gauss–Hermite quadrature (Bock and Aitkin, 1981). One variable on a fixed grid has 61 nodes by default, and more when a person's posterior is narrow. After the fit the grid is checked, and you get a warning when it is too coarse. A `multi_normal()` variable marked with `|> quadrature()` uses a product grid (9 points per dimension by default, 5 for three or more dimensions). The nodes are m + A z, where A A′ is the prior covariance. When the factor covariance Phi is estimated, the prior weight of a node becomes the multivariate normal density under the current Phi, and the CM step of Phi is the second moment under the node weights (the E(a a′ | w) of McLachlan and Krishnan, 2008, section 5.11). ECM stays monotone. Adaptive quadrature (`adaptive`) is then the default: each person's grid is centred at the conditional mode, scaled by the curvature there, and the fit is repeated until the parameters stop moving.
+A variable marked with `|> quadrature()` in the model is integrated out by Gauss–Hermite quadrature (Bock and Aitkin, 1981). One normal variable with a known mean and standard deviation has 15 nodes, placed at the posterior of every person. Any other single variable is on a fixed grid with 61 nodes, and more when a person's posterior is narrow. A variable that is normal given the others (speed given ability) is integrated exactly. After the fit the grid is checked, and you get a warning when it is too coarse. A `multi_normal()` variable marked with `|> quadrature()` uses a product grid (9 points per dimension by default, 5 for three or more dimensions). The nodes are m + A z, where A A′ is the prior covariance. When the factor covariance Phi is estimated, the prior weight of a node becomes the multivariate normal density under the current Phi, and the CM step of Phi is the second moment under the node weights (the E(a a′ | w) of McLachlan and Krishnan, 2008, section 5.11). ECM stays monotone. Adaptive quadrature (`adaptive`) is then the default: each person's grid is centred at the conditional mode, scaled by the curvature there, and the fit is repeated until the parameters stop moving.
 
 A categorical variable marked with `|> enumerate()` has its possible values as nodes. The prior weight of a node is its prior (`w`, for example), computed again in every E step.
 
@@ -436,21 +491,21 @@ When the probability of an item goes to 0, ML has no finite maximum on the logit
 
 ### Person scores
 
-`cond_scores(fit)` gives one row per person with the posterior mean (EAP) and its standard deviation for each `quadrature()` variable. It takes a `cond_ecm()` fit or the draws of `cond_gibbs()`. `cond_reliability(fit)` gives the empirical reliability of these means, var(EAP) / (var(EAP) + mean(SD²)).
+`cond_scores(fit)` gives one row per person with the posterior mean (EAP) and its standard deviation for each `quadrature()` variable. It takes a fit of `cond_ecm()` or `cond_vi()`, or the draws of `cond_gibbs()`. `cond_reliability(fit)` gives the empirical reliability of these means, var(EAP) / (var(EAP) + mean(SD²)).
 
 After ECM, a model with one one-dimensional latent variable has three more methods: `"wle"` (Warm's weighted likelihood), `"jeffreys"` (the MAP under the Jeffreys prior, which the kits package calls WLE) and `"map"` (the posterior mode under the model's prior). `"wle"` and `"jeffreys"` differ by Σ p l′ l″ / (2I). This term is 0 for Rasch, PCM, GPCM, the logit 2PL, the NRM and the logit GRM, and not 0 for probit.
 
 ```r
 head(cond_scores(fit_ecm), 3)
 #> unit   theta     se
-#>    1  -0.174  0.551
-#>    2   0.037  0.539
-#>    3  -1.012  0.631
+#>    1  -0.182  0.580
+#>    2  -0.078  0.575
+#>    3  -1.029  0.641
 head(cond_scores(fit_ecm, "wle"), 3)
 #> unit   theta     se
-#>    1  -0.090  0.619
-#>    2   0.128  0.595
-#>    3  -1.501  0.951
+#>    1  -0.138  0.684
+#>    2  -0.012  0.671
+#>    3  -1.569  0.955
 ```
 
 ### Comparing models by their draws
@@ -464,26 +519,31 @@ luz fixes the training loop. The user replaces one step of it, or attaches callb
 ```r
 s <- cond_setup(cm, "gibbs")        # or "ecm"; settings of the method go here too, for example prior = "ml"
 s                                   # every step of one sweep: its name, its kind, the conditional it draws from
-#> jaba setup: one Gibbs sweep, 6 steps
-#>  1. (augment)  [augment]
+#> jaba setup: one Gibbs sweep, 7 steps
+#>  1. a + b  [item]
+#>       MH for the two parameters of an item at once, without the augmentation variables:
+#>       proposal N(x + G^-1 g, G^-1) from the gradient g of the log conditional and the Fisher
+#>       information G at x
+#>  2. (augment)  [augment]
 #>       augmentation variables given everything: omega ~ Polya-Gamma(size, eta) for logit rows,
-#>       z ~ N(eta, 1) truncated by y for probit rows
-#>  2. a  [normal]
+#>       z ~ N(eta, 1) truncated by y for probit rows, 1 / v ~ InverseGaussian for asymmetric
+#>       Laplace rows
+#>  3. a  [normal]
 #>       x | omega, rest ~ N(m, 1 / P). With eta = c0 + c1 x and kappa = y - size / 2: P = 1 /
 #>       sd0^2 + sum(omega c1^2), m = (mean0 / sd0^2 + sum(c1 (kappa - omega c0))) / P; normal
 #>       rows enter with 1 / sd^2 in place of omega
-#>  3. b  [normal]
+#>  4. b  [normal]
 #>       x | omega, rest ~ N(m, 1 / P). With eta = c0 + c1 x and kappa = y - size / 2: P = 1 /
 #>       sd0^2 + sum(omega c1^2), m = (mean0 / sd0^2 + sum(c1 (kappa - omega c0))) / P; normal
 #>       rows enter with 1 / sd^2 in place of omega
-#>  4. theta  [normal]
+#>  5. theta  [normal]
 #>       x | omega, rest ~ N(m, 1 / P). With eta = c0 + c1 x and kappa = y - size / 2: P = 1 /
 #>       sd0^2 + sum(omega c1^2), m = (mean0 / sd0^2 + sum(c1 (kappa - omega c0))) / P; normal
 #>       rows enter with 1 / sd^2 in place of omega
-#>  5. (linked groups)  [link]
+#>  6. (linked groups)  [link]
 #>       one MH step that moves weakly linked groups together with the items they mostly
 #>       answered (directions found in burn-in; does nothing in other models)
-#>  6. (group moves)  [moves]
+#>  7. (group moves)  [moves]
 #>       shift or rescale a whole vector together with the change of the other parameters that
 #>       keeps the likelihood the same; the size of the move is drawn from its exact conditional
 #>       (moves = TRUE)
@@ -525,7 +585,7 @@ max(abs(check$z))                   # z statistics of 34 moments
 
 ```r
 # watch EM converge: store the difficulties and the objective after every iteration
-e <- cond_setup(cm, "ecm", prior = "ml", accelerate = FALSE)
+e <- cond_setup(cm, "ecm", accelerate = FALSE)
 fit <- cond_fit(e, callbacks = cond_callback_history())
 matplot(fit$records$b, type = "l")
 
@@ -533,16 +593,33 @@ matplot(fit$records$b, type = "l")
 stop_early <- cond_callback(on_iter_end = function(ctx) if (ctx$iter >= 50) ctx$stop <- TRUE)
 fit_50 <- cond_fit(e, callbacks = stop_early)
 c(all = fit$iterations, stopped = fit_50$iterations)
-#>     all stopped 
-#>     402      50
+#>     all stopped
+#>     120      50
 ```
 
 Values stored with `ctx$log(name, value)` are returned in `fit$records`. The built-in callbacks are `cond_callback_progress()` and `cond_callback_history()`. With `accelerate = TRUE` SQUAREM also runs iterations from extrapolated values, so the objective that a callback sees can go down for a moment. Use `accelerate = FALSE` for teaching.
 
+### Your own algorithm
+
+`cond_sampler()` and `cond_em()` run steps that you write yourself, for a model that jaba does not know. The steps are functions of the same `ctx`, and callbacks work in the same way.
+
+```r
+set.seed(1)
+x <- rnorm(50, 2, 1)
+own <- cond_sampler(init = list(mu = 0, s2 = 1), data = list(x = x), n_iter = 1000, n_burn = 200, steps = list(
+  mu = function(ctx) ctx$values$mu <- cond_draw_normal(length(ctx$data$x) / ctx$values$s2, sum(ctx$data$x) / ctx$values$s2),
+  s2 = function(ctx) ctx$values$s2 <- cond_draw_invgamma(2 + length(ctx$data$x) / 2, 1 + sum((ctx$data$x - ctx$values$mu)^2) / 2)
+))
+summary(own)
+#> par   mean     sd   q2.5    q50  q97.5       ess   rhat
+#> mu   2.099  0.121  1.852  2.105  2.326  1005.960  1.000
+#> s2   0.716  0.149  0.483  0.700  1.075  1073.637  1.000
+```
+
 ### What you can customize
 
 - Expressions and link functions: a model can contain any R expression, or a function of your own (`options(jaba.ir.custom_funs = list(f = ...))`, or a function of the calling environment used directly). Forms that the planner does not recognize get MH (Gibbs) and numerical Newton steps (ECM).
-- Updates: `set_step()` and `add_step()`.
+- Updates: `set_step()`, `add_step()` and `add_move()` (a joint proposal of several variables).
 - Watching and controlling a fit: `cond_callback()`.
 - New distributions: `cond_distribution()` registers a log density for one number per row with scalar arguments. The package knows nothing about its form, so the parameters involved get MH in Gibbs and numerical Newton steps in ECM. Any other distribution needs a change in the tables of jaba.ir (`dsl_dists`) and jaba (`dist_table`).
 
@@ -554,26 +631,27 @@ These checks read only the IR, so they run on any model that can be planned.
 |---|---|
 | `cond_check_conditionals()` | For normal, multivariate normal, gamma, inverse gamma, beta, Dirichlet, Wishart and inverse Wishart blocks: whether log q(x) minus the (augmented) full conditional computed directly from the declarations is constant over random points |
 | `cond_geweke()` | Whether the moments of forward simulation (generated from the IR) and of the successive-conditional chain agree |
+| `cond_sbc()` | Simulation-based calibration: whether the ranks of true values among the draws are uniform, for any fit that returns draws |
 | `cond_check_ecm()` | That the objective is monotone, that the gradient is near 0, and that `optim()` started at the solution cannot climb further. Fits again from random starting values. Also the derivative on a bound, the distance between the nodes, a finer grid, the number of rows used, and the merging of persons |
 
 ```r
 cond_check_conditionals(cm, plan) < 1e-10   # the spread of the difference, per block (about 1e-13 here)
-#>     a     b theta 
-#>  TRUE  TRUE  TRUE
+#>     a     b theta a + b
+#>  TRUE  TRUE  TRUE  TRUE
 cond_check_ecm(fit_ecm, seed = 1)
 #> Checks of a cond_ecm() fit (converged = TRUE)
-#> check               worst      limit  passed  detail
-#> monotone         5.53e-09  -0.000887  TRUE
-#> gradient         0.000497      0.141  TRUE    largest at a[1]
-#> optim_gain       2.81e-08   0.000887  TRUE
-#> optim_diff       0.000414                     no limit
-#> starts           2.55e-08      0.001  TRUE    3 of 3 starts end at the same height
-#> bound_gradient          0      0.141  TRUE
-#> node_spacing        0.751        1.5  TRUE    posterior sds
-#> grid_change      -1.9e-09        0.1  TRUE
-#> rows_wrong              0          0  TRUE
-#> collapse_diff   -1.14e-13   0.000887  TRUE
-#> unbounded               0          0  TRUE
+#> check              worst      limit  passed  detail
+#> monotone        6.14e-10  -0.000905  TRUE
+#> gradient        0.000215      0.141  TRUE    largest at a[1]
+#> optim_gain      1.72e-09   0.000905  TRUE
+#> optim_diff      1.76e-05                     no limit
+#> starts          1.75e-09      0.001  TRUE    3 of 3 starts end at the same height
+#> bound_gradient         0      0.141  TRUE
+#> node_spacing       0.797        1.5  TRUE    posterior sds
+#> grid_change     1.73e-07        0.1  TRUE
+#> rows_wrong             0          0  TRUE
+#> collapse_diff   4.55e-13   0.000905  TRUE
+#> unbounded              0          0  TRUE
 #> All checks passed
 ```
 
@@ -583,25 +661,25 @@ cond_check_ecm(fit_ecm, seed = 1)
 - The E step of ECM and the CM step of a normal block compute all quadrature nodes at once: the integrated variable gets one more dimension for the nodes, and `v[a, b]` is rewritten as `v[a, b, .q]`. The result equals that of a loop over the nodes (the tests compare to 1e-12). Expressions that are not supported fall back to the loop.
 - The row-by-row reduction (`prod(alpha[person, ]^Q[item, ])`) is cached with the values of the variables it reads as the key. It is reused only when the input is the same, so it cannot return a wrong value.
 - After all nodes are evaluated at once, the arithmetic of fixed shape runs in C++ (`src/nodes.cpp`): the Pólya–Gamma expected contributions of logit child declarations to normal blocks (fused into one loop; nodes with a posterior weight below 1e-14 are skipped) and the logit likelihood. The expressions themselves are still evaluated in R.
-- The samplers and the distribution kernels are in the header-only libjaba (`LinkingTo: libjaba`). The `src` of jaba keeps only the element-wise loops and the kernels that stack the nodes. Before and after the move to libjaba, the draws and the likelihood values for the same seed are identical bit for bit.
+- The samplers and the distribution kernels are in the header-only libjaba (`LinkingTo: libjaba`). The `src` of jaba keeps only the element-wise loops and the kernels that stack the nodes.
 
 Time and memory benchmark: `bench/run.sh <library path> <output tsv>` runs one Rscript per case and records the seconds, the largest R heap (max used of `gc()`) and the largest resident memory of the process (`/usr/bin/time -l`). Benchmark a clean build: delete `src/*.o` first. The object files that `devtools::load_all()` leaves behind are compiled with -O0, and an `R CMD INSTALL` that reuses them is about half as fast.
 
 ## Verified results
 
-`bench/readme_numbers.R` prints these numbers. They were measured with 0.10.0 on an Apple M4 (R 4.5.3, 10 threads), and the seconds are the median of three runs. The models and the simulated data are those of `tests/testthat/helper-models.R`.
+`bench/readme_numbers.R` prints these numbers. They were measured with 0.10.0 on an Apple M4 (R 4.5.3, 2 threads). The seconds are from one run while the computer was also doing other work, so read them as upper limits. The models and the simulated data are those of `tests/testthat/helper-models.R`.
 
 | Model and data | Fit | Seconds | Check |
 |---|---|---|---|
-| 2PL, 200 persons, 8 items | 1500 Gibbs sweeps | 1.33 | |
-| CFA, 300 persons, 6 items, two factors | 600 Gibbs sweeps | 0.59 | |
-| 2PL, 500 persons, 10 items, 41 nodes | ECM, 181 iterations | 0.41 | largest gradient 1.3e-3, `optim()` climbs 8.6e-8 further |
-| the same | SQUAREM, 25 iterations, 49 ECM steps | 0.16 | largest gradient 1.6e-4, `optim()` climbs 1.1e-9 further |
-| Two-dimensional 2PL, 81 nodes | SQUAREM | 0.21 | largest gradient 3.6e-5, `optim()` climbs 2.8e-10 further |
-| LCA, 200 persons, 6 items, 2 classes | SQUAREM, 8 iterations, 15 steps | 0.02 | `p` within 3.6e-9 of an EM written by hand |
-| CFA by ML, one marker item per factor | adaptive quadrature, 5 points per dimension | 0.41 | log-likelihood −2398.6213, the same as lavaan's |
-| Growth curve, 200 persons, 4 occasions | the same | 0.23 | −1013.0896, the same as lavaan's |
-| SEM, 300 persons, 6 items | joint integration of both factors | 0.58 | −2270.7202 and beta 0.5492, the same as lavaan's |
+| 2PL, 200 persons, 8 items | 1500 Gibbs sweeps | 2.18 | |
+| CFA, 300 persons, 6 items, two factors | 600 Gibbs sweeps | 0.75 | |
+| 2PL, 500 persons, 10 items, 41 nodes | ECM, 168 iterations | 0.79 | largest gradient 1.5e-3, `optim()` climbs 8.7e-8 further |
+| the same | SQUAREM, 22 iterations, 41 ECM steps | 0.35 | largest gradient 5.8e-5, `optim()` climbs 3.6e-12 further |
+| Two-dimensional 2PL, 81 nodes | SQUAREM | 0.41 | largest gradient 1.5e-4, `optim()` climbs 4.9e-9 further |
+| LCA, 200 persons, 6 items, 2 classes | SQUAREM, 8 iterations, 15 steps | 0.05 | `p` within 3.6e-9 of an EM written by hand |
+| CFA by ML, one marker item per factor | adaptive quadrature, 5 points per dimension | 0.69 | log-likelihood −2398.6213, the same as lavaan's |
+| Growth curve, 200 persons, 4 occasions | the same | 0.33 | −1013.0896, the same as lavaan's |
+| SEM, 300 persons, 6 items | joint integration of both factors | 1.06 | −2270.7202 and beta 0.5492, the same as lavaan's |
 
 The samplers are tested against their priors with `cond_geweke()` (set `JABA_COND_LONG=true` to run those tests). The Rasch model with an estimated SD of `theta` agrees with `lme4::glmer(nAGQ = 21)`:
 
@@ -631,7 +709,7 @@ fit_glmer <- suppressWarnings(lme4::glmer(y ~ 0 + item + (1 | person), family = 
 sprintf("%.4f", logLik(fit_glmer))
 #> [1] "-1381.3507"
 c(jaba = fit_rasch$values$sigma, glmer = sqrt(lme4::VarCorr(fit_glmer)$person[1]))   # SD of theta
-#>     jaba    glmer 
+#>     jaba    glmer
 #> 1.247686 1.247844
 ```
 
@@ -641,11 +719,9 @@ The tests are in `tests/testthat/`.
 
 ## Known limitations
 
-The first four items were tested again in 0.10.0. The others were written for earlier versions and were not tested again one by one for this version.
-
 - A variable can be defined by one declaration only. A second definition is rejected when `cond_model()` translates the model (`jaba_model: defined more than once`).
 - ECM for a mixture model needs asymmetric starting values from you (for two classes, one high and one low `p`, for example). Symmetric starting values stop at the point where the classes are identical (2-class LCA, 150 persons, 6 items: the mean of `p` is 0.49 in both classes, and `converged` is `TRUE`). `cond_ecm()` then warns, and it names the classes when only some of them coincide, but it does not choose other starting values itself. Gibbs has the label switching problem, and nothing is done about it at present.
-- The chains of `cond_gibbs(chains = )` run one after another, not in parallel. You have to give the starting values. The package does not spread the chains out by itself.
+- The chains of `cond_gibbs(chains = )` run one after another, not in parallel. The random starting values are near the values of the model, not in every mode of the posterior.
 - A model that is not identified is not stopped when it is fitted. `cond_se()` marks the elements that are not identified as `NA`, and you have to look at them.
 - The default grid is a product grid, so in high dimension the number of nodes is the number of points per dimension to the power D. (`n_nodes = "stroud7"` gives a smaller grid for a 3- to 6-dimensional `multi_normal()` variable. It is coarse without adaptation and is not the default. Bifactor models are reduced in dimension automatically.) Without integration ECM finds the joint posterior mode, and the Phi of a CFA shrinks towards 0 (diagonal about 0.03 with N = 100). This is the degeneracy of the joint mode of a hierarchical model, not marginal ML, so mark the factors with `quadrature()` to estimate Phi.
 - Adaptive quadrature changes the grid between phases, and the objective becomes another numerical approximation. So monotonicity is guaranteed within a phase only. An `enumerate()` variable has to be categorical or Bernoulli. ECM stops for a categorical variable that is not summed out.
@@ -654,7 +730,7 @@ The first four items were tested again in 0.10.0. The others were written for ea
 
 ## Sources
 
-The samplers (Pólya–Gamma, truncated normal, inverse Gaussian and others) were first moved from `src/rng.cpp` of birtRcpp, with the algorithms unchanged, and are now in `rng.hpp` of libjaba. The Pólya–Gamma sampler is translated from the Julia package PolyaGammaSamplers.jl (MIT), which in turn follows BayesLogit. The pure C++ `pnorm` and `qnorm` are ported from R's nmath. The notices are in `inst/COPYRIGHTS` of libjaba. `src/blocks.cpp` follows the design of `blocks_r.cpp` of birtRcpp, changed into a general element-wise version.
+The samplers (Pólya–Gamma, truncated normal, inverse Gaussian and others) are in `rng.hpp` of libjaba. The Pólya–Gamma sampler is translated from the Julia package PolyaGammaSamplers.jl (MIT), which in turn follows BayesLogit. The pure C++ `pnorm` and `qnorm` are ported from R's nmath. The notices are in `inst/COPYRIGHTS` of libjaba.
 
 ## Citation
 

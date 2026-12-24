@@ -38,7 +38,7 @@
 #'   `TRUE`/`FALSE` become factors), in the order of the integrated variable.
 #'   When the persons have labels and the moderator has the same names, the names
 #'   are used.
-#' @param parm The parameters to test together: names of variables
+#' @param pars The parameters to test together: names of variables
 #'   (`c("a", "b")`), names of elements or positions among the columns of
 #'   `estfun()`. All by default.
 #' @param by The name of an index of the model, for example `"item"`: also test
@@ -74,7 +74,7 @@
 #'   cond_score_test(fit, group, by = "item")
 #' }
 #' @export
-cond_score_test <- function(fit, moderator, parm = NULL, by = NULL, test = c("auto", "DM", "CvM", "maxLM", "LM"),
+cond_score_test <- function(fit, moderator, pars = NULL, by = NULL, test = c("auto", "DM", "CvM", "maxLM", "LM"),
                             decorrelate = c("block", "full"), cluster = NULL) {
   test <- match.arg(test)
   decorrelate <- match.arg(decorrelate)
@@ -93,7 +93,7 @@ cond_score_test <- function(fit, moderator, parm = NULL, by = NULL, test = c("au
       call. = FALSE)
   }
   S <- estfun.jaba_cond_ecm(fit)
-  tested <- chosen_elements(parm, colnames(S))
+  tested <- chosen_elements(pars, colnames(S))
   groups <- if (!is.null(by)) elements_by(fit$cm, by, colnames(S)[tested])
   impact_message(fit, moderator, colnames(S)[tested])
   if (!is.null(cluster)) {
@@ -102,11 +102,11 @@ cond_score_test <- function(fit, moderator, parm = NULL, by = NULL, test = c("au
     moderator <- sums$moderator
   }
   if (nrow(S) <= length(tested)) {
-    stop(sprintf("jaba: %d parameters cannot be tested with %d %s. Choose fewer with `parm`", length(tested), nrow(S),
+    stop(sprintf("jaba: %d parameters cannot be tested with %d %s. Choose fewer with `pars`", length(tested), nrow(S),
       if (is.null(cluster)) "persons" else "clusters"), call. = FALSE)
   }
   run <- function(j) score_process_test(S, j, moderator, test, decorrelate)
-  out <- data.frame(parameters = if (is.null(parm)) "all" else if (is.character(parm)) paste(parm, collapse = ", ") else "selected",
+  out <- data.frame(parameters = if (is.null(pars)) "all" else if (is.character(pars)) paste(pars, collapse = ", ") else "selected",
     n = length(tested), t(run(tested)), p.holm = NA_real_)
   if (!is.null(by)) {
     each <- do.call(rbind, lapply(names(groups), \(g) {

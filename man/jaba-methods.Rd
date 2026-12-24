@@ -74,8 +74,6 @@ parameter with limits; \code{"natural"} on the scale of the model.}
 
 \item{probs}{Quantiles of the draws to report.}
 
-\item{pars}{Variables (\code{"a"}) or elements (\code{"a[3]"}) to report; all by default.}
-
 \item{diagnostics}{\code{"classic"} gives \code{ess} and split \code{rhat}. \code{"rank"} gives
 the rank-normalized \code{ess_bulk}, \code{ess_tail} and \code{rhat} of
 \code{\link[=cond_convergence]{cond_convergence()}}.}

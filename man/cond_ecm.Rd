@@ -44,7 +44,9 @@ See the section on the quadrature check.}
 
 \item{tol}{Stop when the objective changes by less than \code{tol}.}
 
-\item{init}{Starting values. By default those of the model, improved by \code{\link[=cond_start]{cond_start()}} when it applies.}
+\item{init}{Starting values: a named list with some or all variables, or a fit from
+\code{\link[=cond_ecm]{cond_ecm()}}, \code{\link[=cond_newton]{cond_newton()}}, \code{\link[=cond_vi]{cond_vi()}} or \code{\link[=cond_gibbs]{cond_gibbs()}} of the same model and data. By default
+those of the model, improved by \code{\link[=cond_start]{cond_start()}} when it applies.}
 
 \item{accelerate}{Use SQUAREM.}
 

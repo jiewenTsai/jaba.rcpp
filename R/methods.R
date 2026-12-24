@@ -374,8 +374,7 @@ print.jaba_cond_gibbs <- function(x, ...) {
   }
   if (ncol(d) > 0L && nrow(d) >= 4L) {
     s <- summary(x)
-    print(utils::head(as.data.frame(s), 20L), digits = 4L, row.names = FALSE)
-    if (nrow(s) > 20L) cat(sprintf("... %d more elements; summary() gives all\n", nrow(s) - 20L))
+    print(s, n = 20L)
     low <- sum(s$ess < 100, na.rm = TRUE)
     drift <- sum(s$rhat > 1.05, na.rm = TRUE)
     if (low > 0L) cat(sprintf("note: elements with fewer than 100 effective draws: %d; run more iterations\n", low))

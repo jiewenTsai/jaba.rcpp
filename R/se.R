@@ -106,7 +106,7 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
     kink[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
   }
   # "xpd" 要每個單位的值，其他只要總和
-  curves <- frame_curves(fr, h, if (method == "xpd") \(v) unit_log_marginal(cm, fr$setup, fr$at(v)) else fr$objective, skip = kink)
+  curves <- frame_curves(fr, h, if (method == "xpd") \(v) unit_loglik_at(cm, fr$setup, fr$at(v)) else fr$objective, skip = kink)
   n_eval <- curves$n_eval
   if (method == "xpd") {
     scores <- vapply(curves$steps, \(s) (s$up - s$down) / (2 * s$step), numeric(curves$n))
@@ -322,8 +322,6 @@ unit_log_marginal <- function(cm, setup, values) {
 #' @export
 print.jaba_cond_se <- function(x, ...) {
   cat(sprintf("jaba standard errors (%s, %d evaluations)\n", x$method, x$n_eval))
-  out <- data.frame(estimate = x$estimate, se = x$se_vector)
-  print(utils::head(out, 30), digits = 5)
-  if (nrow(out) > 30) cat(sprintf("... %d more\n", nrow(out) - 30))
+  print(as_cond_table(data.frame(par = names(x$se_vector), estimate = unname(x$estimate), se = unname(x$se_vector))), ...)
   invisible(x)
 }

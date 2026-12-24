@@ -21,12 +21,12 @@
 #' test is conservative: about one degree of freedom too many.
 #' [cond_preknowledge()] has a version that corrects for it.
 #'
-#' The variable `y` needs a normal distribution, or a lognormal one (the
+#' The variable `time` needs a normal distribution, or a lognormal one (the
 #' residuals are then on the log scale).
 #'
-#' @param x Draws from [cond_gibbs()] or a fit from [cond_ecm()].
-#' @param y The observed variable with the (log) times.
-#' @param by The index of the persons in the data. When the declaration of `y`
+#' @param fit Draws from [cond_gibbs()] or a fit from [cond_ecm()].
+#' @param time The observed variable with the (log) times.
+#' @param person The index of the persons in the data. When the declaration of `time`
 #'   reads `person_t` and not `person`, that one is used.
 #' @param flag Share of draws from which on a person is flagged.
 #' @param n_draws Number of draws to use, evenly spaced. All by default.
@@ -57,15 +57,15 @@
 #' draws <- cond_gibbs(cond_model(m, d), n_iter = 300, n_burn = 200)
 #' cond_person_fit(draws)
 #' @export
-cond_person_fit <- function(x, y = "lt", by = "person", flag = 0.95, n_draws = Inf) {
-  gibbs <- inherits(x, "jaba_cond_gibbs")
-  if (gibbs) check_draws(x, "cond_person_fit()") else need_fit(x, "cond_person_fit()")
+cond_person_fit <- function(fit, time = "lt", person = "person", flag = 0.95, n_draws = Inf) {
+  gibbs <- inherits(fit, "jaba_cond_gibbs")
+  if (gibbs) check_draws(fit, "cond_person_fit()") else need_fit(fit, "cond_person_fit()")
   if (!is.numeric(flag) || length(flag) != 1 || !isTRUE(flag > 0 && flag <= 1)) {
     stop("jaba: `flag` must be one number between 0 and 1, for example 0.95", call. = FALSE)
   }
-  cm <- x$cm
-  ks <- normal_decls(cm, y, "cond_person_fit()")
-  rows <- lapply(ks, \(k) row_index(cm, k, by, "by"))
+  cm <- fit$cm
+  ks <- normal_decls(cm, time, "cond_person_fit()", "time")
+  rows <- lapply(ks, \(k) row_index(cm, k, person, "person"))
   unit <- rows[[1]]$unit
   code <- unlist(lapply(rows, `[[`, "code"))
   n <- length(unit)
@@ -76,19 +76,19 @@ cond_person_fit <- function(x, y = "lt", by = "person", flag = 0.95, n_draws = I
   }
   out <- data.frame(unit = unit, lt = NA_real_, df = df)
   seen <- df > 0
-  title <- sprintf("Person fit of `%s`: sum of squared standardized residuals by `%s`", y, rows[[1]]$name)
+  title <- sprintf("Person fit of `%s`: sum of squared standardized residuals by `%s`", time, rows[[1]]$name)
   if (!gibbs) {
-    out$lt[seen] <- statistic(eap_values(x))[seen]
+    out$lt[seen] <- statistic(eap_values(fit))[seen]
     out$p.value <- stats::pchisq(out$lt, df, lower.tail = FALSE)
     return(as_cond_table(out, title, "At the estimates and the posterior means of the persons"))
   }
-  index <- draw_index(cm, colnames(x$draws))
+  index <- draw_index(cm, colnames(fit$draws))
   check_monitored(cm, index, variables_read(cm, ks))
   limit <- stats::qchisq(0.95, df)
-  use <- spaced_draws(nrow(x$draws), n_draws)
+  use <- spaced_draws(nrow(fit$draws), n_draws)
   total <- above <- numeric(n)
   for (i in use) {
-    s <- statistic(values_from_draw(cm, x, i, index))
+    s <- statistic(values_from_draw(cm, fit, i, index))
     total <- total + s
     above <- above + (s > limit)
   }

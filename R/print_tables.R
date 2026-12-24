@@ -1,6 +1,6 @@
 # 表格與檢查的印法：數字到小數三位，最多 40 列。物件裡的數字不四捨五入。
 
-p_columns <- c("p", "p.value", "p_value", "p_holm", "p.holm", "Pr(>Chisq)")
+p_columns <- c("p", "p.value", "p.holm", "Pr(>Chisq)")
 small_columns <- c("worst", "limit", "tolerance")
 
 # 結果表。title 印在表的上面，note 印在下面

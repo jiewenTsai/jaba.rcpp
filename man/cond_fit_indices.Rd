@@ -7,7 +7,7 @@
 \title{Fit indices of a model}
 \usage{
 cond_fit_indices(
-  x,
+  fit,
   type = c("marginal", "conditional", "complete"),
   n_draws = 200,
   n_nodes = NULL,
@@ -25,7 +25,7 @@ cond_fit_indices(
 )
 }
 \arguments{
-\item{x}{Draws from \code{\link[=cond_gibbs]{cond_gibbs()}}, or a fit from \code{\link[=cond_ecm]{cond_ecm()}}.}
+\item{fit, x}{Draws from \code{\link[=cond_gibbs]{cond_gibbs()}}, or a fit from \code{\link[=cond_ecm]{cond_ecm()}}.}
 
 \item{type}{The likelihood; see above. Not used for a \code{\link[=cond_ecm]{cond_ecm()}} fit, which
 always has the marginal likelihood.}

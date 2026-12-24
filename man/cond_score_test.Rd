@@ -7,7 +7,7 @@
 cond_score_test(
   fit,
   moderator,
-  parm = NULL,
+  pars = NULL,
   by = NULL,
   test = c("auto", "DM", "CvM", "maxLM", "LM"),
   decorrelate = c("block", "full"),
@@ -22,7 +22,7 @@ cond_score_test(
 When the persons have labels and the moderator has the same names, the names
 are used.}
 
-\item{parm}{The parameters to test together: names of variables
+\item{pars}{The parameters to test together: names of variables
 (\code{c("a", "b")}), names of elements or positions among the columns of
 \code{estfun()}. All by default.}
 

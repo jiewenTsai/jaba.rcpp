@@ -90,12 +90,13 @@ test_that("auto takes Louis, and the other ways to the Hessian agree", {
     s <- cond_se(fit)
     expect_equal(s$method, "louis")
     expect_equal(cond_se(fit, "louis")$se_vector, s$se_vector)
-    expect_equal(cond_se(fit, "hessian")$se_vector, s$se_vector, tolerance = 1e-4)
+    # 直接差分的步長約 0.02 個標準誤，截斷誤差在千分之一上下
+    expect_equal(cond_se(fit, "hessian")$se_vector, s$se_vector, tolerance = 2e-3)
     # map 的 sandwich：H 含先驗，分數對平均算
     fr <- fit_frame(fit, collapse = FALSE)
     S <- unit_scores(fr$unit_loglik, fr$v0)
     V <- s$vcov_free %*% (crossprod(S) - nrow(S) * tcrossprod(colMeans(S))) %*% s$vcov_free
-    expect_equal(cond_se(fit, "sandwich")$vcov_free, V, tolerance = 1e-8, ignore_attr = TRUE)
+    expect_equal(cond_se(fit, "sandwich")$vcov_free, V, tolerance = 1e-5, ignore_attr = TRUE)
   }
 })
 

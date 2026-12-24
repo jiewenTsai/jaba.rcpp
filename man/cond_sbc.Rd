@@ -30,8 +30,8 @@ column names.}
 }
 \value{
 A check (see \link{jaba-tables}) with one row per element: \code{check},
-\code{chisq}, \code{ess} (the median effective sample size of a fit), \code{p}, \code{p_holm} and
-\code{passed} (\code{p_holm} above 0.01). \code{attr(x, "ranks")} holds the ranks, one row
+\code{chisq}, \code{ess} (the median effective sample size of a fit), \code{p.value}, \code{p.holm} and
+\code{passed} (\code{p.holm} above 0.01). \code{attr(x, "ranks")} holds the ranks, one row
 per data set.
 }
 \description{

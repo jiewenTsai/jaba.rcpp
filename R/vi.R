@@ -42,8 +42,7 @@
 #' @param n_nodes Number of quadrature nodes, as in [cond_ecm()].
 #' @param tol Stop when the relative change of the lower bound is below `tol`.
 #' @param max_iter Largest number of sweeps.
-#' @param init Starting values: a named list with some or all parameters, or a
-#'   fit from [cond_ecm()].
+#' @param init Starting values, as in [cond_ecm()].
 #' @return An object of class `jaba_cond_vi`, a list with
 #' * `q`: for every block a list with `form` (`"normal"`, `"variance"`,
 #'   `"sd"`, `"precision"`), `mean` and `sd`, and the parameters: `mu`,
@@ -665,7 +664,6 @@ q_scale <- function(b, shape, scale, aux_shape = NULL, aux_scale = NULL) {
 # 起點：q 的平均是起始值，標準差 0.1；變異數的 E[v] 是起始值
 vi_start <- function(E, init = NULL) {
   cm <- E$cm
-  if (inherits(init, "jaba_cond_ecm") || inherits(init, "jaba_cond_vi")) init <- init$values[names(E$blocks)]
   values <- if (is.null(init)) cm$values else grid_init(cm, init)
   lapply(E$blocks, \(b) {
     x <- as.numeric(values[[b$var]])

@@ -1,5 +1,5 @@
 // 區塊抽樣：每個函數從一個全條件分配抽一整塊，逐元素獨立。
-// 設計和 birtRcpp 的 src/blocks_r.cpp 相同，全部用 R 的亂數，所以 set.seed() 可以重現。
+// 全部用 R 的亂數，所以 set.seed() 可以重現。
 // 抽樣器本身在 libjaba（header-only，LinkingTo），這裡只是逐元素的迴圈。
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>

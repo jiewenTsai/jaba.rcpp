@@ -4,10 +4,10 @@
 \alias{cond_derived}
 \title{Functions of the parameters}
 \usage{
-cond_derived(x, ..., limits = NULL, level = 0.95, method = "auto")
+cond_derived(fit, ..., limits = NULL, level = 0.95, method = "auto")
 }
 \arguments{
-\item{x}{A fit from \code{\link[=cond_ecm]{cond_ecm()}} or draws from \code{\link[=cond_gibbs]{cond_gibbs()}}.}
+\item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}} or draws from \code{\link[=cond_gibbs]{cond_gibbs()}}.}
 
 \item{...}{Named expressions.}
 

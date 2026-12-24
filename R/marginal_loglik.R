@@ -30,7 +30,7 @@
 #' because the kinks make the quadrature inaccurate. Use `type = "conditional"`
 #' in [cond_fit_indices()] for them.
 #'
-#' @param draws The result of [cond_gibbs()]. All parameters must be monitored.
+#' @param fit The result of [cond_gibbs()]. All parameters must be monitored.
 #' @param n_draws Number of draws to use, evenly spaced. `Inf` uses all.
 #' @param n_nodes Nodes per integrated variable, as in [cond_ecm()]. Chosen
 #'   automatically by default.
@@ -55,9 +55,9 @@
 #' ll <- cond_marginal_loglik(draws, n_draws = 50)
 #' dim(ll)
 #' @export
-cond_marginal_loglik <- function(draws, n_draws = 200, n_nodes = NULL) {
-  check_draws(draws, "cond_marginal_loglik()")
-  out <- keep_seed(marginal_draws(draws, n_draws, n_nodes))
+cond_marginal_loglik <- function(fit, n_draws = 200, n_nodes = NULL) {
+  check_draws(fit, "cond_marginal_loglik()")
+  out <- keep_seed(marginal_draws(fit, n_draws, n_nodes))
   structure(out$loglik, draw = out$draw, n_nodes = out$n_nodes, error = out$error)
 }
 

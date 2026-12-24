@@ -38,7 +38,7 @@
 #' every person and the Pareto k diagnostics. [anova()][anova.jaba_cond_gibbs]
 #' puts several models in one table.
 #'
-#' @param x Draws from [cond_gibbs()], or a fit from [cond_ecm()].
+#' @param fit,x Draws from [cond_gibbs()], or a fit from [cond_ecm()].
 #' @param type The likelihood; see above. Not used for a [cond_ecm()] fit, which
 #'   always has the marginal likelihood.
 #' @param n_draws Number of draws to use, evenly spaced. `Inf` uses all.
@@ -73,17 +73,17 @@
 #' cond_fit_indices(cond_ecm(cm))
 #' cond_fit_indices(cond_gibbs(cm, n_iter = 300, n_burn = 200), n_draws = 100)
 #' @export
-cond_fit_indices <- function(x, type = c("marginal", "conditional", "complete"), n_draws = 200, n_nodes = NULL, ...) {
-  if (inherits(x, "jaba_cond_ecm")) {
+cond_fit_indices <- function(fit, type = c("marginal", "conditional", "complete"), n_draws = 200, n_nodes = NULL, ...) {
+  if (inherits(fit, "jaba_cond_ecm")) {
     if (!missing(type) && !identical(type, "marginal")) {
       stop(sprintf("jaba: a cond_ecm() fit has the marginal likelihood only. type = \"%s\" needs the draws of cond_gibbs()", type[1]),
         call. = FALSE)
     }
-    return(ecm_indices(x))
+    return(ecm_indices(fit))
   }
   type <- match.arg(type)
-  check_draws(x, "cond_fit_indices()")
-  u <- unit_draws(x, type, n_draws, n_nodes)
+  check_draws(fit, "cond_fit_indices()")
+  u <- unit_draws(fit, type, n_draws, n_nodes)
   ll <- u$loglik
   mean_dev <- -2 * mean(rowSums(ll))
   pd <- mean_dev + 2 * sum(u$centre)
@@ -102,14 +102,14 @@ cond_fit_indices <- function(x, type = c("marginal", "conditional", "complete"),
       pointwise <- l$pointwise[, "looic"]
       high <- sum(l$diagnostics$pareto_k > 0.7)
       if (high > 0) {
-        note <- sprintf("LOOIC is not reliable: Pareto k is above 0.7 for %d of %d units. Use more `n_draws`, or see loo::loo(x)", high, ncol(ll))
+        note <- sprintf("LOOIC is not reliable: Pareto k is above 0.7 for %d of %d units. Use more `n_draws`, or see loo::loo(fit)", high, ncol(ll))
       }
     } else {
       note <- "LOOIC needs the package loo: install.packages(\"loo\")"
     }
   }
   if (type != "marginal") note <- c(note, "Compare only models with the same latent variables")
-  out <- as_cond_table(out, title = sprintf("Fit indices, %s likelihood (%d units, %d of %d draws)", type, ncol(ll), nrow(ll), nrow(x$draws)),
+  out <- as_cond_table(out, title = sprintf("Fit indices, %s likelihood (%d units, %d of %d draws)", type, ncol(ll), nrow(ll), nrow(fit$draws)),
     note = if (length(note) > 0) note)
   attr(out, "type") <- type
   attr(out, "looic") <- pointwise

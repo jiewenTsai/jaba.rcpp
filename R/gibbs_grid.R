@@ -126,8 +126,9 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
 
 # 使用者給的起始值：可以只給一部分變數，形狀照模型的，fix() 固定的元素不能改
 grid_init <- function(cm, init) {
+  init <- fit_values(cm, init)
   if (!is.list(init) || is.null(names(init)) || !all(names(init) %in% names(cm$values))) {
-    stop("jaba: `init` must be a named list of variables of the model, like `cm$values`", call. = FALSE)
+    stop("jaba: `init` must be a fit of this model, or a named list of its variables, like `cm$values`", call. = FALSE)
   }
   values <- cm$values
   for (v in names(init)) {

@@ -86,7 +86,7 @@ quadrature() \tab yes \tab yes \tab cond_gibbs() draws the variable, or sums it 
 enumerate() \tab yes \tab yes \tab cond_gibbs() draws the variable \cr
 laplace(), variational() \tab yes \tab no \tab cond_gibbs() draws the variable; for cond_ecm() write |> quadrature() \cr
 tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch or jaba.rtmb \cr
-cut() \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
+cut() \tab no \tab no \tab leave it out and use cond_plan(cm, cut = list(theta = "lt")) with cond_gibbs(), or use jaba.torch or jaba.rtmb \cr
 missing responses \tab yes \tab yes \tab the rows are dropped, with a message \cr
 missing covariates with a distribution \tab yes \tab no \tab cond_gibbs() draws them; continuous univariate distributions only \cr
 missing values elsewhere \tab no \tab no \tab drop the rows, or give the variable a distribution \cr

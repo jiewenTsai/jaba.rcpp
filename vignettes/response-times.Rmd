@@ -93,16 +93,16 @@ knitr::kable(as.data.frame(s, wide = TRUE), digits = 2)
 subset(as.data.frame(s), grepl("beta|cc|^v$", par))
 ```
 
-`cc` is the slope of speed on ability. The model carries the formula of the correlation:
+`cc` is the slope of speed on ability. `cond_derived()` gives the correlation, with a standard error:
 
 ```{r derived}
-eval(attr(model, "derived")$cor_ability_speed, as.list(coef(fit)))
+cond_derived(fit)
 ```
 
-The posterior means of ability and speed of each person are in `fit$eap`, in the order of the data. `plot(fit)` shows the item parameters with their intervals.
+`cond_scores()` gives the posterior means of ability and speed of each person, in the order of the data. `plot(fit)` shows the item parameters with their intervals.
 
 ```{r persons}
-head(data.frame(id = attr(d, "id"), round(fit$eap, 2)), 3)
+head(cond_scores(fit), 3)
 ```
 
 ## 4. Compare models
@@ -112,7 +112,7 @@ Does ability have its own effect on the times of some items? The model `"cross"`
 ```{r compare}
 null <- cond_ecm(cond_model(rt_model("null"), d))
 cross <- cond_ecm(cond_model(rt_model("cross"), d))
-data.frame(model = c("null", "cross"), AIC = c(AIC(null), AIC(cross)), BIC = c(BIC(null), BIC(cross)))
+anova(null, cross)
 ```
 
 The data have a correlation between ability and speed and no cross effects, and `"null"` has the smaller BIC.

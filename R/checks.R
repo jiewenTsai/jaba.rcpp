@@ -333,7 +333,7 @@ order_total_penalty <- function(cm, values) {
 #'   `cm`. When the two models differ (another prior, another link) the test must
 #'   fail: a check of the check.
 #' @return A check (see [jaba-tables]) with one row per moment: `check`,
-#'   `forward`, `chain`, `ess`, `z`, `p`, `p_holm` and `passed`.
+#'   `forward`, `chain`, `ess`, `z`, `p.value`, `p.holm` and `passed`.
 #'   `attr(x, "passed")` is `TRUE` when all passed.
 #' @export
 cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20000,
@@ -433,9 +433,9 @@ geweke_table <- function(forward, chain, labels, n_iter) {
     rbind(one(f, x, sprintf("E[%s]", label)), if (!all(f %in% 0:1)) one(f^2, x^2, sprintf("E[(%s)^2]", label)))
   })
   out <- do.call(rbind, rows)
-  out$p <- 2 * stats::pnorm(-abs(out$z))
-  out$p_holm <- stats::p.adjust(out$p, "holm")
-  out$passed <- out$p_holm > 0.01
+  out$p.value <- 2 * stats::pnorm(-abs(out$z))
+  out$p.holm <- stats::p.adjust(out$p.value, "holm")
+  out$passed <- out$p.holm > 0.01
   low <- which(out$ess < 400)
   as_cond_check(out, title = sprintf("Geweke test: %d sweeps", as.integer(n_iter)), note = if (length(low) > 0) {
     sprintf("The smallest effective sample size is %.0f (%s). Below 400 the test is not reliable; use a larger `n_iter` or narrower priors.",

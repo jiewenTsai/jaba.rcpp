@@ -22,7 +22,7 @@
 #' list of expressions that a ready-made model can carry, with the limits in
 #' `attr(model, "derived_limits")`.
 #'
-#' @param x A fit from [cond_ecm()] or draws from [cond_gibbs()].
+#' @param fit A fit from [cond_ecm()] or draws from [cond_gibbs()].
 #' @param ... Named expressions.
 #' @param limits A named list with the lower and the upper limit of a quantity,
 #'   for example `list(cor = c(-1, 1), ratio = c(0, Inf))`. Only for ECM fits.
@@ -42,13 +42,13 @@
 #' fit <- cond_ecm(cond_model(model, list(y = y, x = x)))
 #' cond_derived(fit, r2 = b^2 / (b^2 + v), limits = list(r2 = c(0, 1)))
 #' @export
-cond_derived <- function(x, ..., limits = NULL, level = 0.95, method = "auto") {
+cond_derived <- function(fit, ..., limits = NULL, level = 0.95, method = "auto") {
   exprs <- as.list(substitute(list(...)))[-1]
-  if (inherits(x, "jaba_cond_cml") || !inherits(x, c("jaba_cond_ecm", "jaba_cond_gibbs"))) {
+  if (inherits(fit, "jaba_cond_cml") || !inherits(fit, c("jaba_cond_ecm", "jaba_cond_gibbs"))) {
     stop("jaba: cond_derived() needs a cond_ecm() fit or cond_gibbs() draws", call. = FALSE)
   }
   check_level(level)
-  cm <- x$cm
+  cm <- fit$cm
   if (length(exprs) == 0) {
     model <- cm$source$model
     exprs <- as.list(attr(model, "derived"))
@@ -62,7 +62,7 @@ cond_derived <- function(x, ..., limits = NULL, level = 0.95, method = "auto") {
   }
   limits <- check_limits(limits, names(exprs))
   scope <- parent.frame()
-  latent <- if (inherits(x, "jaba_cond_ecm")) node_vars(x$setup)
+  latent <- if (inherits(fit, "jaba_cond_ecm")) node_vars(fit$setup)
   used <- unique(unlist(lapply(names(exprs), \(n) derived_reads(cm, exprs[[n]], n, scope, latent))))
   data <- cm$source$data
   evaluate <- function(values) {
@@ -75,8 +75,8 @@ cond_derived <- function(x, ..., limits = NULL, level = 0.95, method = "auto") {
       as.numeric(out)
     })
   }
-  if (inherits(x, "jaba_cond_gibbs")) return(derived_draws(x, exprs, used, evaluate, level, !is.null(limits)))
-  derived_fit(x, exprs, used, evaluate, limits, level, method)
+  if (inherits(fit, "jaba_cond_gibbs")) return(derived_draws(fit, exprs, used, evaluate, level, !is.null(limits)))
+  derived_fit(fit, exprs, used, evaluate, limits, level, method)
 }
 
 # 一條式子讀到的估計變數。讀不到的名稱在這裡停下來
@@ -126,10 +126,12 @@ derived_fit <- function(x, exprs, used, evaluate, limits, level, method) {
   sizes <- lengths(parts)
   if (any(sizes == 0)) stop(sprintf("jaba: `%s` gives nothing", names(exprs)[sizes == 0][1]), call. = FALSE)
   est <- unlist(parts)
-  h <- 1e-5
+  # 步長是標準誤的千分之一，和資料的單位無關
+  h <- 1e-3 * sqrt(pmax(diag(s$vcov_free), 0))
+  h[!is.finite(h) | h == 0] <- 1e-5
   G <- vapply(seq_len(fr$p), \(i) {
-    e <- replace(numeric(fr$p), i, h)
-    (f(fr$v0 + e) - f(fr$v0 - e)) / (2 * h)
+    e <- replace(numeric(fr$p), i, h[i])
+    (f(fr$v0 + e) - f(fr$v0 - e)) / (2 * h[i])
   }, numeric(length(est)))
   G <- matrix(G, length(est), fr$p)
   touched <- rowSums(G != 0) > 0
