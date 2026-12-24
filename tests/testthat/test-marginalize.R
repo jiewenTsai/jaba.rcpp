@@ -80,6 +80,8 @@ test_that("cut: the times do not change the abilities", {
   cm <- cond_model(model_rt, d)
   p <- cond_plan(cm, cut = list(theta = "log_t"))
   expect_output(print(p), "cut: theta is drawn without the declaration of log_t", fixed = TRUE)
+  # 讀到 theta 的那個宣告裡，其他區塊合成一步
+  expect_output(print(p), "marginalized: beta with tau summed out, then tau", fixed = TRUE)
   set.seed(1)
   expect_lt(max(cond_check_conditionals(cm, p)), tol_constant_spread)
   moved <- lapply(jaba:::group_moves(cm, p), \(m) c(m$t, names(m$coef)))
@@ -98,6 +100,33 @@ test_that("cut: the times do not change the abilities", {
   expect_gt(max(abs(full$mean - s1$mean[-(1:5)])), 0.2)
   expect_error(cond_ecm(cm, p), "no objective function to maximize")
   expect_error(cond_geweke(cm, p), "has none")
+})
+
+test_that("with a cut, the parameters that read the cut variable go with its new value", {
+  m <- jaba.ir::jaba_model({
+    rho ~ normal(0, 1)
+    theta ~ normal(0, 1, dim = N)
+    x ~ normal(theta, 0.7, observed = TRUE)
+    y ~ normal(rho * theta, 0.3, observed = TRUE)
+  })
+  set.seed(1)
+  th <- stats::rnorm(15)
+  d <- list(N = 15, x = stats::rnorm(15, th, 0.7), y = stats::rnorm(15, th, 0.3))
+  cm <- cond_model(m, d)
+  p <- cond_plan(cm, cut = list(theta = "y"))
+  steps <- cond_steps(cond_setup(cm, "gibbs", p))$step
+  expect_lt(match("theta", steps), match("rho", steps))
+  set.seed(2)
+  f <- cond_gibbs(cm, p, n_iter = 20000, n_burn = 10)$draws
+  # 直接抽：theta 只用 x，rho 給定同一個 theta
+  prec <- 1 + 1 / 0.49
+  T <- t(matrix(stats::rnorm(15 * 20000, d$x / 0.49 / prec, 1 / sqrt(prec)), 15))
+  q <- 1 + rowSums(T^2) / 0.09
+  rho <- stats::rnorm(20000, drop(T %*% d$y) / 0.09 / q, 1 / sqrt(q))
+  rss <- \(rho, T) rowSums((rep(d$y, each = 20000) - rho * T)^2)
+  z <- \(a, b) abs(mean(a) - mean(b)) / sqrt((stats::var(a) + stats::var(b)) / 20000)
+  expect_lt(z(f[, "rho"], rho), 4)
+  expect_lt(z(rss(f[, "rho"], f[, -1]), rss(rho, T)), 4)
 })
 
 test_that("requests that are not possible are refused with the names", {

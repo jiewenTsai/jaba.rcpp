@@ -9,6 +9,8 @@
 - `cond_plan()` has new arguments. `joint = list(c("beta", "gamma"))` draws blocks as one vector.
   `marginalize = list(theta = "zeta")` draws `theta` with `zeta` summed out. `cut = list(theta = "lt")` leaves the times out
   of the draw of the abilities; `cond_ecm()` refuses such a plan.
+- With `cut`, the normal blocks that read the cut variable are drawn together, so that they follow every new value of it. Drawn one
+  after another they lag behind it, and the draws are off. A warning says when they cannot be drawn together.
 - **`cond_gibbs(chains = )` starts the chains at different random points by default.** Before, all chains started at the same
   point. Give `init = cm$values` for that. `init` also takes a fit of `cond_ecm()` or `cond_gibbs()`; a fit of other data or
   another model is refused.

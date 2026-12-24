@@ -10,7 +10,8 @@ cond_plan(cm, joint = NULL, marginalize = NULL, cut = NULL)
 \item{cm}{A \code{jaba_cond} object from \code{\link[=cond_model]{cond_model()}}.}
 
 \item{joint}{A list of character vectors: the blocks to draw together. Item
-steps for the other blocks are found automatically; \code{FALSE} turns them off.}
+steps for the other blocks are found automatically; \code{FALSE} turns them off
+(and the joint step of a \code{cut}).}
 
 \item{marginalize}{A named list: \code{list(theta = "zeta")} sums \code{zeta} out of
 the draw of \code{theta}.}
@@ -94,7 +95,16 @@ and then \code{zeta} given \code{theta}, in one step. For several blocks use bot
 conditional distribution of \code{theta}: the response times then do not
 change the abilities. The draws no longer come from one joint posterior,
 and \code{\link[=cond_ecm]{cond_ecm()}} refuses such a plan. Group moves that change \code{theta} are
-left out.
+left out, and \code{theta} is drawn before the blocks that depend on it.
+With a cut, the distribution of the draws also depends on how fast the
+other blocks follow \code{theta} (Plummer, 2015). So the normal blocks in the
+declaration of \code{lt} are drawn together, with the largest one summed out,
+unless \code{joint} or \code{marginalize} names one of them. A warning says when
+this is not possible.
 }
 }
 
+\references{
+Plummer, M. (2015). Cuts in Bayesian graphical models. \emph{Statistics
+and Computing, 25}(1), 37-43.
+}

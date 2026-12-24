@@ -68,16 +68,24 @@
 #'   conditional distribution of `theta`: the response times then do not
 #'   change the abilities. The draws no longer come from one joint posterior,
 #'   and [cond_ecm()] refuses such a plan. Group moves that change `theta` are
-#'   left out.
+#'   left out, and `theta` is drawn before the blocks that depend on it.
+#'   With a cut, the distribution of the draws also depends on how fast the
+#'   other blocks follow `theta` (Plummer, 2015). So the normal blocks in the
+#'   declaration of `lt` are drawn together, with the largest one summed out,
+#'   unless `joint` or `marginalize` names one of them. A warning says when
+#'   this is not possible.
 #'
 #' @param cm A `jaba_cond` object from [cond_model()].
 #' @param joint A list of character vectors: the blocks to draw together. Item
-#'   steps for the other blocks are found automatically; `FALSE` turns them off.
+#'   steps for the other blocks are found automatically; `FALSE` turns them off
+#'   (and the joint step of a `cut`).
 #' @param marginalize A named list: `list(theta = "zeta")` sums `zeta` out of
 #'   the draw of `theta`.
 #' @param cut A named list: `list(theta = "lt")` leaves the declaration of `lt`
 #'   out of the conditional of `theta`.
 #' @return An object of class `jaba_cond_plan`: one entry per block.
+#' @references Plummer, M. (2015). Cuts in Bayesian graphical models. *Statistics
+#'   and Computing, 25*(1), 37-43.
 #' @export
 cond_plan <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) keep_seed(cond_plan_impl(cm, joint, marginalize, cut))
 
@@ -113,6 +121,7 @@ cond_plan_impl <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) {
   }
   out <- structure(blocks, class = "jaba_cond_plan")
   groups <- if (is.null(cm$cml)) plan_groups_all(cm, blocks, joint, marginalize)
+  if (length(cut) > 0 && !isFALSE(joint)) groups <- c(groups, cut_groups(cm, blocks, groups))
   if (length(groups) > 0) attr(out, "groups") <- groups
   if (length(cut) > 0) attr(out, "cut") <- cut
   out
@@ -153,6 +162,35 @@ plan_block_cut <- function(cm, v, cut) {
   b <- plan_block(cm, v)
   b$cut <- k
   b
+}
+
+# cut 之後的抽樣不是來自同一個聯合分配，給定 theta 的那些參數要跟得上 theta 每一次的新值，結果才是
+# cut 分配（Plummer, 2015）。逐一抽時係數會偏向舊的 theta，所以把 cut 的宣告裡的常態區塊合成一步，
+# 元素最多的那個（每人一個）積分掉。做不到時發出警告
+cut_groups <- function(cm, blocks, groups) {
+  used <- unlist(lapply(Filter(\(g) g$kind == "normal", groups), \(g) c(g$vars, g$out)))
+  cut <- unique(unlist(lapply(blocks, `[[`, "cut")))
+  out <- list()
+  for (k in cut) {
+    member <- Filter(\(b) is.null(b$cut) && k %in% c(b$prior_decl, vapply(b$children, `[[`, integer(1), "decl")), blocks)
+    # 尺度不必一起抽
+    member <- Filter(\(b) (b$exact %||% b$update) %in% c("normal", "coef", "mh", "mvnormal", "lasso"), member)
+    if (length(member) < 2 || any(names(member) %in% used)) next
+    member <- member[order(vapply(member, `[[`, numeric(1), "n_elem"))]
+    vars <- names(member)
+    last <- length(vars)
+    g <- tryCatch(normal_group(cm, blocks, vars[-last], vars[last]), error = function(e) NULL) %||%
+      tryCatch(normal_group(cm, blocks, vars), error = function(e) NULL)
+    if (is.null(g)) {
+      warning(sprintf(paste0("jaba: with this `cut` the blocks %s are drawn one after another. They follow the variable that is cut only slowly, ",
+        "so their draws can be off. Use `joint` and `marginalize` for as many of them as possible"), paste0("`", vars, "`", collapse = ", ")),
+        call. = FALSE)
+      next
+    }
+    out <- c(out, list(g))
+    used <- c(used, vars)
+  }
+  out
 }
 
 # 合併步驟：使用者要求的，加上自動找到的題目步驟
