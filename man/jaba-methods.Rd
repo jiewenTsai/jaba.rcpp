@@ -27,7 +27,13 @@
 
 \method{summary}{jaba_cond_ecm}(object, se = TRUE, level = 0.95, ...)
 
-\method{summary}{jaba_cond_gibbs}(object, probs = c(0.025, 0.5, 0.975), ...)
+\method{summary}{jaba_cond_gibbs}(
+  object,
+  probs = c(0.025, 0.5, 0.975),
+  pars = NULL,
+  diagnostics = c("classic", "rank"),
+  ...
+)
 
 \method{coef}{jaba_cond_gibbs}(object, ...)
 
@@ -51,6 +57,12 @@
 \item{se}{\code{FALSE} skips the standard errors (no Hessian).}
 
 \item{probs}{Quantiles of the draws to report.}
+
+\item{pars}{Variables (\code{"a"}) or elements (\code{"a[3]"}) to report; all by default.}
+
+\item{diagnostics}{\code{"classic"} gives \code{ess} and split \code{rhat}. \code{"rank"} gives
+the rank-normalized \code{ess_bulk}, \code{ess_tail} and \code{rhat} of
+\code{\link[=cond_convergence]{cond_convergence()}}.}
 }
 \value{
 See above.

@@ -10,6 +10,41 @@
 - `categorical(logit = lg[item, z[person], ])` works in `cond_ecm()`, and a prior bound with one value for each element
   (`lower = lo`) no longer ends in endless recursion.
 - `cond_ecm()` says how to write a latent matrix (`dim = c(N, 2)`, a testlet effect `g[person, k]`) as separate variables.
+- `cond_gibbs()` moves better for item response models. A new step proposes the slope and the difficulty (or intercept) of
+  an item together. Items that nearly everybody solves used to get few effective draws. `cond_plan()` adds the step by
+  itself, `cond_plan(cm, joint = FALSE)` leaves it out. The draws of these models are not the same numbers as before.
+- `cond_gibbs()` draws more blocks exactly: a vector of coefficients (`X %*% beta`), the scale of an
+  `asymmetric_laplace()`, a standard deviation or variance with a `half_t()` or `half_t_var()` prior, and a latent variable
+  with an `asymmetric_laplace()` prior. They used a random walk before. `mh = "rw"` still does.
+- `cond_plan()` has new arguments. `joint = list(c("beta", "gamma"))` draws blocks as one vector.
+  `marginalize = list(theta = "zeta")` draws `theta` with `zeta` summed out. `cut = list(theta = "lt")` leaves the times out
+  of the draw of the abilities; `cond_ecm()` refuses such a plan.
+- With `cut`, the normal blocks that read the cut variable are drawn together, so that they follow every new value of it. Drawn one
+  after another they lag behind it, and the draws are off. A warning says when they cannot be drawn together.
+- **`cond_gibbs(chains = )` starts the chains at different random points by default.** Before, all chains started at the same
+  point. Give `init = cm$values` for that. `init` also takes a fit of `cond_ecm()` or `cond_gibbs()`; a fit of other data or
+  another model is refused.
+- `cond_gibbs()` and `cond_setup()` have `thin`, `keep_mean` (means and standard deviations without storing the draws) and
+  `progress`. They stop when fewer than 2 draws per chain would be kept.
+- New `cond_continue()` runs more sweeps of a fit.
+- New `cond_convergence()` with rank-normalized R-hat and effective sample sizes; `summary()` of draws has `pars` and
+  `diagnostics = "rank"`. The draws work with `coda::as.mcmc.list()` and `posterior::as_draws()`.
+- New tools for your own steps: `add_move()`, `cond_step_mala()`, `cond_gradient()`, `cond_draw_normal()`, `cond_draw_mvn()`,
+  `cond_draw_invgamma()`, `cond_draw_invwishart()`, `cond_draw_probit()` and `cond_draw_ald()`. `ctx$memory` keeps values
+  from sweep to sweep.
+- New `cond_sbc()`: simulation-based calibration of any fit that returns draws, also of `collapse = TRUE`.
+- `summary()` of more than about 32,000 draws gave `NA` for the effective sample size. Fixed.
+- `cond_geweke()` returns a check with p-values, Holm's correction and effective sample sizes. The column `moment` is now
+  `check`. `simulate_from =` takes the prior and the data from another model.
+- `coef()`, `summary()`, `vcov()`, the draws and the messages use the labels of the data. When an index is a factor or a
+  character vector, or when `cond_model(coords = )` gives labels, an element is `b[item01]` and not `b[1]`. Models with
+  integer indexes print as before.
+- `cond_model()` keeps the model, the data and the starting values it was given (`cm$source`), and the results of
+  `cond_gibbs()` keep the model (`fit$cm`).
+- New priors `half_t(df, scale)` for a standard deviation and `half_t_var(df, scale)` for a variance whose square root is
+  half-t. They are registered when jaba loads.
+- `nobs()` and `BIC()` of a fit with the bifactor reduction count persons. They used to count persons times groups.
+- birtRcpp is no longer needed for the tests. Its results are stored in `tests/testthat/fixtures`.
 - Wrong estimates fixed: `cond_ecm()` groups persons with the same data (`collapse = TRUE`, the default). Two or more
   scalar coefficients with equal starting values made rows with different covariates look the same, so an LLTM, an item
   covariate model or a latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows

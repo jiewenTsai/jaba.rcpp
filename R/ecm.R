@@ -261,6 +261,9 @@ ecm_downhill <- function(fit) {
 ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, bounds, newton,
                     cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE) {
   hooked <- length(custom) > 0 || length(callbacks) > 0
+  if (length(attr(plan, "cut")) > 0) {
+    stop("jaba: a plan with `cut` has no objective function to maximize; use cond_gibbs(cm, plan)", call. = FALSE)
+  }
   if (!is.null(cm$cml)) {
     if (hooked) stop("jaba: steps and callbacks are not available for conditional ML (cml = )", call. = FALSE)
     return(cml_mode(cm, plan, prior, init %||% cm$values, max_iter))
@@ -1048,7 +1051,7 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
       }
     }
     values[[b$var]][] <- x
-    gap <- c(gap, stats::setNames(out, element_names(b$var, x)))
+    gap <- c(gap, stats::setNames(out, block_names(b, length(x))))
   }
   list(gap = gap, values = values)
 }
@@ -2756,7 +2759,7 @@ elements_at_bounds <- function(blocks, values) {
     if (!isTRUE(b$bounded)) next
     x <- values[[b$var]]
     hit <- abs(x - b$support[1]) < 1e-10 | abs(x - b$support[2]) < 1e-10
-    out <- c(out, elem_names(b$var, length(x))[hit])
+    out <- c(out, block_names(b, length(x))[hit])
   }
   out
 }
@@ -2776,7 +2779,7 @@ jump_to_bounds <- function(blocks, state, history, evaluate) {
   for (b in blocks) {
     n <- block_n_free(b)
     if (isTRUE(b$bounded)) {
-      nm <- elem_names(b$var, n)
+      nm <- block_names(b, n)
       hit <- which(nm %in% drift)
       for (e in hit) {
         values[[b$var]][e] <- if (direction[pos + e] < 0) b$support[1] else b$support[2]
