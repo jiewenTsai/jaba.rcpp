@@ -756,7 +756,8 @@ color_columns <- function(A) {
 # 邊際後驗的 Hessian（Louis 1982 的恆等式）：
 #   權重固定時期望完整資料對數概似的 Hessian（稀疏，照上面的分組差分梯度）
 #   加上每一類裡完整資料分數在節點事後分配下的變異（分數用對數權重的差分，類的常數不影響變異）
-marginal_hessian_louis <- function(m, u, h = 1e-4) {
+# central = TRUE：分數用中央差分（標準誤與檢定用，弱的方向才準），多一倍的目標函數
+marginal_hessian_louis <- function(m, u, h = 1e-4, central = FALSE) {
   if (is.null(m$pattern) || !isTRUE(m$plain)) return(NULL)
   o <- m$lp(u)
   W <- o$weights
@@ -796,7 +797,8 @@ marginal_hessian_louis <- function(m, u, h = 1e-4) {
   S <- matrix(0, length(W), m$p)
   for (j in seq_len(m$p)) {
     e <- replace(numeric(m$p), j, h)
-    s <- (log(m$lp(u + e)$weights) - logW) / h
+    up <- log(m$lp(u + e)$weights)
+    s <- if (central) (up - log(m$lp(u - e)$weights)) / (2 * h) else (up - logW) / h
     s[!live | !is.finite(s)] <- 0
     S[, j] <- s
   }

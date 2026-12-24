@@ -4,35 +4,62 @@
 \alias{cond_se}
 \title{Standard errors after ECM}
 \usage{
-cond_se(fit, method = c("hessian", "xpd"), h = 0.001)
+cond_se(
+  fit,
+  method = c("auto", "louis", "hessian", "xpd", "sandwich"),
+  h = 0.001
+)
 }
 \arguments{
 \item{fit}{Output of \code{\link[=cond_ecm]{cond_ecm()}}.}
 
-\item{method}{\code{"hessian"} (observed information, the default) or \code{"xpd"}
-(cross-product of per-unit scores, ML only, needs 2p evaluations instead
-of about 2p^2).}
+\item{method}{\code{"auto"}, \code{"louis"}, \code{"hessian"}, \code{"xpd"} or \code{"sandwich"}; see
+above.}
 
-\item{h}{First step of the differences on the unconstrained scale. Where it changes
-the objective too little or too much, the step is set to about 2 percent of
-the element's conditional standard error, so the unit of the data does not matter.}
+\item{h}{Step on the unconstrained scale for \code{"hessian"} and \code{"xpd"}.}
 }
 \value{
 A list with \code{se} (a list shaped like the estimated values),
 \code{vcov} (natural scale, rows and columns named like \code{a[3]}), \code{vcov_free}
-(unconstrained scale), \code{estimate}, \code{method}, and \code{n_eval}.
+(unconstrained scale), \code{estimate}, \code{method} (what was used, with
+\code{"gradient"} for the differences of the EM gradient), and \code{n_eval}.
 }
 \description{
 Observed information at the ECM solution: the negative Hessian of the
 observed-data objective (marginal log-likelihood under \code{prior = "ml"}, log
-posterior under \code{"map"}), by central differences on ECM's unconstrained
-scale, carried to the natural scale by the delta method. Elements fixed by
-\code{fix()} or ending on a bound get \code{NA}. So do elements whose estimate runs to
-infinity (complete separation, an item that everyone passes): the objective has
-no curvature there that a standard error could be computed from, and a warning
-names them. When the quadrature nodes are more
-than 2 posterior standard deviations apart (\code{fit$grid_check$spacing}), the
-curvature comes from the grid and not from the data: all standard errors are
-\code{NA}, with a warning. Gibbs output needs none of this: its
-posterior standard deviations come from the draws.
+posterior under \code{"map"}) on ECM's unconstrained scale, carried to the
+natural scale by the delta method. The quadrature nodes stay where the fit
+left them.
+}
+\details{
+The methods:
+\itemize{
+\item \code{"auto"} (the default) takes the Hessian from the identity of Louis
+(1982). Models outside its reach (a bifactor reduction, covariance
+matrices, no integrated variable) use central differences of the EM
+gradient. If that is not finite, it uses \code{"hessian"}.
+\item \code{"louis"} uses only that identity and stops when it does not apply.
+\item \code{"hessian"} uses second differences of the objective, about 2p^2
+evaluations.
+\item \code{"xpd"} uses the cross-product of the scores of the units (persons)
+instead of the Hessian. It needs \code{prior = "ml"} and 2p evaluations, and is
+less accurate in small samples.
+\item \code{"sandwich"} is H^-1 J H^-1 with the information H of \code{"auto"} and
+the cross-product J. It stays valid when the likelihood is not quite right
+but the estimates are still the ones you want. Under \code{prior = "map"} H
+includes the priors and J has the scores of the data around their mean.
+}
+
+Elements fixed by \code{fix()} or ending on a bound get \code{NA}. When the quadrature
+nodes are more than 2 posterior standard deviations apart
+(\code{fit$grid_check$spacing}), the curvature comes from the grid and not from
+the data: all standard errors are \code{NA}, with a warning. The same holds for a
+model with \code{asymmetric_laplace()} data: its log-likelihood has kinks and no
+usable second derivative. Use the posterior standard deviations of
+\code{\link[=cond_gibbs]{cond_gibbs()}} there; Gibbs output needs none of this.
+}
+\references{
+Louis, T. A. (1982). Finding the observed information matrix when using the
+EM algorithm. \emph{Journal of the Royal Statistical Society B}, 44(2), 226-233.
+\doi{10.1111/j.2517-6161.1982.tb01203.x}
 }

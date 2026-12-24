@@ -10,8 +10,8 @@ sec <- function(e) {
 }
 last <- function(fit) utils::tail(fit$objective, 1)
 chk <- function(fit) {
-  k <- cond_check_ecm(fit)
-  sprintf("largest gradient %.1e, optim() climbs %.1e further", k[["gradient"]], k[["optim_gain"]])
+  k <- cond_check_ecm(fit, n_start = 0)
+  sprintf("largest gradient %.1e, optim() climbs %.1e further", k$gradient, k$optim_gain)
 }
 wide <- function(d, n_col) as.data.frame(matrix(d$y, d$N, n_col, dimnames = list(NULL, paste0("y", seq_len(n_col)))))
 

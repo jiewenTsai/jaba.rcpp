@@ -5,130 +5,130 @@
 # Gibbs 不需要這個：事後標準差直接由抽樣得到。
 #
 # 作法：在 ECM 的無界尺度 u（正值取 log、Dirichlet 用 log 比、共變數矩陣用 log-Cholesky，
-# 同 ecm_pack()）上以中央差分算 Hessian，再用 delta 法轉回原尺度：
+# 同 ecm_pack()）上算 Hessian，節點固定，再用 delta 法轉回原尺度：
 #   Cov(x) = J (−H_u)^{-1} J'，J = dx/du。
 # 停在範圍上（u 是 ±Inf）或固定（fix()）的元素不估，標準誤是 NA。
-# 差分的步長依每個元素的曲率調整（curve_step()），所以標準誤和資料的單位無關。
+# Hessian 的三種算法（"auto" 依序試）：
+#   louis     Louis (1982) 的恆等式：期望完整資料的 Hessian 加上完整資料分數的事後變異
+#   gradient  EM 恆等式的梯度再做中央差分（bifactor、共變數矩陣、沒有積分變數）
+#   hessian   目標函數的二次差分，約 2p^2 次
+# 差分的步長依每個元素的曲率調整（curve_step()），所以標準誤和資料的單位無關。直接差分的對角
+# 也用來核對前兩種算法：差超過 1% 就換下一種。
 # "xpd" 是每個單位分數的外積（Mislevy 1984 的 cross-product），只要 2p 次目標函數，
-# 大模型較快，但只適用 ML 且是近似。
+# 大模型較快，但只適用 ML 且是近似。"sandwich" 是 H^{-1} J H^{-1}，J 是外積（R/estfun.R）。
 
 #' Standard errors after ECM
 #'
 #' Observed information at the ECM solution: the negative Hessian of the
 #' observed-data objective (marginal log-likelihood under `prior = "ml"`, log
-#' posterior under `"map"`), by central differences on ECM's unconstrained
-#' scale, carried to the natural scale by the delta method. Elements fixed by
-#' `fix()` or ending on a bound get `NA`. So do elements whose estimate runs to
-#' infinity (complete separation, an item that everyone passes): the objective has
-#' no curvature there that a standard error could be computed from, and a warning
-#' names them. When the quadrature nodes are more
-#' than 2 posterior standard deviations apart (`fit$grid_check$spacing`), the
-#' curvature comes from the grid and not from the data: all standard errors are
-#' `NA`, with a warning. Gibbs output needs none of this: its
-#' posterior standard deviations come from the draws.
+#' posterior under `"map"`) on ECM's unconstrained scale, carried to the
+#' natural scale by the delta method. The quadrature nodes stay where the fit
+#' left them.
+#'
+#' The methods:
+#' * `"auto"` (the default) takes the Hessian from the identity of Louis
+#'   (1982). Models outside its reach (a bifactor reduction, covariance
+#'   matrices, no integrated variable) use central differences of the EM
+#'   gradient. If that is not finite, or does not agree with a direct
+#'   difference of the objective, it uses `"hessian"`.
+#' * `"louis"` uses only that identity and stops when it does not apply.
+#' * `"hessian"` uses second differences of the objective, about 2p^2
+#'   evaluations.
+#' * `"xpd"` uses the cross-product of the scores of the units (persons)
+#'   instead of the Hessian. It needs `prior = "ml"` and 2p evaluations, and is
+#'   less accurate in small samples.
+#' * `"sandwich"` is H^-1 J H^-1 with the information H of `"auto"` and
+#'   the cross-product J. It stays valid when the likelihood is not quite right
+#'   but the estimates are still the ones you want. Under `prior = "map"` H
+#'   includes the priors and J has the scores of the data around their mean.
+#'
+#' Elements fixed by `fix()` or ending on a bound get `NA`. So do elements whose
+#' estimate runs to infinity (complete separation, an item that everyone
+#' passes): the objective has no curvature there that a standard error could be
+#' computed from, and a warning names them. When the quadrature
+#' nodes are more than 2 posterior standard deviations apart
+#' (`fit$grid_check$spacing`), the curvature comes from the grid and not from
+#' the data: all standard errors are `NA`, with a warning. The same holds for a
+#' model with `asymmetric_laplace()` data: its log-likelihood has kinks and no
+#' usable second derivative. Use the posterior standard deviations of
+#' [cond_gibbs()] there; Gibbs output needs none of this.
 #'
 #' @param fit Output of [cond_ecm()].
-#' @param method `"hessian"` (observed information, the default) or `"xpd"`
-#'   (cross-product of per-unit scores, ML only, needs 2p evaluations instead
-#'   of about 2p^2).
+#' @param method `"auto"`, `"louis"`, `"hessian"`, `"xpd"` or `"sandwich"`; see
+#'   above.
 #' @param h First step of the differences on the unconstrained scale. Where it changes
 #'   the objective too little or too much, the step is set to about 2 percent of
 #'   the element's conditional standard error, so the unit of the data does not matter.
 #' @return A list with `se` (a list shaped like the estimated values),
 #'   `vcov` (natural scale, rows and columns named like `a[3]`), `vcov_free`
-#'   (unconstrained scale), `estimate`, `method`, and `n_eval`.
+#'   (unconstrained scale), `estimate`, `method` (what was used, with
+#'   `"gradient"` for the differences of the EM gradient), and `n_eval`.
+#' @references
+#' Louis, T. A. (1982). Finding the observed information matrix when using the
+#' EM algorithm. *Journal of the Royal Statistical Society B*, 44(2), 226-233.
+#' \doi{10.1111/j.2517-6161.1982.tb01203.x}
 #' @export
-cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
+cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich"), h = 1e-3) {
   method <- match.arg(method)
   if (!inherits(fit, "jaba_cond_ecm")) stop("jaba: cond_se() needs a cond_ecm() fit", call. = FALSE)
   # 壓縮過的 fit 用組型算目標函數（值相同，快很多）。
   # 依總分合併的類裡，每個人的分數向量不同（答對的題目不同），外積要逐人算
   fr <- fit_frame(fit, collapse = !(method == "xpd" && isTRUE(fit$collapse$setup$by_score)))
   cm <- fr$cm
-  setup <- fr$setup
   blocks <- fr$blocks
   if (method == "xpd" && fit$prior != "ml") stop("jaba: method = \"xpd\" needs prior = \"ml\"", call. = FALSE)
-  if (method == "xpd" && is.null(setup$latent) && !isTRUE(setup$joint)) {
-    stop("jaba: method = \"xpd\" needs a quadrature or enumerated variable (per-unit scores)", call. = FALSE)
-  }
-  if (method == "xpd" && length(setup$other_decls) > 0) {
-    other_vars <- unique(unlist(lapply(cm$ir$decls[setup$other_decls], \(d) unlist(lapply(jaba.ir::ir_dist_args(d), all.vars)))))
-    if (any(other_vars %in% setup$params)) {
-      stop("jaba: method = \"xpd\" needs every declaration with parameters to belong to units of the integrated variable; use method = \"hessian\"",
-        call. = FALSE)
-    }
-  }
+  if (method %in% c("xpd", "sandwich")) check_unit_data(fit, sprintf("method = \"%s\"", method))
   p <- fr$p
   # 節點太疏時目標函數的曲率是格點造成的，不是資料的資訊
-  coarse <- isTRUE(fit$grid_check$collapsed) || any(!(fit$grid_check$spacing %||% 0 <= 2))
+  coarse <- coarse_grid(fit)
+  kinks <- data_kinks(fit)
   if (coarse) {
     warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
       "Fit again with more `n_nodes`", call. = FALSE)
+  } else if (kinks && p > 0) {
+    warning("jaba: standard errors are NA, because the log-likelihood of asymmetric_laplace() data has kinks and no second ",
+      "derivative. Use the posterior standard deviations of cond_gibbs()", call. = FALSE)
   }
   nm <- fr$elements
-  if (p == 0 || coarse) {
+  if (p == 0 || coarse || kinks) {
     x0 <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
     se <- stats::setNames(rep(NA_real_, length(nm)), nm)
-    se_list <- lapply(blocks, \(b) {
-      x <- fit$values[[b$var]]
-      x[] <- NA_real_
-      x
-    })
-    names(se_list) <- vapply(blocks, `[[`, "", "var")
     V <- matrix(NA_real_, length(nm), length(nm), dimnames = list(nm, nm))
-    return(structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = matrix(numeric(0), 0, 0),
-      estimate = stats::setNames(x0, nm), method = method, n_eval = 0L, info_free = matrix(numeric(0), 0, 0)),
+    return(structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = matrix(NA_real_, p, p),
+      estimate = stats::setNames(x0, nm), method = method, n_eval = 0L, info_free = matrix(NA_real_, p, p)),
       class = "jaba_cond_se"))
   }
-  n_eval <- 0
-  f <- function(v) {
-    n_eval <<- n_eval + 1
-    fr$objective(v)
-  }
   v0 <- fr$v0
-  g <- function(v) {
-    n_eval <<- n_eval + 1
-    unit_log_marginal(cm, setup, fr$at(v))
+  # lasso 的元素剛好在 mu（軟門檻設成 0）：目標在那裡不可微，沒有標準誤，其他元素把它當成固定的
+  kink <- rep(FALSE, p)
+  for (b in Filter(\(b) b$update == "lasso" && fit$setup$use_prior, blocks)) {
+    at_mu <- which(fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu)
+    kink[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
   }
-  # "xpd" 要每個單位的值，"hessian" 只要總和
-  eval_at <- if (method == "xpd") g else f
-  total <- \(x) if (length(x) > 1 && !is.null(setup$freq)) sum(x * setup$freq) else sum(x)
-  at0 <- eval_at(v0)
-  f0 <- total(at0)
-  linear <- unlist(lapply(blocks, free_is_linear))[fr$free]
-  steps <- lapply(seq_len(p), \(i) curve_step(\(t) {
-    e <- replace(numeric(p), i, t)
-    list(up = eval_at(v0 + e), down = eval_at(v0 - e))
-  }, f0, total, h, linear[i], abs(v0[i])))
-  size <- vapply(steps, `[[`, numeric(1), "step")
-  curv <- vapply(steps, `[[`, numeric(1), "curv")
-  # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
-  flat <- vapply(steps, `[[`, logical(1), "flat") | (!linear & abs(curv) <= 1e-8 * max(0, abs(curv[!linear]), na.rm = TRUE))
-  open <- vapply(steps, `[[`, logical(1), "open")
-  if (method == "hessian") {
-    H <- diag(-curv, p)
-    if (p >= 2) {
-      for (i in seq_len(p - 1)) for (j in (i + 1):p) {
-        if (flat[i] || flat[j] || open[i] || open[j]) next
-        ei <- replace(numeric(p), i, size[i])
-        ej <- replace(numeric(p), j, size[j])
-        H[i, j] <- H[j, i] <- (f(v0 + ei + ej) - f(v0 + ei - ej) - f(v0 - ei + ej) + f(v0 - ei - ej)) / (4 * size[i] * size[j])
-      }
-    }
-    info <- -H
-  } else {
-    S <- vapply(seq_len(p), \(i) (steps[[i]]$up - steps[[i]]$down) / (2 * size[i]), numeric(length(at0)))
-    S <- matrix(S, ncol = p)
+  # "xpd" 要每個單位的值，其他只要總和
+  curves <- frame_curves(fr, h, if (method == "xpd") \(v) unit_log_marginal(cm, fr$setup, fr$at(v)) else fr$objective, skip = kink)
+  n_eval <- curves$n_eval
+  if (method == "xpd") {
+    scores <- vapply(curves$steps, \(s) (s$up - s$down) / (2 * s$step), numeric(curves$n))
+    scores <- matrix(scores, ncol = p)
     # 壓縮過：每列是一個組型，外積乘上人數
-    info <- if (is.null(setup$freq)) crossprod(S) else crossprod(S, S * setup$freq)
+    info <- if (is.null(fr$setup$freq)) crossprod(scores) else crossprod(scores, scores * fr$setup$freq)
+    used <- method
+  } else {
+    H <- frame_hessian(fr, if (method == "sandwich") "auto" else method, curves)
+    info <- -H$hessian
+    n_eval <- n_eval + H$n_eval
+    used <- if (method == "sandwich") method else H$method
   }
-  if (any(open)) warn_infinite(fr$names[open])
+  if (any(curves$open)) warn_infinite(fr$names[curves$open])
   # 目標函數完全不依賴的元素（例如被 mk = 1 遮掉的負荷）：資訊為 0，不可識別，標準誤 NA
-  bad <- apply(!is.finite(info), 1, any) & !flat & !open
+  flat <- curves$flat | curves$open | kink
+  bad <- !flat
+  bad[bad] <- apply(!is.finite(info[!flat, !flat, drop = FALSE]), 1, any)
   if (any(bad)) {
     warning("jaba: the objective is not finite near the estimate; standard errors of those elements are NA", call. = FALSE)
   }
-  flat <- flat | open | bad
+  flat <- flat | bad
   vcov_free <- matrix(NA_real_, p, p)
   # 各元素的單位可以差很多：先把對角化成 1 再求反矩陣
   unit <- 1 / sqrt(abs(diag(info)[!flat]))
@@ -141,37 +141,111 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
       warning("jaba: the information matrix is not positive definite (the fit may not be at a mode); non-positive variances get NA",
         call. = FALSE)
     }
-    vcov_free[!flat, !flat] <- inv * outer(unit, unit)
+    inv <- inv * outer(unit, unit)
+    if (method == "sandwich") {
+      scores <- unit_scores(fr$unit_loglik, v0, curves$size / 10)[, !flat, drop = FALSE]
+      n_eval <- n_eval + 2 * p + 1
+      # map 的分數加起來不是 0（和先驗的斜率相抵），外積要對平均算
+      inv <- inv %*% crossprod(sweep(scores, 2, colMeans(scores))) %*% inv
+    }
+    vcov_free[!flat, !flat] <- inv
   }
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
   x0 <- fr$x(v0)
   Jm <- unname(fr$jacobian(v0))
-  Jm[, flat] <- 0
+  # 碰到資訊是 0 的座標的元素沒有標準誤，不能當成那個座標是已知的
+  lost <- rowSums(abs(Jm[, flat, drop = FALSE])) > 0
   V <- Jm[, !flat, drop = FALSE] %*% vcov_free[!flat, !flat, drop = FALSE] %*% t(Jm[, !flat, drop = FALSE])
   dimnames(V) <- list(nm, nm)
   se <- sqrt(ifelse(diag(V) < 0, NA_real_, diag(V)))
   # 沒有估的元素（固定、在範圍上）在原尺度的 Jacobian 也是 0，標準誤設成 NA
-  touched <- rowSums(abs(Jm)) > 0
-  se[!touched] <- NA
-  # lasso 的元素剛好在 mu（軟門檻設成 0）：目標在那裡不可微，差分會跨過尖點，標準誤沒有意義
-  for (b in Filter(\(b) b$update == "lasso", blocks)) {
-    if (!fit$setup$use_prior) next
-    at_mu <- fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu
-    se[match(block_names(b, length(at_mu))[at_mu], nm)] <- NA
-  }
-  se_list <- list()
-  pos <- 0
-  for (b in blocks) {
-    n <- length(fit$values[[b$var]])
-    s <- se[pos + seq_len(n)]
-    x <- fit$values[[b$var]]
-    x[] <- s
-    se_list[[b$var]] <- x
-    pos <- pos + n
-  }
+  se[lost | rowSums(abs(Jm)) == 0] <- NA
   names(se) <- nm
-  structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = vcov_free, estimate = stats::setNames(x0, nm),
-    method = method, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
+  V[is.na(se), ] <- NA
+  V[, is.na(se)] <- NA
+  structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
+    estimate = stats::setNames(x0, nm), method = used, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
+}
+
+# 接成一條向量的元素放回每個變數原來的形狀
+shape_elements <- function(blocks, values, x) {
+  at <- 0
+  out <- list()
+  for (b in blocks) {
+    v <- values[[b$var]]
+    v[] <- x[at + seq_along(v)]
+    out[[b$var]] <- v
+    at <- at + length(v)
+  }
+  out
+}
+
+# 資料（或潛在變數）的 asymmetric_laplace 有尖點。參數的先驗（lasso）只在 mu 有，另外處理
+data_kinks <- function(fit) {
+  target <- vapply(fit$cm$ir$decls, `[[`, "", "target")
+  has_kinks(fit$cm, which(!target %in% fit$setup$params))
+}
+
+coarse_grid <- function(fit) isTRUE(fit$grid_check$collapsed) || any(!(fit$grid_check$spacing %||% 0 <= 2))
+
+# 每個自由座標在 v0 附近的步長與曲率（curve_step()）。eval_at(v) 回傳目標函數，或每個單位的值。skip 的座標不算
+frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE, fr$p)) {
+  p <- fr$p
+  v0 <- fr$v0
+  n_eval <- 1
+  freq <- fr$setup$freq
+  total <- \(x) if (length(x) > 1 && !is.null(freq)) sum(x * freq) else sum(x)
+  at0 <- eval_at(v0)
+  linear <- unlist(lapply(fr$blocks, free_is_linear))[fr$free]
+  steps <- lapply(seq_len(p), \(i) {
+    if (skip[i]) return(list(up = at0, down = at0, step = h, curv = 0, flat = TRUE, open = FALSE))
+    curve_step(\(t) {
+      n_eval <<- n_eval + 2
+      e <- replace(numeric(p), i, t)
+      list(up = eval_at(v0 + e), down = eval_at(v0 - e))
+    }, total(at0), total, h, linear[i], abs(v0[i]))
+  })
+  curv <- vapply(steps, `[[`, numeric(1), "curv")
+  # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
+  flat <- vapply(steps, `[[`, logical(1), "flat") | (!linear & abs(curv) <= 1e-8 * max(0, abs(curv[!linear]), na.rm = TRUE))
+  list(steps = steps, size = vapply(steps, `[[`, numeric(1), "step"), curv = curv, flat = flat,
+    open = vapply(steps, `[[`, logical(1), "open"), n = length(at0), n_eval = n_eval)
+}
+
+# 目標函數在 v0 的 Hessian。auto：Louis、梯度的差分、目標函數的二次差分，用第一個和直接差分的對角合的。
+# 平的與跑到無窮遠的座標（curves$flat、curves$open）不看
+frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr)) {
+  p <- fr$p
+  use <- which(!curves$flat & !curves$open)
+  agrees <- \(H) {
+    all(is.finite(H[use, use])) && all(abs(diag(H)[use] + curves$curv[use]) <= 0.01 * abs(curves$curv[use]))
+  }
+  if (method != "hessian") {
+    H <- marginal_hessian_louis(fr$marginal(), fr$v0, central = TRUE)
+    if (is.null(H) && method == "louis") {
+      stop("jaba: method = \"louis\" does not cover this model (a bifactor reduction, a covariance matrix, class probabilities, ",
+        "or no integrated variable). Use method = \"auto\"", call. = FALSE)
+    }
+    if (!is.null(H) && agrees(H)) return(list(hessian = H, method = "louis", n_eval = 4 * p + 1))
+    if (method == "louis") {
+      stop("jaba: method = \"louis\" does not agree with a direct difference of the objective at this fit. Use method = \"auto\"",
+        call. = FALSE)
+    }
+    H <- marginal_hessian_dense(fr$marginal(), fr$v0)
+    if (agrees(H)) return(list(hessian = H, method = "gradient", n_eval = 2 * p))
+  }
+  v0 <- fr$v0
+  f <- fr$objective
+  size <- curves$size
+  H <- diag(-curves$curv, p)
+  for (a in seq_along(use)) for (b in seq_len(a - 1)) {
+    i <- use[a]
+    j <- use[b]
+    ei <- replace(numeric(p), i, size[i])
+    ej <- replace(numeric(p), j, size[j])
+    H[i, j] <- H[j, i] <- (f(v0 + ei + ej) - f(v0 + ei - ej) - f(v0 - ei + ej) + f(v0 - ei - ej)) / (4 * size[i] * size[j])
+  }
+  list(hessian = H, method = "hessian", n_eval = 2 * length(use) * max(length(use) - 1, 0))
 }
 
 warn_infinite <- function(who) {
@@ -247,7 +321,7 @@ unit_log_marginal <- function(cm, setup, values) {
 
 #' @export
 print.jaba_cond_se <- function(x, ...) {
-  cat(sprintf("jaba standard errors (%s, %d objective evaluations)\n", x$method, x$n_eval))
+  cat(sprintf("jaba standard errors (%s, %d evaluations)\n", x$method, x$n_eval))
   out <- data.frame(estimate = x$estimate, se = x$se_vector)
   print(utils::head(out, 30), digits = 5)
   if (nrow(out) > 30) cat(sprintf("... %d more\n", nrow(out) - 30))
