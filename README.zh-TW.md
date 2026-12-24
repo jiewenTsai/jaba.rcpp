@@ -14,7 +14,9 @@ jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新�
 | 規劃 | `cond_plan()` | 每個參數區塊一列：支撐、讀到它的宣告、更新方式（常態、Gamma、離散、多變量常態、MH 等） |
 | Gibbs 抽樣 | `cond_gibbs()` | logit 用 Pólya–Gamma 擴充，probit 用 Albert–Chib，共軛區塊精確抽，其餘用 MH。`collapse = TRUE` 把能力積掉再抽 |
 | ECM | `cond_ecm()` | Gauss–Hermite 求積的邊際最大概似或事後眾數，含 SQUAREM 加速與離開鞍點 |
-| 標準誤與分數 | `cond_se()`、`cond_scores()` | 觀察資訊或 sandwich，加 delta 法。個人分數 |
+| 標準誤 | `cond_se()` | 觀察資訊或 sandwich，加 delta 法 |
+| 個人的結果 | `cond_scores()`、`cond_reliability()`、`cond_person_fit()`、`cond_preknowledge()` | 個人分數與標準誤、信度、反應時間的個人適配、題目外洩的檢定 |
+| 比較模型 | `cond_fit_indices()`、`cond_marginal_loglik()`、`anova()` | 把人積分掉的概似算出的 DIC、WAIC、LOO；ECM 之後的 `AIC`、`BIC`，有先驗時也給 |
 | 檢定與參數的函數 | `anova()`、`cond_score_test()`、`cond_lm_test()`、`cond_derived()` | 概似比檢定、參數沿著人的變數變不變、模型沒有的一項要不要加、參數的函數 |
 | 條件最大概似 | `cond_model(..., cml = "theta")` | Rasch 家族的 CML 與貝氏 CML |
 | 看步驟、換步驟 | `cond_setup()`、`set_step()`、`add_step()`、`cond_fit()`、`cond_callback()` | 仿 luz：演算法是一串有名字的步驟，可以換掉一步或掛回呼 |
@@ -372,7 +374,13 @@ jaba.ir 的 `partial_credit()`（給 `disc` 是 GPCM，`disc = a[item, ]` 是 TP
 
 ### 個人分數（cond_scores）
 
-ECM 估完題目參數後，`cond_scores(fit, method)` 給每個人的分數：`"wle"`（Warm 加權概似）、`"jeffreys"`（Jeffreys 先驗的 MAP，kits 稱為 WLE）、`"map"`（模型先驗的後驗眾數）、`"eap"`。目前限一個一維的 `quadrature()` 變數。兩者差 Σ p l′ l″ /(2I)：Rasch、PCM、GPCM、2PL logit、NRM 與 logit 的 GRM 這一項是 0，probit 不是。
+`cond_scores(fit)` 每個人一列，給每個 `quadrature()` 變數的事後平均（EAP）與標準差，`cond_ecm()` 的擬合與 `cond_gibbs()` 的抽樣都可以。`cond_reliability(fit)` 是這些平均的經驗信度。
+
+ECM 之後，只有一個一維潛在變數的模型還有三種方法：`"wle"`（Warm 加權概似）、`"jeffreys"`（Jeffreys 先驗的 MAP，kits 稱為 WLE）、`"map"`（模型先驗的後驗眾數）。前兩者差 Σ p l′ l″ /(2I)：Rasch、PCM、GPCM、2PL logit、NRM 與 logit 的 GRM 這一項是 0，probit 不是。
+
+### 用抽樣比較模型（cond_fit_indices）
+
+`cond_fit_indices(draws)` 給 DIC、WAIC、LOO。預設每次抽樣都把標記 `quadrature()` 或 `enumerate()` 的潛在變數積分掉，潛在變數不同的模型才能比較。`anova(draws1, draws2)` 把模型排成一張表，`loo::loo(draws)` 也能用。`type = "conditional"` 用抽到的個人值上的密度，只能比較潛在變數相同的模型；`asymmetric_laplace()` 的資料只有這一種。
 
 ### 條件最大概似與貝氏 CML（cond_model(..., cml = "theta")）
 

@@ -38,7 +38,9 @@ test_that("a score is the derivative of one person's log-likelihood", {
   S <- estfun.jaba_cond_ecm(fit)
   expect_equal(colnames(S), names(coef(fit)))
   # 手算：分數是事後平均的 (y - p) 乘上 d eta / d 參數，a 用 log
-  gh <- ref_gh(61)
+  # 對照用很密的等距格點：a 到 3.75 時 61 個固定的 Gauss-Hermite 節點本身就差 3e-4
+  x <- seq(-12, 12, length.out = 5001)
+  gh <- list(x = x, w = stats::dnorm(x))
   Y <- matrix(d$y, d$N, d$J)
   a <- fit$values$a
   b <- fit$values$b
