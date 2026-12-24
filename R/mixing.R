@@ -4,7 +4,7 @@
 # 幾個 MH 區塊的單位如果一對一（GRM 的 a[j] 與 cc[j, ]），合成一組一起提議。
 # 條件：讀到它們的宣告相同，而且每個宣告的每一列落在同一個單位
 
-mh_groups <- function(cm, plan) {
+mh_groups <- function(cm, plan, max_d = 12) {
   ok <- Filter(\(b) (b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate))) &&
     length(b$children) > 0 && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
   parts <- lapply(ok, \(b) {
@@ -42,7 +42,7 @@ mh_groups <- function(cm, plan) {
   groups <- Filter(Negate(is.null), groups)
   names(groups) <- vapply(groups, \(g) paste(g$vars, collapse = "+"), character(1))
   # Hessian 要 D^2 / 2 次求值，單位太大時留給隨機漫步
-  Filter(\(g) g$D <= 12, groups)
+  Filter(\(g) g$D <= max_d, groups)
 }
 
 # 燒入期四分之一以後，每 n_burn / 20 次掃描在目前的狀態算一次負的 Hessian，用最近 8 次的平均。
@@ -318,8 +318,8 @@ group_moves <- function(cm, plan) {
   warn_narrow_spike(cm, plan)
   sizes <- trial_sizes(cm, plan)
   # lasso 區塊不動：它的擴充變數 tau2 跨掃描保留，移動會打破兩者的關係
-  cont <- Filter(\(b) b$update %in% c("mh", "normal", "gamma", "invgamma") &&
-    length(b$mvn_children) == 0 && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
+  cont <- Filter(\(b) b$update %in% c("mh", "normal", "gamma", "invgamma", "coef", "scale") &&
+    length(b$mvn_children) == 0 && is.null(b$cut) && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
   readers <- lapply(plan, \(b) vapply(c(b$children, b$mvn_children), `[[`, integer(1), "decl"))
   out <- list()
   seen <- character()
@@ -353,7 +353,7 @@ group_moves <- function(cm, plan) {
 # 落進尖峰的寬度裡才換得過去，gam 停在起始值附近，納入機率是錯的。列舉的 gam 由 ECM 積分掉，沒有這個問題
 warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
   for (b in plan) {
-    if (!b$update %in% c("normal", "mh")) next
+    if (!b$update %in% c("normal", "mh", "coef")) next
     d <- cm$ir$decls[[b$prior_decl]]
     if (d$dist != "dnorm") next
     on <- Filter(\(v) is_discrete_var(cm, v), intersect(all.vars(jaba.ir::ir_dist_args(d)$sd), names(plan)))
@@ -455,7 +455,7 @@ trial_sizes <- function(cm, plan) {
   out <- list()
   for (b in plan) {
     x <- cm$values[[b$var]]
-    if (!b$update %in% c("mh", "normal") || !all(is.infinite(b$support)) || length(b$children) == 0) next
+    if (!b$update %in% c("mh", "normal", "coef") || !all(is.infinite(b$support)) || length(b$children) == 0) next
     decls <- unique(vapply(b$children, `[[`, integer(1), "decl"))
     ll <- function(v) unlist(lapply(decls, \(k) decl_loglik(cm, k, v)))
     a <- ll(cm$values)
@@ -583,7 +583,7 @@ carry_means <- function(cm, plan, move) {
   if (d$dist != "dnorm" || d$truncated) return(NULL)
   vars <- Filter(\(v) {
     b <- plan[[v]]
-    b$update %in% c("normal", "mh") && all(is.infinite(b$support)) && !v %in% c(names(cm$ordered), names(move$coef)) &&
+    b$update %in% c("normal", "mh", "coef") && all(is.infinite(b$support)) && is.null(b$cut) && !v %in% c(names(cm$ordered), names(move$coef)) &&
       length(b$mvn_children) == 0 && length(b$children) == 1 && b$children[[1]]$decl == k0
   }, intersect(all.vars(jaba.ir::ir_dist_args(d)$mean), names(plan)))
   # 平均要正好跟著平移（迴歸係數不會）
@@ -704,6 +704,7 @@ move_spread <- function(cm, plan, move, values, n_points = 6) {
 #' @return A named vector of absolute errors (rounding error when correct).
 #' @export
 cond_check_mixing <- function(cm, plan = cond_plan(cm), values = NULL) {
+  plan <- gibbs_plan(plan, "newton")
   groups <- mh_groups(cm, plan)
   if (is.null(values)) values <- sorted_jitter(cm, trial_sizes(cm, plan))
   moves <- group_moves(cm, plan)

@@ -33,14 +33,66 @@
 #' Every row of a child declaration has to read at most one element of
 #' a block, with no deterministic declaration in between.
 #'
+#' @section Exact draws given auxiliary variables:
+#' Some blocks have no closed form, but have one given auxiliary variables.
+#' [cond_gibbs()] draws them exactly with `mh = "newton"` (the default) and
+#' uses the random walk with `mh = "rw"`. [cond_ecm()] treats them as `"mh"`
+#' blocks. `print()` shows them as follows.
+#'
+#' * `"normal"`: the prior of the block is `asymmetric_laplace()` (a quantile
+#'   regression of a latent variable). Given the exponential mixing variables
+#'   the prior is normal.
+#' * `"coef"`: a normal prior, and a row reads several elements, as in
+#'   `X %*% beta`. The elements of a unit are drawn together.
+#' * `"scale"`: the scale of an `asymmetric_laplace()` with a `half_t_var()` or
+#'   `inv_gamma()` prior, or a standard deviation or variance with a `half_t()`
+#'   or `half_t_var()` prior. The draw is inverse gamma.
+#'
+#' @section Steps for several blocks:
+#' * An item step proposes two normal blocks of the same items together, such
+#'   as `a` and `b` in `a[item] * (theta[person] - b[item])` or
+#'   `a[item] * theta[person] - b[item]`, with a logit or probit link. It is a
+#'   Metropolis-Hastings step with a Fisher scoring proposal and without the
+#'   augmentation variables. It runs before the usual draws of `a` and `b`,
+#'   which stay. Items that nearly everybody solves mix slowly without it.
+#'   `cond_plan()` adds this step by itself when exactly two blocks fit
+#'   (for `mh = "newton"`).
+#' * `joint = list(c("beta", "gamma"))` draws normal blocks as one vector
+#'   from their joint normal conditional. The blocks must add up in the linear
+#'   predictor. If they are the two parameters of an item, the item step is
+#'   added.
+#' * `marginalize = list(theta = "zeta")` draws `theta` with `zeta` summed out,
+#'   and then `zeta` given `theta`, in one step. For several blocks use both:
+#'   `joint = list(c("lam", "rho")), marginalize = list(lam = "zeta")`.
+#' * `cut = list(theta = "lt")` leaves the declaration of `lt` out of the
+#'   conditional distribution of `theta`: the response times then do not
+#'   change the abilities. The draws no longer come from one joint posterior,
+#'   and [cond_ecm()] refuses such a plan. Group moves that change `theta` are
+#'   left out, and `theta` is drawn before the blocks that depend on it.
+#'   With a cut, the distribution of the draws also depends on how fast the
+#'   other blocks follow `theta` (Plummer, 2015). So the normal blocks in the
+#'   declaration of `lt` are drawn together, with the largest one summed out,
+#'   unless `joint` or `marginalize` names one of them. A warning says when
+#'   this is not possible.
+#'
 #' @param cm A `jaba_cond` object from [cond_model()].
+#' @param joint A list of character vectors: the blocks to draw together. Item
+#'   steps for the other blocks are found automatically; `FALSE` turns them off
+#'   (and the joint step of a `cut`).
+#' @param marginalize A named list: `list(theta = "zeta")` sums `zeta` out of
+#'   the draw of `theta`.
+#' @param cut A named list: `list(theta = "lt")` leaves the declaration of `lt`
+#'   out of the conditional of `theta`.
 #' @return An object of class `jaba_cond_plan`: one entry per block.
+#' @references Plummer, M. (2015). Cuts in Bayesian graphical models. *Statistics
+#'   and Computing, 25*(1), 37-43.
 #' @export
-cond_plan <- function(cm) keep_seed(cond_plan_impl(cm))
+cond_plan <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) keep_seed(cond_plan_impl(cm, joint, marginalize, cut))
 
 # 規劃器的數值檢查用到亂數（擾動值），keep_seed() 讓使用者的 .Random.seed 不受影響
-cond_plan_impl <- function(cm) {
-  blocks <- lapply(cm$est_vars, \(v) plan_block(cm, v))
+cond_plan_impl <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) {
+  cut <- check_cut(cm, cut)
+  blocks <- lapply(cm$est_vars, \(v) plan_block_cut(cm, v, cut[[v]]))
   names(blocks) <- cm$est_vars
   for (v in names(cm$fixed)) {
     b <- blocks[[v]]
@@ -57,8 +109,116 @@ cond_plan_impl <- function(cm) {
         call. = FALSE)
     }
   }
-  if (!is.null(cm$cml)) blocks <- plan_cml(cm, blocks)
-  structure(blocks, class = "jaba_cond_plan")
+  if (!is.null(cm$cml)) {
+    if (length(joint) > 0 && !isFALSE(joint) || length(marginalize) > 0 || length(cut) > 0) {
+      stop("jaba: `joint`, `marginalize` and `cut` are not available with conditional likelihood (cml)", call. = FALSE)
+    }
+    blocks <- plan_cml(cm, blocks)
+  }
+  for (v in names(blocks)) {
+    more <- if (is.null(cm$cml)) exact_update(cm, v, blocks[[v]])
+    blocks[[v]][names(more)] <- more
+  }
+  out <- structure(blocks, class = "jaba_cond_plan")
+  groups <- if (is.null(cm$cml)) plan_groups_all(cm, blocks, joint, marginalize)
+  if (length(cut) > 0 && !isFALSE(joint)) groups <- c(groups, cut_groups(cm, blocks, groups))
+  if (length(groups) > 0) attr(out, "groups") <- groups
+  if (length(cut) > 0) attr(out, "cut") <- cut
+  out
+}
+
+# cut = list(theta = "lt")：名稱要對，而且 theta 真的有被 lt 讀到
+check_cut <- function(cm, cut) {
+  if (length(cut) == 0) return(NULL)
+  if (!is.list(cut) || is.null(names(cut)) || !all(vapply(cut, is.character, logical(1)))) {
+    stop("jaba: `cut` must be a named list, like list(theta = \"lt\")", call. = FALSE)
+  }
+  target <- vapply(cm$ir$decls, `[[`, character(1), "target")
+  for (v in names(cut)) {
+    check_block_names(v, cm$est_vars, "cut")
+    readers <- unique(target[cm$ir$row_decl[var_reads(cm, v)$row]])
+    bad <- setdiff(cut[[v]], readers)
+    if (length(bad) > 0) {
+      stop(sprintf("jaba: in `cut`, the declaration of `%s` does not read `%s`; these do: %s", bad[1], v, paste(readers, collapse = ", ")),
+        call. = FALSE)
+    }
+  }
+  cut
+}
+
+check_block_names <- function(names, choices, arg) {
+  bad <- setdiff(names, choices)
+  if (length(bad) == 0) return(invisible())
+  stop(sprintf("jaba: in `%s`, `%s` is not a block of the model.%s The blocks are: %s", arg, bad[1], did_you_mean(bad[1], choices),
+    paste(choices, collapse = ", ")), call. = FALSE)
+}
+
+# 拿掉 cut 的宣告之後再規劃：讀到 v 的列裡沒有它們
+plan_block_cut <- function(cm, v, cut) {
+  if (is.null(cut)) return(plan_block(cm, v))
+  k <- which(vapply(cm$ir$decls, \(d) d$target %in% cut && d$target != v, logical(1)))
+  reads <- cm$ir$reads[[v]]
+  cm$ir$reads[[v]] <- reads[!cm$ir$row_decl[reads$row] %in% k, , drop = FALSE]
+  b <- plan_block(cm, v)
+  b$cut <- k
+  b
+}
+
+# cut 之後的抽樣不是來自同一個聯合分配，給定 theta 的那些參數要跟得上 theta 每一次的新值，結果才是
+# cut 分配（Plummer, 2015）。逐一抽時係數會偏向舊的 theta，所以把 cut 的宣告裡的常態區塊合成一步，
+# 元素最多的那個（每人一個）積分掉。做不到時發出警告
+cut_groups <- function(cm, blocks, groups) {
+  used <- unlist(lapply(Filter(\(g) g$kind == "normal", groups), \(g) c(g$vars, g$out)))
+  cut <- unique(unlist(lapply(blocks, `[[`, "cut")))
+  out <- list()
+  for (k in cut) {
+    member <- Filter(\(b) is.null(b$cut) && k %in% c(b$prior_decl, vapply(b$children, `[[`, integer(1), "decl")), blocks)
+    # 尺度不必一起抽
+    member <- Filter(\(b) (b$exact %||% b$update) %in% c("normal", "coef", "mh", "mvnormal", "lasso"), member)
+    if (length(member) < 2 || any(names(member) %in% used)) next
+    member <- member[order(vapply(member, `[[`, numeric(1), "n_elem"))]
+    vars <- names(member)
+    last <- length(vars)
+    g <- tryCatch(normal_group(cm, blocks, vars[-last], vars[last]), error = function(e) NULL) %||%
+      tryCatch(normal_group(cm, blocks, vars), error = function(e) NULL)
+    if (is.null(g)) {
+      warning(sprintf(paste0("jaba: with this `cut` the blocks %s are drawn one after another. They follow the variable that is cut only slowly, ",
+        "so their draws can be off. Use `joint` and `marginalize` for as many of them as possible"), paste0("`", vars, "`", collapse = ", ")),
+        call. = FALSE)
+      next
+    }
+    out <- c(out, list(g))
+    used <- c(used, vars)
+  }
+  out
+}
+
+# 合併步驟：使用者要求的，加上自動找到的題目步驟
+plan_groups_all <- function(cm, blocks, joint, marginalize) {
+  if (is.character(joint)) joint <- list(joint)
+  auto <- !isFALSE(joint)
+  joint <- if (isFALSE(joint)) list() else joint
+  if (!is.null(joint) && (!is.list(joint) || !all(vapply(joint, \(x) is.character(x) && length(unique(x)) > 1, logical(1))))) {
+    stop("jaba: `joint` must be a list of blocks to draw together, like list(c(\"a\", \"b\")), or FALSE", call. = FALSE)
+  }
+  check_block_names(unlist(joint), names(blocks), "joint")
+  twice <- unlist(joint)[duplicated(unlist(joint))]
+  if (length(twice) > 0) stop(sprintf("jaba: in `joint`, `%s` is in two groups", twice[1]), call. = FALSE)
+  if (length(marginalize) > 0 && (!is.list(marginalize) || is.null(names(marginalize)) ||
+    !all(vapply(marginalize, \(x) is.character(x) && length(x) == 1, logical(1))))) {
+    stop("jaba: `marginalize` must be a named list with one block each, like list(theta = \"zeta\")", call. = FALSE)
+  }
+  check_block_names(c(names(marginalize), unlist(marginalize)), names(blocks), "marginalize")
+  out <- list()
+  for (vars in c(joint, as.list(setdiff(names(marginalize), unlist(joint))))) {
+    z <- unique(unlist(marginalize[vars], use.names = FALSE))
+    if (length(z) > 1) stop(sprintf("jaba: `marginalize` gives two blocks for %s; one can be summed out", paste(vars, collapse = " + ")), call. = FALSE)
+    if (any(z %in% vars)) stop(sprintf("jaba: `%s` cannot be drawn and summed out in the same step", z), call. = FALSE)
+    item <- if (length(vars) == 2 && is.null(z)) item_group(cm, blocks[[vars[1]]], blocks[[vars[2]]])
+    out <- c(out, list(item %||% normal_group(cm, blocks, vars, z)))
+  }
+  # 使用者已經放進某一組的區塊不再自動配對
+  c(if (auto) find_item_groups(cm, blocks[setdiff(names(blocks), unlist(lapply(out, `[[`, "vars")))]), out)
 }
 
 # CML：題目參數合成一個 "cml" 區塊，theta 與它的超參數不更新
@@ -194,7 +354,8 @@ is_laplace_prior <- function(cm, k) {
 # 先用 jaba.ir::ir_scale_trait() 做零亂數符號判定；僅在含自訂 R 函數或動態索引時退回數值檢查
 is_scale_linear <- function(cm, v, child, power) {
   fam <- cm$families[[child$decl]]
-  if (!isTRUE(child$dynamic)) {
+  # power = 1（標準差、ALD 的尺度）只用數值檢查：ir_scale_trait() 只認得變異數與精確度
+  if (!isTRUE(child$dynamic) && power != 1) {
     eta_free <- !(v %in% all.vars(fam$eta))
     st <- jaba.ir::ir_scale_trait(fam$scale, v)
     want_kind <- if (power == -2) "precision" else if (power == 2) "variance" else ""
@@ -381,7 +542,7 @@ affine_coef <- function(cm, v, child, values) {
 }
 
 # 其他估計變數加一點擾動（嚴格留在支撐與 ordered() 錐內，且不漏掉零初值的單側有界變數）
-jitter_values <- function(cm, values, include_discrete = FALSE) {
+jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3) {
   # 截斷界的式子直接求值：檢查它的 expr_entry() 會回頭呼叫這裡
   cm$prog <- NULL
   for (w in cm$est_vars) {
@@ -417,7 +578,7 @@ jitter_values <- function(cm, values, include_discrete = FALSE) {
       sj <- c(lo[j], hi[j])
       uj <- to_free(x[j], sj)
       if (!is.finite(uj)) uj <- 0
-      from_free(uj + stats::rnorm(1, 0, 0.3), sj)
+      from_free(uj + stats::rnorm(1, 0, sd), sj)
     }, numeric(1))
     if (w %in% names(cm$ordered)) {
       ord <- cm$ordered[[w]]
@@ -437,13 +598,23 @@ print.jaba_cond_plan <- function(x, ...) {
       n = b$n_elem,
       support = sprintf("(%s, %s)", b$support[1], b$support[2]),
       children = paste(kids, collapse = ", "),
-      update = b$update
+      update = b$exact %||% b$update
     )
   })
   tab <- do.call(rbind, rows)
   cat("jaba plan: one block per variable\n")
   print(tab, row.names = FALSE)
+  for (g in attr(x, "groups")) cat(group_line(g), "\n", sep = "")
+  for (v in names(attr(x, "cut"))) {
+    cat(sprintf("cut: %s is drawn without the declaration of %s\n", v, paste(attr(x, "cut")[[v]], collapse = ", ")))
+  }
   invisible(x)
+}
+
+group_line <- function(g) {
+  if (g$kind == "item") return(sprintf("together: %s (one proposal per item, before their own draws)", g$name))
+  if (is.null(g$out)) return(sprintf("together: %s", g$name))
+  sprintf("marginalized: %s with %s summed out, then %s", g$name, g$out, g$out)
 }
 
 
