@@ -3,8 +3,8 @@
 # 三種新區塊（LCA、GMM、二元屬性的 CDM 共用）：
 # - discrete：先驗是 dcat、dcatlogit 或 dbern 的變數。條件分配直接列舉每個可能值
 #   （先驗加上所有子宣告的對數概似），精確抽樣。
-# - dirichlet：先驗是 ddirch，每個讀到它的宣告都是 dcat(prob = w)。條件分配是
-#   Dirichlet(alpha + 各類別個數)。
+# - dirichlet：先驗是 ddirch，每個讀到它的宣告都是 dcat(prob = w) 或 dcat(prob = p[item, ])。
+#   每個機率向量（b$rows 的一項）的條件分配是 Dirichlet(alpha + 各類別個數)，彼此獨立。
 # - beta：先驗是沒有截斷的 dbeta，每個讀到它的宣告都是沒有連結函數的 dbern／dbin，
 #   而且 prob 就是這個元素本身。條件分配是 Beta(a + Σy, b + Σ(n - y))。
 #
@@ -42,8 +42,30 @@ cat_prob_matrix <- function(cm, k, values) {
   exp(z) / rowSums(exp(z))
 }
 
+# 宣告 k 每一列定義的機率向量（元素的線性索引，依類別排好）
+ddirch_rows <- function(cm, k) cm$row_elems[[k]] %||% list(cm$def_elems[[k]])
+
+# 每個元素的 alpha，依元素排好（p[j, ] ~ dirichlet(...) 每一列一個 alpha 向量）
 ddirch_alpha <- function(cm, k, values) {
-  as.numeric(eval_rows_vec(cm, k, jaba.ir::ir_dist_args(cm$ir$decls[[k]])$alpha, values)[1, ])
+  a <- eval_decl_mat(cm, k, jaba.ir::ir_dist_args(cm$ir$decls[[k]])$alpha, values)
+  by_elem(a, ddirch_rows(cm, k), length(values[[cm$ir$decls[[k]]$target]]))
+}
+
+# 列 × 類別的矩陣，換成依元素排好的向量
+by_elem <- function(a, rows, n) {
+  out <- numeric(n)
+  for (r in seq_along(rows)) out[rows[[r]]] <- a[r, ]
+  out
+}
+
+# 區塊裡的機率向量。只有一個向量的區塊可以沒有 rows
+simplex_rows <- function(b) b$rows %||% list(seq_len(b$n_elem))
+
+# 每個機率向量各自除以總和。總和是 0 的（ml 時沒有資料的題目）留在 old
+simplex_normalize <- function(b, num, old) {
+  out <- as.numeric(old)
+  for (e in simplex_rows(b)) if (sum(num[e]) > 0) out[e] <- num[e] / sum(num[e])
+  out
 }
 
 is_cat_dist <- function(dist) dist %in% c("dcat", "dcatlogit")
@@ -67,7 +89,7 @@ vec_decl_loglik <- function(cm, k, values) {
   }
   if (d$dist == "ddirch") {
     a_mat <- eval_rows_vec(cm, k, jaba.ir::ir_dist_args(d)$alpha, values)
-    rows <- cm$row_elems[[k]] %||% list(cm$def_elems[[k]])
+    rows <- ddirch_rows(cm, k)
     return(vapply(seq_along(rows), \(r) {
       a <- as.numeric(a_mat[r, ])
       x <- values[[d$target]][rows[[r]]]
@@ -86,8 +108,10 @@ vec_decl_simulate <- function(cm, k, values) {
   if (is_cat_dist(d$dist)) return(draw_rows_cat(log(cat_prob_matrix(cm, k, values))))
   if (d$dist == "ddirch") {
     a_mat <- eval_rows_vec(cm, k, jaba.ir::ir_dist_args(d)$alpha, values)
-    rows <- cm$row_elems[[k]] %||% list(cm$def_elems[[k]])
-    return(unlist(lapply(seq_along(rows), \(r) rdirichlet_safe(as.numeric(a_mat[r, ])))))
+    rows <- ddirch_rows(cm, k)
+    x <- lapply(seq_along(rows), \(r) rdirichlet_safe(as.numeric(a_mat[r, ])))
+    # 依 def_elems 的次序，put_decl() 才會放對位置
+    return(by_elem(do.call(rbind, x), rows, length(values[[d$target]]))[cm$def_elems[[k]]])
   }
   NULL
 }
@@ -174,25 +198,47 @@ child_at <- function(cm, child, values) {
 
 # ---- 區塊判定 ---------------------------------------------------------------------
 
-# Dirichlet 區塊的子宣告：每個讀到 w 的宣告都要是 dcat(prob = w)（整個向量）
-dirichlet_children <- function(cm, v) {
+# Dirichlet 區塊的子宣告：每個讀到 v 的宣告都要是 dcat(prob = 其中一個機率向量)。
+# 哪一個向量由索引決定（p[item, ]、p[item, z[person], ]），所以把元素的編號放進 v，看每一列讀到哪些編號
+dirichlet_children <- function(cm, v, prior_rows) {
   ir <- cm$ir
   decls <- sort(unique(ir$row_decl[var_reads(cm, v)$row]))
   decls <- setdiff(decls, which(vapply(ir$decls, \(d) d$target == v, logical(1))))
-  fail <- function() {
-    stop(sprintf("jaba: `%s` has a dirichlet prior; every declaration that reads it must be categorical(%s)", v, v),
-      call. = FALSE)
+  n <- length(cm$values[[v]])
+  one <- length(prior_rows) == 1
+  fail <- function(target) {
+    stop(sprintf(paste0("jaba: `%s` has a dirichlet prior; every declaration that reads it must be categorical(%s). ",
+      "`%s` reads it in another way"), v, if (one) v else sprintf("%s[row, ]", v), target), call. = FALSE)
   }
+  sets <- vapply(prior_rows, \(e) paste(sort(e), collapse = " "), character(1))
   lapply(decls, \(k) {
     d <- ir$decls[[k]]
-    if (d$type != "stoch" || d$dist != "dcat" || d$truncated) fail()
-    values <- cm$values
-    u <- stats::rgamma(length(values[[v]]), 1)
-    values[[v]][] <- u / sum(u)
-    p <- eval_rows_vec(cm, k, jaba.ir::ir_dist_args(d)$prob, values)
-    if (ncol(p) != length(u) || max(abs(sweep(p, 2, values[[v]]))) > 0) fail()
-    list(decl = k, target = d$target, var = v, elem = rep(NA_integer_, d$n_rows), type = "cat")
+    if (d$type != "stoch" || d$dist != "dcat" || d$truncated) fail(d$target)
+    child <- list(decl = k, target = d$target, var = v, elem = rep(NA_integer_, d$n_rows), type = "cat")
+    child$dynamic <- any(vapply(all.vars(jaba.ir::ir_dist_args(d)$prob), \(w) w != v && w %in% cm$est_vars, logical(1)))
+    for (state in seq_len(if (child$dynamic) 3 else 1)) {
+      values <- if (child$dynamic) jitter_values(cm, cm$values, include_discrete = TRUE) else cm$values
+      u <- stats::rgamma(n, 1)
+      for (e in prior_rows) u[e] <- u[e] / sum(u[e])
+      values[[v]][] <- u
+      ids <- simplex_ids(cm, child, values)
+      p <- eval_rows_vec(cm, k, jaba.ir::ir_dist_args(d)$prob, values)
+      if (is.null(ids) || !identical(dim(p), dim(ids)) || max(abs(p - u[ids])) > 0) fail(d$target)
+      # 每一列要讀到一整個向量，不是一部分，也不是好幾個向量各取一點
+      if (!all(apply(unique(ids), 1, \(e) paste(sort(e), collapse = " ")) %in% sets)) fail(d$target)
+    }
+    child
   })
+}
+
+# 子宣告每一列、每一類讀到 v 的哪個元素（n_rows × K 的線性索引）。不是單純的讀取時回傳 NULL
+simplex_ids <- function(cm, child, values) {
+  v <- child$var
+  values[[v]][] <- as.numeric(seq_along(values[[v]]))
+  ids <- eval_decl_mat(cm, child$decl, jaba.ir::ir_dist_args(cm$ir$decls[[child$decl]])$prob, values)
+  if (anyNA(ids) || any(ids != round(ids)) || any(ids < 1) || any(ids > length(values[[v]]))) return(NULL)
+  storage.mode(ids) <- "integer"
+  ids
 }
 
 # Beta 區塊：子宣告是沒有連結的 dbern／dbin，prob 就是元素本身，size 不依賴 v
@@ -296,6 +342,7 @@ discrete_draw <- function(cm, b, values) {
 child_dirichlet_part <- function(cm, b, child, values, weight = 1) {
   x <- decl_target(cm, child$decl, values)
   w <- rep_len(weight, length(x))
+  if (length(simplex_rows(b)) > 1) x <- simplex_ids(cm, child, values)[cbind(seq_along(x), x)]
   sum_by(w, x, b$n_elem)
 }
 
@@ -306,7 +353,8 @@ dirichlet_conditional <- function(cm, b, values, with_prior = TRUE) {
 }
 
 dirichlet_draw <- function(cm, b, values) {
-  values[[b$var]][] <- rdirichlet_safe(dirichlet_conditional(cm, b, values))
+  a <- dirichlet_conditional(cm, b, values)
+  for (e in simplex_rows(b)) values[[b$var]][e] <- rdirichlet_safe(a[e])
   values
 }
 
@@ -375,15 +423,17 @@ ordered_from_free <- function(u, ord_tr) {
   x
 }
 
-# Dirichlet 區塊用加法對數比 log(w_k / w_K)，少一維（夾在正值內部避免 x[K] = 0 時 0/0 = NaN 與 ±Inf 擴散）
+# Dirichlet 區塊的每個機率向量用加法對數比 log(w_k / w_K)，各少一維（夾在正值內部避免 x[K] = 0 時 0/0 = NaN 與 ±Inf 擴散）
 # ordered_free = TRUE（cond_se、marginal_frame、cond_check_ecm）時 ordered() 走無約束對數差雙射；
 # SQUAREM 外插維持原參數化（ordered_free = FALSE）以保持既有 cond_ecm 軌跡逐位一致
 block_to_free <- function(b, x, ordered_free = FALSE) {
   if (ordered_free && !is.null(b$ordered_tr)) return(ordered_to_free(x, b$ordered_tr))
   if (b$update == "dirichlet") {
-    xc <- pmax(x, .Machine$double.xmin)
-    xc <- xc / sum(xc)
-    return(log(xc[-length(xc)] / xc[length(xc)]))
+    return(unlist(lapply(simplex_rows(b), \(el) {
+      xc <- pmax(as.numeric(x)[el], .Machine$double.xmin)
+      xc <- xc / sum(xc)
+      log(xc[-length(xc)] / xc[length(xc)])
+    })))
   }
   if (b$update %in% c("invwishart", "wishart")) return(chol_to_free(matrix(x, b$dim)))
   to_free(x, b$support)
@@ -393,18 +443,31 @@ block_from_free <- function(b, u, ordered_free = FALSE) {
   if (ordered_free && !is.null(b$ordered_tr)) return(ordered_from_free(u, b$ordered_tr))
   if (b$update %in% c("invwishart", "wishart")) return(as.numeric(chol_from_free(u, b$dim)))
   if (b$update == "dirichlet") {
-    uc <- pmin(pmax(u, -700), 700)
-    z <- c(uc, 0)
-    e <- exp(z - max(z))
-    return(e / sum(e))
+    out <- numeric(b$n_elem)
+    pos <- 0
+    for (el in simplex_rows(b)) {
+      uc <- pmin(pmax(u[pos + seq_len(length(el) - 1)], -700), 700)
+      z <- c(uc, 0)
+      e <- exp(z - max(z))
+      out[el] <- e / sum(e)
+      pos <- pos + length(el) - 1
+    }
+    return(out)
   }
   from_free(u, b$support)
 }
 
 block_n_free <- function(b) {
-  if (b$update == "dirichlet") return(b$n_elem - 1L)
+  if (b$update == "dirichlet") return(b$n_elem - length(simplex_rows(b)))
   if (b$update %in% c("invwishart", "wishart")) return(as.integer(b$dim * (b$dim + 1) / 2))
   b$n_elem
+}
+
+# 自由參數的名稱（好幾個機率向量時，每個向量的最後一個元素不是自由參數）
+block_free_names <- function(b) {
+  rows <- simplex_rows(b)
+  if (b$update != "dirichlet" || length(rows) == 1) return(elem_names(b$var, block_n_free(b)))
+  sprintf("%s[%d]", b$var, unlist(lapply(rows, \(e) e[-length(e)])))
 }
 
 

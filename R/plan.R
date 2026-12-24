@@ -83,8 +83,9 @@ plan_block <- function(cm, v) {
   if (prior$dist %in% mat_dists) return(plan_mat_block(cm, v, prior_decl))
   # 向量值與離散的先驗先處理：Dirichlet 的子宣告每列讀整個向量，不走 child_maps() 的檢查
   if (prior$dist == "ddirch") {
-    return(list(var = v, prior_decl = prior_decl, n_elem = length(cm$values[[v]]),
-      children = dirichlet_children(cm, v), update = "dirichlet", support = c(0, 1)))
+    rows <- ddirch_rows(cm, prior_decl)
+    return(list(var = v, prior_decl = prior_decl, n_elem = length(cm$values[[v]]), rows = rows,
+      children = dirichlet_children(cm, v, rows), update = "dirichlet", support = c(0, 1)))
   }
   if ((is_cat_dist(prior$dist) || prior$dist == "dbern") && reads_several_in_row(cm, v, prior_decl)) {
     return(plan_discrete_joint(cm, v, prior_decl))
@@ -380,6 +381,8 @@ affine_coef <- function(cm, v, child, values) {
 
 # 其他估計變數加一點擾動（嚴格留在支撐與 ordered() 錐內，且不漏掉零初值的單側有界變數）
 jitter_values <- function(cm, values, include_discrete = FALSE) {
+  # 截斷界的式子直接求值：檢查它的 expr_entry() 會回頭呼叫這裡
+  cm$prog <- NULL
   for (w in cm$est_vars) {
     x <- values[[w]]
     k <- defining_decl(cm, w)
@@ -388,6 +391,14 @@ jitter_values <- function(cm, values, include_discrete = FALSE) {
       if (include_discrete) {
         n_lv <- if (d$dist == "dbern") 2L else ncol(cat_prob_matrix(cm, k, values))
         values[[w]][] <- if (d$dist == "dbern") stats::rbinom(length(x), 1, 0.5) else sample.int(max(2L, n_lv), length(x), TRUE)
+      }
+      next
+    }
+    if (d$dist == "ddirch" && length(cm$row_elems[[k]]) > 1) {
+      # 每題的機率向量起始值相同，不擾動就看不出讀錯題
+      for (e in cm$row_elems[[k]]) {
+        u <- x[e] * exp(stats::rnorm(length(e), 0, 0.3))
+        values[[w]][e] <- u / sum(u)
       }
       next
     }

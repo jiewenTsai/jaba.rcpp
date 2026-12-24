@@ -433,7 +433,7 @@ step_about <- function(method, update) {
   gibbs <- c(
     discrete = "x[i] | rest ~ Categorical: P(x[i] = k) is proportional to prior(k) times the likelihood of the rows that read x[i], at k",
     discrete_joint = "all binary attributes of a unit together: P(profile) is proportional to prior(profile) times the likelihood of the unit's rows",
-    dirichlet = "x | rest ~ Dirichlet(alpha + number of units in each category)",
+    dirichlet = "x | rest ~ Dirichlet(alpha + number of units in each category), one draw for each probability vector",
     beta = "x | rest ~ Beta(a + successes, b + failures) over the rows that read it",
     newton = "MH for all elements of a unit (an item, a person) at once: proposal N(u + g / P, 1 / P) from the gradient g and curvature P of the unit's log conditional; runs in 4 sweeps of 5 once burn-in has learned P",
     mh = "random-walk MH on the unconstrained scale, one element at a time; target: prior times the likelihood of the rows that read the element (skipped in the sweeps where the joint proposal has updated it)",
