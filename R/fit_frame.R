@@ -55,6 +55,7 @@ coordinate_names <- function(blocks) {
 #                      不受 collapse 影響
 #   rest(v)            objective(v) 減掉 sum(unit_loglik(v))：先驗與不屬於任何人的資料
 #   gradient(v)        objective 的梯度；hessian(v) 是 Hessian（可以時用 Louis 的恆等式）
+#   marginal()         marginal_frame()，給 cond_se() 分開用 Louis 與差分
 fit_frame <- function(fit, collapse = TRUE) {
   if (!inherits(fit, "jaba_cond_ecm") || inherits(fit, "jaba_cond_cml")) {
     stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
@@ -93,10 +94,11 @@ fit_frame <- function(fit, collapse = TRUE) {
       matrix(J, length(elements), s$p, dimnames = list(elements, names))
     },
     objective = objective, unit_loglik = unit_loglik, rest = function(v) objective(v) - sum(unit_loglik(v)),
+    marginal = marginal,
     gradient = function(v = v0) if (s$p == 0) numeric(0) else stats::setNames(marginal()$grad(v), names),
     hessian = function(v = v0) {
       if (s$p == 0) return(matrix(numeric(0), 0, 0))
-      H <- marginal_hessian_louis(marginal(), v) %||% marginal_hessian_dense(marginal(), v)
+      H <- marginal_hessian_louis(marginal(), v, central = TRUE) %||% marginal_hessian_dense(marginal(), v)
       dimnames(H) <- list(names, names)
       H
     })

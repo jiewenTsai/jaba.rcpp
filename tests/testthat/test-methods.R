@@ -21,12 +21,41 @@ test_that("vcov, confint and summary agree with cond_se", {
   se <- cond_se(fit)
   expect_equal(vcov(fit), se$vcov)
   s <- summary(fit)
-  expect_named(s, c("par", "estimate", "se", "lower", "upper"))
+  expect_named(s, c("par", "estimate", "se", "z", "p", "lower", "upper"))
   expect_equal(s$se, unname(se$se_vector))
-  ci <- confint(fit, level = 0.9)
+  ci <- confint(fit, level = 0.9, scale = "natural")
   expect_equal(unname(ci[, 2] - ci[, 1]), unname(2 * stats::qnorm(0.95) * se$se_vector))
   expect_equal(unname(confint(fit, "b[2]")[1, ]), c(s$lower[7], s$upper[7]))
   expect_true(all(is.na(summary(fit, se = FALSE)$se)))
+  # a 是正的：區間在 log 上，沒有「等於 0」的檢定
+  a <- fit$values$a
+  q <- stats::qnorm(0.975) * se$se$a / a
+  expect_equal(unname(confint(fit, "a")), unname(cbind(a * exp(-q), a * exp(q))), tolerance = 1e-10)
+  expect_true(all(is.na(s$z[1:5])))
+  expect_equal(s$z[6:10], unname(se$estimate / se$se_vector)[6:10])
+  expect_equal(s$p[6:10], 2 * stats::pnorm(-abs(s$z[6:10])))
+  expect_equal(summary(fit, pars = c("b", "a[2]"))$par, c(sprintf("b[%d]", 1:5), "a[2]"))
+  expect_equal(summary(fit, pars = "b", method = "xpd")$se, unname(cond_se(fit, "xpd")$se$b))
+  expect_error(summary(fit, pars = "bb"), "no parameter is called `bb`. Did you mean `b`")
+  expect_error(confint(fit, 20), "1 to 10")
+  expect_error(confint(fit, level = 95), "between 0 and 1")
+  expect_output(print(s), "Maximum likelihood, 95% intervals")
+})
+
+test_that("intervals of probabilities and covariance matrices stay inside their range", {
+  lims <- cbind(c(0, 0, -Inf, -1, -Inf), c(1, Inf, Inf, 1, 2))
+  x <- c(0.02, 0.1, 0.5, 0.95, 1.9)
+  se <- c(0.03, 0.2, 0.4, 0.1, 0.3)
+  ci <- wald_interval(x, se, lims)
+  expect_true(all(ci[, 1] > lims[, 1] & ci[, 2] < lims[, 2] & ci[, 1] < x & x < ci[, 2]))
+  z <- stats::qnorm(0.975)
+  expect_equal(ci[1, ], stats::plogis(stats::qlogis(0.02) + c(-1, 1) * z * 0.03 / (0.02 * 0.98)))
+  expect_equal(ci[4, ], tanh(atanh(0.95) + c(-1, 1) * z * 0.1 / (1 - 0.95^2)))
+  expect_equal(ci[3, ], 0.5 + c(-1, 1) * z * 0.4)
+  expect_equal(ci[5, ], 2 - 0.1 * exp(c(1, -1) * z * 3))
+  fit <- suppressWarnings(cond_ecm(cond_model(model_cfa_q, c(sim_cfa(N = 100), list(mk = rep(c(1, 0, 0), 2)))), n_nodes = 5))
+  l <- element_limits(fit)
+  expect_equal(l[grepl("^Phi", names(coef(fit))), 1], c(0, -Inf, -Inf, 0))
 })
 
 test_that("at a posterior mode logLik is the likelihood part, and AIC and BIC use it", {
