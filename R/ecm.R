@@ -579,6 +579,7 @@ swap_grid <- function(setup, grid) {
 # ECM 沒有用 ALD 的常態混合：有 ALD 子宣告的常態區塊改用數值牛頓步。
 # 有積分變數時改用密的固定格點並檢查（default_nodes()、grid_check()）；沒有時目標函數本身有折點，牛頓步可能停在折點上
 ald_blocks_numeric <- function(plan, cm = NULL) {
+  plan <- curve_blocks_numeric(plan)
   has_ald <- vapply(plan, \(b) any(vapply(b$children, \(ch) identical(ch$type, "ald"), logical(1))), logical(1))
   for (v in names(plan)[has_ald]) if (plan[[v]]$update == "normal") plan[[v]]$update <- "mh"
   if (!is.null(cm) && any(has_ald) && !any(names(plan)[has_ald] %in% cm$latent$quadrature)) {

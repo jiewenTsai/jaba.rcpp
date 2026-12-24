@@ -535,7 +535,7 @@ check_partial <- function(ir, partial) {
 # 區塊能不能固定觀測到的元素：和 cond_plan() 對 fix() 的條件相同，但訊息說的是缺失的共變數
 check_partial_block <- function(cm, v) {
   b <- tryCatch(plan_block(cm, v), error = function(e) NULL)
-  ok <- !is.null(b) && b$update %in% c("mh", "normal", "lasso", "gamma", "invgamma", "beta") && length(b$mvn_children) == 0
+  ok <- !is.null(b) && b$update %in% c("mh", "curve", "normal", "lasso", "gamma", "invgamma", "beta") && length(b$mvn_children) == 0
   if (!ok) {
     stop(sprintf("jaba: `%s` has missing values, and cond_gibbs() cannot draw them in this model. Drop these rows", v), call. = FALSE)
   }

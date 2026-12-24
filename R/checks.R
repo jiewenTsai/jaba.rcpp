@@ -13,6 +13,10 @@
 #' minus the log full conditional computed from the declarations (prior plus
 #' every child's normal log density) must be constant.
 #'
+#' A `"curve"` block is checked at random values of the SD and the vector
+#' together: the planned log density of the SD (vector integrated out) plus the
+#' normal log density of the vector, against the full joint log density.
+#'
 #' For each `"normal"` block, draws the augmentation variables at the current
 #' values, then evaluates at random points both the planned normal density
 #' `log q(x)` and the augmented log full conditional computed directly from
@@ -34,9 +38,10 @@ cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_p
   aug <- augment(cm, plan, values)
   aug_decls <- augmented_decls(plan)
   checked <- Filter(\(b) b$update %in% c("normal", "gamma", "invgamma", "beta", "dirichlet", "mvnormal",
-    "invwishart", "wishart", "discrete_joint", "discrete", "lasso", "mh", "cml"), plan)
+    "invwishart", "wishart", "discrete_joint", "discrete", "lasso", "mh", "cml", "curve"), plan)
   vapply(checked, \(b) {
     if (b$update == "cml") return(cml_spread(cm, b, values, n_points))
+    if (b$update == "curve") return(curve_spread(cm, b, values, aug, aug_decls, n_points))
     if (b$update == "discrete") return(discrete_spread(cm, b, values))
     if (b$update == "lasso") return(lasso_spread(cm, b, plan, values, aug, aug_decls, n_points))
     if (b$update == "discrete_joint") return(discrete_joint_spread(cm, b, values))
