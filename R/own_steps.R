@@ -118,7 +118,9 @@ own_move_step <- function(cm, plan, s) {
 #'
 #' `cond_step_mala()` makes a step for [set_step()]: the Metropolis-adjusted
 #' Langevin algorithm on the unconstrained scale (log or logit of a bounded
-#' variable). The proposal is `u + step^2 / 2 * g(u) + step * z` with `g` the
+#' variable). Each element is divided by its conditional standard deviation,
+#' which comes from the curvature during burn-in, so the unit of the data does
+#' not matter. The proposal is `u + step^2 / 2 * g(u) + step * z` with `g` the
 #' gradient of the log conditional, and it is accepted with the
 #' Metropolis-Hastings probability. During burn-in the step size is tuned
 #' toward an acceptance rate of 0.574 (Roberts & Rosenthal, 1998); after it, it
@@ -158,19 +160,34 @@ cond_step_mala <- function(vars, step = 0.5, joint = FALSE) {
       cache$plan <- ctx$plan
     }
     groups <- cache$groups
-    m <- ctx$memory[[key]] %||% list(step = lapply(groups, \(g) rep(step, if (joint) 1 else g$n_unit)), n = 0)
-    if (isTRUE(ctx$burn)) m$n <- m$n + 1
+    m <- ctx$memory[[key]] %||% list(step = lapply(groups, \(g) rep(step, if (joint) 1 else g$n_unit)), n = 0, tuned = 0)
+    if (isTRUE(ctx$burn)) {
+      m$n <- m$n + 1
+      m$tuned <- m$tuned + 1
+    }
+    # 座標的單位（條件標準差）：開始時算一次，燒入期前半每 20 次看一次，變了兩倍以上才換
+    if (is.null(m$size) || isTRUE(ctx$burn) && m$n %% 20 == 0 && m$n <= (ctx$n_burn %||% 0) / 2) {
+      for (i in seq_along(groups)) {
+        old <- if (length(m$size) >= i) m$size[[i]]
+        new <- mala_size(ctx$cm, groups[[i]], ctx$values, old)
+        if (!is.null(old) && all(abs(log(new / old)) <= log(2))) next
+        m$size[[i]] <- new
+        m$step[[if (joint) 1 else i]][] <- step
+        m$tuned <- 1
+      }
+    }
+    for (i in seq_along(groups)) groups[[i]]$tab$size <- m$size[[i]]
     ok <- numeric()
     if (joint) {
       r <- mala_joint(ctx$cm, groups, ctx$values, m$step[[1]])
       ctx$values <- r$values
-      if (isTRUE(ctx$burn)) m$step[[1]] <- mala_adapt(m$step[[1]], r$accept, m$n)
+      if (isTRUE(ctx$burn)) m$step[[1]] <- mala_adapt(m$step[[1]], r$accept, m$tuned)
       ok <- r$accept
     } else {
       for (i in seq_along(groups)) {
         r <- mala_units(ctx$cm, groups[[i]], ctx$values, m$step[[i]])
         ctx$values <- r$values
-        if (isTRUE(ctx$burn)) m$step[[i]] <- mala_adapt(m$step[[i]], r$accept, m$n)
+        if (isTRUE(ctx$burn)) m$step[[i]] <- mala_adapt(m$step[[i]], r$accept, m$tuned)
         ok <- c(ok, r$accept)
       }
     }
@@ -196,6 +213,33 @@ mala_groups <- function(cm, plan, vars) {
   })
   names(blocks) <- vars
   mh_groups(cm, blocks, max_d = Inf)
+}
+
+# 組裡每個座標在無界尺度上的條件標準差。所有座標用同一個步長，所以對數尺度的座標也要換算。
+# 有範圍的最多是 1：沒有資料的時候對數尺度的曲率接近 0
+mala_size <- function(cm, g, values, old = NULL) {
+  g$tab$size <- NULL
+  u <- group_free(g, values)
+  f <- \(u) suppressWarnings(group_logtarget(cm, g, values, u))
+  f0 <- f(u)
+  second <- function(t) {
+    d <- rep(NaN, length(u))
+    for (k in seq_len(g$D)) {
+      on <- g$tab$pos == k & t > 0
+      if (any(on)) d[on] <- (2 * f0 - f(u + t * on) - f(u - t * on))[g$tab$unit[on]]
+    }
+    list(d = d, noise = 100 * .Machine$double.eps * (1 + abs(f0[g$tab$unit])))
+  }
+  old <- old %||% rep(1, length(u))
+  s <- curve_size(second, old * 0.1)
+  s <- ifelse(is.finite(s), s, old)
+  # 沒有範圍的看自己的條件密度：組裡其他變數的先驗很大時，和的捨入誤差會蓋過曲率
+  for (i in seq_along(g$vars)) {
+    r <- g$tab$var == i
+    own <- if (is_linear(g$blocks[[i]])) elem_size(cm, g$blocks[[i]], values)[g$tab$elem[r]]
+    s[r] <- if (is.null(own)) pmin(s[r], 1) else ifelse(is.finite(own), own, s[r])
+  }
+  s
 }
 
 # 每個單位各自接受。步長每個單位一個
@@ -232,7 +276,8 @@ mala_joint <- function(cm, groups, values, step) {
       g <- groups[[i]]
       ui <- u[part == i]
       G[part == i] <- group_gradient(cm, g, vals, ui)$G[cbind(g$tab$unit, g$tab$pos)]
-      for (j in seq_along(g$vars)) f <- f + sum(log_jacobian(ui[g$tab$var == j], g$blocks[[j]]$support))
+      raw <- group_raw(g, ui)
+      for (j in seq_along(g$vars)) f <- f + sum(log_jacobian(raw[g$tab$var == j], g$blocks[[j]]$support))
     }
     list(f = f, G = G, values = vals)
   }
@@ -273,7 +318,11 @@ cond_gradient <- function(ctx, var) {
   n <- length(x)
   unit <- b$unit %||% seq_len(n)
   pos <- b$pos %||% rep(1L, n)
+  # 步長是條件標準差的 1e-5 倍以上、1e-3 倍以下，和資料的單位無關
+  size <- tryCatch(suppressWarnings(elem_size(ctx$cm, b, ctx$values, pmax(abs(x), 1), target = \(cm, b, values) cond_log_conditional(ctx, var, values))),
+    error = function(e) rep(NA_real_, n))
   h <- 1e-5 * pmax(1, abs(x))
+  h <- ifelse(is.finite(size), pmin(pmax(h, 1e-5 * size), 1e-3 * size), h)
   # 靠近範圍的邊界時步長縮小，兩邊都要在範圍裡
   h <- pmin(h, (x - b$support[1]) / 2, (b$support[2] - x) / 2)
   out <- numeric(n)

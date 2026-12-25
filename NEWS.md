@@ -16,6 +16,18 @@
 - `cond_gibbs()` draws more blocks exactly: a vector of coefficients (`X %*% beta`), the scale of an
   `asymmetric_laplace()`, a standard deviation or variance with a `half_t()` or `half_t_var()` prior, and a latent variable
   with an `asymmetric_laplace()` prior. They used a random walk before. `mh = "rw"` still does.
+- The Metropolis steps of `cond_gibbs()` no longer depend on the units of the data. With a response in units of 1e8 or 1e-8, or
+  a covariate in units of 1e-16, coefficients used to stay at their starting values, with wrong draws and no warning, or the
+  sampler stopped. The first steps now come from the curvature of the conditional density, and burn-in tunes them over many
+  orders of magnitude. The starting values of parameters with `flat()` and `half_flat()` priors come from the data. Normal,
+  Student t, Poisson and logistic regressions and random slopes agreed with numerical integration for units from 1e-8 to 1e8.
+  The draws of models with Metropolis steps are not the same numbers as before.
+- `cond_gibbs()` draws an intercept and a slope together when the covariate is far from 0 (a year). They used to move very
+  slowly. With `flat()` priors and a random intercept this can still happen; center the covariate then.
+- The standard deviation of random effects with a `half_normal()` prior mixes better when the data say little about each effect.
+- `cond_gibbs()` warns, and names the parameters, when the Metropolis steps are not tuned after the burn-in, when the draws
+  still move in one direction, or when they hardly move.
+- `cond_step_mala()` and `cond_gradient()` choose their step sizes in the units of the data.
 - `cond_plan()` has new arguments. `joint = list(c("beta", "gamma"))` draws blocks as one vector.
   `marginalize = list(theta = "zeta")` draws `theta` with `zeta` summed out. `cut = list(theta = "lt")` leaves the times out
   of the draw of the abilities; `cond_ecm()` refuses such a plan.

@@ -61,6 +61,9 @@
 #'   from their joint normal conditional. The blocks must add up in the linear
 #'   predictor. If they are the two parameters of an item, the item step is
 #'   added.
+#'   Coefficients that are strongly correlated because a covariate is far
+#'   from 0 (an intercept and the slope of a year) are drawn as one vector
+#'   without a request.
 #' * `marginalize = list(theta = "zeta")` draws `theta` with `zeta` summed out,
 #'   and then `zeta` given `theta`, in one step. For several blocks use both:
 #'   `joint = list(c("lam", "rho")), marginalize = list(lam = "zeta")`.
@@ -218,7 +221,10 @@ plan_groups_all <- function(cm, blocks, joint, marginalize) {
     out <- c(out, list(item %||% normal_group(cm, blocks, vars, z)))
   }
   # 使用者已經放進某一組的區塊不再自動配對
-  c(if (auto) find_item_groups(cm, blocks[setdiff(names(blocks), unlist(lapply(out, `[[`, "vars")))]), out)
+  if (!auto) return(out)
+  left <- \(groups) blocks[setdiff(names(blocks), unlist(lapply(groups, \(g) c(g$vars, g$out))))]
+  items <- find_item_groups(cm, left(out))
+  c(items, find_line_groups(cm, left(c(items, out))), out)
 }
 
 # CML：題目參數合成一個 "cml" 區塊，theta 與它的超參數不更新
@@ -320,6 +326,9 @@ affine_step <- function(b, values) {
   if (is.finite(m) && m > 1e4) 2^ceiling(log2(m)) else 1
 }
 
+# 兩個預測值只差捨入誤差。容許的誤差跟著預測值的大小走：反應的單位很小時，用 1 當下限什麼都算相同
+same_eta <- function(eta, pred, c0 = 0) max(abs(eta - pred), 0) <= 1e-8 * max(abs(eta), abs(c0), 0)
+
 # 式子裡出現的所有函數名稱（用來判斷是否含使用者自訂 R 函數而需退回數值檢查）
 expr_call_heads <- function(e) {
   if (!is.call(e)) return(character())
@@ -383,7 +392,7 @@ is_scale_linear <- function(cm, v, child, power) {
     lhs <- eval_decl(cm, child$decl, fam$scale, values_u)[rows]^power
     pred <- c1 * u[child$elem[rows]]
     if (!all(is.finite(lhs)) || !all(is.finite(pred)) || any(c1 <= 0)) return(FALSE)
-    if (max(abs(lhs - pred)) > 1e-8 * (1 + max(abs(lhs)))) return(FALSE)
+    if (max(abs(lhs - pred)) > 1e-8 * max(abs(lhs))) return(FALSE)
     eta_1 <- eval_decl(cm, child$decl, fam$eta, values_1)
     eta_u <- eval_decl(cm, child$decl, fam$eta, values_u)
     if (!all(is.finite(eta_1)) || !all(is.finite(eta_u)) || max(abs(eta_1 - eta_u)) > 0) return(FALSE)
@@ -508,7 +517,7 @@ is_affine <- function(cm, v, child) {
     eta_u <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, fam$eta, values_u)[rows], error = function(e) NA_real_))
     pred <- coef$c0 + coef$c1 * u[child$elem[rows]]
     if (!all(is.finite(eta_u)) || !all(is.finite(pred))) return(FALSE)
-    if (max(abs(eta_u - pred)) > 1e-8 * (1 + max(abs(eta_u)))) return(FALSE)
+    if (!same_eta(eta_u, pred, coef$c0)) return(FALSE)
     for (scale_expr in Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))) {
       s0 <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, scale_expr, values), error = function(e) NA_real_))
       s_u <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, scale_expr, values_u), error = function(e) NA_real_))
@@ -542,7 +551,7 @@ affine_coef <- function(cm, v, child, values) {
 }
 
 # 其他估計變數加一點擾動（嚴格留在支撐與 ordered() 錐內，且不漏掉零初值的單側有界變數）
-jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3) {
+jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3, spread = list()) {
   # 截斷界的式子直接求值：檢查它的 expr_entry() 會回頭呼叫這裡
   cm$prog <- NULL
   for (w in cm$est_vars) {
@@ -574,11 +583,12 @@ jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3) {
       lo[e] <- pmax(lo[e], bd$lower)
       hi[e] <- pmin(hi[e], bd$upper)
     }
+    size <- rep_len(spread[[w]] %||% sd, length(x))
     x_new <- vapply(seq_along(x), \(j) {
       sj <- c(lo[j], hi[j])
       uj <- to_free(x[j], sj)
       if (!is.finite(uj)) uj <- 0
-      from_free(uj + stats::rnorm(1, 0, sd), sj)
+      from_free(uj + stats::rnorm(1, 0, size[j]), sj)
     }, numeric(1))
     if (w %in% names(cm$ordered)) {
       ord <- cm$ordered[[w]]
