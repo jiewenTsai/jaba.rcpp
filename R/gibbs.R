@@ -25,6 +25,23 @@
 #' MH steps work on an unconstrained scale (log or logit of the prior
 #' support), with the Jacobian; see `mh` for the proposals. During burn-in the
 #' random walk step of each element is tuned toward an acceptance rate of 0.44.
+#' The first step of an unlimited variable comes from the curvature of its log
+#' conditional density, and it is computed again while the acceptance rate is
+#' too low or too high, so the unit of the data does not matter. A warning
+#' names the elements whose acceptance rate after the burn-in is below 0.05 or
+#' above 0.9, those whose draws still move in one direction, and those with an
+#' effective sample size below 10 in 1000 draws or more. These checks look at
+#' the elements with Metropolis steps only.
+#'
+#' `flat()` and `half_flat()` say nothing about the size of a parameter. The
+#' starting values of such parameters come from the data, unless `init` gives
+#' them.
+#'
+#' Intercepts and slopes are strongly correlated when a covariate is far from
+#' 0, like a year. Coefficients with normal priors are then drawn together,
+#' and Metropolis steps use turned coordinates. With `flat()` priors, a random
+#' intercept and a covariate far from 0, the chain can still move very slowly.
+#' Center the covariate in that case.
 #'
 #' The sampler stops with an error, and does not return draws, when a log
 #' density is `NaN` at the starting values, when a draw is not finite, or when
@@ -275,6 +292,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
   }
   start <- state$it %||% 0L
   state$steps <- gibbs_steps(cm, plan, custom)
+  state$rescale <- keep_seed(rescale_pairs(cm, own))
   col_names <- unlist(lapply(s$monitor, \(v) elem_names(v, length(state$values[[v]]), cm)))
   # 接著跑時 thin 照原來的節奏數
   n_keep <- (done + n_iter) %/% s$thin - done %/% s$thin
@@ -303,7 +321,9 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
     state <- ctx_call(state, "on_iter_begin")
     state <- gibbs_sweep(cm, plan, state)
     if (i <= n_burn) state <- link_learn(cm, newton_learn(cm, state, i, n_burn), i, n_burn)
+    if (i <= n_burn) state <- rescale_learn(cm, plan, steps_learn(cm, plan, state, i, n_burn), i, n_burn)
     if (i <= n_burn && i %% 50 == 0) state <- adapt_steps(state)
+    if (i == n_burn) state <- steps_freeze(state)
     if (it %% 50 == 0 || i == n_burn + n_iter) check_state(cm, state, it)
     state <- ctx_call(state, "on_iter_end")
     if (i > n_burn) {
@@ -325,6 +345,10 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
   if (length(state$together) > 0) accept <- c(accept, vapply(state$together, \(x) x[1] / x[2], numeric(1)))
   out <- structure(list(draws = draws[seq_len(kept), , drop = FALSE], accept = accept, values = state$values, plan = shown,
     cm = cm), class = "jaba_cond_gibbs")
+  if (!isTRUE(ctx$stop)) {
+    out$slow <- slow_steps(cm, state)
+    out[c("moving", "stuck")] <- drifting_draws(cm, state, out$draws)[c("moving", "stuck")]
+  }
   if (length(s$keep_mean) > 0) out$mean <- mean_result(cm, mean_acc)
   memory <- ctx$memory
   if (!is.null(ctx)) {
@@ -332,7 +356,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
     state <- ctx_call(state, "on_fit_end")
     out$records <- ctx_records(ctx)
   }
-  state$steps <- state$ctx <- NULL
+  state$steps <- state$ctx <- state$rescale <- NULL
   out$resume <- list(settings = s, custom = custom, callbacks = callbacks,
     chains = list(list(state = state, kept = done + sweeps, mean_acc = mean_acc, memory = memory)))
   out
@@ -388,13 +412,11 @@ stream_seed <- function() floor(stats::runif(1) * 2^31)
 
 
 gibbs_state <- function(cm, plan, values) {
-  mh <- Filter(\(b) b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate)), plan)
-  n <- vapply(mh, \(b) b$n_elem, numeric(1))
+  steps <- first_steps(cm, plan, values)
   for (b in Filter(\(b) b$update == "cml", plan)) {
-    n[b$vars] <- lengths(b$free)
+    steps[b$vars] <- lapply(b$free, \(x) rep(0.5, length(x)))
   }
-  steps <- lapply(n, \(k) rep(0.5, k))
-  zeros <- lapply(n, \(k) numeric(k))
+  zeros <- lapply(steps, \(x) numeric(length(x)))
   list(values = values, step = steps, accepted = zeros, tries = zeros,
     batch_accepted = zeros, batch_tries = zeros)
 }
@@ -456,6 +478,7 @@ gibbs_steps <- function(cm, plan, custom = list()) {
     add("(joint proposals)", "newton", vars = names(mh), run = function(state) {
       newton <- if ((state$it %||% 1) %% 5 == 0) list() else Filter(\(g) !is.null(g$L), state$groups)
       for (g in newton) state <- newton_step(cm, g, state)
+      for (g in Filter(\(g) !is.null(g$A), state$groups)) state <- turned_step(cm, g, state)
       state$done <- unlist(lapply(newton, `[[`, "vars"))
       state
     })
@@ -524,10 +547,10 @@ gibbs_steps <- function(cm, plan, custom = list()) {
     if (b$update %in% c("gamma", "invgamma")) add(b$var, b$update, on_values(gamma_draw, b))
     if (b$update %in% c("invwishart", "wishart")) add(b$var, b$update, on_values(mat_draw, b))
   }
-  if (isTRUE(attr(plan, "resolved"))) lapply(rescale_pairs(cm, own), \(r) {
+  if (isTRUE(attr(plan, "resolved"))) lapply(keep_seed(rescale_pairs(cm, own)), \(r) {
     add(r$name, "rescale", vars = c(r$scale, r$latent), run = function(state) {
       # moves = FALSE 時不做
-      if (!is.null(state$moves)) state$values <- rescale_draw(cm, r, state$values)
+      if (!is.null(state$moves) && !rescale_skip(state, r)) state$values <- rescale_draw(cm, r, state$values)
       state
     })
   })
@@ -856,20 +879,6 @@ mh_step <- function(cm, b, state) {
   state$batch_tries[[v]][sel] <- state$batch_tries[[v]][sel] + 1
   state
 }
-
-# 每 50 次掃描調一次步長：接受率高於 0.44 就放大，低於就縮小。
-# 提議不到 20 次的元素先累積（Newton 提議開始後，隨機漫步只佔五分之一）
-adapt_steps <- function(state) {
-  for (v in names(state$step)) {
-    ready <- state$batch_tries[[v]] >= 20
-    rate <- state$batch_accepted[[v]][ready] / state$batch_tries[[v]][ready]
-    state$step[[v]][ready] <- state$step[[v]][ready] * exp(rate - 0.44)
-    state$batch_accepted[[v]][ready] <- 0
-    state$batch_tries[[v]][ready] <- 0
-  }
-  state
-}
-
 
 # 單位區塊的 MH：每次只提議每個單位的第 h 個元素，依單位的目標比接受。
 # 單位的目標只看自己的元素，所以拒絕的單位沿用舊目標、接受的單位換成新目標，

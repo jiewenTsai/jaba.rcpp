@@ -218,6 +218,23 @@ do not enter it. So the sweep leaves the posterior invariant.
 MH steps work on an unconstrained scale (log or logit of the prior
 support), with the Jacobian; see \code{mh} for the proposals. During burn-in the
 random walk step of each element is tuned toward an acceptance rate of 0.44.
+The first step of an unlimited variable comes from the curvature of its log
+conditional density, and it is computed again while the acceptance rate is
+too low or too high, so the unit of the data does not matter. A warning
+names the elements whose acceptance rate after the burn-in is below 0.05 or
+above 0.9, those whose draws still move in one direction, and those with an
+effective sample size below 10 in 1000 draws or more. These checks look at
+the elements with Metropolis steps only.
+
+\code{flat()} and \code{half_flat()} say nothing about the size of a parameter. The
+starting values of such parameters come from the data, unless \code{init} gives
+them.
+
+Intercepts and slopes are strongly correlated when a covariate is far from
+0, like a year. Coefficients with normal priors are then drawn together,
+and Metropolis steps use turned coordinates. With \code{flat()} priors, a random
+intercept and a covariate far from 0, the chain can still move very slowly.
+Center the covariate in that case.
 
 The sampler stops with an error, and does not return draws, when a log
 density is \code{NaN} at the starting values, when a draw is not finite, or when

@@ -88,6 +88,9 @@ which stay. Items that nearly everybody solves mix slowly without it.
 from their joint normal conditional. The blocks must add up in the linear
 predictor. If they are the two parameters of an item, the item step is
 added.
+Coefficients that are strongly correlated because a covariate is far
+from 0 (an intercept and the slope of a year) are drawn as one vector
+without a request.
 \item \code{marginalize = list(theta = "zeta")} draws \code{theta} with \code{zeta} summed out,
 and then \code{zeta} given \code{theta}, in one step. For several blocks use both:
 \verb{joint = list(c("lam", "rho")), marginalize = list(lam = "zeta")}.

@@ -368,6 +368,7 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
   forward <- matrix(t(replicate(n_forward, g(simulate(cm$values, "all")))), n_forward)
   state <- gibbs_state(cm, own, simulate(cm$values, "all"))
   state$steps <- gibbs_steps(cm, plan, custom)
+  state$rescale <- keep_seed(rescale_pairs(cm, own))
   if (length(custom) > 0) {
     state$ctx <- new_ctx(cm, plan, "gibbs")
     state$ctx$n_iter <- n_iter
@@ -381,6 +382,7 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     state <- gibbs_sweep(cm, plan, state)
     state <- link_learn(cm, newton_learn(cm, state, it, n_warmup), it, n_warmup)
     state$values <- simulate(state$values, "data")
+    state <- rescale_learn(cm, plan, steps_learn(cm, plan, state, it, n_warmup), it, n_warmup)
     if (it %% 50 == 0) state <- adapt_steps(state)
   }
   chain <- matrix(NA_real_, n_iter, ncol(forward))
