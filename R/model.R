@@ -136,6 +136,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   for (v in names(cm$ordered)) cm$ordered[[v]] <- order_pairs(cm$values[[v]], cm$ordered[[v]])
   cm$values <- start_ordered(cm, cm$values, inits)
   cm$values <- enforce_fixed(cm, cm$values)
+  check_start(cm, cm$values, names(inits))
   # 整數的反應先轉成 double，C++ 核心就不必每次轉
   for (v in setdiff(vapply(ir$decls, `[[`, character(1), "target"), cm$est_vars)) {
     if (is.integer(cm$values[[v]])) storage.mode(cm$values[[v]]) <- "double"
@@ -789,15 +790,66 @@ initial_values <- function(cm, values, inits) {
     args <- decl_args(cm, k, values)
     entry <- dist_entry(d$dist)
     x <- if (is.null(entry$center)) decl_simulate(cm, k, values) else rep_len(entry$center(args), d$n_rows)
-    if (d$truncated) {
-      b <- decl_bounds(cm, k, values)
-      width <- pmin(b$upper - b$lower, 2)
-      x <- ifelse(x <= b$lower, b$lower + width / 2, x)
-      x <- ifelse(x >= b$upper, b$upper - width / 2, x)
+    # 離散變數的 0、1、K 就在範圍的兩端，不移動
+    if (is_discrete_var(cm, d$target)) {
+      values <- put_decl(cm, k, values, x)
+      next
     }
+    r <- decl_range(cm, k, values, args)
+    width <- pmax(pmin(r$hi - r$lo, 2), 0)
+    x <- ifelse(x <= r$lo, r$lo + width / 2, x)
+    x <- ifelse(x >= r$hi, r$hi - width / 2, x)
     values <- put_decl(cm, k, values, x)
   }
   values
+}
+
+# 各列可能的值的範圍：分配本來的範圍、uniform() 的兩端、lower / upper 的交集。
+# 界是已知數而範圍是空的就停下來
+decl_range <- function(cm, k, values, args = decl_args(cm, k, values)) {
+  d <- cm$ir$decls[[k]]
+  s <- dist_entry(d$dist)$support
+  lo0 <- rep(if (is.na(s[1])) -Inf else s[1], d$n_rows)
+  hi0 <- rep(if (is.na(s[2])) Inf else s[2], d$n_rows)
+  if (d$dist == "dunif") {
+    lo0 <- args$min
+    hi0 <- args$max
+  }
+  b <- if (d$truncated) decl_bounds(cm, k, values) else list(lower = -Inf, upper = Inf)
+  lo <- pmax(lo0, b$lower)
+  hi <- pmin(hi0, b$upper)
+  rhs <- as.list(d$rhs)
+  read <- unlist(lapply(c(list(rhs$lower_, rhs$upper_), if (d$dist == "dunif") jaba.ir::ir_dist_args(d)), all.vars))
+  bad <- which(!(lo < hi))
+  if (length(bad) > 0 && !any(read %in% cm$est_vars)) {
+    i <- bad[1]
+    e <- cm$elem_of_row[[k]][i]
+    own <- if (d$dist == "dunif") sprintf("uniform(%g, %g)", lo0[i], hi0[i]) else sprintf("%s allows values from %g to %g", dist_label(d$dist), lo0[i], hi0[i])
+    stop(sprintf("jaba: `%s` has no possible value at element %d: %s%s. The lower bound must be below the upper bound", d$target, e, own,
+      if (d$truncated) sprintf(", and the bounds are %g and %g", rep_len(b$lower, d$n_rows)[i], rep_len(b$upper, d$n_rows)[i]) else ""),
+      call. = FALSE)
+  }
+  list(lo = lo, hi = hi)
+}
+
+# 使用者給的起始值要在每個元素自己的範圍內（在界上可以；fix() 固定的元素不看）
+check_start <- function(cm, values, vars = cm$est_vars, what = "starting value") {
+  for (v in intersect(vars, cm$est_vars)) {
+    k <- defining_decl(cm, v)[1]
+    d <- cm$ir$decls[[k]]
+    if (!d$dist %in% names(dist_table) || is_discrete_var(cm, v)) next
+    s <- elem_support(cm, k)
+    x <- as.numeric(values[[v]])
+    lo <- rep_len(sup_side(s, 1), length(x))
+    hi <- rep_len(sup_side(s, 2), length(x))
+    tol <- 1e-8 * pmax(1, abs(x))
+    bad <- which(free_mask(cm, v, length(x)) & (x < lo - tol | x > hi + tol))
+    if (length(bad) == 0) next
+    i <- bad[1]
+    stop(sprintf("jaba: the %s of %s is %g, outside its range from %g to %g. Give a value inside the range", what,
+      sprintf("`%s`", elem_names(v, length(x), cm)[i]), x[i], lo[i], hi[i]), call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 
@@ -1217,6 +1269,23 @@ start_ordered <- function(cm, values, inits) {
         }
       }
       x[idx] <- base_grid
+    }
+    # 每個元素的界不同：遞增的下界與上界之間取遞增的點
+    box <- elem_support(cm, k)
+    if (is.matrix(box)) {
+      for (idx in slices) {
+        if (all(x[idx] > box[idx, 1] & x[idx] < box[idx, 2])) next
+        L <- length(idx)
+        lo <- cummax(box[idx, 1])
+        hi <- rev(cummin(rev(box[idx, 2])))
+        if (any(lo >= hi)) {
+          stop(sprintf("jaba: no increasing values of `%s` lie inside the bounds of all its elements", v), call. = FALSE)
+        }
+        at <- c(0, lo[is.finite(lo)], hi[is.finite(hi)])
+        lo[lo == -Inf] <- min(at) - L / 2
+        hi[hi == Inf] <- max(at) + L / 2
+        x[idx] <- lo + (hi - lo) * seq_len(L) / (L + 1)
+      }
     }
     values[[v]] <- x
   }

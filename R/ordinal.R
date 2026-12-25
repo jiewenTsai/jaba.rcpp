@@ -129,7 +129,8 @@ cat_loglik_nodes <- function(cm, setup, k, values, stacked) {
   A <- at(0)
   B <- at(1) - A
   Q <- nrow(setup$nodes)
-  # 0、1、2 都在同一邊，看不出 abs()、pmax() 的轉折：再看格點的兩端和中間的點
+  if (!affine_in(z, v)) return(NULL)
+  # 係數在大數值上也要準
   for (x in c(range(stacked[[v]]), -0.7, 2)) {
     if (!isTRUE(max(abs(at(x) - (A + x * B))) <= 1e-8 * (1 + abs(x)) * (1 + max(abs(A), abs(B))))) return(NULL)
   }

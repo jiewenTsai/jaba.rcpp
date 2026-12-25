@@ -844,15 +844,67 @@ block_logtarget <- function(cm, b, values) {
   out
 }
 
-# 支撐 (lower, upper) 和無界尺度之間的轉換（直接委派 jaba.ir 0.6.0 統一雙射原語）
-to_free <- function(x, s) jaba.ir::ir_to_free(x, s)
+# 支撐 (lower, upper) 和無界尺度之間的轉換（直接委派 jaba.ir 0.6.0 統一雙射原語）。
+# s 是兩個數，或每個元素一列的矩陣（各元素的界不同，見 elem_support()）
+to_free <- function(x, s) if (is.matrix(s)) map_elem(jaba.ir::ir_to_free, x, s) else jaba.ir::ir_to_free(x, s)
 
-from_free <- function(u, s) jaba.ir::ir_from_free(u, s)
+from_free <- function(u, s) if (is.matrix(s)) map_elem(jaba.ir::ir_from_free, u, s) else jaba.ir::ir_from_free(u, s)
 
 # log |dx / du|
-log_jacobian <- function(u, s) jaba.ir::ir_log_jacobian(u, s)
+log_jacobian <- function(u, s) if (is.matrix(s)) map_elem(jaba.ir::ir_log_jacobian, u, s) else jaba.ir::ir_log_jacobian(u, s)
 
-in_open_support <- function(x, s) jaba.ir::ir_in_open_support(x, s)
+in_open_support <- function(x, s) if (is.matrix(s)) is.finite(x) & is.finite(to_free(x, s)) else jaba.ir::ir_in_open_support(x, s)
+
+# 每個元素用自己的界。界相同的元素一起算
+map_elem <- function(f, x, s) {
+  if (length(x) != nrow(s)) stop("jaba: internal error, one row of bounds per element is needed", call. = FALSE)
+  key <- match(s[, 1], s[, 1]) + (match(s[, 2], s[, 2]) - 1) * nrow(s)
+  for (e in split(seq_along(x), key)) x[e] <- f(x[e], s[e[1L], ])
+  x
+}
+
+# 支撐的一部分元素、其中一側、哪些元素沒有範圍
+sup_at <- function(s, e) if (is.matrix(s)) s[e, , drop = FALSE] else s
+sup_side <- function(s, side) if (is.matrix(s)) s[, side] else s[side]
+sup_open <- function(s) if (is.null(s)) TRUE else is.infinite(sup_side(s, 1)) & is.infinite(sup_side(s, 2))
+
+# 每個元素自己的界（下界與上界是資料向量時各不相同）。都一樣時就是 block_support()。讀到未知數的界不算
+elem_support <- function(cm, k) {
+  s <- block_support(cm, k)
+  d <- cm$ir$decls[[k]]
+  if (!d$dist %in% names(dist_table) || !(d$truncated || d$dist == "dunif")) return(s)
+  known <- \(e) !is.null(e) && !identical(e, quote(expr = )) && !any(all.vars(e) %in% cm$est_vars)
+  n <- length(cm$values[[d$target]])
+  e <- cm$elem_of_row[[k]]
+  out <- cbind(rep(s[1], n), rep(s[2], n))
+  if (d$dist == "dunif") {
+    args <- jaba.ir::ir_dist_args(d)
+    if (known(args$min)) out[e, 1] <- pmax(out[e, 1], eval_decl(cm, k, args$min, cm$values))
+    if (known(args$max)) out[e, 2] <- pmin(out[e, 2], eval_decl(cm, k, args$max, cm$values))
+  }
+  if (d$truncated) {
+    rhs <- as.list(d$rhs)
+    if (known(rhs$lower_)) out[e, 1] <- pmax(out[e, 1], eval_decl(cm, k, rhs$lower_, cm$values))
+    if (known(rhs$upper_)) out[e, 2] <- pmin(out[e, 2], eval_decl(cm, k, rhs$upper_, cm$values))
+  }
+  if (all(out[, 1] == out[1, 1]) && all(out[, 2] == out[1, 2])) return(out[1, ])
+  out
+}
+
+# ECM 與它的標準誤逐元素夾在界內，所以區塊的支撐換成每個元素自己的界。
+# Gibbs 用最寬的界：提議超出自己的界時密度是 0，不會被接受
+elem_boxes <- function(cm, plan) {
+  for (v in names(plan)) {
+    b <- plan[[v]]
+    if (!b$update %in% c("normal", "mh") || length(b$mvn_children) > 0 || is.matrix(b$support)) next
+    s <- elem_support(cm, b$prior_decl)
+    if (!is.matrix(s)) next
+    plan[[v]]$support <- s
+    # 次序的無界尺度只認得一個共同的下界
+    plan[[v]]$ordered_tr <- NULL
+  }
+  plan
+}
 
 mh_step <- function(cm, b, state) {
   if (!is.null(b$unit)) return(mh_unit_step(cm, b, state))

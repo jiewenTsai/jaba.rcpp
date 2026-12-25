@@ -25,7 +25,8 @@
 #' than 2 posterior standard deviations apart (`fit$grid_check$spacing`), the
 #' curvature comes from the grid and not from the data: all standard errors are
 #' `NA`, with a warning. They are also `NA` for a model with `asymmetric_laplace()`:
-#' its density has a kink, so the curvature is not the information. Covariates that are far from 0 (a calendar
+#' its density has a kink, so the curvature is not the information. The same holds for `method = "hessian"`
+#' when the likelihood has a kink in an integrated variable (`min(theta - b, 1.5)`, `max()`, `abs()`). Covariates that are far from 0 (a calendar
 #' year) make the intercept and the slope almost perfectly correlated; the
 #' differences are then taken along the eigenvectors of the information. Gibbs output needs none of this: its
 #' posterior standard deviations come from the draws.
@@ -69,10 +70,16 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   }
   # 參數自己的 Laplace 先驗（lasso）不算：停在尖點上的元素另外給 NA，其他的先驗在那裡是直線
   read <- setdiff(setup$active_decls, which(vapply(cm$ir$decls, \(d) d$target %in% setup$params, logical(1))))
-  kinks <- has_kinks(cm, read)
+  kinks <- reads_ald(cm, read)
   if (kinks) {
     warning("jaba: no standard errors with asymmetric_laplace(): its density has a kink, so the curvature of the objective does not ",
       "give them. Use the posterior sds of cond_gibbs()", call. = FALSE)
+  } else if (method == "hessian" && isTRUE(setup$kinks)) {
+    # min(theta - b, 1.5)：折點對曲率的貢獻落在節點之間，差分看不到
+    how <- kink_names(cm, setup$weighted_decls, setdiff(setup$latent, cm$latent$sum))
+    warning("jaba: no standard errors with ", paste0(utils::head(how, 3), "()", collapse = " and "), " of an integrated variable: the likelihood ",
+      "has a kink there, and the curvature on the nodes misses it. Use the posterior sds of cond_gibbs()", call. = FALSE)
+    kinks <- TRUE
   }
   nm <- fr$elements
   if (p == 0 || coarse || kinks) {
@@ -267,7 +274,7 @@ free_is_linear <- function(b) {
     at <- which(lower.tri(diag(b$dim), diag = TRUE), arr.ind = TRUE)
     return(at[, 1] != at[, 2])
   }
-  rep(all(is.infinite(b$support)), n)
+  rep_len(sup_open(b$support), n)
 }
 
 # 每個單位的對數邊際概似（積分變數的每個單位一個值），給 xpd 用

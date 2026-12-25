@@ -189,10 +189,11 @@ is_mvn_affine <- function(cm, b, child) {
   if (!fam$type %in% c("logit", "probit", "gauss")) return(FALSE)
   scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
   scales_free <- is.null(scale_expr) || !(b$var %in% all.vars(scale_expr))
+  if (!scales_free || !affine_in(fam$eta, b$var)) return(FALSE)
   if (all(expr_call_heads(fam$eta) %in% std_ast_funs) &&
       (is.null(scale_expr) || all(expr_call_heads(scale_expr) %in% std_ast_funs))) {
     lf <- jaba.ir::ir_linear_form(fam$eta, b$var, env = cm$input_env)
-    if (!scales_free || !lf$ok) return(FALSE)
+    if (!lf$ok) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_coef(cm, b, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)
   }
@@ -492,7 +493,8 @@ is_mvn_mean_affine <- function(cm, v, child) {
   d_ch <- cm$ir$decls[[child$decl]]
   da <- jaba.ir::ir_dist_args(d_ch)
   cov_expr <- da$cov %||% da$prec
-  if (!(v %in% all.vars(cov_expr)) && all(expr_call_heads(da$mean) %in% std_ast_funs)) {
+  if (v %in% all.vars(cov_expr) || !affine_in(da$mean, v)) return(FALSE)
+  if (all(expr_call_heads(da$mean) %in% std_ast_funs)) {
     if (!is_vec_expr_linear(da$mean, v, cm$input_env)) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_mean_coef(cm, v, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)

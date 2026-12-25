@@ -90,7 +90,7 @@ coef_units <- function(b) {
 is_coef_affine <- function(cm, b, child) {
   fam <- cm$families[[child$decl]]
   scales <- Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))
-  if (b$var %in% unlist(lapply(scales, all.vars))) return(FALSE)
+  if (b$var %in% unlist(lapply(scales, all.vars)) || !affine_in(fam$eta, b$var)) return(FALSE)
   rows <- !is.na(child$unit)
   for (state in 1:2) {
     values <- jitter_values(cm, cm$values)

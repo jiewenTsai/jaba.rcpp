@@ -140,7 +140,7 @@ fit_starts <- function(cm, fit, chains) {
     for (v in cm$est_vars) {
       d <- cm$ir$decls[[defining_decl(cm, v)]]
       if (d$dist %in% vec_dists || is_discrete_var(cm, v)) next
-      s <- block_support(cm, defining_decl(cm, v))
+      s <- elem_support(cm, defining_decl(cm, v))
       x <- as.vector(at[[v]])
       u <- to_free(x, s)
       # 無界尺度上的標準誤：dx/du 除掉

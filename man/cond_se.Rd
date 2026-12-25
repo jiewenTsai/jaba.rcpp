@@ -33,7 +33,8 @@ names them. When the quadrature nodes are more
 than 2 posterior standard deviations apart (\code{fit$grid_check$spacing}), the
 curvature comes from the grid and not from the data: all standard errors are
 \code{NA}, with a warning. They are also \code{NA} for a model with \code{asymmetric_laplace()}:
-its density has a kink, so the curvature is not the information. Covariates that are far from 0 (a calendar
+its density has a kink, so the curvature is not the information. The same holds for \code{method = "hessian"}
+when the likelihood has a kink in an integrated variable (\code{min(theta - b, 1.5)}, \code{max()}, \code{abs()}). Covariates that are far from 0 (a calendar
 year) make the intercept and the slope almost perfectly correlated; the
 differences are then taken along the eigenvectors of the information. Gibbs output needs none of this: its
 posterior standard deviations come from the draws.
