@@ -245,7 +245,11 @@ Fit these models again.
   `dirichlet()` vector, and probabilities with a `beta()` prior. Variables marked `quadrature()` or `enumerate()` are
   integrated out on moving nodes or over their classes, together when a person has both; `collapse = FALSE` gives each
   its own distribution. The lower bound of the log evidence rises in every sweep, and a fall is reported.
-- Models with classes start from several points, so the fit does not stop where all classes are equal.
+- `cond_cavi()` runs several starting values in models with classes, and in models with loadings times person parameters
+  that are not integrated out, and keeps the best solution. The starts follow the data, so the unit of the data does not matter.
+  `cond_check_cavi(fit, n_start = 50)` looks for a better solution from other starts.
+- `cond_ecm()` and `cond_cavi()`: a slope that depends on a covariate, `(a + d * x) * theta`, starts at the values of the
+  model. Before, `d` was moved away from 0, and `cond_ecm()` could stop at a worse maximum.
 - The standard deviations of variational inference are too small, and every table says so. `vcov()`, `summary()` and
   `confint()` of a `cond_cavi()` fit have `method = "lr"`: linear response standard deviations for all parameters
   (Giordano, Broderick and Jordan, 2018). They are much closer to the posterior.

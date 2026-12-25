@@ -223,7 +223,7 @@ One chain looks fine. The two chains together show that they sit in different mo
 | Gibbs sampling | `cond_gibbs()`, `cond_continue()`, `cond_convergence()` | Pólya–Gamma augmentation for logit, Albert–Chib for probit, exact draws for conjugate blocks, MH for the rest. `collapse = TRUE` integrates the ability out before sampling |
 | ECM | `cond_ecm()` | The posterior mode or marginal maximum likelihood by Gauss–Hermite quadrature, with SQUAREM acceleration and an exit from saddle points |
 | Direct maximization | `cond_newton()` | The same objective, maximized by Newton's method. A check of an ECM fit that uses none of its steps |
-| Variational inference | `cond_cavi()`, `cond_check_cavi()` | A fast approximation with a lower bound that rises in every sweep, also for models with classes. `method = "lr"` gives linear response standard deviations |
+| Variational inference | `cond_cavi()`, `cond_check_cavi()` | A fast approximation with a lower bound of the log evidence, also for models with classes, which run from several starting values. `method = "lr"` gives linear response standard deviations |
 | Several values of a constant | `cond_fit_set()` | One fit for each value, for example each quantile level |
 | Standard errors | `cond_se()` | Louis' information, a numerical Hessian, the cross-product or the sandwich, and the delta method |
 | Persons | `cond_scores()`, `cond_reliability()`, `cond_person_fit()`, `cond_preknowledge()` | Person scores with standard errors, reliability, person fit of the response times, tests for items known before the test |

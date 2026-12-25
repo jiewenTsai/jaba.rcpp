@@ -61,8 +61,11 @@
 #' head(cond_scores(fit, "wle"))
 #' @export
 cond_scores <- function(fit, method = c("eap", "wle", "jeffreys", "map"), vars = NULL, range = c(-7, 7), tol = 1e-9) {
-  if (inherits(fit, "jaba_cond_cavi")) return(cavi_scores(fit))
   method <- match.arg(method)
+  if (inherits(fit, "jaba_cond_cavi")) {
+    if (method != "eap") message(sprintf("jaba: method = \"%s\" is not for a cond_cavi() fit. These are the posterior means", method))
+    return(cavi_scores(fit))
+  }
   if (method == "eap") return(eap_table(person_moments(fit, vars, "cond_scores()")))
   if (inherits(fit, "jaba_cond_gibbs")) {
     stop(sprintf("jaba: method = \"%s\" needs a cond_ecm() fit; draws give the posterior mean, cond_scores(draws, \"eap\")", method),

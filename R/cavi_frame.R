@@ -28,6 +28,9 @@ cavi_setup <- function(cm, plan, collapse, n_nodes) {
   unknown <- Filter(\(v) any(free[[v]]) || v %in% nodes, cm$est_vars)
   E <- list(cm = cm, plan = plan, collapsed = length(main) > 0, free = free, unknown = unknown, nodes = nodes,
     params = setdiff(unknown, nodes), blocks = list(), groups = lapply(sets, \(s) cavi_group(cm, plan, s, n_nodes)))
+  if (!is.null(n_nodes) && !any(vapply(E$groups, \(G) length(G$cont) > 0, logical(1)))) {
+    message("jaba: `n_nodes` has no effect here: no quadrature() variable is integrated on nodes")
+  }
   for (v in E$params) E$blocks[[v]] <- cavi_block(cm, plan[[v]], free[[v]], unknown)
   stoch <- which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1)))
   decls <- lapply(stoch, \(k) cavi_decl(E, k))
@@ -36,11 +39,21 @@ cavi_setup <- function(cm, plan, collapse, n_nodes) {
   # 每個區塊、每組節點由哪些宣告更新
   for (v in E$params) E$blocks[[v]]$from <- which(vapply(E$decls, \(D) v %in% c(D$vars, vapply(D$scales, `[[`, "", "var"), D$prob), logical(1)))
   for (g in seq_along(E$groups)) E$groups[[g]]$from <- which(vapply(E$decls, \(D) g %in% D$groups, logical(1)))
+  E$pairs <- cavi_pairs(E)
   E$X <- lapply(E$groups, `[[`, "array")
   E$log_nodes <- lapply(E$groups, `[[`, "log_nodes")
   E$shape <- E$decls
   E$decls <- lapply(E$shape, \(D) if (cavi_has_moving(E, D)) D else cavi_bind(E, D, E$X))
   E
+}
+
+# 相乘的兩個常態區塊，而且都只出現在和別的參數相乘的項裡（負荷與沒有積掉的能力）：兩邊都是 0 是走不開的點。
+# 自己也有一項的（截距、共同的難度）不會被另一邊拉到 0
+cavi_pairs <- function(E) {
+  terms <- unlist(lapply(E$decls, \(D) lapply(D$terms, \(t) list(vars = intersect(unique(D$vars[t]), E$params), own = D$own && length(D$vars) %in% t))), recursive = FALSE)
+  alone <- unlist(lapply(terms, \(t) if (length(t$vars) == 1 && !t$own) t$vars))
+  loose <- lapply(terms, \(t) setdiff(t$vars, alone))
+  unique(unlist(lapply(loose, \(v) if (length(v) > 1) utils::combn(sort(v), 2, simplify = FALSE)), recursive = FALSE))
 }
 
 # 這個宣告讀到會移動的節點
@@ -76,11 +89,23 @@ cavi_group <- function(cm, plan, vars, n_nodes) {
   at <- as.integer(unlist(lapply(setup$parts[discrete], `[[`, "cols")))
   G <- list(vars = vars, setup = setup, inner = inner, n = n, dims = length(unlist(lapply(setup$parts, `[[`, "cols"))), states = states,
     disc = at, cont = as.integer(unlist(lapply(setup$parts[cont], `[[`, "cols"))), kinks = isTRUE(inner$kinks))
+  G$wide <- length(G$cont) %in% 1:2 && !G$kinks && !all(vapply(setup$weighted_decls, \(k) cavi_concave(cm, k, cont), logical(1)))
   if (length(cont) == 0) {
     G$array <- array(rep(states[, order(at), drop = FALSE], each = n), c(n, nrow(states), G$dims))
     G$log_nodes <- cavi_known_class(cm, G, matrix(0, n, nrow(states)), G$array)
   }
   G
+}
+
+# 給定其他參數，這個宣告的對數密度對連續的節點變數是凹的（一定只有一個高點）：常態、logit、probit 列，預測式是它們的一次式。
+# theta^2 或 Student t 的列可以有兩個高點
+cavi_concave <- function(cm, k, cont) {
+  d <- cm$ir$decls[[k]]
+  a <- jaba.ir::ir_dist_args(d)
+  if (!any(c(d$target, unlist(lapply(a, all.vars))) %in% cont)) return(TRUE)
+  if (d$target %in% cont) return(d$dist == "dmnorm" || (affine_in(a$mean, cont) && !any(all.vars(a$sd) %in% cont)))
+  fam <- cm$families[[k]]
+  fam$type %in% c("gauss", "logit", "probit") && affine_in(fam$eta, cont) && !any(c(all.vars(fam$scale), all.vars(fam$size)) %in% cont)
 }
 
 # fix() 固定的類別：其他的節點不可能
@@ -177,7 +202,7 @@ cavi_decl <- function(E, k) {
     cavi_stop(sprintf(paste0("has no closed form for the rows of `%s`. They must be normal(), lognormal(), bernoulli(), binomial() with `logit =` or `p =`, or ",
       "categorical() with a dirichlet() vector. "), d$target), cavi_other)
   }
-  terms <- cavi_terms(fam$eta, E, d$target)
+  terms <- cavi_terms(fam$eta, E, k)
   refs <- unique(unlist(lapply(terms, `[[`, "refs")))
   coef <- lapply(terms, `[[`, "coef")
   terms <- lapply(terms, \(x) match(x$refs, refs))
@@ -217,7 +242,8 @@ cavi_decl <- function(E, k) {
   }
   twice <- vars[duplicated(vars) & vars %in% E$params]
   if (length(twice) > 0) {
-    cavi_stop(sprintf("has no closed form for `%s`: a row of `%s` reads two of its elements. ", twice[1], d$target), cavi_other)
+    cavi_stop(sprintf("has no closed form for `%s`: a row of `%s` reads two of its elements. ", twice[1], d$target),
+      "Give each one its own name, like b0 + b1 * x, or use cond_ecm() or cond_gibbs()")
   }
   # 係數是 0 的項不必算
   keep <- vapply(coef, \(x) is.function(x) || any(x != 0), logical(1))
@@ -248,8 +274,7 @@ cavi_decl <- function(E, k) {
 cavi_prob_rows <- function(E, D, fam, par) {
   cm <- E$cm
   k <- D$k
-  e <- fam$prob
-  while (is.call(e) && identical(e[[1]], as.name("("))) e <- e[[2]]
+  e <- cavi_plain(fam$prob)
   ref <- if (length(par) == 1) cavi_refs(e, par)
   if (length(ref) != 1 || !identical(ref, deparse1(e))) {
     cavi_stop(sprintf("has no closed form for `%s`: the probability of `%s` must be one element of it, like %s[item]. ", par[1], D$target, par[1]), cavi_other)
@@ -264,6 +289,16 @@ cavi_prob_rows <- function(E, D, fam, par) {
   D$type <- "beta"
   D$prob <- par
   cavi_static(E, D, f, "response", c(all.vars(e), all.vars(fam$size)))
+}
+
+# 去掉括號、1 * x、x * 1、x / 1 與 x^1
+cavi_plain <- function(e) {
+  if (!is.call(e) || !is.name(e[[1]])) return(e)
+  f <- as.character(e[[1]])
+  if (f == "(") return(cavi_plain(e[[2]]))
+  if (f == "*" && identical(e[[2]], 1)) return(cavi_plain(e[[3]]))
+  if (f %in% c("*", "/", "^") && length(e) == 3 && identical(e[[3]], 1)) return(cavi_plain(e[[2]]))
+  e
 }
 
 # 類別列：機率是 dirichlet() 的一個向量，讀反應的那一格
@@ -370,11 +405,13 @@ cavi_node_place <- function(E, D, v, elem) {
 }
 
 # 展開成乘積之和：list(list(coef = 不含參數的式子, refs = 引用的文字))
-cavi_terms <- function(e, E, target) {
+cavi_terms <- function(e, E, k) {
+  target <- E$cm$ir$decls[[k]]$target
   no <- function(e) {
     # 只含節點變數的式子在每個節點上是已知數
     if (!any(all.vars(e) %in% E$params)) return(list(list(coef = e, refs = character())))
-    cavi_stop(sprintf("needs predictors that are sums of products of parameters. `%s` in the predictor of `%s` is not. ", deparse1(e), target), cavi_other)
+    cavi_stop(sprintf("needs predictors that are sums of products of parameters. `%s` in the predictor of `%s` is not. ", deparse1(e), target),
+      if (any(c("%*%", "inprod") %in% all.names(e))) "Write one variable per column, like b1 * x1 + b2 * x2, or use cond_ecm() or cond_gibbs()" else cavi_other)
   }
   times <- function(x, y) if (identical(x, 1)) y else if (identical(y, 1)) x else call("*", x, y)
   product <- function(p, q, e) {
@@ -386,6 +423,8 @@ cavi_terms <- function(e, E, target) {
     })), recursive = FALSE)
   }
   minus <- list(list(coef = -1, refs = character()))
+  # 係數只在 cond 成立的列有，其他列是 0（寫成 cond * x 的話，不用的那一邊是 NaN 時也會變成 NaN）
+  only <- function(terms, cond, yes) lapply(terms, \(x) list(coef = if (yes) call("ifelse", cond, x$coef, 0) else call("ifelse", cond, 0, x$coef), refs = x$refs))
   walk <- function(e) {
     if (!any(all.vars(e) %in% E$unknown)) return(list(list(coef = e, refs = character())))
     if (is.name(e)) return(list(list(coef = 1, refs = as.character(e))))
@@ -404,7 +443,14 @@ cavi_terms <- function(e, E, target) {
     if (f == "/" && !any(all.vars(e[[3]]) %in% E$params)) {
       return(product(walk(e[[2]]), list(list(coef = call("/", 1, call("(", e[[3]])), refs = character())), e))
     }
-    no(e)
+    if (f == "ifelse" && length(e) == 4 && !any(all.vars(e[[2]]) %in% E$params)) {
+      # ifelse(c, b[i], b[j]) 每一列只讀一個元素：b[ifelse(c, i, j)]
+      x <- lapply(as.list(e)[3:4], cavi_plain)
+      one <- vapply(x, \(a) is.call(a) && length(a) == 3 && identical(a[[1]], as.name("[")) && is.name(a[[2]]) && as.character(a[[2]]) %in% E$params, logical(1))
+      if (all(one) && identical(x[[1]][[2]], x[[2]][[2]])) return(walk(call("[", x[[1]][[2]], call("ifelse", e[[2]], x[[1]][[3]], x[[2]][[3]]))))
+      return(c(only(walk(e[[3]]), e[[2]], TRUE), only(walk(e[[4]]), e[[2]], FALSE)))
+    }
+    cavi_straight(e, E, k) %||% no(e)
   }
   out <- walk(e)
   # 同樣的乘積合成一項
@@ -413,6 +459,23 @@ cavi_terms <- function(e, E, target) {
     same <- out[key == s]
     list(coef = Reduce(\(a, b) call("+", a, b), lapply(same, `[[`, "coef")), refs = sort(same[[1]]$refs))
   })
+}
+
+# 只讀一個元素、而且是它的一次式（使用者的函數、x^1）：係數是 f(1) - f(0)，常數是 f(0)。不是一次式時是 NULL
+cavi_straight <- function(e, E, k) {
+  ref <- cavi_refs(e, E$params)
+  if (length(ref) != 1 || any(all.vars(e) %in% E$nodes) || length(bend_heads(e, cavi_ref_var(ref))) > 0) return(NULL)
+  put <- function(e, x) {
+    if (identical(deparse1(e), ref)) return(x)
+    if (is.call(e)) for (i in seq_along(e)[-1]) if (!identical(e[[i]], quote(expr = ))) e[[i]] <- put(e[[i]], x)
+    e
+  }
+  at <- function(x) tryCatch(suppressWarnings(as.numeric(eval_decl(E$cm, k, put(e, x), E$cm$values))), error = function(e) NaN)
+  a <- at(0)
+  b <- at(1) - a
+  straight <- vapply(c(-250, -3.7, 0.4, 19, 1200), \(x) isTRUE(all(abs(at(x) - a - b * x) <= 1e-9 * (abs(a) + abs(b * x) + 1e-300))), logical(1))
+  if (!all(straight)) return(NULL)
+  list(list(coef = call("-", put(e, 1), put(e, 0)), refs = ref), list(coef = put(e, 0), refs = character()))
 }
 
 # ---- 節點上的值 ----------------------------------------------------------------------
@@ -485,7 +548,7 @@ cavi_moments <- function(Q, D, X) {
     }
     x <- X[[D$groups[p$group]]]
     unit <- D$unit[[p$group]]
-    x <- if (length(p$dim) == 1 && length(D$groups) == 1) x[unit, , p$dim] else {
+    x <- if (length(p$dim) == 1 && length(D$groups) == 1) matrix(x[unit, , p$dim], D$n) else {
       at <- D$at[[p$group]]
       matrix(x[cbind(rep(unit, length(at)), rep(at, each = D$n), rep_len(p$dim, D$n))], D$n)
     }
@@ -623,6 +686,13 @@ cavi_place <- function(E, Q, W) {
         full[[g]] <- whole(array(Z, c(G$n, 1, length(G$cont))))
         cavi_node_target(E, Q, W, g, full, lapply(shape, \(D) cavi_bind(E, D, full)))[, 1]
       }
+      if (G$wide) {
+        s <- cavi_wide_nodes(E, G, now$values, \(Z) {
+          full[[g]] <- whole(Z)
+          cavi_node_target(E, Q, W, g, full, lapply(shape, \(D) cavi_bind(E, D, full)))
+        }, E$near[[c]])
+        return(list(X = whole(s$X), log_nodes = s$log_nodes, near = s$range))
+      }
       s <- adapt_setup_numeric(E$cm, G$inner, if (is.null(E$near)) now$values else set_joint(G$inner, now$values, E$near[[c]]), target = target)
       middle <- s$node_array[, which.min(rowSums(s$grid_z^2)), ]
       list(X = whole(s$node_array), log_nodes = s$log_prior_nodes, near = matrix(middle, G$n))
@@ -639,6 +709,70 @@ cavi_place <- function(E, Q, W) {
   E$log_nodes[[g]] <- cavi_known_class(E$cm, G, log_nodes, E$X[[g]])
   for (i in G$from) E$decls[[i]] <- cavi_bind(E, E$shape[[i]], E$X)
   E
+}
+
+# 可能有兩個高點的分配：節點等距，蓋住每個單位有機率的範圍（比最高點低 36 以內），間隔不超過最窄的高點的標準差的 0.7 倍。
+# 等距的和對平滑而且兩端是 0 的函數很準（誤差約是 exp(-2 (pi sd / 間隔)^2)）。兩個變數是乘積格點；三個以上沒有這樣做。
+# target(Z)：Z 是單位 × 節點 × 維度，給單位 × 節點。使用者給的節點數不夠時用需要的數。from 是上一次的範圍
+cavi_wide_nodes <- function(E, G, values, target, from = NULL) {
+  D <- length(G$cont)
+  n <- G$n
+  now <- E$cm
+  now$values <- values
+  sd <- latent_prior_sd(now, G$inner, values)
+  middle <- get_joint(G$inner, values)
+  for (p in G$inner$parts) if (p$block$update != "mvnormal") {
+    middle[, p$cols] <- replace(numeric(length(p$unit_elems)), E$cm$elem_of_row[[p$block$prior_decl]], decl_args(now, p$block$prior_decl, values)$mean)[as.vector(p$unit_elems)]
+  } else middle[, p$cols] <- mvn_prior(now, p$block$prior_decl, values)$mean
+  lo <- from$lo %||% (middle - rep(8 * sd, each = n))
+  hi <- from$hi %||% (middle + rep(8 * sd, each = n))
+  build <- function(K) {
+    grid <- as.matrix(expand.grid(lapply(K, \(k) seq(0, 1, length.out = k))))
+    X <- array(0, c(n, nrow(grid), D))
+    for (j in seq_len(D)) X[, , j] <- lo[, j] + outer(hi[, j] - lo[, j], grid[, j])
+    list(X = X, grid = grid)
+  }
+  most <- c(601, 101)[D]
+  K <- rep(c(81, 41)[D], D)
+  for (pass in 1:8) {
+    B <- build(K)
+    TT <- target(B$X)
+    TT[!is.finite(TT)] <- -Inf
+    on <- TT > apply(TT, 1, max) - 36
+    before <- hi - lo
+    narrow <- 0 * sd + Inf
+    for (j in seq_len(D)) {
+      at <- round(B$grid[, j] * (K[j] - 1)) + 1
+      # 這個維度上每個位置：另一個維度取最高的
+      top <- vapply(seq_len(K[j]), \(i) do.call(pmax, lapply(which(at == i), \(q) TT[, q])), numeric(n))
+      top <- matrix(top, n)
+      keep <- matrix(vapply(seq_len(K[j]), \(i) rowSums(on[, at == i, drop = FALSE]) > 0, logical(n)), n)
+      first <- max.col(keep, ties.method = "first")
+      last <- max.col(keep, ties.method = "last")
+      h <- before[, j] / (K[j] - 1)
+      # 到了邊上就放寬
+      new_lo <- lo[, j] + ifelse(first == 1, -before[, j] / 2, (first - 2) * h)
+      new_hi <- lo[, j] + ifelse(last == K[j], 1.5 * before[, j], last * h)
+      # 高點的標準差：格點上的二階差分
+      if (K[j] > 2) {
+        i <- 2:(K[j] - 1)
+        curve <- 2 * top[, i, drop = FALSE] - top[, i - 1, drop = FALSE] - top[, i + 1, drop = FALSE]
+        peak <- curve > 0 & top[, i, drop = FALSE] >= pmax(top[, i - 1, drop = FALSE], top[, i + 1, drop = FALSE]) & top[, i, drop = FALSE] > apply(top, 1, max) - 20
+        s <- h / sqrt(do.call(pmax, c(as.data.frame(ifelse(peak & is.finite(curve), curve, 1e-12)), 1e-12)))
+        narrow[j] <- min(s / (new_hi - new_lo))
+      }
+      lo[, j] <- new_lo
+      hi[, j] <- new_hi
+    }
+    if (all(hi - lo > 0.7 * before & hi - lo <= 1.01 * before)) break
+  }
+  user <- as.list(stats::setNames(G$inner$n_nodes_user, names(G$inner$n_nodes)))
+  need <- pmin(pmax(ceiling(1 / (0.7 * narrow)) + 1, c(41, 31)[D]), most)
+  given <- unlist(lapply(G$inner$parts, \(p) rep(if (isTRUE(user[[p$var]])) G$inner$n_nodes[[p$var]] else NA, length(p$cols))))
+  K <- pmax(need, given, na.rm = TRUE)
+  B <- build(K)
+  h <- rowSums(log((hi - lo) / rep(K - 1, each = n)))
+  list(X = B$X, log_nodes = matrix(h, n, dim(B$X)[2]), range = list(lo = lo, hi = hi))
 }
 
 # q 的下界與節點的權重。最後一組（一起積掉的變數）積掉之後不必另外算熵。好幾組時最後一組先算一次：
@@ -764,6 +898,11 @@ cavi_update <- function(E, Q, W, v) {
 
 # ---- 每個區塊的 q ---------------------------------------------------------------------
 
+# 一個點，標準差是 0
+cavi_q_point <- function(x, b) {
+  list(form = "normal", mean = x, sd = 0 * x, mu = x, sigma = 0 * x, lower = b$lower, upper = b$upper, entropy = 0 * x, mean2 = x^2)
+}
+
 # 常態的 q，在 [lower, upper] 截斷。固定的元素照舊
 cavi_q_normal <- function(mu, sigma, b, old = NULL) {
   out <- list(form = "normal", mean = mu, sd = sigma, mu = mu, sigma = sigma, lower = b$lower, upper = b$upper,
@@ -780,6 +919,17 @@ cavi_q_normal <- function(mu, sigma, b, old = NULL) {
     out$mean <- ifelse(cut, mu + sigma * (a - z), mu)
     out$sd <- ifelse(cut, sigma * sqrt(pmax(1 + ta - tz - (a - z)^2, 1e-12)), sigma)
     out$entropy <- out$entropy + ifelse(cut, log_mass + (ta - tz) / 2, 0)
+    # 界在很遠的尾端（30 個標準差以上）：上面的式子是大數相減。離界的距離幾乎是指數分配，用級數
+    side <- ifelse(lo > 30, 1, -1)
+    a <- ifelse(lo > 30, lo, -hi)
+    far <- which(cut & a > 30 & (hi - lo) * a > 45)
+    if (length(far) > 0) {
+      a <- a[far]
+      m <- 1 / a - 2 / a^3 + 10 / a^5 - 74 / a^7
+      out$mean[far] <- ifelse(side > 0, b$lower, b$upper)[far] + side[far] * sigma[far] * m
+      out$sd[far] <- sigma[far] * sqrt(1 / a^2 - 6 / a^4 + 50 / a^6 - 518 / a^8)
+      out$entropy[far] <- 0.5 + log(sigma[far]) - log(a + m) + a * m / 2
+    }
   }
   if (!all(b$free)) {
     x <- if (is.null(old)) mu else old$mean

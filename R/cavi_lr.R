@@ -20,6 +20,7 @@ cavi_lr_vcov <- function(fit, max_stats = 3000) {
     out
   }
   if (!fit$converged) return(no("the fit did not converge"))
+  if (!any(unlist(lapply(Q, `[[`, "sd")) > 0)) return(out)
   S <- cavi_lr_stats(E, Q)
   if (S$P > max_stats) return(no(sprintf("the model is too large (%d quantities, the limit is %d)", S$P, max_stats)))
   if (length(S$free) == 0) return(out)
@@ -27,14 +28,18 @@ cavi_lr_vcov <- function(fit, max_stats = 3000) {
   if (!all(is.finite(G))) return(no("the second derivatives of the bound are not finite"))
   A <- diag(S$P) - S$root(t(S$root(G)))
   R <- tryCatch(chol((A + t(A)) / 2), error = \(e) NULL)
-  if (is.null(R)) return(no("the solution is not a strict maximum of the bound"))
+  flat <- "the bound is almost flat in one direction, so the parameters are not identified or depend on each other very strongly"
+  if (is.null(R)) {
+    low <- min(eigen((A + t(A)) / 2, symmetric = TRUE, only.values = TRUE)$values)
+    return(no(if (low > -1e-4) flat else "the solution is not a strict maximum of the bound"))
+  }
   # 最小的特徵值：反冪法。1 減去它是座標上升最慢的方向的收斂率
   x <- cos(2.4 * seq_len(S$P))
   for (i in 1:50) {
     x <- x / sqrt(sum(x^2))
     x <- backsolve(R, backsolve(R, x, transpose = TRUE))
   }
-  if (1 / sqrt(sum(x^2)) < 1e-6) return(no("the bound is flat in one direction, so the parameters are not identified"))
+  if (1 / sqrt(sum(x^2)) < 1e-6) return(no(flat))
   GC <- S$to_free(G)
   K <- backsolve(R, S$root(GC), transpose = TRUE)
   V <- S$V_ff + S$to_free(t(GC)) + crossprod(K)

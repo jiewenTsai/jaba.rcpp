@@ -16,7 +16,7 @@ unit_free_funs <- c("exp", "ilogit", "expit", "plogis", "phi", "iprobit", "pnorm
 zero_at_zero <- c("tanh", "sin", "atan", "log1p", "expm1")
 
 # 回傳 size（每個變數一條向量，推不出來的是 NA）、loads（係數乘上另一個要估的變數）、saddle（是 0 時整個係數就是 0 的那些）、
-# start（標準差與寫成式子的係數，例如 exp(lu) * z 的 exp(lu)，從哪裡開始）
+# alive（(a + d * x) * theta 的 d：a 不是 0，所以 d 從 0 出發也走得開）、start（標準差與寫成式子的係數，例如 exp(lu) * z 的 exp(lu)，從哪裡開始）
 param_sizes <- function(cm) {
   hit <- cm$memo$sizes
   if (!is.null(hit) && identical(hit$values, cm$values)) return(hit$out)
@@ -24,7 +24,7 @@ param_sizes <- function(cm) {
   out <- tryCatch(keep_seed(param_sizes_impl(cm)), error = function(e) {
     if (isTRUE(getOption("jaba.debug"))) stop(e)
     list(size = lapply(cm$values[cm$est_vars], \(x) pmax(1, abs(as.numeric(x)))), loads = lapply(cm$values[cm$est_vars], \(x) logical(length(x))),
-      saddle = lapply(cm$values[cm$est_vars], \(x) logical(length(x))), start = list())
+      saddle = lapply(cm$values[cm$est_vars], \(x) logical(length(x))), alive = lapply(cm$values[cm$est_vars], \(x) logical(length(x))), start = list())
   })
   if (!is.null(cm$memo)) cm$memo$sizes <- list(values = cm$values, out = out)
   out
@@ -35,7 +35,7 @@ param_sizes_impl <- function(cm) {
   values <- cm$values
   length_of <- vapply(values[est], length, integer(1))
   size <- lapply(length_of, \(n) rep(NA_real_, n))
-  loads <- saddle <- lapply(length_of, logical)
+  loads <- saddle <- alive <- dead <- lapply(length_of, logical)
   start <- list()
   latent <- cm$latent$quadrature
   classes <- cm$latent$sum
@@ -146,6 +146,7 @@ param_sizes_impl <- function(cm) {
     x <- abs(as.numeric(values[[v]]))
     ifelse(is.na(size[[v]]) & x > 0, x, size[[v]])
   }
+  moves <- FALSE
   walk <- function(k, e, S, load = FALSE, plain = TRUE, zero = TRUE, with = 0, by = character()) {
     if (!has_est(e)) return(invisible())
     if (is_leaf(e)) {
@@ -163,7 +164,7 @@ param_sizes_impl <- function(cm) {
         ok <- is.finite(w) & !is.na(ids)
         note <- list(var = l$var, sum = sum_by(w[ok], ids[ok], n), n = tabulate(ids[ok], n))
       }
-      notes[[length(notes) + 1]] <<- c(note, load = load, plain = plain, zero = zero)
+      notes[[length(notes) + 1]] <<- c(note, load = load, plain = plain, zero = zero, alive = moves)
       return(invisible())
     }
     fn <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
@@ -184,8 +185,11 @@ param_sizes_impl <- function(cm) {
         # 係數寫成式子：大小由整個式子決定
         if (now && any(all.vars(other) %in% latent) && !is_leaf(bare(a[[i]])) && NCOL(to) == 1) {
           factors[[paste(k, paste(deparse(a[[i]]), collapse = ""))]] <<- list(decl = k, arg = a[[i]], latent = TRUE, factor = TRUE, to = as.numeric(to))
+          x <- value_of(k, a[[i]])
+          moves <<- !is.null(x) && isTRUE(mean(abs(x) > 1e-6 * as.numeric(to)) > 0.5)
         }
         walk(k, a[[i]], to, load || now, FALSE, zero, with + degree(k, other), c(by, all.vars(other)))
+        moves <<- FALSE
       }
       return(invisible())
     }
@@ -220,6 +224,7 @@ param_sizes_impl <- function(cm) {
       new[[x$var]]$n <- new[[x$var]]$n + x$n
       if (isTRUE(x$load)) loads[[x$var]][x$n > 0] <<- TRUE
       if (isTRUE(x$load) && isTRUE(x$zero)) saddle[[x$var]][x$n > 0] <<- TRUE
+      if (isTRUE(x$alive)) alive[[x$var]][x$n > 0] <<- TRUE else if (isTRUE(x$load)) dead[[x$var]][x$n > 0] <<- TRUE
     }
     old <- size
     for (v in setdiff(est, fixed_size)) {
@@ -283,7 +288,7 @@ param_sizes_impl <- function(cm) {
     size[[d$target]][e[miss]] <- pmax(s, abs(values[[d$target]][e]))[miss]
   }
   size <- lapply(size, \(s) ifelse(is.finite(s) & s > 0, s, 1))
-  list(size = size, loads = loads, saddle = saddle, start = c(start, factors))
+  list(size = size, loads = loads, saddle = saddle, alive = Map(\(a, d) a & !d, alive, dead), start = c(start, factors))
 }
 
 # 每一列的 y 有多大：標準差。標準差參數有好幾個元素時（每題一個），各題的單位可以不同，所以一題一題算
@@ -338,8 +343,9 @@ start_scale <- function(cm, plan, values = cm$values) {
     # 兩邊都有界的（相關係數）：不超過範圍的四分之一
     range <- plan[[v]]$support %||% c(-Inf, Inf)
     s <- pmin(s, (sup_side(range, 2) - sup_side(range, 1)) / 4)
-    zero <- on & abs(x) < 1e-6 * s
-    out <- on & !zero & far(abs(x), s)
+    none <- on & abs(x) < 1e-6 * s
+    zero <- none & !p$alive[[v]]
+    out <- on & !none & far(abs(x), s)
     # 大小各差一點，兩個一起被估的係數才不會永遠相同
     x[zero] <- (s * (0.7 + 0.1 * cos(2.4 * seq_along(x))))[zero]
     x[out] <- (sign(x) * s / 2)[out]
@@ -350,7 +356,8 @@ start_scale <- function(cm, plan, values = cm$values) {
     now <- tryCatch(eval_decl(cm, a$decl, a$arg, values), error = function(e) NULL)
     if (is.null(now)) next
     to <- a$to * if (isTRUE(a$latent)) 0.5 else 1
-    if (!isTRUE(any(far(abs(now), to, if (isTRUE(a$factor)) 8 else 30)))) next
+    # 係數的式子可以變號（a + d * x），少數幾列靠近 0 不算太小：看一半以上的列
+    if (!(if (isTRUE(a$factor)) isTRUE(mean(far(abs(now), to, 8)) > 0.5) else isTRUE(any(far(abs(now), to, 30))))) next
     v <- scale_leaf(cm, a$arg, skip)
     if (is.null(v)) next
     new <- solve_scale(cm, a$decl, a$arg, plan[[v]], to, values)
@@ -410,7 +417,8 @@ solve_scale <- function(cm, k, arg, b, to, values) {
   }
   ids <- scale_rows(b, k, values[[v]], to)
   gap <- vapply(t, \(x) {
-    r <- log(tryCatch(eval_decl(cm, k, arg, put(x)), error = function(e) NA_real_) / to)
+    r <- tryCatch(eval_decl(cm, k, arg, put(x)), error = function(e) NA_real_) / to
+    r <- log(ifelse(r >= 0, r, NA_real_))
     as.numeric(tapply(rep_len(r, length(to)), factor(ids, seq_len(max(ids, na.rm = TRUE))), stats::median, na.rm = TRUE))
   }, numeric(max(ids, na.rm = TRUE)))
   gap <- matrix(gap, ncol = length(t))
