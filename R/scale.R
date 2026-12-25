@@ -273,7 +273,6 @@ row_sizes <- function(cm, k, y, est, latent, classes) {
 start_scale <- function(cm, plan, values = cm$values) {
   p <- param_sizes(cm)
   skip <- c(cm$latent$quadrature, cm$latent$sum, names(cm$ordered), names(cm$source$inits))
-  given <- values
   far <- function(x, to, by = 30) !(x / to > 1 / by & x / to < by)
   for (v in setdiff(cm$est_vars, skip)) {
     x <- as.numeric(values[[v]])
@@ -285,7 +284,7 @@ start_scale <- function(cm, plan, values = cm$values) {
     # 大小各差一點，兩個一起被估的係數才不會永遠相同
     x[zero] <- (s * (0.7 + 0.1 * cos(2.4 * seq_along(x))))[zero]
     x[out] <- (sign(x) * s / 2)[out]
-    values[[v]][] <- x
+    if (any(zero | out)) values[[v]][] <- back_inside(x, plan[[v]]$support, s)
   }
   for (a in p$start) {
     if (all(is.na(a$to))) next
@@ -295,9 +294,11 @@ start_scale <- function(cm, plan, values = cm$values) {
     if (!isTRUE(any(far(now, to)))) next
     v <- scale_leaf(cm, a$arg, skip)
     if (is.null(v)) next
-    values <- solve_scale(cm, a$decl, a$arg, plan[[v]], to, values) %||% values
+    new <- solve_scale(cm, a$decl, a$arg, plan[[v]], to, values)
+    if (is.null(new)) next
+    new[[v]][] <- back_inside(as.numeric(new[[v]]), plan[[v]]$support, p$size[[v]])
+    values <- new
   }
-  for (v in Filter(\(v) !identical(values[[v]], given[[v]]), setdiff(cm$est_vars, skip))) values[[v]][] <- back_inside(as.numeric(values[[v]]), plan[[v]]$support, p$size[[v]])
   values <- enforce_fixed(cm, values)
   if (all(is.finite(unlist(values[cm$est_vars])))) values else cm$values
 }
