@@ -161,7 +161,7 @@ test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameter
   }
 })
 
-test_that("cond_vi() reads the same data", {
+test_that("cond_cavi() reads the same data", {
   m <- function(as_data) eval(bquote(jaba.ir::jaba_model({
     mu ~ normal(0, 3)
     b ~ normal(mu, 2, dim = 4) |> fix(fb, as_data = .(as_data))
@@ -171,7 +171,7 @@ test_that("cond_vi() reads the same data", {
   d <- list(g = rep(1:4, 6), fb = c(3, NA, 4, NA))
   d$y <- stats::rnorm(24, c(3, 0, 4, 1)[d$g])
   for (as_data in c(FALSE, TRUE)) {
-    fit <- quiet(cond_vi(cond_model(m(as_data), d)))
+    fit <- quiet(cond_cavi(cond_model(m(as_data), d)))
     q <- fit$q
     b <- q$b$mean[c(2, 4)]
     prec <- 1 / 9 + (if (as_data) 4 else 2) / 4
@@ -182,7 +182,7 @@ test_that("cond_vi() reads the same data", {
     expect_equal(coef(fit)[["b[1]"]], 3)
   }
   # 變異數只固定一部分
-  v <- quiet(cond_vi(cond_model(jaba.ir::jaba_model({
+  v <- quiet(cond_cavi(cond_model(jaba.ir::jaba_model({
     s2 ~ inv_gamma(3, 2, dim = 4) |> fix(fv)
     y ~ normal(1, sqrt(s2[g]), observed = TRUE)
   }), c(d["g"], list(y = d$y, fv = c(1, NA, NA, 2))))))
@@ -234,7 +234,7 @@ test_that("every fit prints which rule was used, once", {
     out
   }
   runs <- list(\(cm) cond_ecm(cm), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, collapse = TRUE),
-    \(cm) cond_vi(cm), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2), \(cm) cond_newton(cm))
+    \(cm) cond_cavi(cm), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2), \(cm) cond_newton(cm))
   for (run in runs) {
     a <- notes(run(no))
     expect_length(a, 1)

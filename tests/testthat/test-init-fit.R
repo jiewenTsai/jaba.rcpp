@@ -11,14 +11,14 @@ test_that("every engine starts from a fit of another engine", {
   newton <- cond_newton(cm, init = fit)
   expect_equal(coef(newton), coef(fit), tolerance = 1e-3)
   expect_equal(coef(cond_ecm(cm, init = newton)), coef(newton), tolerance = 1e-3)
-  vi <- cond_vi(cm, init = fit)
-  expect_equal(coef(cond_vi(cm)), coef(vi), tolerance = 1e-3)
+  vi <- cond_cavi(cm, init = fit)
+  expect_equal(coef(cond_cavi(cm)), coef(vi), tolerance = 1e-3)
   set.seed(1)
   g <- cond_gibbs(cm, init = vi, n_iter = 20, n_burn = 0)
   expect_equal(dim(g$draws), c(20L, 128L))
-  expect_s3_class(cond_vi(cm, init = g), "jaba_cond_vi")
+  expect_s3_class(cond_cavi(cm, init = g), "jaba_cond_cavi")
   other <- cond_model(model_2pl, sim_2pl(N = 120, J = 5, seed = 2))
-  for (f in list(cond_ecm, cond_newton, cond_vi, cond_gibbs)) expect_error(f(other, init = fit), "cannot be used as `init`")
+  for (f in list(cond_ecm, cond_newton, cond_cavi, cond_gibbs)) expect_error(f(other, init = fit), "cannot be used as `init`")
 })
 
 test_that("a cond_newton() fit works in the functions for cond_ecm() fits", {
