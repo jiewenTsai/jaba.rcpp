@@ -76,7 +76,8 @@ estimates on the boundary of the parameter space (a probability going to
 0, its logit to -Inf) make EM converge sublinearly; a bound stops such an
 element at the bound (GDINA keeps probabilities between \code{1e-4} and \code{1 - 1e-4},
 that is logits in +-9.21) and lets the others converge. \code{fit$at_bounds}
-lists the elements that end on a bound.}
+lists the elements that end on a bound. The starting values of the model and those in
+\code{init} must lie inside; default starting values from the data are moved inside.}
 
 \item{newton}{When elements keep drifting toward the boundary (ML with a
 probability going to 0 or 1), take ECME-style steps on the observed-data

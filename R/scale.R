@@ -12,15 +12,19 @@ location_scale <- list(dnorm = c("mean", "sd"), dlnorm = c("meanlog", "sdlog"), 
 # 引數裡的大小是 1（log 或 logit 尺度）的函數
 unit_free_funs <- c("exp", "ilogit", "expit", "plogis", "phi", "iprobit", "pnorm", "tanh", "log1p", "expm1", "sin", "cos", "atan", "logit",
   "probit", "qlogis", "qnorm", "log1mexp", "inv_cloglog", "icloglog")
+# 其中在 0 的值是 0 的
+zero_at_zero <- c("tanh", "sin", "atan", "log1p", "expm1")
 
-# 回傳 size（每個變數一條向量，推不出來的是 NA）、loads（係數乘上另一個要估的變數）、start（標準差這類參數從哪裡開始）
+# 回傳 size（每個變數一條向量，推不出來的是 NA）、loads（係數乘上另一個要估的變數）、saddle（是 0 時整個係數就是 0 的那些）、
+# start（標準差與寫成式子的係數，例如 exp(lu) * z 的 exp(lu)，從哪裡開始）
 param_sizes <- function(cm) {
   hit <- cm$memo$sizes
   if (!is.null(hit) && identical(hit$values, cm$values)) return(hit$out)
   # 走不完的式子：用起始值自己的大小，擬合照樣能跑
   out <- tryCatch(keep_seed(param_sizes_impl(cm)), error = function(e) {
     if (isTRUE(getOption("jaba.debug"))) stop(e)
-    list(size = lapply(cm$values[cm$est_vars], \(x) pmax(1, abs(as.numeric(x)))), loads = lapply(cm$values[cm$est_vars], \(x) logical(length(x))), start = list())
+    list(size = lapply(cm$values[cm$est_vars], \(x) pmax(1, abs(as.numeric(x)))), loads = lapply(cm$values[cm$est_vars], \(x) logical(length(x))),
+      saddle = lapply(cm$values[cm$est_vars], \(x) logical(length(x))), start = list())
   })
   if (!is.null(cm$memo)) cm$memo$sizes <- list(values = cm$values, out = out)
   out
@@ -31,7 +35,7 @@ param_sizes_impl <- function(cm) {
   values <- cm$values
   length_of <- vapply(values[est], length, integer(1))
   size <- lapply(length_of, \(n) rep(NA_real_, n))
-  loads <- lapply(length_of, logical)
+  loads <- saddle <- lapply(length_of, logical)
   start <- list()
   latent <- cm$latent$quadrature
   classes <- cm$latent$sum
@@ -104,9 +108,12 @@ param_sizes_impl <- function(cm) {
     x * rep_len(as.numeric(y), length(x))
   }
   row_norm <- function(x) if (is.matrix(x) && ncol(x) > 1) matrix(sqrt(rowSums(x^2, na.rm = TRUE)), nrow(x)) else x
-  # 走過式子，記下每個葉子的大小。S 是這個式子的大小；load：這一段乘上別的要估的變數；plain：從根到這裡只有加減
+  # 走過式子，記下每個葉子的大小。S 是這個式子的大小；load：這一段乘上別的要估的變數；plain：從根到這裡只有加減；
+  # zero：從乘號到這裡的函數在 0 的值都是 0（exp() 不是）
   notes <- list()
-  walk <- function(k, e, S, load = FALSE, plain = TRUE) {
+  bare <- function(e) if (is.call(e) && identical(e[[1]], as.name("("))) bare(e[[2]]) else e
+  factors <- list()
+  walk <- function(k, e, S, load = FALSE, plain = TRUE, zero = TRUE) {
     if (!has_est(e)) return(invisible())
     if (is_leaf(e)) {
       l <- leaf_ids(k, e)
@@ -121,15 +128,15 @@ param_sizes_impl <- function(cm) {
         ok <- is.finite(w) & !is.na(ids)
         note <- list(var = l$var, sum = sum_by(w[ok], ids[ok], n), n = tabulate(ids[ok], n))
       }
-      notes[[length(notes) + 1]] <<- c(note, load = load, plain = plain)
+      notes[[length(notes) + 1]] <<- c(note, load = load, plain = plain, zero = zero)
       return(invisible())
     }
     fn <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
     a <- as.list(e)[-1]
     # 索引裡的變數沒有單位
     if (fn == "[") return(invisible())
-    if (fn == "(") return(walk(k, a[[1]], S, load, plain))
-    if (fn %in% c("+", "-", "sum")) return(for (x in a) walk(k, x, S, load, plain && fn != "sum"))
+    if (fn == "(") return(walk(k, a[[1]], S, load, plain, zero))
+    if (fn %in% c("+", "-", "sum")) return(for (x in a) walk(k, x, S, load, plain && fn != "sum", zero))
     if (fn == "inprod" && length(a) == 2) {
       fn <- "*"
       plain <- FALSE
@@ -137,22 +144,28 @@ param_sizes_impl <- function(cm) {
     if (fn == "*") {
       for (i in 1:2) {
         other <- a[[3 - i]]
-        walk(k, a[[i]], times(S, 1 / typical(k, other)), load || is_load(a[[i]], other), FALSE)
+        to <- times(S, 1 / typical(k, other))
+        now <- is_load(a[[i]], other)
+        # 係數寫成式子：大小由整個式子決定
+        if (now && any(all.vars(other) %in% latent) && !is_leaf(bare(a[[i]])) && NCOL(to) == 1) {
+          factors[[paste(k, paste(deparse(a[[i]]), collapse = ""))]] <<- list(decl = k, arg = a[[i]], latent = TRUE, factor = TRUE, to = as.numeric(to))
+        }
+        walk(k, a[[i]], to, load || now, FALSE, zero)
       }
       return(invisible())
     }
     if (fn == "/") {
       b <- typical(k, a[[2]])
-      walk(k, a[[1]], times(S, b), load, FALSE)
-      return(walk(k, a[[2]], times(S, times(times(b, b), 1 / typical(k, a[[1]]))), load, FALSE))
+      walk(k, a[[1]], times(S, b), load, FALSE, zero)
+      return(walk(k, a[[2]], times(S, times(times(b, b), 1 / typical(k, a[[1]]))), load, FALSE, FALSE))
     }
-    if (fn == "sqrt") return(walk(k, a[[1]], times(2 * S, typical(k, e)), load, FALSE))
+    if (fn == "sqrt") return(walk(k, a[[1]], times(2 * S, typical(k, e)), load, FALSE, zero))
     if (fn %in% c("^", "pow") && length(a) == 2 && !has_est(a[[2]])) {
       p <- value_of(k, a[[2]])
-      return(walk(k, a[[1]], times(S, times(1 / abs(p), typical(k, a[[1]])^(1 - p))), load, FALSE))
+      return(walk(k, a[[1]], times(S, times(1 / abs(p), typical(k, a[[1]])^(1 - p))), load, FALSE, zero))
     }
-    if (fn == "log") return(walk(k, a[[1]], typical(k, a[[1]]), load, FALSE))
-    if (fn %in% unit_free_funs) return(walk(k, a[[1]], 1, load, plain))
+    if (fn == "log") return(walk(k, a[[1]], typical(k, a[[1]]), load, FALSE, FALSE))
+    if (fn %in% unit_free_funs) return(walk(k, a[[1]], 1, load, plain, zero && fn %in% zero_at_zero))
     invisible()
   }
   # 兩個要估的變數相乘時，元素少的那一邊是係數。被積分的變數不是係數
@@ -168,6 +181,7 @@ param_sizes_impl <- function(cm) {
       new[[x$var]]$sum <- new[[x$var]]$sum + x$sum
       new[[x$var]]$n <- new[[x$var]]$n + x$n
       if (isTRUE(x$load)) loads[[x$var]][x$n > 0] <<- TRUE
+      if (isTRUE(x$load) && isTRUE(x$zero)) saddle[[x$var]][x$n > 0] <<- TRUE
     }
     old <- size
     for (v in setdiff(est, fixed_size)) {
@@ -231,16 +245,20 @@ param_sizes_impl <- function(cm) {
     size[[d$target]][e[miss]] <- pmax(s, abs(values[[d$target]][e]))[miss]
   }
   size <- lapply(size, \(s) ifelse(is.finite(s) & s > 0, s, 1))
-  list(size = size, loads = loads, start = start)
+  list(size = size, loads = loads, saddle = saddle, start = c(start, factors))
 }
 
 # 每一列的 y 有多大：標準差。標準差參數有好幾個元素時（每題一個），各題的單位可以不同，所以一題一題算
 row_sizes <- function(cm, k, y, est, latent, classes) {
   d <- cm$ir$decls[[k]]
   nm <- location_scale[[sub("^d_cens_", "", d$dist)]]
+  # t、logistic、非對稱 Laplace 容得下離群值，標準差卻全由離群值決定：兩者差很多時看中間一半的資料
+  tails <- isTRUE(sub("^d_cens_", "", d$dist) %in% c("dt", "dlogis", "dald"))
   spread <- function(x) {
     x <- x[is.finite(x)]
     s <- if (length(x) > 1) stats::sd(x) else NA_real_
+    mid <- if (tails && length(x) > 1) stats::IQR(x) / 1.35 else 0
+    if (isTRUE(mid > 1e-14 * max(abs(stats::median(x)), 0) && s > 5 * mid)) return(mid)
     if (is.finite(s) && s > 1e-14 * max(abs(x))) s else NA_real_
   }
   all_of <- spread(y)
@@ -277,8 +295,11 @@ start_scale <- function(cm, plan, values = cm$values) {
   for (v in setdiff(cm$est_vars, skip)) {
     x <- as.numeric(values[[v]])
     s <- p$size[[v]]
-    on <- p$loads[[v]]
+    on <- p$saddle[[v]]
     if (!any(on) || length(x) != length(s)) next
+    # 兩邊都有界的（相關係數）：不超過範圍的四分之一
+    range <- plan[[v]]$support %||% c(-Inf, Inf)
+    s <- pmin(s, (sup_side(range, 2) - sup_side(range, 1)) / 4)
     zero <- on & abs(x) < 1e-6 * s
     out <- on & !zero & far(abs(x), s)
     # 大小各差一點，兩個一起被估的係數才不會永遠相同
@@ -291,7 +312,7 @@ start_scale <- function(cm, plan, values = cm$values) {
     now <- tryCatch(eval_decl(cm, a$decl, a$arg, values), error = function(e) NULL)
     if (is.null(now)) next
     to <- a$to * if (isTRUE(a$latent)) 0.5 else 1
-    if (!isTRUE(any(far(now, to)))) next
+    if (!isTRUE(any(far(abs(now), to, if (isTRUE(a$factor)) 8 else 30)))) next
     v <- scale_leaf(cm, a$arg, skip)
     if (is.null(v)) next
     new <- solve_scale(cm, a$decl, a$arg, plan[[v]], to, values)
@@ -303,16 +324,15 @@ start_scale <- function(cm, plan, values = cm$values) {
   if (all(is.finite(unlist(values[cm$est_vars])))) values else cm$values
 }
 
-# 換過的起始值跑出範圍（相關係數在 (-1, 1)）時放回範圍裡面，也不放在正中間：係數是 0 可能是鞍點
-back_inside <- function(x, support, size) {
+# 跑出範圍的元素（相關係數在 (-1, 1)）放回範圍裡面，離那一邊十分之一寬（另一邊沒有界時是元素大小的十分之一）。
+# 不換回原來的值：係數是 0 可能是鞍點。edge = TRUE：停在界上也可以
+back_inside <- function(x, support, size = 1, edge = FALSE) {
   if (is.null(support)) return(x)
   lo <- rep_len(sup_side(support, 1), length(x))
   hi <- rep_len(sup_side(support, 2), length(x))
-  size <- if (length(size) == length(x)) size else 1
-  inside <- ifelse(is.finite(lo) & is.finite(hi), lo + 0.75 * (hi - lo), ifelse(is.finite(lo), lo + 0.7 * size, hi - 0.7 * size))
-  bad <- which(x <= lo | x >= hi)
-  x[bad] <- inside[bad]
-  x
+  size <- if (length(size) == length(x)) size else rep(1, length(x))
+  gap <- if (edge) 0 else ifelse(is.finite(hi - lo), hi - lo, size) / 10
+  ifelse(if (edge) x < lo else x <= lo, lo + gap, ifelse(if (edge) x > hi else x >= hi, hi - gap, x))
 }
 
 # 標準差的式子裡可以調整大小的變數：唯一的那個，或只以加法進入的（exp(l0 + l1 * x) 的 l0）
@@ -333,6 +353,12 @@ scale_leaf <- function(cm, arg, skip) {
   if (length(hit) > 0) hit[1]
 }
 
+# 宣告 k 的每一列讀區塊的哪一個元素
+scale_rows <- function(b, k, x, to) {
+  child <- Filter(\(c) c$decl == k && length(c$elem) == length(to), b$children)
+  if (length(x) > 1 && length(child) > 0) child[[1]]$elem else rep(1, length(to))
+}
+
 # 把變數 v 的每個元素設成讓式子最接近 to 的值（在 log 或原尺度的格點上找，再內插一次）
 solve_scale <- function(cm, k, arg, b, to, values) {
   if (is.null(b) || !any(is.infinite(b$support))) return(NULL)
@@ -344,8 +370,7 @@ solve_scale <- function(cm, k, arg, b, to, values) {
     values[[v]][] <- ifelse(positive, low + exp(t), t)
     enforce_fixed(cm, values)
   }
-  child <- Filter(\(c) c$decl == k && length(c$elem) == length(to), b$children)
-  ids <- if (length(values[[v]]) > 1 && length(child) > 0) child[[1]]$elem else rep(1, length(to))
+  ids <- scale_rows(b, k, values[[v]], to)
   gap <- vapply(t, \(x) {
     r <- log(tryCatch(eval_decl(cm, k, arg, put(x)), error = function(e) NA_real_) / to)
     as.numeric(tapply(rep_len(r, length(to)), factor(ids, seq_len(max(ids, na.rm = TRUE))), stats::median, na.rm = TRUE))
@@ -354,7 +379,8 @@ solve_scale <- function(cm, k, arg, b, to, values) {
   x <- as.numeric(values[[v]])
   best <- apply(gap, 1, \(g) {
     i <- which.min(abs(g))
-    if (length(i) == 0) return(NA_real_)
+    # 這個式子到不了 to（tanh 最大是 1）
+    if (length(i) == 0 || abs(g[i]) > 1.5) return(NA_real_)
     j <- if (i < length(t) && isTRUE(g[i] * g[i + 1] < 0)) i + 1 else if (i > 1 && isTRUE(g[i] * g[i - 1] < 0)) i - 1 else i
     if (i == j) t[i] else t[i] - g[i] * (t[j] - t[i]) / (g[j] - g[i])
   })
