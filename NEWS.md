@@ -1,12 +1,9 @@
-# jaba 0.10.0
+# jaba 0.11.0
+
+Needs jaba.ir 0.7.0 or later.
 
 ## Changes that need your attention
 
-- The package is renamed from jaba.cond to jaba. Load it with `library(jaba)`. The functions and the classes keep their
-  names (`cond_model()`, `cond_gibbs()`, `cond_ecm()`, class `jaba_cond`). Messages start with `jaba:`, and the options
-  are `jaba.memory_limit_gb`, `jaba.rng` and `jaba.collapse_da`. The version jumps from 0.4.0 to 0.10.0, because the
-  package that was called jaba (the RTMB engine, last version 0.9.3) is now jaba.rtmb, and a requirement such as
-  `jaba (>= 0.10.0)` has to tell the two apart.
 - **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated normal variable with a known mean and standard
   deviation now has 15 nodes placed at the posterior of every person (21 fixed nodes before). With many or steep items
   this is much closer to the exact integral. When the grid check fails, the fixed grid is run too and the better fit is
@@ -18,7 +15,7 @@
 - **`cond_gibbs(chains = )` starts the chains at different random points.** Give `init = cm$values` to start all of them at
   the values of the model, as before.
 - The draws of `cond_gibbs()` are not the same numbers as before for item response models, regression coefficients in the
-  mean of a latent variable, half-t and inverse gamma scales and `asymmetric_laplace()` priors: new steps draw them.
+  mean of a latent variable, inverse gamma scales and `asymmetric_laplace()` priors: new steps draw them.
   `mh = "rw"` leaves these steps out. Models with Metropolis steps, and a vector that is read as a sum and has an unknown
   SD, give other draws too.
 - **`confint()` and `summary()` of a `cond_ecm()` fit give other limits** for positive and bounded parameters: the
@@ -32,72 +29,45 @@
   now `check`. `cond_check_ecm()` stops when it gets a model in place of a fit; it used to return zeros.
 - `max_iter` of `cond_ecm()` counts the iterations over all placements of an adaptive grid.
 
-## Wrong results that are fixed
+## Wrong results that are repaired
 
 Fit these models again.
 
 - `cond_ecm()` groups persons with the same data (`collapse = TRUE`, the default). Two or more scalar coefficients with
   equal starting values made rows with different covariates look the same, so an LLTM, an item covariate model or a
-  latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. Rows are now compared by
-  the data they read. `collapse = FALSE` was not affected.
+  latent regression on two 0/1 covariates was fitted to the wrong groups, without a warning. `collapse = FALSE` was not
+  affected.
 - A latent variable or a class inside the thresholds or the discrimination of an ordinal response
   (`partial_credit(0, k[item, ] - theta[person])`, `k[z[person], ]`, `disc = a[z[person]]`) was held at its starting
   value in `cond_ecm()`, so mixture graded response and mixture partial credit models were wrong. `max()` and `min()` with
   several arguments (DINO, noncompensatory models) gave one number for all rows and nodes. `categorical(logit = )` with
   a function of theta that bends below 0 (`abs()`, `pmax()`) was taken for a straight line.
 - A predictor that bends far from 0 (`min(theta - b, 1.5)`, `ifelse(theta > 1.2, 1.2, theta)`) was taken for a straight
-  line, because it was tried at a few numbers only. The planner now reads the expression itself.
-- A kink in an integrated variable (`min(t1 - b1, t2 - b2)`, `max()`, `abs()`) uses a dense fixed grid, and `cond_se()`
-  gives `NA` with a warning. The adaptive grid gave a log-likelihood that was wrong by 3 in an example.
-- `cond_ecm()` stops for a likelihood that jumps in an integrated variable (`step(theta - b)`, `theta > b`), for
-  `b ~ uniform(-s, s)` with an unknown `s`, and for a truncated latent variable. The message says what to write. An
-  `ifelse()` without a jump works.
-- Bounds with one value for each element (`lower = lo`, `uniform(lo, hi)`) hold for each element in every step of
-  `cond_ecm()`, in `cond_se()` and in conditional ML. The fit used to end in `NaN` or to stop away from the maximum.
-  Starting values lie inside the range for every distribution, also those that come from the data (a correlation with a
-  `uniform(-1, 1)` prior), and an empty range stops. With `cond_ecm(bounds = )`, starting values from the data are moved
-  inside the bounds; those of the model or in `init` must lie inside.
-- With several integrated variables a standard deviation below 1e-154 gave a log-likelihood that was thousands too high, so
-  `cond_ecm()` could go there. A slope that had been above about 1e15 for one step left a wrong objective behind.
-- `quadrature(points = )` in the model was ignored. It now sets the number of nodes of `cond_ecm()`; `n_nodes` goes first.
+  line. The planner now reads the expression itself.
+- A kink in an integrated variable (`min(t1 - b1, t2 - b2)`, `max()`, `abs()`) and `asymmetric_laplace()` data that read a
+  `quadrature()` variable use a dense fixed grid with a check. The adaptive grid gave a wrong log-likelihood.
+- The means of an `ordered()` variable read through an enumerated class (a mixture with ordered means) stayed at their
+  starting values. They are estimated now.
 - `cond_ecm()` stops when a row of data reads more than one element of an integrated or enumerated variable
-  (`theta[p1] - theta[p2]`, `mu[k[1:N]]`). Such rows used to be left out of the objective, and the fit said
-  `converged = TRUE`. Every fit now counts the rows it uses (`fit$rows_used`). Means of an `ordered()` variable read
-  through an enumerated class were left out of the M step in the same way; they are estimated now.
-- The results depend much less on the unit of the data. `cond_ecm()` measures every parameter without bounds in a unit
-  that comes from the data and the model, and so do `cond_se()`, `cond_lm_test()` and `sandwich::estfun()`. Fits with a
-  response in units of 1e5 (or 1e-5), with `exp(ls)` as a standard deviation, a non-centred random effect
-  (`mu + su * z`) or a mean of 1000 standard deviations could stop far below the maximum with `converged = TRUE`. In the
-  random intercept, factor, Poisson, gamma, Weibull and log-sd models tried, with units from 1e-6 to 1e6, the fit agrees
-  with lme4, lavaan and glm.
-- A random effect or loadings written as `exp(lu) * z` start in `cond_ecm()` at the size that the data suggest. With a
-  response in small units (a proportion with a standard deviation of 0.05) or in units of 1e6, the random effect used to
-  go to 0 with `converged = TRUE`. A fit that stops with such an effect near 0 is now compared with larger values.
-- `student_t()`, `logistic()` and `asymmetric_laplace()` rows: the size of a parameter comes from the middle half of the
-  data when outliers dominate the standard deviation. A t regression with an outlier of 1e6 residual scales stopped below
-  the maximum with `converged = TRUE`.
-- An adaptive grid that still moves a little after three placements gets Newton steps on the marginal objective. Random
-  slopes with a small standard deviation stopped early, and their standard errors were too small (0.11 instead of 0.38
-  in an example).
-- The Metropolis steps of `cond_gibbs()` do not depend on the unit of the data either. With a response in units of 1e8 or
-  1e-8 coefficients used to stay at their starting values, or came back from the prior, with no warning. Parameters with
-  `flat()` and `half_flat()` priors start from the data. The regressions tried agreed with numerical integration for
-  units from 1e-8 to 1e8.
+  (`theta[p1] - theta[p2]`, `mu[k[1:N]]`). Such rows were left out of the objective, and the fit said
+  `converged = TRUE`. Every fit now counts the rows it uses (`fit$rows_used`).
+- `cond_ecm()` stops for a likelihood that jumps in an integrated variable (`step(theta - b)`, `theta > b`) and for
+  `b ~ uniform(-s, s)` with an unknown `s`. The message says what to write. An `ifelse()` without a jump works.
+- Models with a response or a covariate in very small or very large units: `cond_ecm()` could stop far below the maximum
+  with `converged = TRUE` (a random intercept model with a response in units of 1e5). It now measures every parameter
+  without bounds in a unit that comes from the data and the model, and so do `cond_se()` and the Metropolis steps of
+  `cond_gibbs()`, whose coefficients could stay at their starting values (a covariate in units of 1e8). In the models
+  tried, the fits agree with lme4, lavaan and glm for units from 1e-6 to 1e6.
 - `cond_se()` was wrong for covariates far from 0 (a calendar year). It agrees with glm and lme4 for `x` moved by up to
   10000 standard deviations.
-  The nodes are placed again for every difference along directions in which parameters cancel: with `u ~ normal(mu, su)`
-  and a covariate 1000 standard deviations from 0 the standard errors were some hundred times too small.
 - A linear combination with one element per category was read wrongly inside a vector argument:
   `lw <- X %*% g; z ~ categorical(logit = lw)`, steps of `partial_credit()` from a contrast matrix, class weights or
   `dirichlet()` parameters by regression. The sum ran over all categories, or was recycled.
-- `cond_ecm(n_nodes = )` used only the first element of a vector. It takes one number per integrated variable, by name:
+- `quadrature(points = )` in the model was ignored. It now sets the number of nodes of `cond_ecm()`; `n_nodes` goes first.
+  `cond_ecm(n_nodes = )` used only the first element of a vector. It takes one number per integrated variable, by name:
   `c(theta = 21, zeta = 3)`.
-- `cond_ecm()` with an `asymmetric_laplace()` likelihood and a `quadrature()` variable uses a dense fixed grid with a
-  check. The adaptive grid gave wrong values there, so `adaptive = TRUE` stops.
-- Quadrature with more than 726 nodes gave `NaN` weights. `weibull()` gave `-Inf` for a very large shape.
-- `cond_se()` and conditional ML give `NA` with a warning for an estimate that runs to infinity (complete separation, an
-  item that everyone passes). They used to give a number such as 16271. `cond_se()` does the same for elements tied to such
-  an estimate (`a` and `b` in `a * (theta - b)`) and for collinear covariates.
+- Bounds with one value for each element (`lower = lo`) stopped `cond_ecm()` with an unclear error. They hold for each
+  element in every step, in `cond_se()` and in conditional ML.
 - `nobs()` counts persons, also with the bifactor reduction, and the rows of the data when no variable is integrated.
   `BIC()` was wrong or `-Inf` in these cases. With `prior = "ml"`, `df` counts only parameters that the likelihood reads.
 - `summary()` of more than about 32,000 draws gave `NA` for the effective sample size.
@@ -109,15 +79,14 @@ Fit these models again.
 - A smooth curve of a covariate (age, time, position) on a response, an ability or a speed. `smooth_basis()` in jaba.ir
   makes the data, the model has four lines for the curve, and `smooth_curve(fit, basis)` gives the curve with its band,
   for `cond_ecm()` and `cond_gibbs()` fits. How much the curve bends is learned from the data. See
-  `inst/examples/smooth_curve.R`. `smooth_curve()` stops when the basis belongs to another curve. It gives no band when the
-  slope or the SD has no standard error.
+  `inst/examples/smooth_curve.R`.
 - `cond_ecm()` accepts `|> laplace()` for a vector with a normal prior that normal, logit or probit rows read as a sum
   (`wiggle %*% w`). The vector is integrated out before the other parameters are estimated. `coef()`, `vcov()` and
   `summary()` list it last. An SD whose mode is 0 ends at exactly 0. An effect per person or group works too:
   `u ~ normal(0, u_sd, dim = N) |> laplace()`, read as `u[person]`; it is slow for more than a few hundred persons. For a
   curve in the mean of a `quadrature()` variable with logit or probit rows, a small term is left out of the steps: in the
   models tried the objective ended less than 0.01 below its maximum, and `cond_check_ecm()` shows it.
-- `cond_gibbs()` draws a vector that is read as a sum together with its SD. The SD of a curve used to mix very slowly.
+- `cond_gibbs()` draws a vector that is read as a sum together with its SD, which mixes much better.
 - `cond_ecm()` warns when such a vector and its SD are estimated together without `laplace()`, and gives
   `converged = FALSE` when the SD of a normal vector (`b ~ normal(0, sg, dim = J)`) goes to 0. The joint density has no upper
   limit there, so that is not an estimate.
@@ -142,20 +111,18 @@ Fit these models again.
   `cond_reliability()` gives the reliability of the posterior means, one value per latent variable.
 - `cond_fit_indices()`: DIC, WAIC and LOO for draws of `cond_gibbs()`, and `logLik`, `AIC` and `BIC` for `cond_ecm()` fits,
   with priors too. The latent variables are integrated out for every draw, so models with different latent variables can
-  be compared; `type = "conditional"` uses the drawn values. `anova()` compares several draws, and `loo::loo()` and
-  `loo::waic()` work on them. `cond_marginal_loglik()` gives the log-likelihood of every person for every draw.
-  It also works for the quantile models of `rt_model()`, where the speed is integrated in closed form. Draws of class
-  variables have no DIC with `type = "conditional"`, because a class number has no mean.
+  be compared, also the quantile models of `rt_model()`; `type = "conditional"` uses the drawn values. `anova()` compares
+  several draws, and `loo::loo()` and `loo::waic()` work on them. `cond_marginal_loglik()` gives the log-likelihood of
+  every person for every draw.
 - `anova()` for `cond_ecm()` fits: `logLik`, `AIC`, `BIC` and the likelihood ratio test. Fits with `prior = "map"` get `AIC`
   and `BIC` but no test. Fits of different data stop.
 - `cond_score_test()`: do parameters change along a variable of the persons (differential item functioning)? One fit is
-  enough. `by = "item"` tests each item. Persons with the same value of the variable are taken together, so their order makes no
-  difference. Needs the package strucchange.
+  enough. `by = "item"` tests each item. Persons with the same value of the variable are taken together, so their order
+  makes no difference. Needs the package strucchange.
 - `cond_lm_test()`: is a term needed that the model does not have, `add = y ~ delta[item] * z[person]`? The larger model
-  is not fitted. `add = lt ~ delta[item] * y` is the test of conditional independence of responses and times. Responses and
-  times are paired by person and item, also when different cells are missing. A covariate with names is
-  matched to the persons by name, and one with too many values stops. The expected information (the default, by
-  simulation) keeps the size of the test in small samples; `information = "observed"` rejects too often there.
+  is not fitted. `add = lt ~ delta[item] * y` is the test of conditional independence of responses and times. The
+  expected information (the default, by simulation) keeps the size of the test in small samples;
+  `information = "observed"` rejects too often there.
 - `cond_derived()`: functions of the parameters with standard errors (delta method) or from every posterior draw.
 - `sandwich::estfun()` and `sandwich::bread()` work for `cond_ecm()` fits with `prior = "ml"`.
 
@@ -178,25 +145,20 @@ Fit these models again.
   and `cond_vi()` take one too.
 - `cond_gibbs()` and `cond_setup()` have `thin`, `keep_mean` (means and standard deviations without storing the draws) and
   `progress`. They stop when fewer than 2 draws per chain would be kept. `cond_continue()` runs more sweeps of a fit.
-- `cond_gibbs(chains = )` runs several chains, one after another. `cond_convergence()` gives rank-normalized R-hat and
-  effective sample sizes; `summary()` of draws has `pars` and `diagnostics = "rank"`. The draws work with `as.matrix()`,
-  `coda::as.mcmc.list()` and `posterior::as_draws()`.
+- `cond_convergence()` gives rank-normalized R-hat and effective sample sizes; `summary()` of draws has `pars` and
+  `diagnostics = "rank"`. The draws work with `coda::as.mcmc.list()` and `posterior::as_draws()`.
 - `cond_gibbs()` stops, and returns no draws, when a density is `NaN` at the starting values, a draw is not finite, or
   an element never moved. It warns, and names the parameters, when the Metropolis steps are not tuned after the burn-in,
   when the draws still move in one direction, when they hardly move, or when the effective sample size of a Metropolis
-  parameter is below 40 in a chain of 1000 draws or more. It also warns when the spike of a spike-and-slab prior is so narrow (a variance ratio above 1000)
-  that the inclusion indicator rarely changes.
+  parameter is below 40 in a chain of 1000 draws or more. It also warns when the spike of a spike-and-slab prior is so
+  narrow (a variance ratio above 1000) that the inclusion indicator rarely changes.
 - `cond_sbc()`: simulation-based calibration of any fit that returns draws, also of `collapse = TRUE`.
   `cond_geweke(simulate_from = )` takes the prior and the data from another model.
   `cond_geweke()` runs 50 parts that start from the prior (`n_starts = `).
 - `order_steps()` changes the order of the steps of a setup. `cond_callback_loglik()` and `cond_callback_person_fit()` follow the
   log-likelihood and the person fit during a fit. `keep_burn = TRUE` keeps the first sweeps, and `plot()` shows them.
 - `cond_gibbs(collapse = TRUE)` warns when the draws hardly move. Models in which every person has their own grid, such as
-  the models of responses and times, have a new Hamiltonian move. In two of them (500 persons, 10 items, 2000 draws) the
-  smallest effective sample size went from 97 to 411 and from 164 to 590, in about twice the time. Without `collapse`
-  these models are still sampled faster.
-- A sweep is faster with the same draws, bit for bit. One thread, time per sweep: 2PL with 200 persons and 10 items 1.75
-  times faster, 2000 persons and 20 items 1.18 times, a normal hierarchy 1.62 times, a 2-class LCA 1.66 times.
+  the models of responses and times, have a new Hamiltonian move. Without `collapse` these models are still sampled faster.
 
 ## ECM and direct maximization
 
@@ -204,6 +166,16 @@ Fit these models again.
   quasi-Newton method. It returns the same kind of fit and is a check of an ECM fit that uses none of its steps.
 - A variable that is normal given the other integrated variables (speed given ability) is integrated exactly, with 3
   nodes, which is several times faster. The print says which one; `analytic = FALSE` switches it off.
+- `cond_ecm()` and `cond_se()` are faster when the predictor is linear in the integrated variables: normal responses,
+  binary and binomial logit responses, and `ordered_logistic()`. Seconds, from 0.10.0 to 0.11.0:
+
+  | 1000 persons, 20 items | `cond_ecm()` | `cond_se()` |
+  |---|---|---|
+  | responses and times, speed regressed on ability | 142 to 1.5 | 426 to 0.5 |
+  | 2PL | 1.0 to 0.8 | 14 to 0.2 |
+  | graded response, 4 categories | 2.0 to 1.3 | 101 to 0.5 |
+
+  (Apple M4, 2 threads, on a computer that also did other work. The defaults of both versions.)
 - `cond_ecm()` checks the grid after the fit. It warns when the nodes are more than 1.5 posterior standard deviations
   apart, when a finer grid moves the objective by more than 0.1, and when the standard deviation of the integrated
   variable falls between the nodes of a fixed grid. `cond_se()` gives `NA` when the distance is above 2.
@@ -218,35 +190,28 @@ Fit these models again.
   back into the range. When the check fails, the fit goes on from a better point; otherwise a warning names the elements.
   The check of the curvature is skipped for the bifactor reduction and with `laplace()`. Data can still have several
   maxima, and `converged = TRUE` does not say that the highest one was found.
-- Loadings and standard deviations of random effects do not start at 0, and the slopes of a nominal response model do not
-  start all at 0: these are saddle points. Poisson, gamma, Weibull and negative binomial regressions start from the data.
+- Starting values come from the data and lie inside the range of the prior: intercepts, residual standard deviations,
+  random effects (also written as `exp(lu) * z`), and Poisson, gamma, Weibull and negative binomial regressions. With
+  outliers the middle half of the data gives the size. Loadings, standard deviations of random effects and the slopes of a
+  nominal response model do not start at 0, because these are saddle points. With `cond_ecm(bounds = )`, starting values
+  from the data are moved inside the bounds; those of the model or in `init` must lie inside.
 - An adaptive grid that must move after every few steps does not use up `max_iter`: `cond_ecm()` takes Newton steps on the
   marginal objective between the placements. The fixed grid of a variable whose prior is estimated moves to the estimate.
 - Models with `asymmetric_laplace()`: ECM could stop on the edge of a kink. It goes on with Newton steps on a rounded
   version of the density and compares the end points on the exact one. In 100 simulated quantile regressions the
   log-likelihood was within 0.001 of quantreg.
-- `cond_ecm()` leaves `a = 0` in `a * (theta - b)` with `a >= 0`, where the likelihood does not depend on `b` and random
-  starts used to stop. An item with a negative discrimination has no finite maximum with `a >= 0`: `a` goes to 0 and
-  `b` to infinity.
-- `cond_ecm()` warns when it reaches `max_iter`, when an estimate is on a declared limit or has no finite maximum, when
-  the standard deviation (scale) of a mixture class or of a latent variable goes to 0, and when classes of a mixture coincide. The warnings have the
-  classes `jaba_not_converged`, `jaba_boundary` and `jaba_coarse_grid`. A `dirichlet()` prior with alpha below 1 stops with the
-  reason when a class becomes so small that the posterior has no mode. A `half_t_var()` prior is infinite at 0: with few
-  persons and a small variance the posterior mode can lie there. The warning says which prior avoids it.
-- Intercepts and residual standard deviations start from the data.
-- `cond_ecm()`, `cond_se()` and `cond_lm_test()` are faster when the predictor is linear in the integrated variables:
-  normal responses, binary and binomial logit responses, and `ordered_logistic()`. Seconds before and after, one run on a
-  shared computer with 2 threads: responses and times with 1000 persons and 20 items (`rt_model("cross")`) 45 and 3.3 for
-  the fit, 8.8 and 0.9 for the standard errors; 2PL with 5000 persons and 40 items 24 and 8, 14 and 1.6; graded responses
-  with 1000 persons and 20 items 2.2 and 1.0, 2.6 and 0.5. A latent regression with an intercept
-  (`rt_model(intercept = TRUE)`), which only the priors identify, no longer takes many times longer than one without.
-- When the adaptive and the fixed grid are both off by more than 1, `cond_ecm()` prefers the fixed one, unless it is
-  more than twice as far off. `cond_se()` then sees that a slope has no finite maximum.
+- `cond_ecm()` leaves `a = 0` in `a * (theta - b)` with `a >= 0`, where the likelihood does not depend on `b`. An item with a
+  negative discrimination has no finite maximum with `a >= 0`: `a` goes to 0 and `b` to infinity.
+- `cond_ecm()` warns when it reaches `max_iter`, when an estimate is on a declared limit or has no finite maximum, and when
+  the standard deviation (scale) of a mixture class or of a latent variable goes to 0. The warnings have the
+  classes `jaba_not_converged`, `jaba_boundary` and `jaba_coarse_grid`. A `dirichlet()` prior with alpha below 1 stops with
+  the reason when a class becomes so small that the posterior has no mode.
+- `cond_se()` and conditional ML say why a standard error is `NA`: an estimate that runs to infinity (complete separation,
+  an item that everyone passes), elements tied to such an estimate (`a` and `b` in `a * (theta - b)`), and collinear
+  covariates.
 - `cond_check_ecm()` also reports the one-sided derivative on a bound, the distance between the nodes, the change on a
   finer grid, the rows that are not used once, the effect of merging persons, and standard deviations that go to 0.
-- Fits have the standard methods `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`, `BIC()` and `summary()`, the last with
-  `z`, `p`, `pars` and `method`. `logLik()` is the marginal log-likelihood at the estimate, without the priors, also at the
-  posterior mode of `prior = "map"`.
+- `summary()` of a fit has `z`, `p`, `pars` and `method`.
 
 ## Variational inference and pieces for your own steps
 
@@ -266,11 +231,12 @@ Fit these models again.
   with the names of your variables and what to write instead, before anything is computed.
 - New distributions: `weibull()`, `negative_binomial()`, `zero_inflated_poisson()`, `shash()`, `pc_sd()`, `pc_prec()`,
   `half_t(df, scale)` for a standard deviation and `half_t_var(df, scale)` for a variance whose square root is half-t.
+  `half_t_var()` is infinite at 0: with few persons and a small variance the posterior mode can lie there, and a warning
+  says which prior avoids it.
 - `|> censor()` works for observed `normal()`, `lognormal()`, `student_t()`, `logistic()`, `exponential()`, `gamma()`,
   `inv_gamma()`, `weibull()` and `beta()` data. A censored row adds the log probability of its tail.
 - `p ~ dirichlet(a, dim = J)` with one probability vector for each item, class or group: `p[item, ]`,
-  `p[item, z[person], ]`, `w[g, ]`. `categorical(logit = lg[item, z[person], ])` works in `cond_ecm()`, and a prior bound can
-  have one value for each element (`lower = lo`).
+  `p[item, z[person], ]`, `w[g, ]`. `categorical(logit = lg[item, z[person], ])` works in `cond_ecm()`.
 - Rows with a missing response are left out, with a message that gives the count. A missing index or covariate stops.
   `cond_gibbs()` draws the missing values of a covariate that has a distribution.
 - `cond_model()` stops for an index of 0 or one larger than its variable, a response above the number of categories, and
@@ -289,17 +255,37 @@ Fit these models again.
   `cond_simulate(fit)` returns data of new persons at the estimates of a `cond_ecm()` fit.
 - `cond_fit_set()` fits one model for several values of a constant, such as quantile levels, with `coef()`, `summary()` and
   `plot()` for the set. Models with `asymmetric_laplace()` are fitted with `cond_gibbs()`, the others with `cond_ecm()`.
-- `cond_equations()` writes any model as equations, in Unicode or in LaTeX, before or after a fit. `cond_mermaid()`,
-  `cond_dot()` and `plot()` draw a model as Mermaid text, Graphviz DOT text or a base R plot.
+- `cond_equations()` writes any model as equations, in Unicode or in LaTeX, before or after a fit.
 - All results print in one table style. `as.data.frame(summary(fit), wide = TRUE)` has one row per item, and tables print
-  as tables in knitr documents. `plot()` of a fit shows the estimates with intervals, or the trace. Printing a
-  `cond_model()` object shows its variables and graph; it used to print the whole list with the data.
-- `vignette("jaba")`: one 2PL model fitted by ECM and by Gibbs sampling, the steps of the fit, a callback and the standard
-  methods.
+  as tables in knitr documents. `plot()` of a fit shows the estimates with intervals, or the trace.
+
+# jaba 0.10.0
+
+- A vignette, `vignette("jaba")`: one 2PL model fitted by ECM and by Gibbs sampling, the steps of the fit, a callback
+  and the standard methods.
+- `cond_ecm()` fits have the standard methods: `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`,
+  `BIC()` and `summary()`. `logLik()` is the marginal log-likelihood at the estimate, without the priors, and `df` the
+  number of free parameters. This also holds at the posterior mode of `prior = "map"`.
+- `cond_gibbs()` returns a `jaba_cond_gibbs` object (still a list). `print()` and `summary()` give posterior
+  means, standard deviations, quantiles, the effective sample size (Geyer's initial monotone sequence) and the
+  split R-hat of the one chain. `coef()`, `vcov()` and `as.matrix()` work on it.
+- `cond_gibbs(chains = )` runs several chains, one after another. `summary()` then splits every chain in two and
+  gives the R-hat over all halves (equal to `posterior::rhat_basic(split = TRUE)`), and sums the effective sample
+  sizes. `init` can be a list with one set of starting values per chain. A 2-class LCA started from swapped
+  labels: R-hat 1.002 from one chain, 8.974 from two.
+- `cond_ecm()` warns when a mixture ends with identical classes (every unit has the same class probabilities).
+  That is the symmetric point where ECM stops when it starts from equal classes; it used to be reported as
+  converged with no message. `print()` says so too. When only some of the classes coincide (two of three, say) it
+  names them. Classes that the model cannot tell apart by design are not reported.
+- A Gibbs sweep is faster with the same draws, bit for bit. One thread, time per sweep: 2PL with 200 persons and 10
+  items 1.75 times faster, 2000 persons and 20 items 1.18 times, a normal hierarchy 1.62 times, a 2-class LCA 1.66
+  times. The group moves evaluate the arguments of the priors once per move, and rewritten expressions are kept.
+- Printing a `cond_model()` object shows its variables and graph; it used to print the whole list with the data.
+- `?cond_model`, `?cond_ecm` and `?cond_gibbs` have examples.
+- The help pages are now rendered from markdown (`code` and links were shown as typed before).
+- `cond_mermaid()`, `cond_dot()` and `plot()` draw a model as Mermaid text, Graphviz DOT text or a base R plot.
 
 # jaba 0.3.0
-
-這一版以 jaba.cond 的名稱釋出。
 
 下面的 `cond_code()`、`cond_messages()`、`cond_rules()` 現在放在 jaba.code 套件，用法相同。
 
@@ -314,9 +300,7 @@ Fit these models again.
 
 # jaba 0.2.0
 
-這一版以 jaba.cond 的名稱釋出。
-
-- **自訂分配**：`cond_distribution("gumbel", c("mu", "beta"), logd = function(x, mu, beta) ...)` 登記之後，模型裡可以寫 `y ~ gumbel(m[g], s, observed = TRUE)` 或 `b ~ gumbel(0, 1, dim = J)`。只收每列一個數、引數都是純量的分配。套件不知道它的形式，所以相關的參數在 Gibbs 用 MH，在 ECM 用數值牛頓法。需要 jaba.ir 的 feat/inv-gamma 分支。
+- **自訂分配**：`cond_distribution("gumbel", c("mu", "beta"), logd = function(x, mu, beta) ...)` 登記之後，模型裡可以寫 `y ~ gumbel(m[g], s, observed = TRUE)` 或 `b ~ gumbel(0, 1, dim = J)`。只收每列一個數、引數都是純量的分配。套件不知道它的形式，所以相關的參數在 Gibbs 用 MH，在 ECM 用數值牛頓法。
 - **邊際抽樣的 Gibbs**：`cond_gibbs(collapse = TRUE)`。能力用和 ECM 相同的格點消去，後驗相同的人合併成一類，參數直接從邊際後驗抽（collapsed Gibbs）。抽的是 `cond_ecm(prior = "map")` 求眾數的那個後驗。先跑 ECM，再算眾數的曲率，之後每次從常態近似一次提議全部參數（MH），只算一次邊際概似，成本看類數，不看人數。每個人的能力回傳事後平均與標準差（`eap`、`psd`）。需要一個 `quadrature()` 變數，參數區塊的元素要彼此獨立。預設關閉。
 - **步驟、ctx 與回呼**：`cond_setup()`、`set_step()`、`add_step()`、`cond_fit()`、`cond_callback()`，仿 luz（見上面）。Gibbs 的一次掃描與 ECM 的一輪改成一串有名字的步驟，內建的抽樣與估計結果不變。
 - **修正**：ECM 遇到某些節點上機率在數值上是 0 或 1 的式子（例如把互補 log-log 連結寫成 `1 - exp(-exp(eta))`），權重 0 乘上 −Inf 變成 NaN，CM 步不動卻回報收斂。現在這些節點不計入；期望值算不出來時會警告。
@@ -337,7 +321,7 @@ Fit these models again.
 - **觀測資料檢查**：`cond_model()` 擋下超出定義域的觀測值（bernoulli 的 2、poisson 的負數或小數、NA）。截斷常數在兩尾不再下溢。
 - **記憶體保護**：ECM 建格點前估計主要陣列大小，超過實體記憶體一半就報錯。`options(jaba.memory_limit_gb = )` 可改，`Inf` 關掉。
 - **Gibbs 的 MH 提議**：`cond_gibbs(mh = "newton")`（預設）把共用單位的區塊（一題的 `a` 與 `cc`）合成一組，用燒入期學到的曲率一次提議整組。每 5 次掃描有一次改用隨機漫步。`mh = "rw"` 回到逐元素隨機漫步。
-- **群移動**：`cond_gibbs(moves = TRUE)`（預設）自動找出讓概似不變的平移、縮放與剪切（`theta + d` 配切點 `+ a d`，`theta * k` 配 `a / k`，`zeta + d theta` 配 `rho - d`），沿著軌道用切片抽樣。`cond_check_mixing()` 用完整的對數聯合密度檢查這兩種步驟。GRM、PCM、GPCM、NRM、TPPCM 的 ESS／秒明顯提高（數字見 lab-log E43）。共軛的 2PL 只提高一點（每秒 55 → 64）。
+- **群移動**：`cond_gibbs(moves = TRUE)`（預設）自動找出讓概似不變的平移、縮放與剪切（`theta + d` 配切點 `+ a d`，`theta * k` 配 `a / k`，`zeta + d theta` 配 `rho - d`），沿著軌道用切片抽樣。`cond_check_mixing()` 用完整的對數聯合密度檢查這兩種步驟。GRM、PCM、GPCM、NRM、TPPCM 的 ESS／秒明顯提高。共軛的 2PL 只提高一點（每秒 55 → 64）。
 - **式子的 C++ 求值**（`R/expr.R`、`src/expr.cpp`）：宣告的式子第一次用到時編譯，索引只算一次，之後求值、算概似、加總在一個多緒的 C++ 迴圈做完。每個式子先抽幾列和逐列求值比對，不一致就改走逐列求值。經過類別變數的索引與不認得的函數照舊走 R。Gibbs（N = 1000，J = 8，3000 次掃描，4 執行緒）：GRM 37.8 → 10.0 秒，TPPCM 48.7 → 13.0，NRM 222.8 → 10.4，2PL（J = 10）12.2 → 4.9。
 - **亂數**：`cond_gibbs(rng = "stream")` 成為預設，PG 與 probit 擴充變數多緒抽，結果和執行緒數無關。`rng = "r"` 用 R 的亂數，單緒。
 - **修正**：`X %*% b` 與 `inprod()` 以前把所有列加總成一個數，平均是錯的。

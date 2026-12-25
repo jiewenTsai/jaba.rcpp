@@ -4,7 +4,7 @@ English | [繁體中文](README.zh-TW.md)
 
 jaba reads a model written with `jaba_model()`, decides how each block of parameters is updated, and runs a Gibbs sampler, an ECM algorithm or variational inference from that one plan. You write the model. You do not derive the full conditional distributions by hand.
 
-Version: 0.10.0. See [NEWS.md](NEWS.md) for the changes in each version.
+Version: 0.11.0. See [NEWS.md](NEWS.md) for the changes in each version.
 
 Status: under development. The interface may still change, the package is not on CRAN, and there is no paper describing it yet. Results checked against other software are under [Verified results](#verified-results), and the limits under [Known limitations](#known-limitations).
 
@@ -35,16 +35,14 @@ jaba has its own words for a few textbook things. This README uses them as follo
 
 ## Installation
 
-R 4.4 or later and a C++ compiler (Rtools on Windows). Install jaba.ir (the model language) and libjaba (the C++ headers) first.
+You need R 4.4 or later and a C++ compiler (Rtools on Windows).
 
 ```r
 # install.packages("remotes")
-remotes::install_github("jiewenTsai/jaba.ir")
-remotes::install_github("jiewenTsai/libjaba")
-remotes::install_local("jaba")          # the folder of this package
+remotes::install_github("jiewenTsai/jaba")
 ```
 
-Some tests use pgladder. Install it too to run those tests. Without it the tests are skipped.
+This also installs jaba.ir (the model language) and libjaba (the C++ headers).
 
 ## Related packages
 
@@ -57,10 +55,11 @@ Some tests use pgladder. Install it too to run those tests. Without it the tests
 | jaba | This package. Conditional updates planned from the graph: Gibbs sampling and ECM, with a C++ core |
 | jaba.code | Writes a jaba model's sampler or ECM as plain R code; the message graph and the rules can be edited |
 | libjaba | Header-only C++ core (Polya-Gamma, truncated normal, ordinal responses, elementary symmetric functions) that jaba links to |
+| [jw.tutor](https://github.com/jiewenTsai/jw.tutor) | Tutorials for jaba in English and in Chinese |
 
 ## Quick start
 
-This block runs as it is. The data are a simulated 2PL (200 persons, 8 items) in long format, one row per response.
+All code in this README runs from top to bottom in one session. The data are a simulated 2PL (200 persons, 8 items) in long format, one row per response.
 
 ```r
 library(jaba.ir)
@@ -96,9 +95,9 @@ plan
 
 fit_ecm <- cond_ecm(cm, plan)                   # posterior mode, with the ability integrated out
 fit_ecm
-#> jaba ECM (map): 18 iterations, converged = TRUE, objective = -904.468572
+#> jaba ECM (map): 16 iterations, converged = TRUE, objective = -904.468572
 #> Nodes: theta 15; placed for every person, 2 times
-#> SQUAREM: 34 ECM steps, 16 of 16 extrapolations accepted
+#> SQUAREM: 30 ECM steps, 14 of 14 extrapolations accepted
 #> E-step on 80 response patterns of 200 persons
 print(summary(fit_ecm), digits = 3)             # estimates, standard errors, intervals
 #> Posterior mode, 95% intervals
@@ -111,7 +110,7 @@ print(summary(fit_ecm), digits = 3)             # estimates, standard errors, in
 #> a[6]     0.998  0.232                   0.633   1.573
 #> a[7]     0.872  0.218                   0.535   1.423
 #> a[8]     1.259  0.258                   0.843   1.880
-#> b[1]    -1.989  0.337  -5.898  <0.001  -2.650  -1.328
+#> b[1]    -1.989  0.337  -5.899  <0.001  -2.650  -1.328
 #> b[2]     2.735  0.590   4.634  <0.001   1.578   3.891
 #> b[3]     0.568  0.154   3.687  <0.001   0.266   0.871
 #> b[4]     0.304  0.133   2.278   0.023   0.042   0.565
@@ -121,9 +120,9 @@ print(summary(fit_ecm), digits = 3)             # estimates, standard errors, in
 #> b[8]     0.543  0.165   3.286   0.001   0.219   0.866
 #> The standard errors, z and p include the priors.
 logLik(fit_ecm)
-#> 'log Lik.' -887.9258 (df=16)
+#> 'log Lik.' -887.9257 (df=16)
 AIC(fit_ecm)
-#> [1] 1807.852
+#> [1] 1807.851
 
 fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000)
 print(head(summary(fit_gibbs), 4), digits = 3)  # posterior mean, SD, quantiles, ess, rhat
@@ -140,10 +139,10 @@ A `cond_ecm()` fit has `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `A
 fit_ml <- cond_ecm(cm, plan, prior = "ml")
 c(map = coef(fit_ecm)[["b[2]"]], ml = coef(fit_ml)[["b[2]"]])
 #>      map       ml
-#> 2.734533 5.513249
+#> 2.734537 5.509149
 c(map = AIC(fit_ecm), ml = AIC(fit_ml))
 #>      map       ml
-#> 1807.852 1804.431
+#> 1807.851 1804.431
 ```
 
 `cond_gibbs(cm, init = fit_ecm)` starts the chains at a fit. `cond_vi(cm)` gives a fast approximation with a lower bound; its standard deviations are too small.
@@ -155,20 +154,20 @@ c(map = AIC(fit_ecm), ml = AIC(fit_ml))
 ```r
 fit_4 <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000, chains = 4)
 max(summary(fit_4)$rhat)
-#> [1] 1.002804
+#> [1] 1.002078
 cond_convergence(fit_4)                         # rank-normalized R-hat and effective sample sizes
 #> Convergence: 4 chains, 8000 draws; effective draws >= 400, R-hat <= 1.01
 #> check    n  ess_ok  rhat_ok   min_ess  max_rhat  passed
-#> a        8   1.000    1.000  2141.918     1.003  TRUE
-#> b        8   1.000    1.000  3294.489     1.002  TRUE
-#> theta  200   1.000    1.000  3749.692     1.002  TRUE
+#> a        8   1.000    1.000  2097.422     1.002  TRUE
+#> b        8   1.000    1.000  3635.122     1.001  TRUE
+#> theta  200   1.000    1.000  4293.438     1.002  TRUE
 #> Worst elements:
 #> par        ess_bulk  ess_tail   rhat
-#> a[4]       2141.918  3134.850  1.003
-#> b[2]       4409.487  5846.621  1.002
-#> theta[24]  3749.692  6040.231  1.002
-#> theta[57]  5299.495  6607.565  1.002
-#> a[5]       2541.471  3429.288  1.002
+#> a[2]       3158.546  3599.196  1.002
+#> theta[75]  4359.068  6573.321  1.002
+#> a[4]       2097.422  4194.728  1.001
+#> a[8]       2145.112  3993.528  1.002
+#> a[6]       2511.614  3993.835  1.002
 #> All checks passed
 ```
 
@@ -259,11 +258,11 @@ print(head(as.data.frame(summary(fit_rt), wide = TRUE), 3), digits = 2)
 cond_derived(fit_rt)
 #> Derived quantities (delta method, 95% intervals)
 #> par                estimate     se  lower  upper
-#> var_speed             0.304  0.028  0.248  0.360
-#> cor_ability_speed     0.547  0.067  0.416  0.679
+#> var_speed             0.304  0.028  0.253  0.365
+#> cor_ability_speed     0.547  0.067  0.403  0.665
 ```
 
-Tutorials, in English and in Chinese, are in the package jw.tutor. `inst/examples/` has scripts for a testlet model, ability and times with several dimensions, a speed that changes during the test, conditional dependence, person fit and item preknowledge.
+Tutorials, in English and in Chinese, are in the package [jw.tutor](https://github.com/jiewenTsai/jw.tutor). `inst/examples/` has scripts for a testlet model, ability and times with several dimensions, a speed that changes during the test, conditional dependence, person fit and item preknowledge.
 
 ## How the planner decides
 
@@ -319,7 +318,7 @@ gmm <- jaba_model({
 })
 
 # binary attributes (the skeleton of DINA, with guessing and slipping fixed)
-attributes <- jaba_model({
+skeleton <- jaba_model({
   pa ~ beta(2, 2, dim = J)
   al ~ bernoulli(pa, dim = c(N, J)) |> enumerate()
   y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)
@@ -443,7 +442,7 @@ item <- rep(1:J, each = N)
 y <- rbinom(N * J, 1, plogis(runif(J, 0.8, 1.8)[item] * theta[person] + rnorm(J)[item]))
 
 sm <- smooth_basis(age)                                  # one age per person
-model <- jaba_model({
+model_curve <- jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 2, dim = J)
   slope    ~ normal(0, 1)
@@ -453,10 +452,16 @@ model <- jaba_model({
   theta    ~ normal(curve, 1, dim = N) |> quadrature()
   y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
 })
-cm <- cond_model(model, list(y = y, person = person, item = item, N = N, J = J, line = sm$line, wiggle = sm$wiggle, K = sm$K))
-fit <- cond_ecm(cm)
-curve <- smooth_curve(fit, sm)                           # x, curve, se, lower, upper
-matplot(curve$x, curve[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 2), col = 1, xlab = "age", ylab = "ability")
+cm_curve <- cond_model(model_curve, list(y = y, person = person, item = item, N = N, J = J,
+  line = sm$line, wiggle = sm$wiggle, K = sm$K))
+fit_curve <- cond_ecm(cm_curve)
+band <- smooth_curve(fit_curve, sm)
+print(head(band, 3), digits = 3)
+#>      x  curve    se  lower upper
+#> 1 6.00 -0.303 0.270 -0.832 0.227
+#> 2 6.12 -0.254 0.247 -0.738 0.230
+#> 3 6.24 -0.206 0.225 -0.647 0.234
+matplot(band$x, band[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 2), col = 1, xlab = "age", ylab = "ability")
 ```
 
 `smooth_curve()` also works on `cond_gibbs()` draws, and there the band is a little wider. `?smooth_basis` shows a curve on a response, one curve per group, and how to choose the priors. `inst/examples/smooth_curve.R` has a complete script.
@@ -466,9 +471,9 @@ matplot(curve$x, curve[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 
 `partial_credit()` of jaba.ir (with `disc` it is the GPCM, with `disc = a[item, ]` the TPPCM), `ordered_logistic()` and `ordered_probit()` (GRM) and `categorical(logit = ...)` (NRM) can all be used.
 
 - When one row reads several steps of the same item (`d[item, ]`), the block is updated by unit: the elements read by one row form a unit (an item). Gibbs proposes the h-th element of every unit at a time (MH), and ECM takes one-dimensional Newton steps coordinate by coordinate.
-- `|> fix(values)`: fixed elements are not proposed and do not move (the first category of the NRM is fixed at 0). `|> ordered(axis = )`: starting cutpoints that are not increasing are replaced by equally spaced ones, the target is −Inf when the order is violated, and forward simulation sorts along `axis`. `tie()` is not supported yet.
+- `|> fix(values)`: fixed elements are not proposed and do not move (the first category of the NRM is fixed at 0). `|> ordered(axis = )`: starting cutpoints that are not increasing are replaced by equally spaced ones, the target is −Inf when the order is violated, and forward simulation sorts along `axis`. `tie()` is not supported.
 - The log probability of the chosen category is computed in C++ (`.ordinal_loglik_nodes`). When the logits of the NRM are affine in θ, all nodes are computed in one call.
-- For the NRM, slopes that are all 0 are a saddle point (θ then affects no response). The starting values have to break the symmetry.
+- For the NRM, slopes that are all 0 are a saddle point (θ then affects no response). The default starting values avoid it. Avoid it too when you give `init`.
 - For the TPPCM, give the step slopes `lower = 0`. Without it a slope that crosses 0 makes the steps diverge.
 
 ### Conditional maximum likelihood and Bayesian CML
@@ -508,7 +513,13 @@ Persons with the same posterior are merged by default (`collapse = TRUE`, `R/col
 - Known slopes, or one slope shared by all items (Rasch, PCM): the total score is a sufficient statistic. Persons with the same items, the same prior and the same total score form one class, whichever items they solved. The item-level rows are merged too, into class × item × response with a count.
 - Other models (2PL, GPCM, GRM, NRM): only persons with identical data are merged, as mirt and TAM do.
 
-The E step and the objective are computed once per class and multiplied by the number of persons. The result equals the fit without merging, up to rounding error. `eap`, `psd` and the node weights are expanded back to every person, and `fit$n_patterns` is the number of classes. Models outside this scope (multidimensional integration, enumeration, bifactor, no two persons alike) run on the usual path. A 2PL with N = 5000 and J = 5 has only 32 response patterns, and one fit goes from 0.55 s to 0.05 s. A multiple-group PCM with 11 waves (1.17 million rows, 72,615 visits) merges into 607 classes and goes from 163 s to 6 s.
+The E step and the objective are computed once per class and multiplied by the number of persons. The result equals the fit without merging, up to rounding error. `eap`, `psd` and the node weights are expanded back to every person, and `fit$n_patterns` is the number of classes. Models outside this scope (multidimensional integration, enumeration, bifactor, no two persons alike) run on the usual path. A 2PL with 5000 persons and 5 items has only 32 response patterns, and one fit takes 0.41 s instead of 1.05 s.
+
+### Convergence and standard errors
+
+Starting values come from the data. `converged = TRUE` means that the steps have stopped and that the marginal log-likelihood (with the priors, for `"map"`) has no direction left to climb nearby. When the check fails, the fit goes on from a better point, or a warning names the parameters. The likelihood can still have several maxima. `cond_check_ecm(fit)` runs the fit again from random starting values.
+
+`cond_se(fit)` gives standard errors from Louis' information. `method = "sandwich"`, `"xpd"` and `"hessian"` are the other choices. An element without a finite estimate gets `NA` with a warning. This happens with complete separation, or with an item that everybody passes. Elements tied to such an element, and collinear covariates, get `NA` too.
 
 ### ML on the boundary
 
@@ -600,14 +611,14 @@ my_b <- function(ctx) {
 }
 s2 <- set_step(s, "b", my_b)
 set.seed(2)
-check <- cond_geweke(s2)            # is the whole sweep still correct? (about half a minute)
+check <- cond_geweke(s2)            # is the whole sweep still correct?
 max(abs(check$z))                   # z statistics of 34 moments
-#> [1] 1.62286
+#> [1] 1.805264
 ```
 
 - Gibbs: your step has to leave the full conditional of its block unchanged (an exact draw, or MH). It runs before the augmentation variables are drawn and does not see them, like the built-in MH blocks. When the step is wrong, the z values of `cond_geweke()` are large.
 - `cond_log_conditional(ctx, "b", values)` gives the log full conditional density of every element (up to a constant), so an MH step takes only a few lines.
-- ECM: a step computes the new parameters from `ctx$weights` (the posterior weights, units by nodes) and `ctx$nodes`. Check it with `cond_check_ecm()`. With your own CM step, identical persons are not merged and the grid is not adaptive.
+- ECM: a step computes the new parameters from `ctx$weights` (the posterior weights, units by nodes) and `ctx$nodes`. Check it with `cond_check_ecm()`. With your own CM step, identical persons are not merged and the grid is fixed.
 - `add_step()` adds a step and keeps the built-in ones.
 - A step that changes the data, changes a length or gives a value that is not finite stops at once with an error that names the step.
 
@@ -655,18 +666,18 @@ cond_check_conditionals(cm, plan) < 1e-10   # the spread of the difference, per 
 #>  TRUE  TRUE  TRUE  TRUE
 cond_check_ecm(fit_ecm, seed = 1)
 #> Checks of a cond_ecm() fit (converged = TRUE)
-#> check              worst      limit  passed  detail
-#> monotone        6.14e-10  -0.000905  TRUE
-#> gradient        0.000215      0.141  TRUE    largest at a[1]
-#> optim_gain      1.72e-09   0.000905  TRUE
-#> optim_diff      1.76e-05                     no limit
-#> starts          1.75e-09      0.001  TRUE    3 of 3 starts end at the same height
-#> bound_gradient         0      0.141  TRUE
-#> node_spacing       0.797        1.5  TRUE    posterior sds
-#> grid_change     1.73e-07        0.1  TRUE
-#> rows_wrong             0          0  TRUE
-#> collapse_diff   4.55e-13   0.000905  TRUE
-#> unbounded              0          0  TRUE
+#> check               worst      limit  passed  detail
+#> monotone         8.75e-12  -0.000905  TRUE
+#> gradient         1.81e-05      0.141  TRUE    largest at a[1]
+#> optim_gain       2.27e-13   0.000905  TRUE
+#> optim_diff       2.48e-09                     no limit
+#> starts           7.84e-12      0.001  TRUE    3 of 3 starts end at the same height
+#> bound_gradient          0      0.141  TRUE
+#> node_spacing        0.797        1.5  TRUE    posterior sds
+#> grid_change      1.73e-07        0.1  TRUE
+#> rows_wrong              0          0  TRUE
+#> collapse_diff   -7.96e-13   0.000905  TRUE
+#> unbounded               0          0  TRUE
 #> All checks passed
 ```
 
@@ -679,23 +690,34 @@ cond_check_ecm(fit_ecm, seed = 1)
 - When the predictor is linear in the integrated variables, normal, logit and `ordered_logistic()` rows have their own kernels (`src/local.cpp`). A normal row needs only the moments of the nodes of its person. A logit row whose predictor moved by less than 0.02 is computed from an expansion around the last full pass. The node placement and the scores for the standard errors use exact derivatives. The tests compare all of them with the general path.
 - The samplers and the distribution kernels are in the header-only libjaba (`LinkingTo: libjaba`). The `src` of jaba keeps only the element-wise loops and the kernels that stack the nodes.
 
-Time and memory benchmark: `bench/run.sh <library path> <output tsv>` runs one Rscript per case and records the seconds, the largest R heap (max used of `gc()`) and the largest resident memory of the process (`/usr/bin/time -l`). Benchmark a clean build: delete `src/*.o` first. The object files that `devtools::load_all()` leaves behind are compiled with -O0, and an `R CMD INSTALL` that reuses them is about half as fast.
+Seconds on an Apple M4 (R 4.5.3, 2 threads), the better of two runs, on a computer that also did other work. The data are simulated. RT is `rt_model("cross")`, responses and times with an ability and a speed.
+
+| Model | Persons | Items | `cond_ecm(prior = "ml")` | `cond_se()` |
+|---|---|---|---|---|
+| 2PL | 1000 | 20 | 0.50 | 0.10 |
+| 2PL | 5000 | 40 | 6.45 | 1.23 |
+| GRM, 4 categories | 1000 | 20 | 0.93 | 0.39 |
+| PCM, 4 categories | 1000 | 20 | 0.36 | 0.15 |
+| RT | 500 | 10 | 0.95 | 0.17 |
+| RT | 1000 | 20 | 2.47 | 0.68 |
+
+Time and memory benchmark: `bench/run.sh <library path> <output tsv>` runs one Rscript per case and records the seconds, the largest R heap (max used of `gc()`) and the largest resident memory of the process (`/usr/bin/time -l`). Benchmark a clean build: delete `src/*.o` first. The object files that `devtools::load_all()` leaves behind are compiled without optimization, and an `R CMD INSTALL` that reuses them is slower.
 
 ## Verified results
 
-`bench/readme_numbers.R` prints these numbers. They were measured with 0.10.0 on an Apple M4 (R 4.5.3, 2 threads). The seconds are from one run while the computer was also doing other work, so read them as upper limits. The models and the simulated data are those of `tests/testthat/helper-models.R`.
+`bench/readme_numbers.R` prints these numbers. They were measured with 0.11.0 on an Apple M4 (R 4.5.3, 2 threads). The seconds are from one run while the computer was also doing other work, so read them as upper limits. The models and the simulated data are those of `tests/testthat/helper-models.R`.
 
 | Model and data | Fit | Seconds | Check |
 |---|---|---|---|
-| 2PL, 200 persons, 8 items | 1500 Gibbs sweeps | 2.18 | |
-| CFA, 300 persons, 6 items, two factors | 600 Gibbs sweeps | 0.75 | |
-| 2PL, 500 persons, 10 items, 41 nodes | ECM, 168 iterations | 0.79 | largest gradient 1.5e-3, `optim()` climbs 8.7e-8 further |
-| the same | SQUAREM, 22 iterations, 40 ECM steps | 0.24 | largest gradient 1.3e-3, `optim()` climbs 1.7e-9 further |
-| Two-dimensional 2PL, 81 nodes | SQUAREM | 0.41 | largest gradient 1.5e-4, `optim()` climbs 4.9e-9 further |
-| LCA, 200 persons, 6 items, 2 classes | SQUAREM, 8 iterations, 15 steps | 0.05 | `p` within 3.6e-9 of an EM written by hand |
-| CFA by ML, one marker item per factor | adaptive quadrature, 5 points per dimension | 0.69 | log-likelihood −2398.6213, the same as lavaan's |
-| Growth curve, 200 persons, 4 occasions | the same | 0.33 | −1013.0896, the same as lavaan's |
-| SEM, 300 persons, 6 items | joint integration of both factors | 1.06 | −2270.7202 and beta 0.5492, the same as lavaan's |
+| 2PL, 200 persons, 8 items | 1500 Gibbs sweeps | 2.45 | |
+| CFA, 300 persons, 6 items, two factors | 600 Gibbs sweeps | 0.81 | |
+| 2PL, 500 persons, 10 items, 41 nodes | ECM, 168 iterations | 0.67 | largest gradient 1.5e-3, `optim()` climbs 8.7e-8 further |
+| the same | SQUAREM, 22 iterations, 40 ECM steps | 0.27 | largest gradient 1.3e-3, `optim()` climbs 1.7e-9 further |
+| Two-dimensional 2PL, 81 nodes | SQUAREM | 0.30 | largest gradient 1.5e-4, `optim()` climbs 4.9e-9 further |
+| LCA, 200 persons, 6 items, 2 classes | SQUAREM, 8 iterations, 15 steps | 0.08 | `p` within 3.6e-9 of an EM written by hand |
+| CFA by ML, one marker item per factor | adaptive quadrature, 5 points per dimension | 1.67 | log-likelihood −2398.6213, the same as lavaan's |
+| Growth curve, 200 persons, 4 occasions | the same | 0.82 | −1013.0896, the same as lavaan's |
+| SEM, 300 persons, 6 items | joint integration of both factors | 0.58 | −2270.7202 and beta 0.5492, the same as lavaan's |
 
 The samplers are tested against their priors with `cond_geweke()` (set `JABA_COND_LONG=true` to run those tests). The Rasch model with an estimated SD of `theta` agrees with `lme4::glmer(nAGQ = 21)`:
 
@@ -731,12 +753,12 @@ c(jaba = fit_rasch$values$sigma, glmer = sqrt(lme4::VarCorr(fit_glmer)$person[1]
 
 ## Tests
 
-The tests are in `tests/testthat/`.
+The tests are in `tests/testthat/`. Some of them compare with other packages (mirt, TAM, lavaan, lme4, GDINA and others) and are skipped when the package is not installed. `JABA_COND_LONG=true` adds the long tests.
 
 ## Known limitations
 
 - A variable can be defined by one declaration only. A second definition is rejected when `cond_model()` translates the model (`jaba_model: defined more than once`).
-- ECM for a mixture model needs asymmetric starting values from you (for two classes, one high and one low `p`, for example). Symmetric starting values stop at the point where the classes are identical (2-class LCA, 150 persons, 6 items: the mean of `p` is 0.49 in both classes, and `converged` is `TRUE`). `cond_ecm()` then warns, and it names the classes when only some of them coincide, but it does not choose other starting values itself. Gibbs has the label switching problem, and nothing is done about it at present.
+- ECM for a mixture model needs asymmetric starting values from you (for two classes, one high and one low `p`, for example). Symmetric starting values stop at the point where the classes are identical (2-class LCA, 150 persons, 6 items: the mean of `p` is 0.44 in both classes). `cond_ecm()` then warns and gives `converged = FALSE`, and it names the classes when only some of them coincide, but it does not choose other starting values itself. Gibbs has the label switching problem, and nothing is done about it at present.
 - The chains of `cond_gibbs(chains = )` run one after another, not in parallel. The random starting values are near the values of the model, not in every mode of the posterior.
 - A model that is not identified is not stopped when it is fitted. `cond_se()` marks the elements that are not identified as `NA`, and you have to look at them.
 - The default grid is a product grid, so in high dimension the number of nodes is the number of points per dimension to the power D. (`n_nodes = "stroud7"` gives a smaller grid for a 3- to 6-dimensional `multi_normal()` variable. It is coarse without adaptation and is not the default. Bifactor models are reduced in dimension automatically.) Without integration ECM finds the joint posterior mode, and the Phi of a CFA shrinks towards 0 (diagonal about 0.03 with N = 100). This is the degeneracy of the joint mode of a hierarchical model, not marginal ML, so mark the factors with `quadrature()` to estimate Phi.
@@ -757,7 +779,7 @@ citation("jaba")
 #> To cite the jaba package in publications use:
 #>
 #>   Tsai J (2026). _jaba: Conditional Updates (Gibbs and ECM) Planned
-#>   from the jaba.ir Graph_. R package version 0.10.0.
+#>   from the jaba.ir Graph_. R package version 0.11.0.
 #>
 #> A BibTeX entry for LaTeX users is
 #>
@@ -765,7 +787,7 @@ citation("jaba")
 #>     title = {{jaba}: Conditional Updates (Gibbs and ECM) Planned from the jaba.ir Graph},
 #>     author = {Jie-Wen Tsai},
 #>     year = {2026},
-#>     note = {R package version 0.10.0},
+#>     note = {R package version 0.11.0},
 #>   }
 ```
 
