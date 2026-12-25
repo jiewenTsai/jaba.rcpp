@@ -708,7 +708,7 @@ Time and memory benchmark: `bench/run.sh <library path> <output tsv>` runs one R
 | 2PL, 200 persons, 8 items | 1500 Gibbs sweeps | 2.18 | |
 | CFA, 300 persons, 6 items, two factors | 600 Gibbs sweeps | 0.75 | |
 | 2PL, 500 persons, 10 items, 41 nodes | ECM, 168 iterations | 0.79 | largest gradient 1.5e-3, `optim()` climbs 8.7e-8 further |
-| the same | SQUAREM, 22 iterations, 41 ECM steps | 0.35 | largest gradient 5.8e-5, `optim()` climbs 3.6e-12 further |
+| the same | SQUAREM, 22 iterations, 40 ECM steps | 0.24 | largest gradient 1.3e-3, `optim()` climbs 1.7e-9 further |
 | Two-dimensional 2PL, 81 nodes | SQUAREM | 0.41 | largest gradient 1.5e-4, `optim()` climbs 4.9e-9 further |
 | LCA, 200 persons, 6 items, 2 classes | SQUAREM, 8 iterations, 15 steps | 0.05 | `p` within 3.6e-9 of an EM written by hand |
 | CFA by ML, one marker item per factor | adaptive quadrature, 5 points per dimension | 0.69 | log-likelihood −2398.6213, the same as lavaan's |
