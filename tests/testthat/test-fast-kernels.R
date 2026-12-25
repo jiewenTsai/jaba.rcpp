@@ -148,3 +148,16 @@ test_that("flat directions alone are differenced again, and give the same basis"
     expect_true(all(w$sign > 0))
   }
 })
+
+test_that("a slope that comes back from 1e15 leaves no rounding error in the objective", {
+  s <- kernel_case("2pl")
+  k <- s$setup$latent_children[[1]]$decl
+  objective <- \(setup, v) jaba:::ecm_objective(s$cm, setup, v)$value
+  s$setup$stack_cache <- new.env(parent = emptyenv())
+  far <- s$values
+  far$a[2] <- 5e15
+  objective(s$setup, far)
+  now <- objective(s$setup, s$values)
+  s$setup$stack_cache <- new.env(parent = emptyenv())
+  expect_equal(now, objective(s$setup, s$values), tolerance = 1e-13)
+})

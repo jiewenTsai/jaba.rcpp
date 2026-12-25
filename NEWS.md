@@ -57,6 +57,8 @@ Fit these models again.
   Starting values lie inside the range for every distribution, also those that come from the data (a correlation with a
   `uniform(-1, 1)` prior), and an empty range stops. With `cond_ecm(bounds = )`, starting values from the data are moved
   inside the bounds; those of the model or in `init` must lie inside.
+- With several integrated variables a standard deviation below 1e-154 gave a log-likelihood that was thousands too high, so
+  `cond_ecm()` could go there. A slope that had been above about 1e15 for one step left a wrong objective behind.
 - `quadrature(points = )` in the model was ignored. It now sets the number of nodes of `cond_ecm()`; `n_nodes` goes first.
 - `cond_ecm()` stops when a row of data reads more than one element of an integrated or enumerated variable
   (`theta[p1] - theta[p2]`, `mu[k[1:N]]`). Such rows used to be left out of the objective, and the fit said

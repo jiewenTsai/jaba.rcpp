@@ -2208,12 +2208,14 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     log_base[] <- outer(-log(scale) - 0.5 * log(2 * pi), 0.5 * Z[, 1]^2, "-")
   } else for (i in seq_len(n)) {
     # o 是維度的順序：排在後面的維度在給定前面的維度時的條件分配上放節點
-    V <- inv_neg_hess(d$H, i) * outer(S[i, ], S[i, ])
+    # 先在 S 的尺度上分解再乘回去：標準差小到 1e-160 時，平方在浮點數裡就是 0
     A <- matrix(0, D, D)
-    A[o, o] <- lower_root(V[o, o])
+    A[o, o] <- S[i, o] * lower_root(inv_neg_hess(d$H, i)[o, o])
     arr[i, , ] <- sweep(Z %*% t(A), 2, X[i, ], "+")
     log_base[i, ] <- -sum(log(diag(A))) - D / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)
   }
+  # 標準差小到浮點數的精度不夠（1e-308 以下）：密度只剩捨入誤差，目標函數當成 -Inf，和標準差是 0 時一樣
+  if (any(S0 < .Machine$double.xmin)) log_base[] <- Inf
   placed_setup(cm, setup, values, arr, log_base)
 }
 
