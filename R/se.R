@@ -21,7 +21,7 @@
 #' `fix()` or ending on a bound get `NA`. So do elements whose estimate runs to
 #' infinity (complete separation, an item that everyone passes): the objective has
 #' no curvature there that a standard error could be computed from, and a warning
-#' names them. When the quadrature nodes are more
+#' names them. Covariates that are collinear also get `NA` and a warning. When the quadrature nodes are more
 #' than 2 posterior standard deviations apart (`fit$grid_check$spacing`), the
 #' curvature comes from the grid and not from the data: all standard errors are
 #' `NA`, with a warning. They are also `NA` for a model with `asymmetric_laplace()`:
@@ -122,7 +122,10 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   curv <- vapply(steps, `[[`, numeric(1), "curv")
   # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
   flat <- vapply(steps, `[[`, logical(1), "flat") | (!linear & abs(curv) <= 1e-8 * max(0, abs(curv[!linear]), na.rm = TRUE))
-  open <- vapply(steps, `[[`, logical(1), "open")
+  # 擬合時就知道沒有極大點的元素（每個人都答錯的題目）：那裡的曲率不是資訊
+  # 次序變數的間距縮到 0 不算：切點本身是有限的
+  gaps <- rep(vapply(blocks, \(b) !is.null(b$ordered_tr), logical(1)), vapply(blocks, block_n_free, numeric(1)))[fr$free]
+  open <- vapply(steps, `[[`, logical(1), "open") | (fr$names %in% fit$running_away & !gaps)
   use <- which(!flat & !open)
   if (method == "hessian") {
     H <- diag(-curv, p)
@@ -161,7 +164,7 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     inv <- invert_info(info[keep, keep, drop = FALSE], if (method == "hessian") \(t, h) {
       e <- numeric(p)
       e[keep] <- t
-      (fr$gradient(v0 + unit * e, h) * unit)[keep]
+      (fr$gradient_moving(v0 + unit * e, h) * unit)[keep]
     })
     if (is.null(inv$V)) {
       warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
@@ -171,6 +174,15 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
           call. = FALSE)
       }
       vcov_free[keep, keep] <- inv$V * outer(unit[keep], unit[keep])
+      if (any(inv$tied)) {
+        who <- unique(fr$names[keep[inv$tied]])
+        warning("jaba: no standard error for ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
+          ": the objective does not change when they move together, so the data cannot tell them apart (collinear covariates). ",
+          "Leave one out, or use prior = \"map\"", call. = FALSE)
+        flat[keep[inv$tied]] <- TRUE
+        vcov_free[flat, ] <- NA_real_
+        vcov_free[, flat] <- NA_real_
+      }
     }
   }
   info <- info / outer(unit, unit)
@@ -212,10 +224,23 @@ invert_info <- function(info, grad = NULL) {
   R <- info * outer(s, s)
   ev <- eigen((R + t(R)) / 2, symmetric = TRUE)
   low <- min(ev$values)
-  if (!is.null(grad) && low < 1e-4 && low > -1e-3) {
+  if (!is.null(grad) && low < (if (length(s) <= 60) 1e-3 else 1e-4) && low > -1e-3) {
     basis <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
     w <- tryCatch(whiten(grad, numeric(length(s)), basis), error = function(e) NULL)
-    if (!is.null(w) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
+    if (!is.null(w)) {
+      # 曲率只剩捨入誤差的方向：資料分不開這幾個元素（完全共線的共變數）
+      z <- w$basis / s
+      size <- sqrt(colSums(z^2))
+      none <- w$sign == 0 | size > 2e5
+      if (!any(none) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
+      if (any(none)) {
+        # 拿掉最平的那幾個方向，其他元素照原來的特徵分解
+        last <- order(ev$values)[seq_len(sum(none))]
+        tied <- rowSums(abs(ev$vectors[, last, drop = FALSE]) > 0.05) > 0
+        A <- sweep(s * ev$vectors[, -last, drop = FALSE], 2, sqrt(pmax(ev$values[-last], 0)), "/")
+        if (all(ev$values[-last] > 1e-8)) return(list(V = tcrossprod(A), positive = TRUE, tied = tied))
+      }
+    }
   }
   list(V = tryCatch(solve(R), error = function(e) NULL) |> (\(V) if (!is.null(V)) V * outer(s, s))(), positive = low > 0)
 }

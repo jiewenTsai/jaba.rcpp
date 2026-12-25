@@ -55,6 +55,7 @@ coordinate_names <- function(blocks) {
 #   unit_loglik(v)     每個人（積分變數的每個單位）的對數邊際概似；沒有積分變數時是每一列觀測值。
 #                      不受 collapse 影響
 #   rest(v)            objective(v) 減掉 sum(unit_loglik(v))：先驗與不屬於任何人的資料
+#   gradient_moving(v) 同 gradient(v)，但適應式的節點跟著 v 重放，離估計值遠時用
 #   gradient(v)        objective 的梯度；hessian(v) 是 Hessian（可以時用 Louis 的恆等式）
 fit_frame <- function(fit, collapse = TRUE) {
   if (!inherits(fit, "jaba_cond_ecm") || inherits(fit, "jaba_cond_cml")) {
@@ -63,6 +64,8 @@ fit_frame <- function(fit, collapse = TRUE) {
   small <- isTRUE(collapse) && !is.null(fit$collapse)
   cm <- if (small) fit$collapse$cm else fit$cm
   setup <- if (small) fit$collapse$setup else fit$setup
+  # 最後一個階段還在動：曲率要在放好的節點上算
+  if (nodes_move(setup) && isTRUE(fit$grid_lag > 1e-4)) setup <- place_nodes(cm, setup, fit$values)
   blocks <- (if (small) fit$collapse$plan else fit$plan)[setup$params]
   s <- free_space(blocks, fit$values)
   v0 <- s$u[s$free]
@@ -72,17 +75,29 @@ fit_frame <- function(fit, collapse = TRUE) {
     vals <- s$values_at(v)
     as.numeric(unlist(lapply(blocks, \(b) vals[[b$var]]), use.names = FALSE))
   }
-  objective <- function(v) ecm_objective(cm, setup, s$values_at(v))$value
+  small_sd <- tiny_prior(cm, setup, fit$values)
+  objective <- function(v) {
+    vals <- s$values_at(v)
+    ecm_objective(cm, if (small_sd) place_nodes(cm, setup, vals) else setup, vals)$value
+  }
   unit_loglik <- function(v) unit_loglik_at(fit$cm, fit$setup, s$values_at(v))
   # 梯度用 EM 的恆等式。這部分要先整理區塊，用到才做
-  m <- NULL
+  m <- m_moving <- NULL
+  frame <- function(at) marginal_frame(cm, at, with_units(blocks, setup$unit), fit$values, with_jacobian = FALSE, free = s$free)
   marginal <- function() {
+    if (small_sd) return(moving())
     if (is.null(m)) {
       fixed_nodes <- setup
       fixed_nodes$adaptive <- FALSE
-      m <<- marginal_frame(cm, fixed_nodes, with_units(blocks, setup$unit), fit$values, with_jacobian = FALSE, free = s$free)
+      m <<- frame(fixed_nodes)
     }
     m
+  }
+  # 節點跟著參數重放的梯度。截距與斜率互相抵消的方向上（離 0 很遠的共變數），走不到一個標準誤，積分變數就離開原來的節點了
+  moving <- function() {
+    if (!nodes_move(setup)) return(marginal())
+    if (is.null(m_moving)) m_moving <<- frame(setup)
+    m_moving
   }
   # 沒有範圍的參數，差分在自己的單位上做（R/scale.R）
   unit <- as.numeric(unlist(lapply(blocks, \(b) rep_len(setup$unit[[b$var]] %||% 1, block_n_free(b)))))[s$free]
@@ -98,6 +113,7 @@ fit_frame <- function(fit, collapse = TRUE) {
     },
     objective = objective, unit_loglik = unit_loglik, rest = function(v) objective(v) - sum(unit_loglik(v)),
     gradient = function(v = v0, h = 1e-4) if (s$p == 0) numeric(0) else stats::setNames(marginal()$grad(v / unit, h) / unit, names),
+    gradient_moving = function(v = v0, h = 1e-4) if (s$p == 0) numeric(0) else moving()$grad(v / unit, h) / unit,
     hessian = function(v = v0) {
       if (s$p == 0) return(matrix(numeric(0), 0, 0))
       H <- marginal_hessian_louis(marginal(), v / unit) %||% marginal_hessian_dense(marginal(), v / unit)
@@ -105,6 +121,21 @@ fit_frame <- function(fit, collapse = TRUE) {
       dimnames(H) <- list(names, names)
       H
     })
+}
+
+nodes_move <- function(setup) isTRUE(setup$adaptive) && !is.null(setup$node_array)
+
+# 積分變數的先驗標準差小到幾乎是 0（u ~ normal(mu, su) 的 su）：每個人的節點擠在 mu 旁邊，mu 走一點點就離開了，
+# 節點固定的差分量不到 mu 的曲率。這時節點要跟著參數重放
+tiny_prior <- function(cm, setup, values, by = 1e-2) {
+  if (!nodes_move(setup) || !isTRUE(setup$prior_varies)) return(FALSE)
+  any(vapply(setup$parts, \(p) {
+    if (p$discrete || !p$block$update %in% c("normal", "mh")) return(FALSE)
+    k <- p$block$prior_decl
+    if (!any(all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[k]])$mean) %in% setup$params)) return(FALSE)
+    size <- setup$param_size[[p$var]] %||% param_sizes(cm)$size[[p$var]]
+    isTRUE(min(decl_args(cm, k, values)$sd) < by * stats::median(size))
+  }, logical(1)))
 }
 
 # 每個單位的對數概似，用 setup 現在的節點（離擬合點遠時先 place_nodes()）。沒有積分變數時一列觀測值是一個單位（和 nobs() 相同）

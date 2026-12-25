@@ -81,15 +81,25 @@ cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
   if (is.null(setup) || !is.null(setup$bifactor)) return(NULL)
-  # 節點停在擬合結束的位置
-  setup$adaptive <- FALSE
   ccm <- fit$collapse$cm %||% fit$cm
+  # 節點停在擬合結束的位置。最後一個階段還在動的話，先放到估計值上
+  move <- nodes_move(setup)
+  if (move && isTRUE(fit$grid_lag > 1e-4)) setup <- place_nodes(ccm, setup, fit$values)
+  setup$adaptive <- tiny_prior(ccm, setup, fit$values)
   cplan <- fit$collapse$plan %||% fit$plan
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- fit$values
   blocks <- with_units(cplan[setup$params], setup$unit)
   m <- marginal_frame(ccm, setup, blocks, fit$values, with_jacobian = FALSE)
   if (m$p == 0) return(NULL)
+  # 截距與斜率互相抵消的方向上，節點要跟著參數重放（同 fit_frame() 的 gradient_moving()）
+  if (move && !setup$adaptive) {
+    moving <- NULL
+    m$grad_moving <- function(u, h) {
+      if (is.null(moving)) moving <<- marginal_frame(ccm, replace(setup, "adaptive", TRUE), blocks, fit$values, with_jacobian = FALSE, free = m$free)
+      moving$grad(u, h)
+    }
+  }
   curve <- if (fit_has_kinks(fit)) with_soft_kinks(0.1, marginal_curve(m, m$u0)) else marginal_curve(m, m$u0)
   if (is.null(curve)) return(NULL)
   h <- abs(diag(curve$H))
@@ -146,7 +156,7 @@ marginal_curve <- function(m, u, max_eval = 3000) {
     dir <- dir / sqrt(sum(dir^2))
     own <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
     if (min(abs(ev$values)) < 1e-4 && low > -1e-3 && length(live) * m$grad_cost <= max_eval) {
-      w <- whiten(\(t, h) m$grad(replace(u, live, t), h)[live], u[live], own)
+      w <- whiten(\(t, h) (m$grad_moving %||% m$grad)(replace(u, live, t), h)[live], u[live], own)
       if (is.null(w)) return(NULL)
       own <- w$basis
     }
@@ -257,15 +267,28 @@ edge_better <- function(fit, max_alone = 12) {
     e <- which(x < 1e-3 * s & rep_len(b$free %||% TRUE, length(x)) & (known$loads[[b$var]] | b$var %in% spread))
     if (length(e) > 0) at[[b$var]] <- list(var = b$var, elem = e, size = s[e])
   }
-  if (length(at) == 0) return(NULL)
+  # 寫成式子的標準差與係數（exp(lu)）：式子的值比資料看得出的大小小很多的那些元素
+  exprs <- lapply(Filter(\(a) isTRUE(a$latent) && !all(is.na(a$to)), known$start), \(a) {
+    v <- scale_leaf(fit$cm, a$arg, c(fit$cm$latent$quadrature, fit$cm$latent$sum, names(cm$ordered)))
+    if (is.null(v) || !v %in% setup$params || !all(sup_open(plan[[v]]$support))) return(NULL)
+    b <- fit$plan[[v]]
+    now <- tryCatch(abs(rep_len(eval_decl(fit$cm, a$decl, a$arg, fit$values), length(a$to))), error = function(e) NULL)
+    if (is.null(now)) return(NULL)
+    low <- which(tapply(now / a$to, factor(scale_rows(b, a$decl, fit$values[[v]], a$to), seq_along(fit$values[[v]])), stats::median, na.rm = TRUE) < 1e-3)
+    if (length(low) > 0) list(var = v, elem = low, move = \(frac) solve_scale(fit$cm, a$decl, a$arg, b, frac * a$to, fit$values)[[v]])
+  })
+  exprs <- Filter(Negate(is.null), exprs)
+  if (length(at) + length(exprs) == 0) return(NULL)
   value <- function(v) tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) -Inf)
   best <- NULL
   top <- value(fit$values)
   if (!is.finite(top)) return(NULL)
   top <- top + max(1e-6, 1e-12 * abs(top))
-  try_at <- function(var, elem, size) for (frac in c(0.01, 0.1, 0.5)) {
+  try_at <- function(var, elem, put) for (frac in c(0.01, 0.1, 0.5)) {
     v <- fit$values
-    v[[var]][elem] <- frac * size
+    x <- put(frac)
+    if (is.null(x)) next
+    v[[var]][elem] <- x
     f <- value(v)
     if (isTRUE(f > top)) {
       top <<- f
@@ -273,8 +296,12 @@ edge_better <- function(fit, max_alone = 12) {
     }
   }
   for (a in at) {
-    try_at(a$var, a$elem, a$size)
-    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) try_at(a$var, a$elem[i], a$size[i])
+    try_at(a$var, a$elem, \(frac) frac * a$size)
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) try_at(a$var, a$elem[i], \(frac) frac * a$size[i])
+  }
+  for (a in exprs) {
+    try_at(a$var, a$elem, \(frac) a$move(frac)[a$elem])
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (e in a$elem) try_at(a$var, e, \(frac) a$move(frac)[e])
   }
   best
 }
