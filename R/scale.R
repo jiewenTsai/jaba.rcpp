@@ -52,7 +52,9 @@ param_sizes_impl <- function(cm) {
     }
     reads <- any(all.vars(d$rhs) %in% est)
     if (is.null(s) || !all(is.finite(s) & s > 0)) next
-    size[[d$target]][] <- if (d$dist == "dmnorm") rep_len(rep(s, each = length_of[[d$target]] / length(s)), length_of[[d$target]]) else s
+    n <- length_of[[d$target]]
+    # 合併相同的人之後，s 是一類一個，不一定是 n 的因數
+    size[[d$target]][] <- rep_len(if (d$dist == "dmnorm") rep(s, each = n / length(s)) else s, n)
     if (!reads || d$dist != "dmnorm") fixed_size <- c(fixed_size, d$target)
   }
   value_of <- function(k, e) tryCatch(eval_decl_mat(cm, k, e, values), error = function(e) NULL)

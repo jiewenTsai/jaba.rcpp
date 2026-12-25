@@ -56,7 +56,8 @@ test_that("a latent regression on two 0/1 covariates keeps the four groups apart
     mu <- p[J + 1] * z1 + p[J + 2] * z2
     ref_log_marginal(sapply(gh$x, \(t) rowSums(plogis((2 * Y - 1) * outer(mu + t, b, "-"), log.p = TRUE))), gh$w)
   }
-  f <- cond_ecm(cond_model(m, d), prior = "ml", tol = 1e-9)
+  # 類的個數不是人數的因數時，也沒有 R 的警告
+  expect_no_warning(f <- cond_ecm(cond_model(m, d), prior = "ml", tol = 1e-9))
   p <- unlist(f$values[c("b", "g1", "g2")])
   expect_equal(utils::tail(f$objective, 1), direct(p), tolerance = 1e-7)
   expect_lt(max(abs(ref_gradient(direct, p))), 2e-3)
