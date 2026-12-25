@@ -205,9 +205,8 @@ row_score <- function(cm, v, k, probes) {
   # 總分只在整條直線上才是充分統計量：由式子的結構決定，不看代入的幾個點
   if (!affine_in(eta, v)) return(NULL)
   slope <- jaba.ir::ir_linear_form(eta, v, env = cm$input_env)
-  others <- moving_vars(cm, v)
-  # 斜率裡有轉折（max(a[item], .5)）時，兩組參數值的比例相同說明不了別處
-  if (bends(if (slope$ok && slope$single_elem) slope$c1 else eta, others) || bends(args$disc, others)) return(NULL)
+  # 斜率要寫成「已知的數 × 所有列共用的一個數」。兩組參數值的比例相同說明不了別處（max(a[item], .5)、1 + ilogit(k[item])）
+  if (!slope$ok || !slope$single_elem || !shared_factor(cm, d, slope$c1) || !shared_factor(cm, d, args$disc)) return(NULL)
   # 符號快速判定：eta 對 v 為單一元素仿射，且斜率與 disc 完全不含自由估計參數時，無需多點探測
   if (all(expr_call_heads(eta) %in% std_ast_funs) &&
       (is.null(args$disc) || all(expr_call_heads(args$disc) %in% std_ast_funs))) {
@@ -261,6 +260,20 @@ row_score <- function(cm, v, k, probes) {
   A <- signif(A / A[ref], 12)
   y <- decl_target(cm, k, cm$values)
   if (pcm) list(score = cbind(0, A)[cbind(seq_along(y), y)], base = 1) else list(score = y * A[, 1], base = 0)
+}
+
+# 式子是不是「只讀資料的數 × 每一列都相同的數」
+shared_factor <- function(cm, d, e) {
+  if (is.null(e) || is.numeric(e)) return(TRUE)
+  est <- intersect(all.vars(e), cm$est_vars)
+  if (!any(vapply(est, \(w) is_discrete_var(cm, w) || any(free_mask(cm, w, length(cm$values[[w]]))), logical(1)))) return(TRUE)
+  if (is.name(e)) return(length(cm$values[[as.character(e)]]) == 1L)
+  a <- call_args(e)
+  fn <- call_name(e)
+  if (fn == "[") return(!any(all.vars(e) %in% d$index_names) && all(vapply(a[-1L], \(i) length(i) == 1L && is.numeric(i), logical(1))))
+  if (fn %in% c("(", "*", "/") || fn == "-" && length(a) == 1L) return(all(vapply(a, \(x) shared_factor(cm, d, x), logical(1))))
+  if (any(all.vars(e) %in% d$index_names)) return(FALSE)
+  all(vapply(a, \(x) shared_factor(cm, d, x), logical(1)))
 }
 
 # 宣告 k 每一列的鍵：右邊的式子除了估計的變數之外，每一段只讀資料的式子（共變數、a[item] 的 item）

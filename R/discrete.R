@@ -215,6 +215,8 @@ dirichlet_children <- function(cm, v, prior_rows) {
     d <- ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dcat" || d$truncated) fail(d$target)
     child <- list(decl = k, target = d$target, var = v, elem = rep(NA_integer_, d$n_rows), type = "cat")
+    # 乘上別的要估的量（p * min(1, a)）時，代幾組值可能剛好相等
+    if (!only_reads(jaba.ir::ir_dist_args(d)$prob, v) && any(value_reads(jaba.ir::ir_dist_args(d)$prob) %in% setdiff(cm$est_vars, v))) fail(d$target)
     child$dynamic <- any(vapply(all.vars(jaba.ir::ir_dist_args(d)$prob), \(w) w != v && w %in% cm$est_vars, logical(1)))
     for (state in seq_len(if (child$dynamic) 3 else 1)) {
       values <- if (child$dynamic) jitter_values(cm, cm$values, include_discrete = TRUE) else cm$values
@@ -245,8 +247,8 @@ simplex_ids <- function(cm, child, values) {
 is_prob_identity <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
   if (fam$type != "prob") return(FALSE)
-  # 乘上 min(1, a) 這種有轉折的量時，代幾個點可能剛好相等
-  if (!affine_in(fam$prob, v) || bends(fam$prob, moving_vars(cm, v))) return(FALSE)
+  # 乘上 min(1, a)、ilogit(a) 這種量時，代幾個點可能剛好相等
+  if (!affine_in(fam$prob, v) || any(value_reads(fam$prob) %in% setdiff(cm$est_vars, v))) return(FALSE)
   if (!isTRUE(child$dynamic) && all(expr_call_heads(fam$prob) %in% std_ast_funs) &&
       all(expr_call_heads(fam$size) %in% std_ast_funs)) {
     if (v %in% all.vars(fam$size)) return(FALSE)

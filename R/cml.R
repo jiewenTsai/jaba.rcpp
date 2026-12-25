@@ -87,6 +87,11 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
   D1 <- cml_delta_rows(cm, out, wiggle(\(s) sin(1.7 * s)))
   D2 <- cml_delta_rows(cm, out, wiggle(\(s) cos(2.3 * s + 0.5)))
   item <- combine_codes(round(cbind(D1, D2), 8))
+  # 有會變平的函數（max(b[item], 0)）時，不同的題目可能剛好相同：再看這一列讀到的資料
+  if (length(bend_heads(pred, item_vars, flat_funs)) > 0 || length(bend_heads(cut, item_vars, flat_funs)) > 0) {
+    key <- row_key(cm, latent, k)
+    if (length(key) > 0) item <- combine_codes(cbind(item, do.call(cbind, key)))
+  }
   # LLTM 等設計矩陣模型可能讓兩道不同的題目有完全相同的 delta：同一人內按出現次序拆開
   if (ncol(d$grid) >= 2 || sum(lengths(cm$values[item_vars])) < max(tabulate(person))) {
     occ <- stats::ave(person, person, item, FUN = seq_along)
