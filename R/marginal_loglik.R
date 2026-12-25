@@ -104,6 +104,12 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   at <- cm
   at$values <- centre
   plan <- fit$plan %||% cond_plan(cm)
+  for (v in cm$latent$quadrature) {
+    if (!cm$ir$decls[[plan[[v]]$prior_decl]]$dist %in% c("dnorm", "dmnorm")) {
+      stop(sprintf("jaba: the marginal likelihood is not available: the distribution of `%s` is not normal. cond_fit_indices(type = \"conditional\") works", v),
+        call. = FALSE)
+    }
+  }
   make <- function(n, adaptive = NULL) ecm_setup(at, plan, "ml", n, adaptive)
   # 一維、先驗是常數的變數，格點也跟著每個人走
   setup <- make(n_nodes, if (moving_grid(cm, plan)) TRUE)

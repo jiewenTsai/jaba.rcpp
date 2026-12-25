@@ -350,6 +350,9 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     if (missing(moves) && !is.null(cm$options$moves)) moves <- cm$options$moves
     cm <- cm$cm
   }
+  if (!inherits(cm, "jaba_cond")) {
+    stop("jaba: cond_geweke() needs a model from cond_model() or a setup from cond_setup(). It simulates from the declarations", call. = FALSE)
+  }
   if (length(attr(plan, "cut")) > 0) {
     stop("jaba: cond_geweke() needs draws from one joint distribution; a plan with `cut` has none. Check the plan without `cut`", call. = FALSE)
   }

@@ -1774,7 +1774,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     }
     normal_prior <- cm$ir$decls[[lb$prior_decl]]$dist %in% c("dnorm", "dmnorm") && !cm$ir$decls[[lb$prior_decl]]$truncated
     if (!is_disc && !(lb$update %in% c("normal", "mvnormal") || (lb$update == "mh" && normal_prior))) {
-      stop(sprintf("jaba: `%s` is marked quadrature() but is not a normal or multi_normal variable", v),
+      stop(sprintf("jaba: `%s` is marked quadrature() but is not a normal or multi_normal variable. Use cond_gibbs() for this model", v),
         call. = FALSE)
     }
     if (lb$update == "normal" && cm$ir$decls[[lb$prior_decl]]$truncated) {
