@@ -174,7 +174,10 @@ Fit these models again.
   `cond_geweke()` runs 50 parts that start from the prior (`n_starts = `), and it also tests the steps of a `cond_sampler()`.
 - `order_steps()` changes the order of the steps of a setup. `cond_callback_loglik()` and `cond_callback_person_fit()` follow the
   log-likelihood and the person fit during a fit. `keep_burn = TRUE` keeps the first sweeps, and `plot()` shows them.
-- `cond_gibbs(collapse = TRUE)` warns when the draws hardly move, as they do for models of responses and times.
+- `cond_gibbs(collapse = TRUE)` warns when the draws hardly move. Models in which every person has their own grid, such as
+  the models of responses and times, have a new Hamiltonian move. In two of them (500 persons, 10 items, 2000 draws) the
+  smallest effective sample size went from 97 to 411 and from 164 to 590, in about twice the time. Without `collapse`
+  these models are still sampled faster.
 - A sweep is faster with the same draws, bit for bit. One thread, time per sweep: 2PL with 200 persons and 10 items 1.75
   times faster, 2000 persons and 20 items 1.18 times, a normal hierarchy 1.62 times, a 2-class LCA 1.66 times.
 
@@ -213,8 +216,15 @@ Fit these models again.
   classes `jaba_not_converged`, `jaba_boundary` and `jaba_coarse_grid`. A `dirichlet()` prior with alpha below 1 stops with the
   reason when a class becomes so small that the posterior has no mode. A `half_t_var()` prior is infinite at 0: with few
   persons and a small variance the posterior mode can lie there. The warning says which prior avoids it.
-- Intercepts and residual standard deviations start from the data. The response time models tried were 3 to 6 times
-  faster.
+- Intercepts and residual standard deviations start from the data.
+- `cond_ecm()`, `cond_se()` and `cond_lm_test()` are faster when the predictor is linear in the integrated variables:
+  normal responses, binary and binomial logit responses, and `ordered_logistic()`. Seconds before and after, one run on a
+  shared computer with 2 threads: responses and times with 1000 persons and 20 items (`rt_model("cross")`) 45 and 3.3 for
+  the fit, 8.8 and 0.9 for the standard errors; 2PL with 5000 persons and 40 items 24 and 8, 14 and 1.6; graded responses
+  with 1000 persons and 20 items 2.2 and 1.0, 2.6 and 0.5. A latent regression with an intercept
+  (`rt_model(intercept = TRUE)`), which only the priors identify, no longer takes many times longer than one without.
+- When the adaptive and the fixed grid are both off by more than 1, `cond_ecm()` prefers the fixed one, unless it is
+  more than twice as far off. `cond_se()` then sees that a slope has no finite maximum.
 - `cond_check_ecm()` also reports the one-sided derivative on a bound, the distance between the nodes, the change on a
   finer grid, the rows that are not used once, the effect of merging persons, and standard deviations that go to 0.
 - Fits have the standard methods `coef()`, `vcov()`, `confint()`, `logLik()`, `nobs()`, `AIC()`, `BIC()` and `summary()`, the last with
