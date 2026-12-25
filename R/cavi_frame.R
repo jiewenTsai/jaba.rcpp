@@ -604,7 +604,7 @@ cavi_place <- function(E, Q, W) {
   if (g == 0 || length(E$groups[[g]]$cont) == 0) return(E)
   G <- E$groups[[g]]
   now <- E$cm
-  for (v in names(Q)) now$values[[v]][] <- ifelse(is.finite(Q[[v]]$mean), Q[[v]]$mean, now$values[[v]])
+  now$values <- cavi_put_means(now$values, Q)
   if (G$kinks) {
     s <- fixed_joint_nodes(now, G$setup)
     E$X[[g]] <- s$node_array

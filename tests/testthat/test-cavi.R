@@ -226,6 +226,9 @@ test_that("latent classes: the default start finds the solution, not the symmetr
     # 沒有 init 時人多的類別在前
     expect_gt(fit$means$pi[1], fit$means$pi[2])
   }
+  # 從 start 出發走到同一個解、同樣的順序
+  again <- cond_cavi(cm, init = fit$start)
+  expect_equal(again$means$p, fit$means$p, tolerance = 1e-5)
   # init 決定類別的順序
   turned <- cond_cavi(cm, init = list(p = ifelse(d$true > 0.5, 0.3, 0.7)))
   expect_equal(turned$means$p[, 2:1], good$means$p, tolerance = 1e-5, ignore_attr = TRUE)
