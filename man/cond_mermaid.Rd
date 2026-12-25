@@ -27,7 +27,9 @@ see \code{\link[jaba.ir:ir_graph_data]{jaba.ir::ir_plot()}}.}
 
 \item{view}{For a model: \code{"plan"} (the default), \code{"dag"} (the variables
 as declared) or \code{"moral"} (adds a dashed line between unknown variables
-that meet in one declaration).}
+that meet in one declaration). Elements held by \code{fix()} are
+counted in the label (\verb{2 of 6 fixed}); a variable that is held completely
+is a node of its own, marked \code{fixed}.}
 
 \item{show_determ}{For a model: keep the deterministic declarations as
 nodes.}

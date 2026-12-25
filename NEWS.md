@@ -14,7 +14,8 @@ Needs jaba.ir 0.7.0 or later.
 - With few free elements the SD of their prior can go to 0 in `cond_ecm(prior = "map")`, because the fixed values no
   longer hold it. The fit says so. Use `cond_gibbs()`, or `as_data = TRUE`.
 - A variable with all its elements fixed has no block in `cond_plan()`. It keeps its name in `coef()`, `summary()`,
-  `cond_derived()` and in the draws, where its columns are constant.
+  `cond_derived()` and in the draws, where its columns are constant. `plot()` and `cond_mermaid()` of a model draw it as
+  a node marked `fixed`, and give the number of fixed elements of the other variables.
 - `fix()` works for some elements of a row of `multi_normal()`, and for variances and SDs in `cond_vi()`.
 - **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated normal variable with a known mean and standard
   deviation now has 15 nodes placed at the posterior of every person (21 fixed nodes before). With many or steep items

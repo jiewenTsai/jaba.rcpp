@@ -1193,7 +1193,7 @@ print.jaba_cond_graph <- function(x, ...) {
 
 # ---- fix() 與 ordered() ----------------------------------------------------------------
 
-# fix()：jaba.ir 把固定的元素放在 translated$fix（NA 是自由的）。固定元素一直保持原值，
+# fix()：部分固定的變數的值在 cm$fixed（NA 是自由的，見 R/held.R）。固定元素一直保持原值，
 # MH 不提議、CM 步不動，精確抽樣之後放回去（只允許元素彼此條件獨立的區塊）
 enforce_fixed <- function(cm, values) {
   for (v in names(cm$fixed)) {
