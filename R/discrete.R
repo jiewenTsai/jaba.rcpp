@@ -467,7 +467,7 @@ block_n_free <- function(b) {
 block_free_names <- function(b) {
   rows <- simplex_rows(b)
   if (b$update != "dirichlet" || length(rows) == 1) return(block_names(b, block_n_free(b)))
-  sprintf("%s[%d]", b$var, unlist(lapply(rows, \(e) e[-length(e)])))
+  block_names(b)[unlist(lapply(rows, \(e) e[-length(e)]))]
 }
 
 

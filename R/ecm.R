@@ -230,6 +230,9 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
 ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, bounds, newton,
                     cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE, analytic = TRUE, algorithm = "ecm", like = NULL) {
   hooked <- length(custom) > 0 || length(callbacks) > 0
+  if (length(attr(plan, "cut")) > 0) {
+    stop("jaba: a plan with `cut` has no objective function to maximize; use cond_gibbs(cm, plan)", call. = FALSE)
+  }
   if (!is.null(cm$cml)) {
     if (hooked) stop("jaba: steps and callbacks are not available for conditional ML (cml = )", call. = FALSE)
     return(cml_mode(cm, plan, prior, init %||% cm$values, max_iter))
