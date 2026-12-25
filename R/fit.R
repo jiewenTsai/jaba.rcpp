@@ -28,7 +28,8 @@
 #' @param method `"gibbs"` or `"ecm"`.
 #' @param plan A plan from [cond_plan()].
 #' @param ... Settings of the method: any argument of [cond_gibbs()]
-#'   (`init`, `monitor`, `rng`, `mh`, `moves`, `collapse`, `chains`) or of [cond_ecm()] (`prior`,
+#'   (`init`, `monitor`, `rng`, `mh`, `moves`, `collapse`, `chains`, `thin`,
+#'   `keep_mean`, `progress`) or of [cond_ecm()] (`prior`,
 #'   `n_nodes`, `tol`, `init`, `accelerate`, `adaptive`, `max_phases`,
 #'   `bounds`, `newton`, `cm_steps`, `collapse`, `saddle`, `analytic`). The number of
 #'   iterations goes to [cond_fit()].
@@ -81,6 +82,9 @@ cond_setup <- function(cm, method = c("gibbs", "ecm"), plan = cond_plan(cm), ...
 #' * `ctx$data`: the data and constants given to [cond_model()] (an environment);
 #' * `ctx$cm`, `ctx$plan`, `ctx$method`, `ctx$iter`, `ctx$step`;
 #' * Gibbs: `ctx$burn` (`TRUE` during burn-in), `ctx$n_iter`, `ctx$n_burn`;
+#'   `ctx$memory`, a list that is kept from sweep to sweep, for step sizes;
+#'   `ctx$accept <- c(accepted, proposed)` counts proposals, and `fit$accept`
+#'   then has their acceptance rate;
 #' * ECM: `ctx$weights` (posterior weights, one row per element of the
 #'   quadrature variable, one column per node), `ctx$nodes` (the nodes, one
 #'   column per dimension; when every person has its own nodes, a matrix with one
@@ -187,33 +191,14 @@ cond_fit <- function(object, n_iter = NULL, n_burn = NULL, callbacks = list()) {
   cm <- object$cm
   o <- object$options
   if (object$method == "gibbs") {
-    # 幾條鏈：和 cond_gibbs() 相同，一條接一條跑，再合成一個結果
-    chains <- o$chains %||% 1
-    per_chain <- check_chains(chains, o$init)
-    if (chains > 1 || per_chain) {
-      fits <- lapply(seq_len(chains), \(k) {
-        one <- object
-        one$options$chains <- NULL
-        if (per_chain) one$options$init <- o$init[[k]]
-        cond_fit(one, n_iter, n_burn, callbacks)
-      })
-      out <- gibbs_combine(fits)
-      if (!is.null(out$records)) out$records <- lapply(fits, `[[`, "records")
-      return(out)
+    if (isTRUE(o$collapse)) {
+      if (length(object$custom) > 0 || length(callbacks) > 0) {
+        stop("jaba: steps and callbacks are not available with collapse = TRUE", call. = FALSE)
+      }
+      return(gibbs_collapsed(cm, object$plan, n_iter %||% 2000, n_burn %||% 1000, o$init, check_count(o$chains %||% 1), o))
     }
-  }
-  if (object$method == "gibbs" && isTRUE(o$collapse)) {
-    check_engine(cm, "ecm")
-    if (length(object$custom) > 0 || length(callbacks) > 0) {
-      stop("jaba: steps and callbacks are not available with collapse = TRUE", call. = FALSE)
-    }
-    return(gibbs_grid(cm, object$plan, n_iter %||% 2000, n_burn %||% 1000, o$monitor, o$n_nodes,
-      n_weights = o$n_weights, init = o$init))
-  }
-  if (object$method == "gibbs") {
-    return(gibbs_run(cm, object$plan, n_iter %||% 2000, n_burn %||% 1000, o$init %||% cm$values,
-      o$monitor %||% setdiff(cm$est_vars, cm$cml$excluded), match.arg(o$rng %||% "stream", c("stream", "r")),
-      match.arg(o$mh %||% "newton", c("newton", "rw")), o$moves %||% TRUE, object$custom, callbacks))
+    o$progress <- o$progress %||% interactive()
+    return(gibbs_chains(cm, object$plan, gibbs_settings(cm, o, n_iter, n_burn), o$init, check_count(o$chains %||% 1), object$custom, callbacks))
   }
   fit_from <- function(init, like = NULL) ecm_fit(cm, object$plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
     n_iter %||% 1000, o$tol %||% 1e-8, init, o$accelerate %||% TRUE, o$adaptive, o$max_phases %||% 6, o$bounds,
@@ -297,6 +282,7 @@ new_ctx <- function(cm, plan, method, callbacks = list()) {
   ctx$iter <- 0L
   ctx$stop <- FALSE
   ctx$records <- list()
+  ctx$memory <- list()
   ctx$log <- function(name, value) {
     ctx$records[[name]] <- c(ctx$records[[name]], list(value))
     invisible(NULL)
@@ -363,8 +349,10 @@ custom_gibbs_step <- function(cm, plan, s) {
     ctx <- state$ctx %||% new_ctx(cm, plan, "gibbs")
     ctx$step <- s$name
     ctx$values <- state$values
+    ctx$accept <- NULL
     s$run(ctx)
     state$values <- enforce_fixed(cm, check_values(cm, state$values, ctx$values, s$name))
+    if (length(ctx$accept) == 2) state$together[[s$name]] <- (state$together[[s$name]] %||% c(0, 0)) + ctx$accept
     state
   })
 }
@@ -396,7 +384,7 @@ cond_steps <- function(object) {
       vars = setdiff(cm$est_vars, cm$latent$quadrature),
       about = "marginal posterior sampler with quadrature() variables integrated out on a grid"))
   } else if (object$method == "gibbs") {
-    steps <- gibbs_steps(cm, object$plan, object$custom)
+    steps <- gibbs_steps(cm, gibbs_plan(object$plan, match.arg(object$options$mh %||% "newton", c("newton", "rw"))), object$custom)
   } else if (!is.null(cm$cml)) {
     steps <- list(list(name = "(conditional likelihood)", update = "cml_newton", vars = cm$cml$item_vars))
   } else {
@@ -441,7 +429,7 @@ step_about <- function(method, update) {
     newton = "MH for all elements of a unit (an item, a person) at once: proposal N(u + g / P, 1 / P) from the gradient g and curvature P of the unit's log conditional; runs in 4 sweeps of 5 once burn-in has learned P",
     mh = "random-walk MH on the unconstrained scale, one element at a time; target: prior times the likelihood of the rows that read the element (skipped in the sweeps where the joint proposal has updated it)",
     cml = "random-walk MH, one element at a time; target: conditional likelihood (given the total scores) times prior",
-    augment = "augmentation variables given everything: omega ~ Polya-Gamma(size, eta) for logit rows, z ~ N(eta, 1) truncated by y for probit rows",
+    augment = "augmentation variables given everything: omega ~ Polya-Gamma(size, eta) for logit rows, z ~ N(eta, 1) truncated by y for probit rows, 1 / v ~ InverseGaussian for asymmetric Laplace rows",
     normal = "x | omega, rest ~ N(m, 1 / P). With eta = c0 + c1 x and kappa = y - size / 2: P = 1 / sd0^2 + sum(omega c1^2), m = (mean0 / sd0^2 + sum(c1 (kappa - omega c0))) / P; normal rows enter with 1 / sd^2 in place of omega",
     lasso = "as a normal step with prior variance tau2[j] for each element; then 1 / tau2[j] | x ~ InverseGaussian (Laplace prior as a scale mixture)",
     mvnormal = "x[i, ] | omega, rest ~ MVN(Q^-1 h, Q^-1): Q = Sigma^-1 + sum(omega c1 c1'), h = Sigma^-1 mu + sum(c1 (kappa - omega c0))",
@@ -449,6 +437,13 @@ step_about <- function(method, update) {
     invgamma = "x | rest ~ InvGamma(shape0 + n / 2, scale0 + sum(r^2 / c) / 2), r = y - mean, over the rows whose variance is c x",
     invwishart = "x | rest ~ InvWishart(df0 + n, S0 + sum(r r')), r = the unit's vector minus its mean",
     wishart = "x | rest ~ Wishart(df0 + n, (S0^-1 + sum(r r'))^-1), r = the unit's vector minus its mean",
+    item = "MH for the two parameters of an item at once, without the augmentation variables: proposal N(x + G^-1 g, G^-1) from the gradient g of the log conditional and the Fisher information G at x",
+    coef = "x[i, ] | omega, rest ~ MVN(Q^-1 h, Q^-1) for all coefficients of a unit: Q = diag(1 / sd0^2) + sum(omega c1 c1'), h = mean0 / sd0^2 + sum(c1 (kappa - omega c0))",
+    scale = "x | rest ~ InvGamma(shape0 + n / 2, scale0 + sum(r^2) / 2) for a variance, InvGamma(shape0 + n, scale0 + sum(r (tau - (r < 0)))) for the scale of asymmetric Laplace rows. A half-t prior is an inverse gamma given an auxiliary variable, which is drawn first",
+    joint = "all these blocks | omega, rest ~ MVN(Q^-1 h, Q^-1), one draw",
+    marginal = "the first blocks from their normal conditional with the last one summed out: precision Q_xx - Q_xz Q_zz^-1 Q_zx; then the last one given them",
+    rescale = "multiply the scale and the residuals of its latent variable by the same number, with the standardized residuals fixed; the number is drawn by slice sampling from the prior of the scale times the likelihood (moves = TRUE)",
+    move = "your own group move: the size of the shift is drawn from the priors, because the likelihood does not change",
     link = "one MH step that moves weakly linked groups together with the items they mostly answered (directions found in burn-in; does nothing in other models)",
     moves = "shift or rescale a whole vector together with the change of the other parameters that keeps the likelihood the same; the size of the move is drawn from its exact conditional (moves = TRUE)"
   )
@@ -492,7 +487,7 @@ step_about <- function(method, update) {
 cond_log_conditional <- function(ctx, var, values = ctx$values) {
   b <- ctx$plan[[var]]
   if (is.null(b)) stop(sprintf("jaba: no block named %s", var), call. = FALSE)
-  if (!b$update %in% c("mh", "normal", "lasso", "gamma", "invgamma", "beta") || length(b$mvn_children) > 0) {
+  if (!b$update %in% step_kinds || length(b$mvn_children) > 0) {
     stop(sprintf("jaba: cond_log_conditional() is not available for the %s block `%s`", b$update, var), call. = FALSE)
   }
   if (!is.null(b$unit)) unit_logtarget(ctx$cm, b, values) else block_logtarget(ctx$cm, b, values)

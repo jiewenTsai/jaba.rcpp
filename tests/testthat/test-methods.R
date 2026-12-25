@@ -198,10 +198,12 @@ test_that("cond_gibbs(chains = ) stacks the chains and is reproducible", {
   set.seed(4)
   g2 <- cond_gibbs(cm, n_iter = 150, n_burn = 100, monitor = c("a", "b"), chains = 3)
   expect_identical(g$draws, g2$draws)
-  # 一條鏈時結果與不給 chains 相同
+  # 起始值相同時，第一條鏈和只跑一條相同（預設是各鏈的起點不同）
   set.seed(4)
   one <- cond_gibbs(cm, n_iter = 150, n_burn = 100, monitor = c("a", "b"))
-  expect_identical(one$draws, g$draws[1:150, , drop = FALSE])
+  set.seed(4)
+  same <- cond_gibbs(cm, n_iter = 150, n_burn = 100, monitor = c("a", "b"), chains = 2, init = cm$values)
+  expect_identical(one$draws, same$draws[1:150, , drop = FALSE])
   expect_null(one$chain)
   # 每條鏈自己的起始值
   inits <- list(cm$values, cm$values)

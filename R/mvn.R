@@ -169,16 +169,17 @@ mvn_children <- function(cm, v, prior_decl) {
   })
 }
 
-# 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1
+# 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1（單位很大時是 affine_step()）
 mvn_coef <- function(cm, b, child, values) {
   fam <- cm$families[[child$decl]]
   U <- b$unit_elems
+  t <- affine_step(b, values)
   values[[b$var]][] <- 0
   c0 <- eval_decl(cm, child$decl, fam$eta, values)
   C <- sapply(seq_len(ncol(U)), \(j) {
     vj <- values
-    vj[[b$var]][U[, j]] <- 1
-    eval_decl(cm, child$decl, fam$eta, vj) - c0
+    vj[[b$var]][U[, j]] <- t
+    (eval_decl(cm, child$decl, fam$eta, vj) - c0) / t
   })
   list(c0 = c0, C = matrix(C, nrow = length(c0)))
 }
@@ -204,7 +205,7 @@ is_mvn_affine <- function(cm, b, child) {
     values_u[[b$var]][as.vector(b$unit_elems)] <- as.vector(u)
     eta_u <- eval_decl(cm, child$decl, fam$eta, values_u)[rows]
     pred <- co$c0[rows] + rowSums(co$C[rows, , drop = FALSE] * u[child$unit[rows], , drop = FALSE])
-    if (!all(is.finite(eta_u)) || max(abs(eta_u - pred)) > 1e-8 * (1 + max(abs(eta_u)))) return(FALSE)
+    if (!all(is.finite(eta_u)) || !same_eta(eta_u, pred, co$c0[rows])) return(FALSE)
     scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
     if (!is.null(scale_expr) && !is.numeric(scale_expr)) {
       if (max(abs(eval_decl(cm, child$decl, scale_expr, values) - eval_decl(cm, child$decl, scale_expr, values_u))) > 0) {
@@ -293,6 +294,11 @@ child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1) {
   } else if (fam$type == "probit") {
     h <- w
     t <- w * (aug_k[rows] - c0)
+  } else if (fam$type == "ald") {
+    a <- lapply(ald_terms(cm, child$decl, values), `[`, rows)
+    v <- aug_k[rows]
+    h <- w / (a$k2 * a$sigma * v)
+    t <- h * (decl_target(cm, child$decl, values)[rows] - a$shift * v - c0)
   } else {
     resp <- decl_target(cm, child$decl, values)[rows]
     if (fam$log_response) resp <- log(resp)

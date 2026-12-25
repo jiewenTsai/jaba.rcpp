@@ -21,21 +21,30 @@
 #' Their difference must be the same at every point. The returned spread is
 #' the largest range of that difference over the elements.
 #'
+#' Steps for several blocks are checked in the same way: an item step, whose
+#' target has the augmentation variables integrated out, against the change of the
+#' full log density, and a joint or marginalized draw, `log q(x) + log q(z | x)`,
+#' against the augmented log density. For a block with a `cut` in [cond_plan()]
+#' the density is the one without the declaration that is cut.
+#'
 #' @param cm A `jaba_cond` object.
 #' @param plan A plan from [cond_plan()].
 #' @param values Values to check at (default: the starting values with every
 #'   continuous variable perturbed, so that no child is degenerate).
 #' @param n_points Number of random points.
-#' @return A named vector of spreads, one per normal, gamma, invgamma, beta or dirichlet block (about 1e-12 when correct).
+#' @return A named vector of spreads, one per block and one per step for several blocks (about 1e-12 when correct).
 #' @export
 cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_points = 6) {
   # 預設在擾動後且符合次序／固定限制的值上檢查，直接與全模型的（擴充）對數聯合密度比對，不重用 b$children
   values <- values %||% sorted_jitter(cm)
+  plan <- gibbs_plan(plan, "newton")
   aug <- augment(cm, plan, values)
   aug_decls <- augmented_decls(plan)
   checked <- Filter(\(b) b$update %in% c("normal", "gamma", "invgamma", "beta", "dirichlet", "mvnormal",
-    "invwishart", "wishart", "discrete_joint", "discrete", "lasso", "mh", "cml"), plan)
-  vapply(checked, \(b) {
+    "invwishart", "wishart", "discrete_joint", "discrete", "lasso", "mh", "cml", "coef", "scale"), plan)
+  one <- function(b) {
+    if (b$update == "coef") return(coef_spread(cm, b, values, aug, aug_decls, n_points))
+    if (b$update == "scale") return(scale_spread(cm, b, values, n_points))
     if (b$update == "cml") return(cml_spread(cm, b, values, n_points))
     if (b$update == "discrete") return(discrete_spread(cm, b, values))
     if (b$update == "lasso") return(lasso_spread(cm, b, plan, values, aug, aug_decls, n_points))
@@ -58,7 +67,7 @@ cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_p
       log_q <- \(x) gamma_logq(b, part, x)
       use_aug <- FALSE
     }
-    joint_fn <- if (use_aug) \(v) full_augmented_logjoint(cm, v, aug, aug_decls) else \(v) full_logjoint(cm, v)
+    joint_fn <- if (use_aug) \(v) full_augmented_logjoint(cm, v, aug, aug_decls, b$cut) else \(v) full_logjoint(cm, v, b$cut)
     free <- rep_len(b$free %||% TRUE, b$n_elem)
     if (!any(free)) return(0)
     x0 <- values[[b$var]]
@@ -75,7 +84,14 @@ cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_p
       lx <- joint_fn(values_x)
       max(abs(sum((qx - q0)[on]) - (lx - l0)), abs((qx - q0)[!on]), 0)
     }, numeric(1)))
-  }, numeric(1))
+  }
+  # 有精確抽樣的區塊，隨機漫步（mh = "rw"）的目標也查
+  out <- vapply(checked, \(b) max(one(b), if (!is.null(b$exact)) mh_spread(cm, b, values, n_points)), numeric(1))
+  for (g in plan_groups(plan)) {
+    out[[g$name]] <- if (g$kind == "item") item_spread(cm, plan, g, values, n_points) else
+      group_draw_spread(cm, plan, g, values, aug, aug_decls, n_points)
+  }
+  out
 }
 
 # Dirichlet：計畫的 Dirichlet 對數密度減掉全模型對數聯合密度為常數
@@ -103,7 +119,7 @@ joint_normal_spread <- function(cm, b, values, aug, aug_decls, n_points) {
     values[[b$var]][] <- x
     r <- x - mean
     log_q <- -0.5 * sum(r * (part$Q %*% r))
-    log_q - full_augmented_logjoint(cm, values, aug, aug_decls)
+    log_q - full_augmented_logjoint(cm, values, aug, aug_decls, b$cut)
   }, numeric(1))
   diff(range(diffs))
 }
@@ -134,7 +150,7 @@ mvn_spread <- function(cm, b, values, aug, aug_decls, n_points) {
       r <- x[i, ] - solve(Q, part$num[i, ])
       as.numeric(0.5 * determinant(Q)$modulus - 0.5 * crossprod(r, Q %*% r))
     }, numeric(1)))
-    log_q - full_augmented_logjoint(cm, values, aug, aug_decls)
+    log_q - full_augmented_logjoint(cm, values, aug, aug_decls, b$cut)
   }, numeric(1))
   diff(range(diffs))
 }
@@ -154,7 +170,7 @@ mat_spread <- function(cm, b, values, n_points) {
 mh_spread <- function(cm, b, values, n_points) {
   eval_b <- if (is.null(b$unit)) \(v) block_logtarget(cm, b, v) else \(v) unit_logtarget(cm, b, v)
   f0 <- eval_b(values)
-  l0 <- full_logjoint(cm, values)
+  l0 <- full_logjoint(cm, values, b$cut)
   n_u <- b$n_unit %||% b$n_elem
   unit <- b$unit %||% seq_len(b$n_elem)
   free <- rep_len(b$free %||% TRUE, b$n_elem)
@@ -171,7 +187,7 @@ mh_spread <- function(cm, b, values, n_points) {
       vx[[b$var]][!sel] <- values[[b$var]][!sel]
     }
     f1 <- eval_b(vx)
-    l1 <- full_logjoint(cm, vx)
+    l1 <- full_logjoint(cm, vx, b$cut)
     if (!is.finite(l0) || !is.finite(l1)) return(if (identical(is.finite(sum(f1)), is.finite(l1))) 0 else Inf)
     max(abs(sum(f1 - f0) - (l1 - l0)), abs((f1 - f0)[!on_u]), 0)
   }, numeric(1)))
@@ -250,8 +266,9 @@ random_point <- function(x, s, sd = 0.7) {
 }
 
 # 全模型的擴充對數聯合密度：遍歷模型所有隨機宣告（不經過 b$children），只把擴充宣告換成擴充對數概似
-full_augmented_logjoint <- function(cm, values, aug, aug_decls) {
-  stoch <- which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1)))
+# cut：cond_plan(cut = ) 拿掉的宣告
+full_augmented_logjoint <- function(cm, values, aug, aug_decls, cut = NULL) {
+  stoch <- setdiff(which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1))), cut)
   out <- order_total_penalty(cm, values)
   for (k in stoch) {
     if (!k %in% aug_decls) {
@@ -293,7 +310,14 @@ order_total_penalty <- function(cm, values) {
 #' data set drawn given the parameters (Geweke, 2004). A correct sampler gives
 #' the prior, so the z statistics are standard normal. Moments tested: the mean
 #' and the mean square of every element (for blocks of up to `max_elem`
-#' elements) or of the block average (larger blocks).
+#' elements) or of the block average (larger blocks). An element whose prior has
+#' very heavy tails (a half-t variance) has no useful mean square; the moments
+#' are then those of its log, or of its inverse hyperbolic sine when it can be
+#' negative.
+#'
+#' The test passes when every p-value, after Holm's correction, is above 0.01.
+#' The chain has to travel over the whole prior. When `ess` (the effective sample
+#' size of the chain) is below 400, use a larger `n_iter` or narrower priors.
 #'
 #' @param cm A `jaba_cond` object, or a setup from [cond_setup()] (method
 #'   `"gibbs"`): then the sweep under test is the one of the setup, your own
@@ -304,15 +328,21 @@ order_total_penalty <- function(cm, values) {
 #' @param n_warmup Sweeps used to tune the MH steps before the chain starts.
 #' @param max_elem Blocks larger than this are tested through their average.
 #' @param mh,moves As in [cond_gibbs()].
-#' @return A data frame of moments with their z statistics.
+#' @param simulate_from Another model from [cond_model()] with the same variables.
+#'   The prior draws and the data then come from it, and the sampler is still that of
+#'   `cm`. When the two models differ (another prior, another link) the test must
+#'   fail: a check of the check.
+#' @return A check (see [jaba-tables]) with one row per moment: `check`,
+#'   `forward`, `chain`, `ess`, `z`, `p`, `p_holm` and `passed`.
+#'   `attr(x, "passed")` is `TRUE` when all passed.
 #' @export
 cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20000,
-                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE) {
+                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL) {
   custom <- list()
   if (inherits(cm, "jaba_cond_setup")) {
     if (cm$method != "gibbs") stop("jaba: cond_geweke() needs a setup with method \"gibbs\"", call. = FALSE)
     if (isTRUE(cm$options$collapse)) {
-      stop("jaba: cond_geweke() tests the uncollapsed Gibbs sweep; use cond_check_grid() for collapse = TRUE", call. = FALSE)
+      stop("jaba: cond_geweke() tests the uncollapsed Gibbs sweep; use cond_sbc() or cond_check_grid() for collapse = TRUE", call. = FALSE)
     }
     custom <- cm$custom
     plan <- cm$plan
@@ -320,20 +350,25 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     if (missing(moves) && !is.null(cm$options$moves)) moves <- cm$options$moves
     cm <- cm$cm
   }
+  if (length(attr(plan, "cut")) > 0) {
+    stop("jaba: cond_geweke() needs draws from one joint distribution; a plan with `cut` has none. Check the plan without `cut`", call. = FALSE)
+  }
   mh <- match.arg(mh)
+  plan <- gibbs_plan(plan, mh)
   own <- own_blocks(plan, custom)
   est_vars <- setdiff(cm$est_vars, cm$cml$excluded)
+  simulate <- geweke_simulator(cm, simulate_from)
   g <- function(values) {
-    unlist(lapply(est_vars, \(v) {
-      x <- values[[v]]
-      if (length(x) > max_elem) x <- mean(x)
-      stats::setNames(c(x, x^2), c(paste0("E[", elem_names(v, length(x), cm), "]"),
-        paste0("E[", elem_names(v, length(x), cm), "^2]")))
-    }))
+    unlist(lapply(est_vars, \(v) if (length(values[[v]]) > max_elem) mean(values[[v]]) else as.vector(values[[v]])), use.names = FALSE)
   }
-  forward <- t(replicate(n_forward, g(cond_simulate(cm, cm$values, "all"))))
-  state <- gibbs_state(cm, own, cond_simulate(cm, cm$values, "all"))
+  labels <- unlist(lapply(est_vars, \(v) {
+    n <- length(cm$values[[v]])
+    if (n > max_elem) sprintf("mean(%s)", v) else elem_names(v, n, cm)
+  }))
+  forward <- matrix(t(replicate(n_forward, g(simulate(cm$values, "all")))), n_forward)
+  state <- gibbs_state(cm, own, simulate(cm$values, "all"))
   state$steps <- gibbs_steps(cm, plan, custom)
+  state$rescale <- keep_seed(rescale_pairs(cm, own))
   if (length(custom) > 0) {
     state$ctx <- new_ctx(cm, plan, "gibbs")
     state$ctx$n_iter <- n_iter
@@ -346,7 +381,8 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     if (!is.null(state$ctx)) { state$ctx$iter <- it; state$ctx$burn <- TRUE }
     state <- gibbs_sweep(cm, plan, state)
     state <- link_learn(cm, newton_learn(cm, state, it, n_warmup), it, n_warmup)
-    state$values <- cond_simulate(cm, state$values, "data")
+    state$values <- simulate(state$values, "data")
+    state <- rescale_learn(cm, plan, steps_learn(cm, plan, state, it, n_warmup), it, n_warmup)
     if (it %% 50 == 0) state <- adapt_steps(state)
   }
   chain <- matrix(NA_real_, n_iter, ncol(forward))
@@ -354,17 +390,59 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     state$it <- it
     if (!is.null(state$ctx)) { state$ctx$iter <- n_warmup + it; state$ctx$burn <- FALSE }
     state <- gibbs_sweep(cm, plan, state)
-    state$values <- cond_simulate(cm, state$values, "data")
+    state$values <- simulate(state$values, "data")
     chain[it, ] <- g(state$values)
   }
-  se <- sqrt(apply(forward, 2, stats::var) / n_forward + apply(chain, 2, batch_mcse)^2)
-  data.frame(
-    moment = colnames(forward),
-    forward = colMeans(forward),
-    chain = colMeans(chain),
-    z = (colMeans(chain) - colMeans(forward)) / se,
-    row.names = NULL
-  )
+  geweke_table(forward, chain, labels, n_iter)
+}
+
+# 先驗與資料的抽樣。from 是另一個模型時，只拿有分配的變數，其他（資料、常數）留 cm 的
+geweke_simulator <- function(cm, from) {
+  if (is.null(from)) return(\(values, what) cond_simulate(cm, values, what))
+  if (!inherits(from, "jaba_cond")) stop("jaba: `simulate_from` must come from cond_model()", call. = FALSE)
+  shared <- c(cm$est_vars, observed_targets(cm))
+  bad <- Filter(\(v) length(from$values[[v]]) != length(cm$values[[v]]), shared)
+  if (length(bad) > 0 || !setequal(cm$est_vars, from$est_vars)) {
+    stop(sprintf("jaba: the model in `simulate_from` must have the same variables with the same lengths as `cm`%s",
+      if (length(bad) > 0) sprintf(" (look at `%s`)", bad[1]) else ""), call. = FALSE)
+  }
+  \(values, what) {
+    v <- from$values
+    v[shared] <- values[shared]
+    values[shared] <- cond_simulate(from, v, what)[shared]
+    values
+  }
+}
+
+geweke_table <- function(forward, chain, labels, n_iter) {
+  rows <- lapply(seq_along(labels), \(j) {
+    f <- forward[, j]
+    x <- chain[, j]
+    if (stats::var(f) == 0 && stats::var(x) == 0) return(NULL)
+    label <- labels[j]
+    # 尾巴太厚：平均與平方的變異數沒有意義，換尺度
+    if (mean((f - mean(f))^4) > 30 * stats::var(f)^2) {
+      up <- all(f > 0) && all(x > 0)
+      f <- if (up) log(f) else asinh(f)
+      x <- if (up) log(x) else asinh(x)
+      label <- sprintf(if (up) "log %s" else "asinh %s", label)
+    }
+    one <- function(f, x, label) {
+      se <- sqrt(stats::var(f) / length(f) + batch_mcse(x)^2)
+      data.frame(check = label, forward = mean(f), chain = mean(x), ess = mcmc_ess(x), z = (mean(x) - mean(f)) / se)
+    }
+    # 0/1 變數的平方和它自己相同
+    rbind(one(f, x, sprintf("E[%s]", label)), if (!all(f %in% 0:1)) one(f^2, x^2, sprintf("E[(%s)^2]", label)))
+  })
+  out <- do.call(rbind, rows)
+  out$p <- 2 * stats::pnorm(-abs(out$z))
+  out$p_holm <- stats::p.adjust(out$p, "holm")
+  out$passed <- out$p_holm > 0.01
+  low <- which(out$ess < 400)
+  as_cond_check(out, title = sprintf("Geweke test: %d sweeps", as.integer(n_iter)), note = if (length(low) > 0) {
+    sprintf("The smallest effective sample size is %.0f (%s). Below 400 the test is not reliable; use a larger `n_iter` or narrower priors.",
+      min(out$ess), out$check[which.min(out$ess)])
+  })
 }
 
 # 批次平均的 Monte Carlo 標準誤
@@ -377,8 +455,8 @@ batch_mcse <- function(x, n_batches = 50) {
 }
 
 # 全模型的對數聯合密度（含 ordered() 錐限制）
-full_logjoint <- function(cm, values) {
-  stoch <- which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1)))
+full_logjoint <- function(cm, values, cut = NULL) {
+  stoch <- setdiff(which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1))), cut)
   order_total_penalty(cm, values) + sum(vapply(stoch, \(k) sum(decl_loglik(cm, k, values)), numeric(1)))
 }
 
@@ -406,7 +484,7 @@ lasso_spread <- function(cm, b, plan, values, aug, aug_decls, n_points) {
   if (!any(free)) return(0)
   joint_lasso <- function(vx) {
     x <- vx[[b$var]]
-    full_augmented_logjoint(cm, vx, aug, aug_decls) - sum(decl_loglik(cm, b$prior_decl, vx)) +
+    full_augmented_logjoint(cm, vx, aug, aug_decls, b$cut) - sum(decl_loglik(cm, b$prior_decl, vx)) +
       sum(stats::dnorm(x, la$mu, sqrt(tau2), log = TRUE))
   }
   x0 <- values[[b$var]]

@@ -4,10 +4,20 @@
 \alias{cond_plan}
 \title{Plan the block updates of a model}
 \usage{
-cond_plan(cm)
+cond_plan(cm, joint = NULL, marginalize = NULL, cut = NULL)
 }
 \arguments{
 \item{cm}{A \code{jaba_cond} object from \code{\link[=cond_model]{cond_model()}}.}
+
+\item{joint}{A list of character vectors: the blocks to draw together. Item
+steps for the other blocks are found automatically; \code{FALSE} turns them off
+(and the joint step of a \code{cut}).}
+
+\item{marginalize}{A named list: \code{list(theta = "zeta")} sums \code{zeta} out of
+the draw of \code{theta}.}
+
+\item{cut}{A named list: \code{list(theta = "lt")} leaves the declaration of \code{lt}
+out of the conditional of \code{theta}.}
 }
 \value{
 An object of class \code{jaba_cond_plan}: one entry per block.
@@ -44,4 +54,60 @@ other variables. A block passes only if the predictor equals
 
 Every row of a child declaration has to read at most one element of
 a block, with no deterministic declaration in between.
+}
+\section{Exact draws given auxiliary variables}{
+
+Some blocks have no closed form, but have one given auxiliary variables.
+\code{\link[=cond_gibbs]{cond_gibbs()}} draws them exactly with \code{mh = "newton"} (the default) and
+uses the random walk with \code{mh = "rw"}. \code{\link[=cond_ecm]{cond_ecm()}} treats them as \code{"mh"}
+blocks. \code{print()} shows them as follows.
+\itemize{
+\item \code{"normal"}: the prior of the block is \code{asymmetric_laplace()} (a quantile
+regression of a latent variable). Given the exponential mixing variables
+the prior is normal.
+\item \code{"coef"}: a normal prior, and a row reads several elements, as in
+\code{X \%*\% beta}. The elements of a unit are drawn together.
+\item \code{"scale"}: the scale of an \code{asymmetric_laplace()} with a \code{half_t_var()} or
+\code{inv_gamma()} prior, or a standard deviation or variance with a \code{half_t()}
+or \code{half_t_var()} prior. The draw is inverse gamma.
+}
+}
+
+\section{Steps for several blocks}{
+
+\itemize{
+\item An item step proposes two normal blocks of the same items together, such
+as \code{a} and \code{b} in \code{a[item] * (theta[person] - b[item])} or
+\code{a[item] * theta[person] - b[item]}, with a logit or probit link. It is a
+Metropolis-Hastings step with a Fisher scoring proposal and without the
+augmentation variables. It runs before the usual draws of \code{a} and \code{b},
+which stay. Items that nearly everybody solves mix slowly without it.
+\code{cond_plan()} adds this step by itself when exactly two blocks fit
+(for \code{mh = "newton"}).
+\item \code{joint = list(c("beta", "gamma"))} draws normal blocks as one vector
+from their joint normal conditional. The blocks must add up in the linear
+predictor. If they are the two parameters of an item, the item step is
+added.
+Coefficients that are strongly correlated because a covariate is far
+from 0 (an intercept and the slope of a year) are drawn as one vector
+without a request.
+\item \code{marginalize = list(theta = "zeta")} draws \code{theta} with \code{zeta} summed out,
+and then \code{zeta} given \code{theta}, in one step. For several blocks use both:
+\verb{joint = list(c("lam", "rho")), marginalize = list(lam = "zeta")}.
+\item \code{cut = list(theta = "lt")} leaves the declaration of \code{lt} out of the
+conditional distribution of \code{theta}: the response times then do not
+change the abilities. The draws no longer come from one joint posterior,
+and \code{\link[=cond_ecm]{cond_ecm()}} refuses such a plan. Group moves that change \code{theta} are
+left out, and \code{theta} is drawn before the blocks that depend on it.
+With a cut, the distribution of the draws also depends on how fast the
+other blocks follow \code{theta} (Plummer, 2015). So the normal blocks in the
+declaration of \code{lt} are drawn together, with the largest one summed out,
+unless \code{joint} or \code{marginalize} names one of them. A warning says when
+this is not possible.
+}
+}
+
+\references{
+Plummer, M. (2015). Cuts in Bayesian graphical models. \emph{Statistics
+and Computing, 25}(1), 37-43.
 }

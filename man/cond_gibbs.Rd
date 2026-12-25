@@ -10,7 +10,7 @@ cond_gibbs(
   plan = cond_plan(cm),
   n_iter = 2000,
   n_burn = 1000,
-  init = cm$values,
+  init = NULL,
   monitor = setdiff(cm$est_vars, cm$cml$excluded),
   rng = c("stream", "r"),
   mh = c("newton", "rw"),
@@ -18,7 +18,10 @@ cond_gibbs(
   collapse = FALSE,
   n_nodes = NULL,
   n_weights = NULL,
-  chains = 1
+  chains = 1,
+  thin = 1,
+  keep_mean = NULL,
+  progress = interactive()
 )
 
 gibbs_sweep(cm, plan, state)
@@ -32,7 +35,16 @@ gibbs_sweep(cm, plan, state)
 
 \item{n_burn}{Number of burn-in sweeps.}
 
-\item{init}{Starting values (a named list like \code{cm$values}).}
+\item{init}{Starting values: a named list with some or all variables; a fit
+from \code{\link[=cond_ecm]{cond_ecm()}} or \code{\link[=cond_gibbs]{cond_gibbs()}} of the same model and data; or
+\code{"random"}, the starting values of the model moved at random on the
+unconstrained scale. From an ECM fit the chain starts at the estimates and,
+for the integrated variables, at their posterior means; with more than one
+chain every value is moved by its standard error times a normal number.
+From Gibbs draws each chain starts at the last state of a chain. A fit
+of other data or another model is refused. The default is \code{"random"} with
+more than one chain, and the starting values of the model with one chain
+or \code{collapse = TRUE}.}
 
 \item{monitor}{Variables to store.}
 
@@ -149,10 +161,21 @@ free parameter, and at least 200: with fewer points and many parameters
 \item{chains}{Number of chains. They are run one after another with R's
 random numbers, so \code{set.seed()} fixes all of them. With more than one,
 \code{draws} holds the chains one after another, \code{chain} says which chain a
-row comes from, and the R-hat of \code{summary()} compares the chains. All
-chains start from \code{init} unless \code{init} is an unnamed list with one set of
-starting values per chain; chains that start apart are what makes R-hat
-able to show more than one mode.}
+row comes from, and the R-hat of \code{summary()} compares the chains. The
+chains start apart by default (see \code{init}), which is what makes R-hat
+able to show more than one mode. A named list in \code{init} is used by all
+chains; an unnamed list holds one set of starting values per chain.}
+
+\item{thin}{Keep every \code{thin}-th sweep. \code{n_iter} counts all sweeps after
+the burn-in, so \code{n_iter / thin} draws are kept.}
+
+\item{keep_mean}{Variables, such as \code{"theta"}, whose posterior mean and
+standard deviation are computed during the run, from every sweep after the
+burn-in, without storing the draws. They are in \code{fit$mean}. Leave the
+variable out of \code{monitor} to save memory.}
+
+\item{progress}{Print the chain, the share done and the time left on the
+standard error, at most once per second.}
 
 \item{state}{A sampler state (internal).}
 }
@@ -161,7 +184,10 @@ A \code{jaba_cond_gibbs} object: a list with \code{draws} (a matrix, one
 column per element), \code{accept} (MH acceptance rates by block), \code{values}
 (the last state) and \code{plan}. \code{summary()} gives posterior means, standard
 deviations, quantiles, effective sample sizes and split R-hat; see
-\link{jaba-methods}. With \code{chains} above 1 also \code{chain} and \code{n_chains};
+\link{jaba-methods} and \code{\link[=cond_convergence]{cond_convergence()}}. \code{\link[=cond_continue]{cond_continue()}} runs more
+sweeps. Also \code{cm} (the model) and, with \code{keep_mean}, \code{mean}: a data frame
+with \code{mean} and \code{sd} for each of these variables.
+With \code{chains} above 1 also \code{chain} and \code{n_chains};
 \code{values}, \code{accept} and the other fields are those of the first chain,
 except \code{eap} and \code{psd} (\code{collapse = TRUE}), which pool the chains.
 }
@@ -174,10 +200,13 @@ One sweep runs in this order:
 exact conditional over all its values; then every \code{"dirichlet"} and
 \code{"beta"} block, from its conjugate conditional;
 \item every \code{"mh"} block, with the augmentation variables integrated out
-(the target is the exact conditional of the block);
+(the target is the exact conditional of the block), and every scale
+with an exact inverse gamma draw (\code{"scale"}, see \code{\link[=cond_plan]{cond_plan()}}); then the
+item steps and your own steps;
 \item the augmentation variables of every logit child (Pólya–Gamma) and probit
 child (Albert–Chib) of a \code{"normal"} block, given everything;
-\item every \code{"normal"} block, given the augmentation variables;
+\item every \code{"normal"} block, given the augmentation variables, and the joint
+and marginalized draws of \code{\link[=cond_plan]{cond_plan()}};
 \item every \code{"gamma"} block (a precision with a gamma prior) and \code{"invgamma"}
 block (a variance with an inverse gamma prior), from its exact conditional.
 }
@@ -189,6 +218,23 @@ do not enter it. So the sweep leaves the posterior invariant.
 MH steps work on an unconstrained scale (log or logit of the prior
 support), with the Jacobian; see \code{mh} for the proposals. During burn-in the
 random walk step of each element is tuned toward an acceptance rate of 0.44.
+The first step of an unlimited variable comes from the curvature of its log
+conditional density, and it is computed again while the acceptance rate is
+too low or too high, so the unit of the data does not matter. A warning
+names the elements whose acceptance rate after the burn-in is below 0.05 or
+above 0.9, those whose draws still move in one direction, and those with an
+effective sample size below 10 in 1000 draws or more. These checks look at
+the elements with Metropolis steps only.
+
+\code{flat()} and \code{half_flat()} say nothing about the size of a parameter. The
+starting values of such parameters come from the data, unless \code{init} gives
+them.
+
+Intercepts and slopes are strongly correlated when a covariate is far from
+0, like a year. Coefficients with normal priors are then drawn together,
+and Metropolis steps use turned coordinates. With \code{flat()} priors, a random
+intercept and a covariate far from 0, the chain can still move very slowly.
+Center the covariate in that case.
 
 The sampler stops with an error, and does not return draws, when a log
 density is \code{NaN} at the starting values, when a draw is not finite, or when
