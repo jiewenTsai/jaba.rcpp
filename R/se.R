@@ -24,13 +24,15 @@
 #' names them. When the quadrature nodes are more
 #' than 2 posterior standard deviations apart (`fit$grid_check$spacing`), the
 #' curvature comes from the grid and not from the data: all standard errors are
-#' `NA`, with a warning. Gibbs output needs none of this: its
+#' `NA`, with a warning. They are also `NA` for a model with `asymmetric_laplace()`:
+#' its density has a kink, so the curvature is not the information. Covariates that are far from 0 (a calendar
+#' year) make the intercept and the slope almost perfectly correlated; the
+#' differences are then taken along the eigenvectors of the information. Gibbs output needs none of this: its
 #' posterior standard deviations come from the draws.
 #'
 #' @param fit Output of [cond_ecm()].
 #' @param method `"hessian"` (observed information, the default) or `"xpd"`
-#'   (cross-product of per-unit scores, ML only, needs 2p evaluations instead
-#'   of about 2p^2).
+#'   (cross-product of per-unit scores, ML only).
 #' @param h First step of the differences on the unconstrained scale. Where it changes
 #'   the objective too little or too much, the step is set to about 2 percent of
 #'   the element's conditional standard error, so the unit of the data does not matter.
@@ -65,8 +67,15 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
       "Fit again with more `n_nodes`", call. = FALSE)
   }
+  # 參數自己的 Laplace 先驗（lasso）不算：停在尖點上的元素另外給 NA，其他的先驗在那裡是直線
+  read <- setdiff(setup$active_decls, which(vapply(cm$ir$decls, \(d) d$target %in% setup$params, logical(1))))
+  kinks <- has_kinks(cm, read)
+  if (kinks) {
+    warning("jaba: no standard errors with asymmetric_laplace(): its density has a kink, so the curvature of the objective does not ",
+      "give them. Use the posterior sds of cond_gibbs()", call. = FALSE)
+  }
   nm <- fr$elements
-  if (p == 0 || coarse) {
+  if (p == 0 || coarse || kinks) {
     x0 <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
     se <- stats::setNames(rep(NA_real_, length(nm)), nm)
     se_list <- lapply(blocks, \(b) {
@@ -81,38 +90,48 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
       class = "jaba_cond_se"))
   }
   n_eval <- 0
-  f <- function(v) {
-    n_eval <<- n_eval + 1
-    fr$objective(v)
-  }
+  unit <- fr$unit
   v0 <- fr$v0
-  g <- function(v) {
+  # 下面的 t 是離估計值多遠，以每個元素自己的單位計
+  f <- function(t) {
     n_eval <<- n_eval + 1
-    unit_log_marginal(cm, setup, fr$at(v))
+    fr$objective(v0 + unit * t)
+  }
+  g <- function(t) {
+    n_eval <<- n_eval + 1
+    unit_log_marginal(cm, setup, fr$at(v0 + unit * t))
   }
   # "xpd" 要每個單位的值，"hessian" 只要總和
   eval_at <- if (method == "xpd") g else f
   total <- \(x) if (length(x) > 1 && !is.null(setup$freq)) sum(x * setup$freq) else sum(x)
-  at0 <- eval_at(v0)
+  at0 <- eval_at(numeric(p))
   f0 <- total(at0)
   linear <- unlist(lapply(blocks, free_is_linear))[fr$free]
   steps <- lapply(seq_len(p), \(i) curve_step(\(t) {
     e <- replace(numeric(p), i, t)
-    list(up = eval_at(v0 + e), down = eval_at(v0 - e))
-  }, f0, total, h, linear[i], abs(v0[i])))
+    list(up = eval_at(e), down = eval_at(-e))
+  }, f0, total, h, linear[i], abs(v0[i] / unit[i])))
   size <- vapply(steps, `[[`, numeric(1), "step")
   curv <- vapply(steps, `[[`, numeric(1), "curv")
   # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
   flat <- vapply(steps, `[[`, logical(1), "flat") | (!linear & abs(curv) <= 1e-8 * max(0, abs(curv[!linear]), na.rm = TRUE))
   open <- vapply(steps, `[[`, logical(1), "open")
+  use <- which(!flat & !open)
   if (method == "hessian") {
     H <- diag(-curv, p)
-    if (p >= 2) {
-      for (i in seq_len(p - 1)) for (j in (i + 1):p) {
-        if (flat[i] || flat[j] || open[i] || open[j]) next
-        ei <- replace(numeric(p), i, size[i])
-        ej <- replace(numeric(p), j, size[j])
-        H[i, j] <- H[j, i] <- (f(v0 + ei + ej) - f(v0 + ei - ej) - f(v0 - ei + ej) + f(v0 - ei - ej)) / (4 * size[i] * size[j])
+    if (length(use) >= 2) {
+      # Louis 的公式：對角要和直接差分的一樣，不一樣就全部直接差分
+      L <- tryCatch(fr$hessian(v0) * outer(unit, unit), error = function(e) NULL)
+      if (!is.null(L) && all(is.finite(L[use, use])) && all(abs(diag(L)[use] + curv[use]) <= 0.01 * abs(curv[use]))) {
+        H[use, use] <- L[use, use]
+      } else {
+        for (a in seq_along(use)) for (b in seq_len(a - 1)) {
+          i <- use[a]
+          j <- use[b]
+          ei <- replace(numeric(p), i, size[i])
+          ej <- replace(numeric(p), j, size[j])
+          H[i, j] <- H[j, i] <- (f(ei + ej) - f(ei - ej) - f(ej - ei) + f(-ei - ej)) / (4 * size[i] * size[j])
+        }
       }
     }
     info <- -H
@@ -130,19 +149,24 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   }
   flat <- flat | open | bad
   vcov_free <- matrix(NA_real_, p, p)
-  # 各元素的單位可以差很多：先把對角化成 1 再求反矩陣
-  unit <- 1 / sqrt(abs(diag(info)[!flat]))
-  sub_info <- info[!flat, !flat, drop = FALSE] * outer(unit, unit)
-  inv <- tryCatch(solve(sub_info), error = function(e) NULL)
-  if (is.null(inv) && !all(flat)) {
-    warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
-  } else if (!all(flat)) {
-    if (any(eigen((sub_info + t(sub_info)) / 2, symmetric = TRUE, only.values = TRUE)$values <= 0)) {
-      warning("jaba: the information matrix is not positive definite (the fit may not be at a mode); non-positive variances get NA",
-        call. = FALSE)
+  keep <- which(!flat)
+  if (length(keep) > 0) {
+    inv <- invert_info(info[keep, keep, drop = FALSE], if (method == "hessian") \(t, h) {
+      e <- numeric(p)
+      e[keep] <- t
+      (fr$gradient(v0 + unit * e, h) * unit)[keep]
+    })
+    if (is.null(inv$V)) {
+      warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
+    } else {
+      if (!inv$positive) {
+        warning("jaba: the information matrix is not positive definite (the fit may not be at a mode); non-positive variances get NA",
+          call. = FALSE)
+      }
+      vcov_free[keep, keep] <- inv$V * outer(unit[keep], unit[keep])
     }
-    vcov_free[!flat, !flat] <- inv * outer(unit, unit)
   }
+  info <- info / outer(unit, unit)
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
   x0 <- fr$x(v0)
   Jm <- unname(fr$jacobian(v0))
@@ -172,6 +196,21 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   names(se) <- nm
   structure(list(se = se_list, se_vector = se, vcov = V, vcov_free = vcov_free, estimate = stats::setNames(x0, nm),
     method = method, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
+}
+
+# 資訊矩陣的反矩陣。先把對角化成 1。沒有中心化的共變數（年份、離 0 很遠的 x）讓截距與斜率的相關很接近 1，
+# 差分的誤差就會蓋過最小的特徵值：沿特徵方向再差分一次梯度，那些方向上的曲率才準（whiten()）
+invert_info <- function(info, grad = NULL) {
+  s <- 1 / sqrt(abs(diag(info)))
+  R <- info * outer(s, s)
+  ev <- eigen((R + t(R)) / 2, symmetric = TRUE)
+  low <- min(ev$values)
+  if (!is.null(grad) && low < 1e-4 && low > -1e-3) {
+    basis <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
+    w <- tryCatch(whiten(grad, numeric(length(s)), basis), error = function(e) NULL)
+    if (!is.null(w) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
+  }
+  list(V = tryCatch(solve(R), error = function(e) NULL) |> (\(V) if (!is.null(V)) V * outer(s, s))(), positive = low > 0)
 }
 
 warn_infinite <- function(who) {

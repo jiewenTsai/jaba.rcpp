@@ -92,7 +92,7 @@ group_free <- function(g, values) {
   u <- numeric(nrow(g$tab))
   for (i in seq_along(g$vars)) {
     r <- g$tab$var == i
-    u[r] <- to_free(values[[g$vars[i]]][g$tab$elem[r]], g$blocks[[i]]$support)
+    u[r] <- to_free(values[[g$vars[i]]][g$tab$elem[r]], g$blocks[[i]]$support) / (g$blocks[[i]]$size[g$tab$elem[r]] %||% 1)
   }
   u
 }
@@ -100,7 +100,7 @@ group_free <- function(g, values) {
 group_set <- function(g, values, u) {
   for (i in seq_along(g$vars)) {
     r <- g$tab$var == i
-    values[[g$vars[i]]][g$tab$elem[r]] <- from_free(u[r], g$blocks[[i]]$support)
+    values[[g$vars[i]]][g$tab$elem[r]] <- from_free(u[r] * (g$blocks[[i]]$size[g$tab$elem[r]] %||% 1), g$blocks[[i]]$support)
   }
   values
 }
