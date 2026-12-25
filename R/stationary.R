@@ -108,7 +108,10 @@ ecm_downhill <- function(fit) {
   }))[, used, drop = FALSE]
   to_edge <- which(ifelse(g > 0, side[2, ], side[1, ]) & (names %in% away | part > 0.1 * max(part)) & g != 0)
   o <- order(-part)
-  out <- list(away = away, m = m, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
+  # 節點停住時的目標函數，給 edge_reached() 用：標準差是 0 的地方放不了節點
+  setup$adaptive <- FALSE
+  at_rest <- \(u) ecm_objective(ccm, setup, m$values_at(u))$value
+  out <- list(away = away, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
   if (curve$low < -1e-3) {
     out$downhill <- list(at = m$u0, dir = curve$dir, curv = curve$dir_curv)
     out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
@@ -248,9 +251,9 @@ edge_reached <- function(down) {
   if (length(down$to_edge) == 0) return(NULL)
   m <- down$m
   at <- \(j) replace(m$u0, j, sign(down$curve$g[j]) * Inf)
-  top <- m$lp(m$u0)$value
+  top <- down$at_rest(m$u0)
   for (j in c(list(down$to_edge), if (length(down$to_edge) > 1) as.list(utils::head(down$to_edge, 10)))) {
-    if (isTRUE(m$lp(at(j))$value > top + 1e-7)) return(m$values_at(at(j)))
+    if (isTRUE(down$at_rest(at(j)) > top + 1e-7)) return(m$values_at(at(j)))
   }
   NULL
 }
