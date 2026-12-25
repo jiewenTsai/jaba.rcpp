@@ -273,6 +273,7 @@ row_sizes <- function(cm, k, y, est, latent, classes) {
 start_scale <- function(cm, plan, values = cm$values) {
   p <- param_sizes(cm)
   skip <- c(cm$latent$quadrature, cm$latent$sum, names(cm$ordered), names(cm$source$inits))
+  given <- values
   far <- function(x, to, by = 30) !(x / to > 1 / by & x / to < by)
   for (v in setdiff(cm$est_vars, skip)) {
     x <- as.numeric(values[[v]])
@@ -296,8 +297,21 @@ start_scale <- function(cm, plan, values = cm$values) {
     if (is.null(v)) next
     values <- solve_scale(cm, a$decl, a$arg, plan[[v]], to, values) %||% values
   }
+  for (v in Filter(\(v) !identical(values[[v]], given[[v]]), setdiff(cm$est_vars, skip))) values[[v]][] <- back_inside(as.numeric(values[[v]]), plan[[v]]$support, p$size[[v]])
   values <- enforce_fixed(cm, values)
   if (all(is.finite(unlist(values[cm$est_vars])))) values else cm$values
+}
+
+# 換過的起始值跑出範圍（相關係數在 (-1, 1)）時放回範圍裡面，也不放在正中間：係數是 0 可能是鞍點
+back_inside <- function(x, support, size) {
+  if (is.null(support)) return(x)
+  lo <- rep_len(sup_side(support, 1), length(x))
+  hi <- rep_len(sup_side(support, 2), length(x))
+  size <- if (length(size) == length(x)) size else 1
+  inside <- ifelse(is.finite(lo) & is.finite(hi), lo + 0.75 * (hi - lo), ifelse(is.finite(lo), lo + 0.7 * size, hi - 0.7 * size))
+  bad <- which(x <= lo | x >= hi)
+  x[bad] <- inside[bad]
+  x
 }
 
 # 標準差的式子裡可以調整大小的變數：唯一的那個，或只以加法進入的（exp(l0 + l1 * x) 的 l0）
@@ -422,7 +436,11 @@ diff_pair <- function(f, u, f0, h, cache = NULL, key = "", sel = rep(TRUE, lengt
 }
 
 # 預期的增量比捨入誤差還小的步不走，也就不必一直減半
-worth_step <- function(step, grad, f0) ifelse(abs(step * grad) > 1e-14 * (1 + abs(f0)), step, 0)
+# 斜率算不出來（標準差到了 0，密度是 Inf）時也不走
+worth_step <- function(step, grad, f0) {
+  worth <- abs(step * grad) > 1e-14 * (1 + abs(f0))
+  ifelse(is.na(worth) | !worth, 0, step)
+}
 
 # 一步最多走多遠：log 與 logit 尺度 5，沒有範圍的元素是自己大小的 5 倍（離得遠時相對於目前的值）
 step_limit <- function(u, support, cap = 5) ifelse(rep_len(sup_open(support), length(u)), cap * pmax(1, abs(u)), cap)

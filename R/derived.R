@@ -119,6 +119,8 @@ derived_fit <- function(x, exprs, used, evaluate, limits, level, method) {
   if (length(on_bound) > 0) {
     warning(sprintf("jaba: `%s` has elements on a bound. The standard errors treat them as known", on_bound[1]), call. = FALSE)
   }
+  marked <- intersect(x$setup$laplace$vars, used)
+  if (length(marked) > 0) no_laplace(x$cm, sprintf("the standard error of a quantity of `%s`", marked[1]), "vcov() has its covariance")
   fr <- fit_frame(x)
   s <- cond_se(x, method = method)
   f <- function(v) unlist(evaluate(fr$at(v)))

@@ -11,7 +11,9 @@ ecm_elements <- function(fit) {
   est <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
   free <- free_space(blocks, fit$values)$free
   read <- if (identical(fit$prior, "ml")) unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b))) else TRUE
-  list(names = nm, estimate = stats::setNames(est, nm), n_free = sum(free & read))
+  # laplace() 的向量排在參數後面。它已經積掉，不算自由參數
+  u <- laplace_estimate(fit)
+  list(names = c(nm, names(u)), estimate = c(stats::setNames(est, nm), u), n_free = sum(free & read))
 }
 
 # prior = "ml" 的目標函數讀到區塊的哪些自由參數。先驗不在目標函數裡，所以只出現在先驗裡的超參數、
@@ -44,7 +46,8 @@ ecm_prior_part <- function(fit) {
 #'
 #' For an ECM fit:
 #' * `coef()` gives the estimates as a named vector (`a[3]`), on the scale
-#'   of the model.
+#'   of the model. A vector marked `laplace()`, such as the weights of a
+#'   smooth curve, comes last.
 #' * `vcov()` and `confint()` call [cond_se()] (observed information and the
 #'   delta method). Elements held by `fix()` or ending on a bound are `NA`.
 #' * `confint()` works on the free scale by default: the log of a positive
@@ -52,8 +55,9 @@ ecm_prior_part <- function(fit) {
 #'   a correlation). The limits are transformed back, so they stay inside the
 #'   allowed range. `scale = "natural"` gives estimate plus or minus z times se.
 #' * `logLik()` gives the marginal log-likelihood at the estimate, with the
-#'   latent variables of `quadrature()` or `enumerate()` summed out, and
-#'   `df` is the number of free parameters. `AIC()` and `BIC()` use both.
+#'   latent variables of `quadrature()`, `enumerate()` or `laplace()` summed
+#'   out, and `df` is the number of free parameters: the SD of a smooth curve
+#'   counts, its weights do not. `AIC()` and `BIC()` use both.
 #'   With `prior = "ml"` a parameter that the likelihood does not read (a
 #'   hyperparameter of a prior, an item without data) does not count.
 #'   With `prior = "map"` the estimate is a posterior mode: the value is the
@@ -221,13 +225,16 @@ check_level <- function(level) {
 # 共變異數矩陣只有對角線是正的，機率在 0 與 1 之間
 element_limits <- function(fit) {
   if (inherits(fit, "jaba_cond_cml")) stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
-  do.call(rbind, lapply(fit$plan[fit$setup$params], \(b) {
+  limits <- do.call(rbind, lapply(fit$plan[fit$setup$params], \(b) {
     n <- length(fit$values[[b$var]])
     if (b$update == "dirichlet") return(cbind(rep(0, n), rep(1, n)))
     if (b$update %in% c("wishart", "invwishart")) return(cbind(ifelse(as.vector(diag(b$dim)) == 1, 0, -Inf), rep(Inf, n)))
     s <- b$support %||% c(-Inf, Inf)
-    cbind(rep(s[1], n), rep(s[2], n))
+    unname(cbind(rep_len(sup_side(s, 1), n), rep_len(sup_side(s, 2), n)))
   }))
+  # laplace() 的向量排在最後，沒有範圍
+  n_u <- length(laplace_estimate(fit))
+  rbind(limits, matrix(rep(c(-Inf, Inf), each = n_u), n_u, 2))
 }
 
 # Wald 區間：有界的在 log 或 logit 尺度上算再轉回來

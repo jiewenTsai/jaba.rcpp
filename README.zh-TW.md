@@ -34,7 +34,7 @@ jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新�
 
 把抽樣器或 ECM 寫成可以讀、可以改的純 R 程式（`cond_code()`），以及訊息圖與規則（`cond_messages()`、`cond_rules()`），放在另一個套件 jaba.code。
 
-支援的模型：IRT（2PL、probit、PCM、GPCM、GRM、NRM、TPPCM）、多群組、bifactor、潛在類別與混合模型、認知診斷模型、CFA、成長曲線與 SEM、反應時間模型、貝氏 lasso 與尖峰厚板。大部分見下面各節。多群組、bifactor、lasso 與尖峰厚板沒有專節，模型在 `tests/testthat/`（`test-start.R`、`test-bifactor.R`、`test-lasso.R`、`test-spikeslab.R`）。
+支援的模型：IRT（2PL、probit、PCM、GPCM、GRM、NRM、TPPCM）、多群組、bifactor、潛在類別與混合模型、認知診斷模型、CFA、成長曲線與 SEM、反應時間模型、平滑曲線、貝氏 lasso 與尖峰厚板。大部分見下面各節。多群組、bifactor、lasso 與尖峰厚板沒有專節，模型在 `tests/testthat/`（`test-start.R`、`test-bifactor.R`、`test-lasso.R`、`test-spikeslab.R`）。
 
 作答與作答時間的模型用 `rt_model()`。從資料到報告的教學在 `inst/tutorial/jaba_rt.qmd`，發表過的模型在 `inst/examples/rt_*.R`。
 
@@ -379,6 +379,29 @@ E 步與目標函數每一類算一次，乘上人數。結果和不合併相同
   - `bounds = list(guess = c(-9.21, 9.21))`：ML 加範圍（GDINA 把機率夾在 [1e-4, 1 − 1e-4]）。每 25 次迭代偵測漂移，漂移的元素直接跳到範圍上，目標函數沒有下降才接受。`fit$at_bounds` 列出停在範圍上的元素。適用於單一座標走向邊界的情況（DINA 的 guess、slip）。G-DINA 的 logit 參數化裡，邊界是幾個係數一起走（b0 → −∞、b1 → +∞），單座標範圍幫不上，用 MAP。
   - `newton = TRUE`（預設）：ECME 式線搜尋。每 25 次迭代檢查漂移，在漂移元素的子空間對觀察資料目標函數取牛頓方向（數值梯度與 Hessian），再沿這個方向把步長一路加倍，直到目標函數不再上升。G-DINA 那種幾個係數一起走向邊界的情況也適用。`fit$toward_boundary` 列出被推向邊界的元素，它們的估計值是「很大」，不是有意義的數字。
   - `newton = FALSE` 時只回報：`fit$drifting` 列出還在穩定移動的元素。
+
+### 平滑曲線
+
+年齡這類共變項，對反應、能力或速度的效果可能是彎的。jaba.ir 的 `smooth_basis()` 準備曲線的資料（P-spline）。曲線等於一條直線加上彎曲的部分，彎多少由資料決定。
+
+```r
+sm <- smooth_basis(age)                                  # 每個人一個年齡
+model <- jaba_model({
+  a ~ lognormal(0, 0.5, dim = J)
+  d ~ normal(0, 2, dim = J)
+  slope    ~ normal(0, 1)
+  curve_sd ~ gamma(2, 2)                                 # 曲線離直線的典型距離
+  w        ~ normal(0, curve_sd, dim = K) |> laplace()   # 彎曲的部分，積分掉
+  curve   <- slope * line + wiggle %*% w
+  theta    ~ normal(curve, 1, dim = N) |> quadrature()
+  y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+})
+cm <- cond_model(model, list(y = y, person = person, item = item, N = N, J = J, line = sm$line, wiggle = sm$wiggle, K = sm$K))
+fit <- cond_ecm(cm)
+curve <- smooth_curve(fit, sm)                           # x、曲線、標準誤、上下界
+```
+
+`smooth_curve()` 也可以用在 `cond_gibbs()` 的抽樣結果，那裡的帶子略寬。反應上的曲線、每組一條曲線、先驗怎麼選，見 `?smooth_basis`。完整的程式在 `inst/examples/smooth_curve.R`。
 
 ### 多類別題目（PCM、GPCM、TPPCM、GRM、NRM）
 

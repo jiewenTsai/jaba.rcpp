@@ -152,6 +152,9 @@ grid_init <- function(cm, init) {
 
 gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL, verbose = FALSE, n_weights = NULL, init = NULL) {
   if (!is.null(cm$cml)) stop("jaba: collapse = TRUE is not for conditional likelihood models (they do not depend on the number of persons)", call. = FALSE)
+  if (length(cm$latent$laplace) > 0) {
+    stop(sprintf("jaba: collapse = TRUE does not integrate `%s`, which is marked laplace(). Use collapse = FALSE", cm$latent$laplace[1]), call. = FALSE)
+  }
   # 掃描裡的擴充變數用平行亂數流（種子來自 R 的亂數，set.seed() 照樣重現），不看使用者的設定
   old <- options(jaba.rng = "stream")
   on.exit(options(old), add = TRUE)
@@ -498,6 +501,7 @@ cond_check_grid.jaba_cond_ecm <- function(fit, n_nodes = NULL) {
   coarse <- fit$n_nodes
   if (is.null(coarse)) stop("jaba: this fit has no quadrature() variable on a grid of nodes, so there is nothing to check", call. = FALSE)
   setup <- run$setup
+  no_laplace(fit$cm, "cond_check_grid()", "Fit again with more `n_nodes`")
   if (!is.null(setup$bifactor)) stop("jaba: cond_check_grid() is not available for the bifactor reduction; fit again with more `n_nodes`", call. = FALSE)
   fine <- n_nodes %||% finer_nodes(coarse, length(setup$cont_cols))
   grid <- keep_seed(ecm_setup(fit$cm, fit$plan, fit$prior, fine, fit$adaptive, length(setup$exact_vars) > 0))

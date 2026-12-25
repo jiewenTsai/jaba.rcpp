@@ -91,7 +91,8 @@ the usual accessors.
 For an ECM fit:
 \itemize{
 \item \code{coef()} gives the estimates as a named vector (\code{a[3]}), on the scale
-of the model.
+of the model. A vector marked \code{laplace()}, such as the weights of a
+smooth curve, comes last.
 \item \code{vcov()} and \code{confint()} call \code{\link[=cond_se]{cond_se()}} (observed information and the
 delta method). Elements held by \code{fix()} or ending on a bound are \code{NA}.
 \item \code{confint()} works on the free scale by default: the log of a positive
@@ -99,8 +100,9 @@ parameter and the logit of a parameter between two limits (a probability,
 a correlation). The limits are transformed back, so they stay inside the
 allowed range. \code{scale = "natural"} gives estimate plus or minus z times se.
 \item \code{logLik()} gives the marginal log-likelihood at the estimate, with the
-latent variables of \code{quadrature()} or \code{enumerate()} summed out, and
-\code{df} is the number of free parameters. \code{AIC()} and \code{BIC()} use both.
+latent variables of \code{quadrature()}, \code{enumerate()} or \code{laplace()} summed
+out, and \code{df} is the number of free parameters: the SD of a smooth curve
+counts, its weights do not. \code{AIC()} and \code{BIC()} use both.
 With \code{prior = "ml"} a parameter that the likelihood does not read (a
 hyperparameter of a prior, an item without data) does not count.
 With \code{prior = "map"} the estimate is a posterior mode: the value is the

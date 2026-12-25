@@ -136,6 +136,46 @@
 #'   integrated variables and the data (speed given ability in a joint model of
 #'   responses and response times). Its nodes are placed at that normal distribution, and
 #'   3 of them give the exact integral. `FALSE` treats it like any other variable.
+#' @section Vectors marked laplace():
+#' `w ~ normal(0, curve_sd, dim = K) |> laplace()` says that the vector `w` is
+#' integrated out before the other parameters are estimated. This is needed
+#' for the weights of a smooth curve ([jaba.ir::smooth_basis()]): estimated
+#' together with `curve_sd`, they pull it toward 0. The fit is the mode of all
+#' other parameters after `w` is integrated out with the Laplace
+#' approximation. The parameters themselves (items, level, slope) are not
+#' integrated out.
+#'
+#' Each E-step finds the mode of `w` by Newton steps, with the
+#' `quadrature()` variable summed out. The CM steps then use the covariance of
+#' `w`: every normal density gets the expected square of what `w` adds to its
+#' residual. For normal rows this is exact. For logit and probit rows that
+#' read `w` they also use the third derivative of the rows, and the fit is at
+#' the mode of the objective too. When the curve is in the mean of a
+#' `quadrature()` variable that logit or probit rows read, a small term is
+#' left out; `curve_sd` was within 1% of the exact mode in the tests.
+#'
+#' `w` must have a normal prior without bounds, and it must enter normal,
+#' lognormal, logit or probit rows through a sum such as `wiggle %*% w`. The
+#' curve can be in the mean of a response or in the mean of a `quadrature()`
+#' variable. Several vectors can be marked. Other models stop, with the name
+#' of [cond_gibbs()].
+#'
+#' An effect per person or per group can be marked too:
+#' `u ~ normal(0, u_sd, dim = N) |> laplace()`, read as `u[person]`. This
+#' is how a growth curve gets a person effect. The limit is 1000 elements,
+#' but it gets slow long before that: a 2PL with 300 persons and 4 occasions
+#' took 110 seconds, and [cond_gibbs()] 11 seconds.
+#'
+#' `coef()`, `vcov()` and `summary()` list `w` after the parameters, and its
+#' covariance contains the uncertainty of the parameters.
+#' [jaba.ir::smooth_curve()] gives the curve with its band. The band uses a
+#' normal approximation at the mode, so it is a little narrower than the band
+#' from [cond_gibbs()]. With `curve_sd ~ gamma(2, 2)` the SD stays above 0.
+#' With a prior like `half_normal(1)` it can be exactly 0. The curve is then
+#' a straight line and the band ignores any bend. When the objective stops
+#' changing, the fit compares the SD with 0 and takes 0 when that is not lower.
+#' With few data per bend the band is too narrow; see [jaba.ir::smooth_basis()].
+#'
 #' @section Quadrature check:
 #' On a fixed grid the nodes are `pi / sqrt(n_nodes + 1/2)` prior standard deviations apart. After the
 #' fit this distance is divided by the smallest posterior standard deviation of a
@@ -254,7 +294,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     if (hooked) stop("jaba: steps and callbacks are not available for conditional ML (cml = )", call. = FALSE)
     return(cml_mode(cm, plan, prior, fit_values(cm, init) %||% cm$values, max_iter))
   }
-  if (length(custom) > 0) collapse <- FALSE
+  marked <- length(cm$latent$laplace) > 0
+  if (marked) laplace_options(cm, bounds, custom)
+  if (length(custom) > 0 || marked) collapse <- FALSE
   plan <- elem_boxes(cm, plan)
   if (is.null(init)) {
     init <- cond_start(cm, plan, collapse)
@@ -263,8 +305,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   } else {
     init <- grid_init(cm, init)
   }
+  if (marked) init <- laplace_start(cm, plan, init)
   # ML：先在放開位置限制的等價模型上收斂，再回到原來的模型收尾（見 location_relax()）
-  px <- if (prior == "ml" && is.null(bounds) && accelerate && length(custom) == 0) location_relax(cm, plan)
+  px <- if (prior == "ml" && is.null(bounds) && accelerate && length(custom) == 0 && !marked) location_relax(cm, plan)
   if (!is.null(px)) {
     first <- ecm_fit(px$cm, px$plan, "ml", n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, NULL, newton,
       cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm, like = like)
@@ -399,8 +442,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     fit$setup$ctx <- NULL
     if (!is.null(fit$collapse)) fit$collapse$setup$ctx <- NULL
   }
+  fit$zero_sd <- zero_sd_vectors(cm, plan, setup, fit$values)
   fit$grid_gap <- fit$grid_check$change
-  if (length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || isTRUE(fit$grid_check$collapsed) || !is.finite(utils::tail(fit$objective, 1))) fit$converged <- FALSE
+  if (length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || length(fit$zero_sd$zero) > 0 || isTRUE(fit$grid_check$collapsed) || !is.finite(utils::tail(fit$objective, 1))) fit$converged <- FALSE
   # 迭代次數用完了（使用者的回呼叫停的不算）
   fit$out_of_steps <- !isTRUE(fit$converged) && max_iter > 1 && !isTRUE(ctx$stop)
   # 加密之後差超過 1：斜率跑到無窮大時作答函數變成兩個節點之間的一階，對數概似是錯的
@@ -431,16 +475,18 @@ ecm_report <- function(fit) {
     bad("the objective is not a finite number at the last values, so the estimates cannot be used (converged = FALSE). ",
       "Try other starting values with `init`")
   }
-  if (length(fit$not_stationary) > 0) {
+  no_top <- length(fit$unbounded) > 0 || length(fit$zero_sd$zero) > 0
+  if (length(fit$not_stationary) > 0 && !no_top) {
     bad(what, " stopped where the objective can still go up, so this is not a maximum (converged = FALSE). ",
       "Elements with a slope left: ", some(fit$not_stationary), ". Try other starting values with `init`")
   }
   if (length(fit$unbounded) > 0) {
     bad("the standard deviation (scale) of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
       "not a maximum (converged = FALSE). ", scale_advice(fit))
-    # 值已經沒有意義，格點與範圍的警告不用再說
-    return(invisible())
   }
+  report_zero_sd(fit)
+  # 值已經沒有意義，格點與範圍的警告不用再說
+  if (no_top) return(invisible())
   if (isTRUE(fit$out_of_steps) && !told && !isTRUE(fit$identical_classes)) {
     moving <- union(fit$drifting, union(fit$toward_boundary, still_moving(fit)))
     text <- paste(c(what, sprintf(" has not converged after %d iterations (converged = FALSE); the last one changed the objective by %.2g. ",
@@ -454,8 +500,10 @@ ecm_report <- function(fit) {
         "other starting values with `init`", if (!map) ", or prior = \"map\"")
     }
   }
-  if (length(fit$at_limits) > 0) {
-    warn_as("jaba_boundary", "on the limit of the range: ", some(fit$at_limits),
+  # 曲線的標準差是 0：report_zero_sd() 已經說過
+  at_limits <- fit$at_limits[!coordinate_vars(fit$at_limits) %in% fit$zero_sd$flat]
+  if (length(at_limits) > 0) {
+    warn_as("jaba_boundary", "on the limit of the range: ", some(at_limits),
       ". There is no standard error for these elements", if (identical(fit$prior, "ml")) ". prior = \"map\" with a weak prior keeps them inside")
   }
   away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting))
@@ -782,6 +830,7 @@ swap_grid <- function(setup, grid) {
 # ECM 沒有用 ALD 的常態混合：有 ALD 子宣告的常態區塊改用數值牛頓步。
 # 有積分變數時改用密的固定格點並檢查（default_nodes()、grid_check()）；沒有時目標函數本身有折點，牛頓步可能停在折點上
 ald_blocks_numeric <- function(plan, cm = NULL) {
+  plan <- curve_blocks_numeric(plan)
   has_ald <- vapply(plan, \(b) any(vapply(b$children, \(ch) identical(ch$type, "ald"), logical(1))), logical(1))
   for (v in names(plan)[has_ald]) if (plan[[v]]$update == "normal") plan[[v]]$update <- "mh"
   if (!is.null(cm) && any(has_ald) && !any(names(plan)[has_ald] %in% cm$latent$quadrature)) {
@@ -994,7 +1043,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     setup$stack_init <- init
   }
   # 沒有範圍的參數用自己的單位（R/scale.R）
-  blocks <- with_units(lapply(plan[setup$params], ecm_filter_block, setup = setup), setup$unit)
+  blocks <- laplace_blocks(with_units(lapply(plan[setup$params], ecm_filter_block, setup = setup), setup$unit), setup)
   # 每一列在目標函數裡剛好算一次；不是的話寧可停下來，也不給漏掉資料的估計值
   used <- ecm_rows_used(cm, setup)
   if (any(abs(used$used - used$times) > 1e-6 * used$times)) {
@@ -1011,7 +1060,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   # 一個狀態：值、目標函數、節點權重（下一次 E 步直接用）
   evaluate <- function(values) {
     o <- ecm_objective(cm, setup, values)
-    list(values = values, objective = o$value, weights = o$weights)
+    list(values = o$values %||% values, objective = o$value, weights = o$weights, x = o$x)
   }
   cm_list <- ecm_steps(cm, setup, blocks, cm_steps)
   hook_checked <- function(hook, before) {
@@ -1020,6 +1069,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   # 一輪 ECM：用狀態裡的權重做 E 步，依計畫順序跑 CM 步
   step <- function(state, trial = FALSE) {
     trial_env$active <- trial
+    laplace_use(setup, state)
     on.exit(trial_env$active <- FALSE, add = TRUE)
     values <- state$values
     if (is.null(ctx)) {
@@ -1049,7 +1099,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   climbs <- 0
   # 走得慢時（截距與斜率幾乎完全相關、變異數很小），在觀察資料的目標函數上走幾步牛頓。第 25、50、100、... 次迭代試一次
   climb <- function(state) {
-    if (!newton || !accelerate || isTRUE(setup$kinks) || !is.null(ctx) || !is.null(setup$bifactor) || length(setup$custom) > 0) return(NULL)
+    if (!newton || !accelerate || isTRUE(setup$kinks) || !is.null(setup$laplace) || !is.null(ctx) || !is.null(setup$bifactor) || length(setup$custom) > 0) return(NULL)
     fixed <- setup
     fixed$adaptive <- FALSE
     m <- marginal_frame(cm, fixed, blocks, state$values, with_jacobian = FALSE)
@@ -1087,6 +1137,9 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   }
   # 目標函數不再變動時看一階條件。還有元素能往上走就從那裡繼續，走不動就不算收斂
   settle <- function(state) {
+    zero <- laplace_try_zero(cm, setup, blocks, state, evaluate)
+    if (!is.null(zero)) return(list(state = zero, names = character()))
+    laplace_use(setup, state)
     g <- first_order_gap(cm, setup, blocks, state)
     bad <- g$gap > max(1e-5, 100 * tol)
     if (!any(bad)) return(leave_bound(cm, setup, blocks, state, evaluate, max(1e-5, 100 * tol)))
@@ -1129,7 +1182,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     drifting = if (run$converged) character() else drifting_elements(blocks, run$history),
     at_bounds = c(elements_at_bounds(blocks, final$values), elements_at_limits(blocks, final$values)),
     at_limits = elements_at_limits(blocks, final$values),
-    toward_boundary = toward_boundary,
+    toward_boundary = if (is.null(setup$laplace)) toward_boundary else setdiff(toward_boundary, laplace_inside(cm, setup, final$values)),
     history = run$history,
     accelerate = accelerate && !direct,
     algorithm = setup$algorithm %||% "ecm",
@@ -1750,7 +1803,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     stop(sprintf("jaba: ECM needs the discrete variable `%s` integrated out with |> enumerate()", discrete_params[1]),
       call. = FALSE)
   }
-  setup
+  laplace_setup(cm, plan, setup)
 }
 
 # 積分是一個單位（人）接一個單位做的，所以子宣告的每一列要剛好讀一個單位。讀到兩個以上時（theta[p1] - theta[p2]、
@@ -2109,7 +2162,14 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     S[] <- ifelse(is.finite(curv), pmin(S0, S / sqrt(pmax(curv, 1e-6))), S / 30)
     if (max(abs(step)) < 1e-8 && max(abs(log(S / old))) < 1) break
   }
-  d <- derivs(X)
+  # 差分走到密度是 0 的地方（兩個向度的相關快到 1）：那個人的步長縮小再算
+  for (try in 1:8) {
+    d <- derivs(X)
+    bad <- rowSums(!is.finite(d$H)) > 0
+    if (!any(bad)) break
+    S[bad, ] <- S[bad, ] / 10
+  }
+  d$H[!is.finite(d$H)] <- 0
   Z <- setup$grid_z
   Q <- nrow(Z)
   o <- setup$grid_order %||% seq_len(D)
@@ -2139,7 +2199,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
   }
   if (!is.null(setup$prior_list)) {
     setup$weighted_decls <- unique(c(setup$weighted_decls, vapply(setup$prior_list, `[[`, integer(1), "decl")))
-    setup$active_decls <- union(setup$weighted_decls, setup$other_decls)
+    setup$active_decls <- c(union(setup$weighted_decls, setup$other_decls), setup$laplace$priors)
   }
   setup
 }
@@ -2369,6 +2429,7 @@ latent_log_prior <- function(cm, setup, values) {
 
 # 邊際目標函數與節點權重
 ecm_objective <- function(cm, setup, values) {
+  if (!is.null(setup$laplace)) return(laplace_objective(cm, setup, values))
   other <- sum(vapply(setup$other_decls, \(k) sum(decl_loglik(cm, k, values)), numeric(1)))
   # ordered()：不遞增的切點在參數空間外
   for (v in names(cm$ordered)) {
@@ -2597,6 +2658,11 @@ cm_gamma <- function(cm, setup, b, values, weights) {
       part$shape <- part$shape + p$shape
       part$rate <- part$rate + p$rate
     }
+    x <- laplace_x(cm, setup, child$decl, values)
+    if (!is.null(x)) {
+      rows <- !is.na(child$elem)
+      part$rate <- part$rate + sum_by(x[rows] / 2 * precision_coef(cm, b$var, child, values), child$elem[rows], b$n_elem)
+    }
   }
   # gamma：x 的期望目標是 (shape - 1) log x - rate x（ml 時 shape log x - rate x）
   # invgamma：-(shape + 1) log x - rate / x（ml 時 -shape log x - rate / x）
@@ -2805,7 +2871,7 @@ expected_block_target <- function(cm, setup, b, values, weights) {
       out <- out + sum_by(ll, ch$elem[rows], b$n_elem)
     }
   }
-  out
+  out + laplace_target(cm, setup, b, values, "elem", b$n_elem)
 }
 
 # 權重乘上對數概似。權重是 0 的節點不算：機率在數值上到了 0 或 1 時那裡的對數概似是 -Inf，
@@ -2874,6 +2940,9 @@ print.jaba_cond_ecm <- function(x, ...) {
   direct <- !identical(x$algorithm %||% "ecm", "ecm")
   cat(sprintf("jaba %s (%s): %d iterations, converged = %s, objective = %s\n",
     if (direct) x$algorithm else "ECM", x$prior, x$iterations, x$converged, if (is.finite(top)) sprintf("%.6f", top) else "not a finite number"))
+  lap <- x$setup$laplace
+  if (!is.null(lap)) cat(sprintf("Integrated out (Laplace): %s\n", paste(sprintf("%s (%d)", lap$vars, as.integer(lap$n)), collapse = ", ")))
+  if (length(x$zero_sd$flat) > 0) cat(sprintf("%s is 0: the curve is a straight line\n", paste(x$zero_sd$flat, collapse = ", ")))
   if (!is.null(x$n_nodes)) {
     exact <- names(x$n_nodes) %in% (if (isTRUE(x$adaptive)) x$setup$exact_vars)
     grid <- sprintf("%s %d", names(x$n_nodes), x$n_nodes)
@@ -3119,7 +3188,7 @@ expected_children_target <- function(cm, setup, b, values, weights) {
       out <- out + sum_by(decl_loglik(cm, ch$decl, values)[rows], ch$unit_row[rows], b$n_unit)
     }
   }
-  out
+  out + laplace_target(cm, setup, b, values, "unit_row", b$n_unit)
 }
 
 # 一組區塊（共用單位）每個單位的期望目標：各區塊的先驗加上子宣告（只算一次）

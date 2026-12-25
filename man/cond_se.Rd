@@ -60,9 +60,20 @@ computed from, and a warning names them. When the quadrature
 nodes are more than 2 posterior standard deviations apart
 (\code{fit$grid_check$spacing}), the curvature comes from the grid and not from
 the data: all standard errors are \code{NA}, with a warning. The same holds for a
-model with \code{asymmetric_laplace()} data: its log-likelihood has kinks and no
-usable second derivative. Use the posterior standard deviations of
-\code{\link[=cond_gibbs]{cond_gibbs()}} there; Gibbs output needs none of this.
+model with \code{asymmetric_laplace()} data, and for a likelihood with a kink in an
+integrated variable (\code{min(theta - b, 1.5)}, \code{max()}, \code{abs()}): the log-likelihood has no
+usable second derivative. Only \code{"xpd"} gives numbers for the second kind. Use the
+posterior standard deviations of \code{\link[=cond_gibbs]{cond_gibbs()}} there; Gibbs output needs none of this.
+
+The differences are taken in units of each parameter that come from the data and the
+model, so the unit of a response or a covariate does not matter. Covariates that are far
+from 0 (a calendar year) make the intercept and the slope almost perfectly correlated;
+the differences are then taken along the eigenvectors of the information.
+
+A vector marked \code{laplace()} (the weights of a smooth curve) comes after the parameters.
+Its covariance contains the uncertainty of the other parameters, the SD of the curve
+included. With such a vector the methods are \code{"auto"} (differences of the EM gradient,
+with the vector integrated out at each point) and \code{"hessian"}.
 }
 \references{
 Louis, T. A. (1982). Finding the observed information matrix when using the

@@ -33,11 +33,15 @@ cond_ecm(
 
 \item{n_nodes}{Number of Gauss–Hermite nodes: one number for every dimension, or one per
 integrated variable, by name, like \code{c(theta = 41, zeta = 3)}. The default for one
-variable is 15 on an adaptive grid, 61 on a fixed grid and 121 with an
-\code{asymmetric_laplace()} likelihood; for two dimensions it is 9 per dimension and
-for more 5. When a posterior is too narrow for the default, the number is increased
+variable is 15 on an adaptive grid and 61 on a fixed grid; for two dimensions it is
+9 per dimension and for more 5. When the likelihood has a kink in the integrated
+variable (\code{asymmetric_laplace()}, \code{min(t1 - b1, t2 - b2)}, \code{max()}, \code{abs()}), the grid
+is fixed and dense: 121 for one variable, 21 per dimension for two.
+\code{quadrature(points = )} in the model replaces the default. When a posterior is too
+narrow for the default or for \code{points}, the number is increased
 (one variable: at most 63 on an adaptive and 241 on a fixed grid; 31 or 11 per
-dimension on a fixed grid with more dimensions); your own number is never changed.
+dimension on a fixed grid with more dimensions, 61 for two dimensions with a kink);
+your own number is never changed.
 See the section on the quadrature check.}
 
 \item{max_iter}{Maximum number of iterations, over all placements of an adaptive grid.}
@@ -57,8 +61,9 @@ normal variable with a known mean and standard deviation, for several integrated
 variables whose prior has estimated parameters, and for a \code{multi_normal()} variable
 with an estimated covariance. If the grid check then fails for one variable (ML
 slopes that go to infinity make the posteriors far from normal), the fixed grid is
-run too, and the fit with the smaller change is kept. It is not available for an
-\code{asymmetric_laplace()} likelihood, which has kinks, or with your own CM steps.
+run too, and the fit with the smaller change is kept. It is not available for a
+likelihood with a kink in the integrated variable, like \code{asymmetric_laplace()} or
+\code{max()}, or with your own CM steps.
 \code{adaptive = FALSE} together with \code{collapse = TRUE} is the method of Bock and Aitkin (1981):
 the same nodes for everybody, and persons with the same data are merged.}
 
@@ -101,22 +106,18 @@ is the same as without collapsing (up to rounding); \code{eap}, \code{psd} and t
 node weights are returned for every person. Models outside this scope,
 or with no two persons alike, run without collapsing.}
 
-\item{saddle}{Check the point where ECM stops. A fixed point of ECM
-need not be a mode: from a symmetric start (the slopes of a nominal
-response model all at 0) every step keeps the symmetry and ECM stops
-at a saddle point, where the gradient is 0 but the objective still
-rises in some direction. With \code{saddle = TRUE} the curvature of the
-objective is computed at the end; when it has such a direction, ECM
-is run again from a point along it, at most twice, and the new fit
-is kept when its objective is higher. When both sides give the same
-objective (mirror modes: all slopes and the latent variable change
-sign together) the fit with the larger parameter values is kept, so
-the direction does not depend on rounding. \code{left_saddle} in the
-result counts the restarts. The check needs a \code{quadrature()} variable
-(it is skipped for the bifactor reduction, and for an adaptive grid
-when the prior of the variable has estimated parameters), and is skipped when a parameter ends
-on a bound. The same curvature finds estimates that have no finite maximum. It took up to a third of the time of the fit in what was
-measured (2PL, 3000 persons, 20 items), usually much less.}
+\item{saddle}{Check the point where ECM stops on the observed-data objective
+(the integral over the latent variables), with its gradient and curvature. A
+fixed point of ECM need not be a mode: from a symmetric start (the slopes
+of a nominal response model all at 0) every step keeps the symmetry, and ECM
+stops at a saddle point. When the objective rises along some direction,
+ECM runs again from a point on each side of it, and the better fit is
+kept (at most twice; \code{left_saddle} in the result counts it). When both
+sides give the same objective (mirror modes: all slopes and the latent
+variable change sign together) the fit with the larger parameter values is
+kept. When a Newton step promises a higher objective, or a standard deviation or a
+slope at 0 does better inside its range, ECM goes on from there. The
+check is skipped for the bifactor reduction and for a model that is too large for it.}
 
 \item{analytic}{Find the integrated variable that is exactly normal given the other
 integrated variables and the data (speed given ability in a joint model of
@@ -188,12 +189,55 @@ exceeds half of the physical memory (macOS \code{hw.memsize}, Linux \code{MemTot
 \code{options(jaba.memory_limit_gb = )} sets another limit in GB; \code{Inf}
 turns the check off.
 }
+\section{Vectors marked laplace()}{
+
+\code{w ~ normal(0, curve_sd, dim = K) |> laplace()} says that the vector \code{w} is
+integrated out before the other parameters are estimated. This is needed
+for the weights of a smooth curve (\code{\link[jaba.ir:smooth_basis]{jaba.ir::smooth_basis()}}): estimated
+together with \code{curve_sd}, they pull it toward 0. The fit is the mode of all
+other parameters after \code{w} is integrated out with the Laplace
+approximation. The parameters themselves (items, level, slope) are not
+integrated out.
+
+Each E-step finds the mode of \code{w} by Newton steps, with the
+\code{quadrature()} variable summed out. The CM steps then use the covariance of
+\code{w}: every normal density gets the expected square of what \code{w} adds to its
+residual. For normal rows this is exact. For logit and probit rows that
+read \code{w} they also use the third derivative of the rows, and the fit is at
+the mode of the objective too. When the curve is in the mean of a
+\code{quadrature()} variable that logit or probit rows read, a small term is
+left out; \code{curve_sd} was within 1\% of the exact mode in the tests.
+
+\code{w} must have a normal prior without bounds, and it must enter normal,
+lognormal, logit or probit rows through a sum such as \code{wiggle \%*\% w}. The
+curve can be in the mean of a response or in the mean of a \code{quadrature()}
+variable. Several vectors can be marked. Other models stop, with the name
+of \code{\link[=cond_gibbs]{cond_gibbs()}}.
+
+An effect per person or per group can be marked too:
+\code{u ~ normal(0, u_sd, dim = N) |> laplace()}, read as \code{u[person]}. This
+is how a growth curve gets a person effect. The limit is 1000 elements,
+but it gets slow long before that: a 2PL with 300 persons and 4 occasions
+took 110 seconds, and \code{\link[=cond_gibbs]{cond_gibbs()}} 11 seconds.
+
+\code{coef()}, \code{vcov()} and \code{summary()} list \code{w} after the parameters, and its
+covariance contains the uncertainty of the parameters.
+\code{\link[jaba.ir:smooth_curve]{jaba.ir::smooth_curve()}} gives the curve with its band. The band uses a
+normal approximation at the mode, so it is a little narrower than the band
+from \code{\link[=cond_gibbs]{cond_gibbs()}}. With \code{curve_sd ~ gamma(2, 2)} the SD stays above 0.
+With a prior like \code{half_normal(1)} it can be exactly 0. The curve is then
+a straight line and the band ignores any bend. When the objective stops
+changing, the fit compares the SD with 0 and takes 0 when that is not lower.
+With few data per bend the band is too narrow; see \code{\link[jaba.ir:smooth_basis]{jaba.ir::smooth_basis()}}.
+}
+
 \section{Quadrature check}{
 
 On a fixed grid the nodes are \code{pi / sqrt(n_nodes + 1/2)} prior standard deviations apart. After the
 fit this distance is divided by the smallest posterior standard deviation of a
 person (\code{fit$grid_check$spacing}), and the objective is computed once more on a
-finer grid (\code{fit$grid_check$change}). You get a warning when the distance is above
+finer grid (\code{fit$grid_check$change}; with a kink in two or more dimensions the change is
+extrapolated to the whole error, which falls slowly there). You get a warning when the distance is above
 1.5 posterior standard deviations or the objective moves by more than 0.1. A change of
 more than 1 means that the log-likelihood is wrong (a slope that goes to infinity), and
 the fit reports \code{converged = FALSE}. Above
@@ -201,6 +245,10 @@ the fit reports \code{converged = FALSE}. Above
 would move every estimate. When the standard deviation of the
 integrated variable itself becomes smaller than the distance between the nodes of
 a fixed grid, the objective has no maximum, and the fit reports \code{converged = FALSE}.
+
+A likelihood that jumps in the integrated variable, like \code{step(theta - b)}, stops: the
+error of the quadrature does not go away with more nodes. Use \code{\link[=cond_gibbs]{cond_gibbs()}}. The
+integrated variable needs a normal prior without \code{lower} and \code{upper}.
 }
 
 \section{Warnings}{
@@ -213,16 +261,27 @@ maximum) and \code{jaba_coarse_grid} (more nodes are needed).
 
 \section{Convergence}{
 
-\code{converged} is \code{TRUE} only when the objective stopped changing and no element of a
-block with Newton steps can still raise it: a slope of 0 inside the range, or, on
-a bound, no gain by moving back into the range. Otherwise it is \code{FALSE}, with a
-warning that names the elements (\code{fit$not_stationary}). When an element on a bound
+\code{converged} is \code{TRUE} only when the objective stopped changing, no element of a
+block with Newton steps can still raise it, and the check of \code{saddle = TRUE} finds nothing better:
+no direction in which the objective curves upward, and less than 0.001 to gain from a Newton step.
+The check does not depend on the unit of the data. Otherwise \code{converged} is \code{FALSE}, with a
+warning that names the elements (\code{fit$not_stationary}). \code{TRUE} does not say that the highest
+of several maxima was found. When an element on a bound
 takes the slope away from another one (\code{b} in \code{a * (theta - b)} at \code{a = 0}), both
 are moved together, and ECM goes on from the better point. A fit that reaches \code{max_iter}
 has \code{converged = FALSE} and a warning. A row of data that reads
 more than one person's value of an integrated variable (\code{theta[p1] - theta[p2]})
 cannot be integrated one person at a time: the function stops before the fit.
 \code{fit$rows_used} shows that every row was used once.
+}
+
+\section{Units}{
+
+A parameter without bounds is measured in its own unit, a power of 2 near its
+typical size, which comes from the spread of the data and the expressions of the model. Steps, limits
+and stopping rules use that unit, so a response or a covariate in other units (with
+priors in the same units) takes nearly the same path. Parameters with bounds are
+on the log or logit scale. \code{history} in the result is on these scales.
 }
 
 \section{Graphs and rules}{

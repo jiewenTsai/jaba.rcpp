@@ -59,6 +59,11 @@
 #' from 0 (a calendar year) make the intercept and the slope almost perfectly correlated;
 #' the differences are then taken along the eigenvectors of the information.
 #'
+#' A vector marked `laplace()` (the weights of a smooth curve) comes after the parameters.
+#' Its covariance contains the uncertainty of the other parameters, the SD of the curve
+#' included. With such a vector the methods are `"auto"` (differences of the EM gradient,
+#' with the vector integrated out at each point) and `"hessian"`.
+#'
 #' @param fit Output of [cond_ecm()].
 #' @param method `"auto"`, `"louis"`, `"hessian"`, `"xpd"` or `"sandwich"`; see
 #'   above.
@@ -77,6 +82,15 @@
 cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich"), h = 1e-3) {
   method <- match.arg(method)
   if (!inherits(fit, "jaba_cond_ecm")) stop("jaba: cond_se() needs a cond_ecm() fit", call. = FALSE)
+  if (is.null(fit$setup$laplace)) return(cond_se_impl(fit, method, h))
+  if (!method %in% c("auto", "hessian")) {
+    stop(sprintf("jaba: method = \"%s\" is not available with laplace(). Use \"auto\" or \"hessian\"", method), call. = FALSE)
+  }
+  # smooth_curve()、summary() 與 vcov() 都要用，算一次就留著
+  laplace_keep(fit, list(fit$values, method, h), \() cond_se_impl(fit, method, h))
+}
+
+cond_se_impl <- function(fit, method, h) {
   # 壓縮過的 fit 用組型算目標函數（值相同，快很多）。
   # 依總分合併的類裡，每個人的分數向量不同（答對的題目不同），外積要逐人算
   fr <- fit_frame(fit, collapse = !(method == "xpd" && isTRUE(fit$collapse$setup$by_score)))
@@ -104,9 +118,9 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
     x0 <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
     se <- stats::setNames(rep(NA_real_, length(nm)), nm)
     V <- matrix(NA_real_, length(nm), length(nm), dimnames = list(nm, nm))
-    return(structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = matrix(NA_real_, p, p),
+    return(laplace_join(structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = matrix(NA_real_, p, p),
       estimate = stats::setNames(x0, nm), method = method, n_eval = 0L, info_free = matrix(NA_real_, p, p)),
-      class = "jaba_cond_se"))
+      class = "jaba_cond_se"), fit))
   }
   v0 <- fr$v0
   # lasso 的元素剛好在 mu（軟門檻設成 0）：目標在那裡不可微，沒有標準誤，其他元素把它當成固定的
@@ -115,8 +129,8 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
     at_mu <- which(fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu)
     kink[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
   }
-  # "xpd" 要每個單位的值，其他只要總和
-  curves <- frame_curves(fr, h, if (method == "xpd") \(v) unit_loglik_at(cm, fr$setup, fr$at(v)) else fr$objective, skip = kink)
+  # "xpd" 要每個單位的值，有 laplace() 時順便拿那一點的梯度與 u，其他只要總和
+  curves <- frame_curves(fr, h, if (method == "xpd") \(v) unit_loglik_at(cm, fr$setup, fr$at(v)) else fr$point %||% fr$objective, skip = kink)
   n_eval <- curves$n_eval
   if (method == "xpd") {
     scores <- vapply(curves$steps, \(s) (s$up - s$down) / (2 * s$step), numeric(curves$n))
@@ -124,6 +138,9 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
     # 壓縮過：每列是一個組型，外積乘上人數
     info <- if (is.null(fr$setup$freq)) crossprod(scores) else crossprod(scores, scores * fr$setup$freq)
     used <- method
+  } else if (method == "auto" && !is.null(curves$at$g)) {
+    info <- -laplace_hessian(curves)
+    used <- "gradient"
   } else {
     H <- frame_hessian(fr, if (method == "sandwich") "auto" else method, curves)
     info <- -H$hessian
@@ -173,8 +190,15 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
   V[is.na(se), ] <- NA
   V[, is.na(se)] <- NA
   if (isTRUE(abs(fit$grid_gap %||% 0) > 5e-3) && !isTRUE(fit$bad_grid)) warn_grid_se(fit, method, h, se)
-  structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
+  out <- structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
     estimate = stats::setNames(x0, nm), method = used, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
+  if (is.null(fr$point)) return(out)
+  # u 的共變數是 V 加上參數的不確定性帶來的部分
+  J <- laplace_slope(curves)[, !flat, drop = FALSE]
+  spread <- J %*% vcov_free[!flat, !flat, drop = FALSE]
+  cross <- Jm[, !flat, drop = FALSE] %*% t(spread)
+  cross[is.na(se), ] <- NA
+  laplace_join(out, fit, cross, curves$at$V + spread %*% t(J))
 }
 
 # 目標函數在比較密的格點上變了一點：曲率可能差更多（ML 平坦的方向），在那個格點上再算一次標準誤來比
@@ -234,7 +258,7 @@ frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE,
   unit <- fr$unit
   n_eval <- 1
   freq <- fr$setup$freq
-  total <- \(x) if (length(x) > 1 && !is.null(freq)) sum(x * freq) else sum(x)
+  total <- \(x) if (is.list(x)) x$value else if (length(x) > 1 && !is.null(freq)) sum(x * freq) else sum(x)
   at0 <- eval_at(v0)
   linear <- unlist(lapply(fr$blocks, free_is_linear))[fr$free]
   steps <- lapply(seq_len(p), \(i) {
@@ -251,7 +275,7 @@ frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE,
   curv <- vapply(steps, `[[`, numeric(1), "curv")
   # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
   flat <- vapply(steps, `[[`, logical(1), "flat") | (!linear & abs(curv) <= 1e-8 * max(0, abs(curv[!linear]), na.rm = TRUE))
-  list(steps = steps, size = vapply(steps, `[[`, numeric(1), "step"), curv = curv, flat = flat,
+  list(at = if (is.list(at0)) at0, steps = steps, size = vapply(steps, `[[`, numeric(1), "step"), curv = curv, flat = flat,
     open = vapply(steps, `[[`, logical(1), "open"), n = length(at0), n_eval = n_eval)
 }
 

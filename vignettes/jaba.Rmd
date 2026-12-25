@@ -178,8 +178,56 @@ Both fits use the priors of the model. The posterior means next to the posterior
 round(rbind(posterior_mode = coef(fit), posterior_mean = coef(draws)), 3)
 ```
 
+## 7. A smooth curve
+
+A covariate can have a curved effect. Here the ability changes with age. `smooth_basis()` turns age into data for the model: `line` is the standardized age, and the columns of `wiggle` are bends. Give one age per person, not one per response.
+
+```{r curve-data}
+set.seed(3)
+n_child <- 400
+n_task <- 8
+age <- round(runif(n_child, 6, 18), 1)
+true_curve <- function(age) 0.8 * sin((age - 6) / 12 * 1.5 * pi)
+ability <- true_curve(age) + rnorm(n_child)
+child <- rep(seq_len(n_child), times = n_task)
+task <- rep(seq_len(n_task), each = n_child)
+right <- rbinom(n_child * n_task, 1, plogis(1.2 * ability[child] + rnorm(n_task)[task]))
+sm <- smooth_basis(age, k = 12)
+```
+
+Four lines of the model make the curve: the slope, the SD of the bends, the weights of the bends, and the curve.
+
+```{r curve-model}
+curve_model <- jaba_model({
+  a ~ lognormal(0, 0.5, dim = J)
+  d ~ normal(0, 2, dim = J)
+  slope    ~ normal(0, 1)
+  curve_sd ~ gamma(2, 2)
+  w        ~ normal(0, curve_sd, dim = K) |> laplace()
+  curve   <- slope * line + wiggle %*% w
+  theta    ~ normal(curve, 1, dim = N) |> quadrature()
+  y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+})
+curve_cm <- cond_model(curve_model, list(y = right, person = child, item = task, N = n_child, J = n_task,
+  line = sm$line, wiggle = sm$wiggle, K = sm$K))
+curve_fit <- cond_ecm(curve_cm)
+curve_fit
+round(coef(curve_fit)[c("slope", "curve_sd")], 3)
+```
+
+`curve_sd` is the typical distance of the curve from a straight line, and the data decide it. `|> laplace()` integrates the weights out before `curve_sd` is estimated. Estimated together, they would pull `curve_sd` toward 0. The curve with its 95% band, and the true curve in grey:
+
+```{r curve-plot, fig.width = 6, fig.height = 4}
+cv <- smooth_curve(curve_fit, sm)
+matplot(cv$x, cv[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 2), col = 1, xlab = "age", ylab = "ability")
+lines(cv$x, true_curve(cv$x) - mean(true_curve(age)), col = "grey60", lwd = 2)
+```
+
+The curve has mean 0 over the persons, because the item parameters `d` hold the level.
+
 ## Where to go next
 
+- `?smooth_basis` for a curve on a response, one curve per group, and the choice of the priors.
 - `?cond_ecm` and `?cond_gibbs` for the settings of the two algorithms.
 - `?cond_setup`, `?set_step` and `?cond_callback` to change a step or to watch a fit.
 - `?cond_geweke`, `?cond_check_ecm` and `?cond_check_conditionals` for checks that run on any planned model.

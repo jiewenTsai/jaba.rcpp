@@ -175,7 +175,7 @@ flat_start <- function(cm, plan, given = character()) {
   dist <- vapply(plan, \(b) if (is.null(b$prior_decl)) "" else cm$ir$decls[[b$prior_decl]]$dist, character(1))
   flat <- setdiff(names(plan)[dist %in% c("dflat", "dhalfflat")], given)
   if (length(flat) == 0 || !is.null(cm$cml)) return(cm$values)
-  usable <- \(b) b$update %in% c("mh", "normal", "coef") && length(b$children) > 0 && length(b$mvn_children) == 0
+  usable <- \(b) b$update %in% c("mh", "normal", "coef", "curve") && length(b$children) > 0 && length(b$mvn_children) == 0
   reads <- \(b) unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[b$prior_decl]]), all.vars))
   latent <- Filter(\(b) usable(b) && is_linear(b) && !b$var %in% c(flat, given, names(cm$ordered)) && any(reads(b) %in% flat), plan)
   flat <- Filter(usable, plan[flat])
@@ -215,7 +215,7 @@ flat_start <- function(cm, plan, given = character()) {
 
 # 隨機起點的擾動有多大：4 個條件標準差，不超過先驗的標準差。算不出來的用 0.5。只有沒有範圍的變數
 start_spread <- function(cm, plan, values) {
-  linear <- Filter(\(b) b$update %in% c("mh", "normal", "lasso", "coef") && is_linear(b), plan)
+  linear <- Filter(\(b) b$update %in% c("mh", "normal", "lasso", "coef", "curve") && is_linear(b), plan)
   lapply(linear, \(b) {
     s <- 4 * tryCatch(elem_size(cm, b, values), error = function(e) rep(NA_real_, b$n_elem))
     if (cm$ir$decls[[b$prior_decl]]$dist == "dnorm") {
