@@ -4,6 +4,8 @@
 \alias{cond_callback}
 \alias{cond_callback_progress}
 \alias{cond_callback_history}
+\alias{cond_callback_loglik}
+\alias{cond_callback_person_fit}
 \title{Callbacks}
 \usage{
 cond_callback(
@@ -19,6 +21,10 @@ cond_callback(
 cond_callback_progress(every = 100)
 
 cond_callback_history(vars = NULL)
+
+cond_callback_loglik()
+
+cond_callback_person_fit(time = "lt", person = "person", flag = 0.95)
 }
 \arguments{
 \item{name}{A name for the callback.}
@@ -30,6 +36,8 @@ cond_callback_history(vars = NULL)
 \item{vars}{Variables to store after every iteration (default: every
 estimated variable with at most 50 elements). ECM also stores the
 objective. The values are in \code{fit$records}, one row per iteration.}
+
+\item{time, person, flag}{As in \code{\link[=cond_person_fit]{cond_person_fit()}}.}
 }
 \value{
 An object of class \code{jaba_cond_callback}.
@@ -39,6 +47,17 @@ A callback is a set of functions of \code{ctx} (see \code{\link[=set_step]{set_s
 \code{\link[=cond_fit]{cond_fit()}} calls at fixed points of the loop. A callback may read and
 change \code{ctx$values}, store values with \code{ctx$log()} and end the fit with
 \code{ctx$stop <- TRUE}.
+}
+\details{
+\code{cond_callback_loglik()} stores the log-likelihood of every Gibbs sweep after the
+burn-in in \code{fit$records$loglik}: the sum of the log densities of the observed
+variables and of the latent ones (\code{quadrature()} and \code{enumerate()}), at the values of
+the sweep. The priors of the parameters are not in it. \code{\link[=cond_marginal_loglik]{cond_marginal_loglik()}}
+gives the marginal one, without the latent variables.
+
+\code{cond_callback_person_fit()} computes \code{\link[=cond_person_fit]{cond_person_fit()}} while the sampler runs,
+from every sweep after the burn-in. The persons' speed then does not have to be
+stored (\code{monitor}). The table is in \code{fit$records$person_fit}, one per chain.
 }
 \examples{
 \dontrun{

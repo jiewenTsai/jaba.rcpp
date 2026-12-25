@@ -7,7 +7,7 @@
 \alias{print.jaba_cond_set}
 \title{Fit a model for several values of a constant}
 \usage{
-cond_fit_set(model, data, over, fit = cond_ecm, ...)
+cond_fit_set(model, data, over, fit = NULL, ...)
 
 \method{coef}{jaba_cond_set}(object, ...)
 
@@ -25,7 +25,8 @@ cond_fit_set(model, data, over, fit = cond_ecm, ...)
 fitted.}
 
 \item{fit}{A function that takes the compiled model and returns a fit:
-\code{\link[=cond_ecm]{cond_ecm()}}, \code{\link[=cond_gibbs]{cond_gibbs()}}, or your own.}
+\code{\link[=cond_ecm]{cond_ecm()}}, \code{\link[=cond_gibbs]{cond_gibbs()}}, or your own. By default \code{cond_gibbs()} for a model with
+\code{asymmetric_laplace()} (a quantile model), and \code{cond_ecm()} for all others.}
 
 \item{...}{More arguments for \code{fit}.}
 

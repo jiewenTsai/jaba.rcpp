@@ -125,10 +125,18 @@ plot.jaba_cond_gibbs <- function(x, type = c("coef", "trace"), pars = NULL, leve
     i <- i[1:9]
   }
   chain <- x$chain %||% rep(1L, nrow(D))
+  # 有存預燒期時接在前面，編號到 0 為止
+  burn <- 0L
+  if (!is.null(x$burn)) {
+    chain <- c(x$burn_chain %||% rep(1L, nrow(x$burn)), chain)
+    D <- rbind(x$burn, D)
+    burn <- max(table(chain[seq_len(nrow(x$burn))]))
+  }
   ink <- unname(plot_ink[c("line", "second", "third", "fourth")])
   with_panels(length(i), \() for (j in i) {
-    k <- stats::ave(seq_along(chain), chain, FUN = seq_along)
+    k <- stats::ave(seq_along(chain), chain, FUN = seq_along) - burn
     graphics::plot(range(k), range(D[, j]), type = "n", bty = "n", xlab = "draw", ylab = "", main = colnames(D)[j])
+    if (burn > 0) graphics::rect(min(k), graphics::par("usr")[3], 0.5, graphics::par("usr")[4], col = "#EDF2F7", border = NA)
     for (h in unique(chain)) graphics::lines(k[chain == h], D[chain == h, j], col = ink[(match(h, unique(chain)) - 1) %% 4 + 1], lwd = 0.7)
   })
   invisible(x)

@@ -75,6 +75,8 @@ Fit these models again.
 - `rt_model()` writes five models for responses and response times (`"irt"`, `"null"`, `"latreg"`, `"latent"`, `"cross"`), as
   1PL or 2PL, with covariates, a fixed speed variance or a quantile. The result is ordinary model code. `rt_priors()`
   sets the priors: proper by default, `"flat"` for one of them, or `"julia"` for those of ExtendedRtIrtModeling.jl.
+  With few persons that differ little in speed the posterior mode of the speed variance can be 0. The warning says which
+  `rt_priors()` avoid this.
 - `cond_person_fit()`: person fit of the response times, from draws or from a `cond_ecm()` fit.
 - `cond_preknowledge()`: is a person faster or better on a set of items that may have been known before the test?
 - A vignette, "Responses and response times", a tutorial in Traditional Chinese (`inst/tutorial/jaba_rt.qmd`) and six
@@ -88,12 +90,18 @@ Fit these models again.
   with priors too. The latent variables are integrated out for every draw, so models with different latent variables can
   be compared; `type = "conditional"` uses the drawn values. `anova()` compares several draws, and `loo::loo()` and
   `loo::waic()` work on them. `cond_marginal_loglik()` gives the log-likelihood of every person for every draw.
+  It also works for the quantile models of `rt_model()`, where the speed is integrated in closed form. Draws of class
+  variables have no DIC with `type = "conditional"`, because a class number has no mean.
 - `anova()` for `cond_ecm()` fits: `logLik`, `AIC`, `BIC` and the likelihood ratio test. Fits with `prior = "map"` get `AIC`
   and `BIC` but no test. Fits of different data stop.
 - `cond_score_test()`: do parameters change along a variable of the persons (differential item functioning)? One fit is
-  enough. `by = "item"` tests each item. Needs the package strucchange.
+  enough. `by = "item"` tests each item. Persons with the same value of the variable are taken together, so their order makes no
+  difference. Needs the package strucchange.
 - `cond_lm_test()`: is a term needed that the model does not have, `add = y ~ delta[item] * z[person]`? The larger model
-  is not fitted. `add = lt ~ delta[item] * y` is the test of conditional independence of responses and times.
+  is not fitted. `add = lt ~ delta[item] * y` is the test of conditional independence of responses and times. Responses and
+  times are paired by person and item, also when different cells are missing. A covariate with names is
+  matched to the persons by name, and one with too many values stops. The expected information (the default, by
+  simulation) keeps the size of the test in small samples; `information = "observed"` rejects too often there.
 - `cond_derived()`: functions of the parameters with standard errors (delta method) or from every posterior draw.
 - `sandwich::estfun()` and `sandwich::bread()` work for `cond_ecm()` fits with `prior = "ml"`.
 
@@ -121,6 +129,10 @@ Fit these models again.
   that the inclusion indicator rarely changes.
 - `cond_sbc()`: simulation-based calibration of any fit that returns draws, also of `collapse = TRUE`.
   `cond_geweke(simulate_from = )` takes the prior and the data from another model.
+  `cond_geweke()` runs 50 parts that start from the prior (`n_starts = `), and it also tests the steps of a `cond_sampler()`.
+- `order_steps()` changes the order of the steps of a setup. `cond_callback_loglik()` and `cond_callback_person_fit()` follow the
+  log-likelihood and the person fit during a fit. `keep_burn = TRUE` keeps the first sweeps, and `plot()` shows them.
+- `cond_gibbs(collapse = TRUE)` warns when the draws hardly move, as they do for models of responses and times.
 - A sweep is faster with the same draws, bit for bit. One thread, time per sweep: 2PL with 200 persons and 10 items 1.75
   times faster, 2000 persons and 20 items 1.18 times, a normal hierarchy 1.62 times, a 2-class LCA 1.66 times.
 
@@ -135,6 +147,9 @@ Fit these models again.
   variable falls between the nodes of a fixed grid. `cond_se()` gives `NA` when the distance is above 2.
   `cond_check_grid()` also takes a `cond_ecm()` or `cond_newton()` fit and says how far the estimates would move, in
   standard errors.
+- A slope that goes to infinity can make the response function a step between two nodes. The log-likelihood is then wrong.
+  `cond_ecm()` reports `converged = FALSE` and names the slope, and `logLik()` and `cond_fit_indices()` warn. `cond_se()`
+  warns when a finer grid gives other standard errors.
 - `cond_ecm()` stops less often at points that are not a maximum. The Newton steps use the absolute curvature with a
   limit on the step, and a gradient step when that fails. `converged = TRUE` also needs a slope of 0, or on a bound no
   gain from moving back into the range; otherwise a warning names the elements. Of 30 random starts of one simulated
@@ -163,9 +178,10 @@ Fit these models again.
   The standard deviations are too small, and the print says so.
 - `cond_sampler()` and `cond_em()` run the steps of your own algorithm, without a model declaration. A step is a function
   of `ctx`, as in `set_step()`. `cond_sampler()` returns the draws like `cond_gibbs()`. `cond_em()` accelerates the iterations,
-  checks that the log-likelihood does not fall, and gives standard errors, AIC and BIC.
+  checks that the log-likelihood does not fall, and gives standard errors, AIC and BIC. `cond_check_ecm()` checks such a fit.
 - Pieces for your own steps: `add_move()`, `cond_step_mala()`, `cond_gradient()`, `cond_draw_normal()`, `cond_draw_mvn()`,
-  `cond_draw_invgamma()`, `cond_draw_invwishart()`, `cond_draw_probit()` and `cond_draw_ald()` for sampling, `cond_nodes()`,
+  `cond_draw_invgamma()`, `cond_draw_invwishart()`, `cond_draw_probit()`,
+  `cond_draw_ald()`, `cond_draw_mean_mvn()`, `cond_draw_cor()` and `cond_draw_items()` for sampling, `cond_nodes()`,
   `cond_node_weights()`, `cond_expected_pg()`, `cond_artificial_data()` and `cond_item_step()` for EM. `ctx$memory` keeps
   values from sweep to sweep.
 
@@ -195,8 +211,9 @@ Fit these models again.
 
 - `cond_simulate()` also takes a model that is not compiled, a design from `rt_design()` and true values (`at = `). The
   result keeps the true values, and `cond_recovery()` compares a fit with them. `cond_simstudy()` repeats this.
+  `cond_simulate(fit)` returns data of new persons at the estimates of a `cond_ecm()` fit.
 - `cond_fit_set()` fits one model for several values of a constant, such as quantile levels, with `coef()`, `summary()` and
-  `plot()` for the set.
+  `plot()` for the set. Models with `asymmetric_laplace()` are fitted with `cond_gibbs()`, the others with `cond_ecm()`.
 - `cond_equations()` writes any model as equations, in Unicode or in LaTeX, before or after a fit. `cond_mermaid()`,
   `cond_dot()` and `plot()` draw a model as Mermaid text, Graphviz DOT text or a base R plot.
 - All results print in one table style. `as.data.frame(summary(fit), wide = TRUE)` has one row per item, and tables print

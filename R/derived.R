@@ -135,6 +135,7 @@ derived_fit <- function(x, exprs, used, evaluate, limits, level, method) {
   }, numeric(length(est)))
   G <- matrix(G, length(est), fr$p)
   touched <- rowSums(G != 0) > 0
+  sunk <- x$unbounded
   se <- vapply(seq_along(est), \(i) {
     j <- which(G[i, ] != 0)
     if (length(j) == 0 || !is.finite(est[i])) return(NA_real_)
@@ -151,7 +152,11 @@ derived_fit <- function(x, exprs, used, evaluate, limits, level, method) {
   ci <- wald_interval(est, se, bounds, level)
   as_cond_table(data.frame(par = derived_names(x$cm, exprs, sizes), estimate = est, se = se, lower = ci[, 1], upper = ci[, 2]),
     title = sprintf("Derived quantities (delta method, %g%% intervals)", 100 * level),
-    note = if (!all(touched)) "No standard error: the quantity does not depend on an estimated parameter")
+    note = if (!all(touched)) {
+      if (length(on_bound) > 0) sprintf("No standard error: `%s` is on a bound", paste(on_bound, collapse = "`, `")) else
+        if (length(sunk) > 0) sprintf("No standard error: the standard deviation of `%s` went to 0, so this is not a maximum", sunk[1]) else
+          "No standard error: the quantity does not depend on an estimated parameter"
+    })
 }
 
 derived_draws <- function(x, exprs, used, evaluate, level, has_limits) {

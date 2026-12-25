@@ -198,3 +198,13 @@ test_that("starting values: a list, an ECM fit; labels in the names", {
   m <- jaba.ir::jaba_model({ b ~ normal(0, 1, dim = J); y ~ normal(b[item], 1, observed = TRUE) })
   expect_equal(names(coef(cond_vi(cond_model(m, d)))), c("b[x1]", "b[x2]"))
 })
+
+test_that("binomial rows with probit are refused with what works instead", {
+  d <- sim_2pl(N = 20)
+  m <- jaba.ir::jaba_model({
+    b ~ normal(0, 1, dim = J)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ binomial(1, probit = theta[person] - b[item], observed = TRUE)
+  })
+  expect_error(cond_vi(cond_model(m, d)), "binomial\\(\\) rows with `probit =` \\(`y`\\). Use `logit =`")
+})

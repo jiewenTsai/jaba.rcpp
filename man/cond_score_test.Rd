@@ -56,6 +56,13 @@ statistic over all cut points between 10\% and 90\% of the persons, and \code{"L
 compares the groups of a factor. \code{"auto"} takes \code{"LM"} for a factor and
 \code{"DM"} for a number.
 
+\strong{Ties.} When persons have the same value of the moderator (age in years, an
+ordered factor), their order is arbitrary. The sums are then read only where a
+value ends, so the order of the data makes no difference, and the p-value is
+that of a Brownian bridge at these points. \code{"CvM"} weights each value by its number
+of persons. With more than 200 different values (50 for \code{"maxLM"}) the
+p-value for a continuous moderator is used, which is slightly too large.
+
 \strong{Decorrelation.} \code{"block"} uses the covariance matrix of the tested scores
 only, \code{"full"} that of all parameters. A moderator made from the response
 times needs \code{"block"}, and then only the parameters of the responses can be
@@ -68,6 +75,13 @@ difference between the persons and not between the items. The function gives a
 message when the moderator predicts the person estimates and is not in the
 mean of the latent variable. Put it there
 (\code{theta ~ normal(g * z, 1, dim = N)}), fit again and test that fit.
+
+With effects of covariates in the mean of the latent variable the test is
+conservative, because these effects take up a part of the difference. In a
+simulation with 200 persons, two groups and a difference of 0.8 in two of seven items it rejected
+in 12 to 17\% of the samples, and in 1 to 3\% without a difference. A result that is not significant is then
+weak evidence. Fit the model with the effect as well and compare the two with \link[=anova.jaba_cond_ecm]{anova()}, or
+use \code{\link[=cond_lm_test]{cond_lm_test()}}.
 
 \strong{Clusters.} With \code{cluster} the scores are added within clusters, which is
 right for a moderator with one value per cluster. A moderator that changes

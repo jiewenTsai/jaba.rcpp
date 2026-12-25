@@ -13,17 +13,23 @@ cond_geweke(
   max_elem = 10,
   mh = c("newton", "rw"),
   moves = TRUE,
-  simulate_from = NULL
+  simulate_from = NULL,
+  n_starts = 50,
+  prior = NULL,
+  simulate = NULL,
+  data = list()
 )
 }
 \arguments{
 \item{cm}{A \code{jaba_cond} object, or a setup from \code{\link[=cond_setup]{cond_setup()}} (method
 \code{"gibbs"}): then the sweep under test is the one of the setup, your own
-steps included, with its \code{mh} and \code{moves} settings.}
+steps included, with its \code{mh} and \code{moves} settings. Or the \code{steps} of a
+\code{\link[=cond_sampler]{cond_sampler()}}, a named list of functions of \code{ctx}: then \code{prior} and \code{simulate}
+are needed.}
 
 \item{plan}{A plan from \code{\link[=cond_plan]{cond_plan()}}.}
 
-\item{n_iter}{Length of the successive-conditional chain.}
+\item{n_iter}{Length of the successive-conditional chain, all parts together.}
 
 \item{n_forward}{Number of forward draws.}
 
@@ -37,6 +43,16 @@ steps included, with its \code{mh} and \code{moves} settings.}
 The prior draws and the data then come from it, and the sampler is still that of
 \code{cm}. When the two models differ (another prior, another link) the test must
 fail: a check of the check.}
+
+\item{n_starts}{Number of parts, each with its own start from the prior.}
+
+\item{prior, simulate}{For the steps of a \code{\link[=cond_sampler]{cond_sampler()}}: functions of \code{ctx}.
+\code{prior} returns a named list with all parameters, drawn from the prior;
+\code{simulate} returns a named list with new data, drawn given \code{ctx$values}. Both
+can read the constants from \code{ctx$data}.}
+
+\item{data}{For the steps of a \code{\link[=cond_sampler]{cond_sampler()}}: a named list with the constants
+that the steps, \code{prior} and \code{simulate} read.}
 }
 \value{
 A check (see \link{jaba-tables}) with one row per moment: \code{check},
@@ -56,6 +72,27 @@ negative.
 }
 \details{
 The test passes when every p-value, after Holm's correction, is above 0.01.
-The chain has to travel over the whole prior. When \code{ess} (the effective sample
-size of the chain) is below 400, use a larger \code{n_iter} or narrower priors.
+The chain is cut into \code{n_starts} parts, and each part starts from a new draw from
+the prior. The parts are then independent, and the standard error comes from the
+spread of their means. The p-values are right even when the chain moves
+slowly.
+
+A slow chain can still miss a wrong step, because it stays close to its correct starts.
+When \code{ess} (the effective sample size of the chain) is below 400, use a larger
+\code{n_iter} or narrower priors. A half-t prior on a variance makes the chain
+stay near 0 for long periods, and then a correct sampler still fails a little too often
+(3 of 80 tests in a simulation). Test the model with an inverse gamma prior, such
+as \code{inv_gamma(3, 1)}, on the variances.
+}
+\examples{
+# the steps of your own sampler: y ~ normal(mu, 1), mu ~ normal(0, 1)
+set.seed(1)
+steps <- list(mu = function(ctx) {
+  y <- ctx$data$y
+  ctx$values$mu <- rnorm(1, sum(y) / (length(y) + 1), 1 / sqrt(length(y) + 1))
+})
+cond_geweke(steps, n_iter = 2000, n_forward = 2000, n_warmup = 0,
+  prior = function(ctx) list(mu = rnorm(1)),
+  simulate = function(ctx) list(y = rnorm(ctx$data$n, ctx$values$mu)),
+  data = list(n = 5))
 }

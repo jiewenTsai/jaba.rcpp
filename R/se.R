@@ -163,8 +163,34 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
   names(se) <- nm
   V[is.na(se), ] <- NA
   V[, is.na(se)] <- NA
+  if (isTRUE(abs(fit$grid_gap %||% 0) > 5e-3) && !isTRUE(fit$bad_grid)) warn_grid_se(fit, method, h, se)
   structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
     estimate = stats::setNames(x0, nm), method = used, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
+}
+
+# 目標函數在比較密的格點上變了一點：曲率可能差更多（ML 平坦的方向），在那個格點上再算一次標準誤來比
+warn_grid_se <- function(fit, method, h, se) {
+  n <- fit$grid_check$finer
+  if (is.null(n) || is.null(fit$setup$grid_z)) return(invisible())
+  finer <- fit
+  finer$collapse <- NULL
+  other <- tryCatch({
+    s <- keep_seed(ecm_setup(fit$cm, fit$plan, fit$prior, n, fit$adaptive))
+    s$adaptive <- isTRUE(fit$adaptive)
+    finer$setup <- place_nodes(fit$cm, s, fit$values)
+    finer$grid_gap <- 0
+    suppressWarnings(cond_se(finer, method = method, h = h))$se_vector
+  }, error = function(e) NULL)
+  if (is.null(other)) return(invisible())
+  off <- abs(log(se / other))
+  off[!is.finite(off)] <- 0
+  off[is.na(other) != is.na(se)] <- Inf
+  bad <- order(-off)[seq_len(sum(off > 0.1))]
+  if (length(bad) == 0) return(invisible())
+  warn_as("jaba_coarse_grid", sprintf(paste0("the grid is too coarse for the standard errors of %s: %.3g, and %.3g with %s nodes. ",
+    "Fit again with n_nodes = %s"), paste(c(utils::head(names(se)[bad], 5), if (length(bad) > 5) "..."), collapse = ", "), se[bad[1]],
+    other[bad[1]], paste(n, collapse = " x "), if (length(n) == 1) n else sprintf("c(%s)", paste(sprintf("%s = %d", names(n), as.integer(n)),
+      collapse = ", "))))
 }
 
 # 接成一條向量的元素放回每個變數原來的形狀

@@ -4,7 +4,14 @@
 \alias{cond_lm_test}
 \title{Test a term or a larger model from the fit of the smaller one}
 \usage{
-cond_lm_test(fit, add = NULL, data = NULL, model = NULL, null = NULL)
+cond_lm_test(
+  fit,
+  add = NULL,
+  data = NULL,
+  model = NULL,
+  null = NULL,
+  information = c("expected", "observed")
+)
 }
 \arguments{
 \item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}} with \code{prior = "ml"}: the smaller model.}
@@ -18,12 +25,14 @@ cond_lm_test(fit, add = NULL, data = NULL, model = NULL, null = NULL)
 
 \item{null}{For \code{model}: the values of its new parameters under the null
 hypothesis, by name.}
+
+\item{information}{\code{"expected"} or \code{"observed"}, see above.}
 }
 \value{
 A data frame of class \code{jaba_cond_test} with \code{test}, \code{statistic},
 \code{df}, \code{p.value}, \code{p.holm} (Holm, over the elements) and \code{estimate}. The
 attributes \code{score} and \code{information} hold the score of the new parameters and
-their information.
+their information, \code{information_type} says which one it is.
 }
 \description{
 The Lagrange multiplier test (also called score test, or modification index)
@@ -46,10 +55,17 @@ latent variable, put \code{z} in its mean first; see the section on impact in
 \item \code{y ~ delta[item] * z[person] * theta[person]}: a change of the
 discrimination.
 \item \code{lt ~ delta[item] * y}: the test of conditional independence between
-responses and response times of van der Linden and Glas (2010), when \code{y} and
-\code{lt} have the same rows. A positive \code{delta} means that correct responses take
-longer.
+responses and response times of van der Linden and Glas (2010). A positive
+\code{delta} means that correct responses take longer. When a response or a time is
+missing, the rows of \code{y} and \code{lt} are different cells. For the index names of
+\code{\link[=cond_data]{cond_data()}} (\code{person}, \code{item} and \code{person_t}, \code{item_t}) every time is then
+paired with the response of the same person and item, with a message, and the
+term is 0 for a time without a response. For other names the test stops.
 }
+
+A covariate of the persons, \code{z[person]}, needs one value for each person of the
+model, in the order of the model. With names, it is put in the order of the
+labels. \code{\link[=cond_data]{cond_data()}} leaves out persons without any data.
 
 \strong{A model.} \code{model} is the larger model, written in full. \code{null} gives the
 values of its new parameters at which it is the same as the fitted model, for
@@ -57,11 +73,21 @@ example \code{null = c(delta = 0)}, or \code{null = c(a = 1)} for the slopes of 
 against a Rasch model. They must lie inside the allowed range; a variance at 0
 cannot be tested in this way.
 
-\strong{The statistic} uses the observed information of all parameters, which
-keeps the size of the test better than the cross-product of the scores (Falk
-and Monroe, 2018). It is close to the likelihood ratio statistic when the
-larger model is not far away. The function checks that the larger model has
-the log-likelihood of the fit at the null values. A direction in which the old
+\strong{The statistic} needs the information of all parameters at the null values.
+\code{information = "expected"} takes the expected information under the fitted model,
+computed from the scores of simulated persons (at least 5000, with a fixed seed,
+so the result is always the same; the simulation error of the statistic is about
+2 percent). It is always positive definite, keeps the size of the test, and
+is close to the likelihood ratio statistic. \code{"observed"} uses the second
+derivatives at the null values for the observed data. It needs no simulation, but
+with a few hundred persons it rejects too often (0.10 instead of 0.05 in a
+simulation with 200 persons, where \code{"expected"} had 0.04 and the likelihood ratio test
+0.03), and it can fail when the larger model is far away. Use \code{"observed"} when a covariate in
+\code{data} was computed from the responses or times themselves, because the simulation
+keeps the covariates as they are. Without an integrated
+variable the observed information is always used. The function checks that the larger model has
+the log-likelihood of the fit at the null values. Before you act on a result, fit
+the larger model and compare the two with \link[=anova.jaba_cond_ecm]{anova()}. A direction in which the old
 parameters do the same job as the new ones carries no information; it is left
 out, and \code{df} is smaller. An element without information (for example an item
 for which the covariate is always 0) has an empty row.

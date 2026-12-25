@@ -2,6 +2,10 @@
 
 #' Gibbs sampler built from the plan
 #'
+#' Draws from the posterior with the steps that [cond_plan()] chose for every
+#' variable.
+#'
+#' @details
 #' One sweep runs in this order:
 #'
 #' 0. every `"discrete"` block (a categorical or Bernoulli variable), from its
@@ -172,6 +176,8 @@
 #'   standard deviation are computed during the run, from every sweep after the
 #'   burn-in, without storing the draws. They are in `fit$mean`. Leave the
 #'   variable out of `monitor` to save memory.
+#' @param keep_burn `TRUE` also stores the draws of the burn-in, in `fit$burn`. They are only
+#'   used by `plot(fit, "trace")`, which shows them on a grey background.
 #' @param progress Print the chain, the share done and the time left on the
 #'   standard error, at most once per second.
 #' @return A `jaba_cond_gibbs` object: a list with `draws` (a matrix, one
@@ -203,7 +209,7 @@
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
                        init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
-                       chains = 1, thin = 1, keep_mean = NULL, progress = interactive()) {
+                       chains = 1, thin = 1, keep_mean = NULL, keep_burn = FALSE, progress = interactive()) {
   chains <- check_count(chains)
   if (inherits(cm, c("jaba_cond_messages", "jaba_cond_rules"))) {
     if (!requireNamespace("jaba.code", quietly = TRUE)) {
@@ -226,8 +232,10 @@ cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
     if (missing(plan)) plan <- g$plan
     cm <- g$cm
   }
+  check_engine(cm, "gibbs")
+  if (!is.list(plan)) stop("jaba: the second argument of cond_gibbs() is the plan, from cond_plan(cm). Write the others with their names, for example n_iter = 2000", call. = FALSE)
   o <- list(thin = thin, monitor = if (!missing(monitor)) monitor, rng = match.arg(rng), mh = match.arg(mh), moves = moves,
-    keep_mean = keep_mean, progress = progress)
+    keep_mean = keep_mean, keep_burn = keep_burn, progress = progress)
   if (isTRUE(collapse)) return(gibbs_collapsed(cm, plan, n_iter, n_burn, init, chains, c(o, list(n_nodes = n_nodes, n_weights = n_weights))))
   gibbs_chains(cm, plan, gibbs_settings(cm, o, n_iter, n_burn), init, chains)
 }
@@ -241,13 +249,25 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
   if (length(o$keep_mean) > 0) {
     stop("jaba: `keep_mean` is not available with collapse = TRUE; the result has `eap` and `psd` of the quadrature variable", call. = FALSE)
   }
+  if (isTRUE(o$keep_burn)) stop("jaba: `keep_burn` is not available with collapse = TRUE", call. = FALSE)
   thin <- o$thin %||% 1
   # n_iter = 0 只跑燒入期，不留抽樣值
   if (n_iter > 0) check_kept(n_iter, thin)
-  run_chains(cm, init, chains, random = FALSE, run = \(init, k) {
+  fit <- run_chains(cm, init, chains, random = FALSE, run = \(init, k) {
     if (!is.null(init)) init <- init[intersect(names(init), setdiff(names(init), cm$latent$quadrature))]
     thin_draws(gibbs_grid(cm, plan, n_iter, n_burn, o$monitor, o$n_nodes, n_weights = o$n_weights, init = init), thin)
   })
+  # 走不動時摘要會差很多，不能只等使用者自己去看 cond_convergence()
+  if (NROW(fit$draws) >= 500) {
+    d <- draws_diagnostics(fit$draws, fit$chain)
+    ess <- pmin(d$ess_bulk, d$ess_tail)
+    if (any(ess < 50, na.rm = TRUE)) {
+      i <- which.min(ess)
+      warning(sprintf(paste0("jaba: the draws with collapse = TRUE move badly: `%s` has %.0f effective draws out of %d. ",
+        "The means and SDs are not reliable. Use collapse = FALSE, or a larger `n_iter`"), d$par[i], ess[i], nrow(fit$draws)), call. = FALSE)
+    }
+  }
+  fit
 }
 
 # 一條鏈。custom：使用者的步驟（R/fit.R），callbacks：回呼。兩者都沒有時不建 ctx。
@@ -279,6 +299,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
   # 接著跑時 thin 照原來的節奏數
   n_keep <- (done + n_iter) %/% s$thin - done %/% s$thin
   draws <- matrix(NA_real_, n_keep, length(col_names), dimnames = list(NULL, col_names))
+  burn <- if (isTRUE(s$keep_burn) && n_burn >= s$thin) matrix(NA_real_, n_burn %/% s$thin, length(col_names), dimnames = list(NULL, col_names))
   mean_acc <- resume$mean_acc %||% mean_start(cm, s$keep_mean, state$values)
   ctx <- NULL
   if (any(vapply(custom, \(x) is.null(x$move), logical(1))) || length(callbacks) > 0) {
@@ -306,6 +327,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
     if (i <= n_burn && i %% 50 == 0) state <- adapt_steps(state)
     if (it %% 50 == 0 || i == n_burn + n_iter) check_state(cm, state, it)
     state <- ctx_call(state, "on_iter_end")
+    if (!is.null(burn) && i <= n_burn && i %% s$thin == 0) burn[i %/% s$thin, ] <- unlist(state$values[s$monitor], use.names = FALSE)
     if (i > n_burn) {
       sweeps <- i - n_burn
       if ((done + sweeps) %% s$thin == 0) {
@@ -325,6 +347,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
   if (length(state$together) > 0) accept <- c(accept, vapply(state$together, \(x) x[1] / x[2], numeric(1)))
   out <- structure(list(draws = draws[seq_len(kept), , drop = FALSE], accept = accept, values = state$values, plan = shown,
     cm = cm), class = "jaba_cond_gibbs")
+  if (!is.null(burn)) out$burn <- burn
   if (length(s$keep_mean) > 0) out$mean <- mean_result(cm, mean_acc)
   memory <- ctx$memory
   if (!is.null(ctx)) {
@@ -543,7 +566,12 @@ gibbs_steps <- function(cm, plan, custom = list()) {
     state
   })
   for (s in custom) if (!is.null(s$move)) steps[[length(steps) + 1]] <- own_move_step(cm, plan, s)
-  steps
+  order <- attr(custom, "order")
+  if (is.null(order)) return(steps)
+  if (any(!vapply(own, \(b) is.null(b$cut), logical(1)))) stop("jaba: the order of the steps cannot be changed in a plan with `cut`", call. = FALSE)
+  out <- put_in_order(steps, order)
+  check_order(steps, out)
+  out
 }
 
 # 使用者沒有取代的區塊

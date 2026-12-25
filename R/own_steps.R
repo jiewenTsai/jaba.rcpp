@@ -308,6 +308,17 @@ cond_gradient <- function(ctx, var) {
 #' * `cond_draw_invgamma(shape, scale)`: density proportional to
 #'   `x^(-shape - 1) exp(-scale / x)`.
 #' * `cond_draw_invwishart(df, scale)`: one matrix.
+#' * `cond_draw_mean_mvn(X, Sigma, mean0, cov0)`: the mean of a multivariate normal.
+#'   The rows of `X` are from `N(m, Sigma)` and `m` has the prior `N(mean0, cov0)`.
+#' * `cond_draw_cor(x1, x2, cor)`: the correlation of two standard normal variables, with
+#'   a uniform prior on (-1, 1). `steps` random walk steps on the scale of `atanh()`,
+#'   starting from the current value `cor`.
+#' * `cond_draw_items(y, theta, a, b, mean, prec_items)`: slope and difficulty of every
+#'   item together, `a[item] * (theta[person] - b[item])` with a logit or probit link. One
+#'   Metropolis-Hastings step per item, with a proposal from the gradient and
+#'   the Fisher information. `y` is a matrix of 0 and 1, persons in the rows, `NA` where there is
+#'   no response. The prior of `(a, b)` is normal with mean `mean` and precision matrix
+#'   `prec_items`; with `lower = 0` it is cut off at `a > 0`.
 #' * `cond_draw_probit(y, eta)`: the normal variable behind a probit row,
 #'   `N(eta, 1)`, positive for `y = 1` and negative for `y = 0`.
 #' * `cond_draw_ald(r, sigma, tau)`: the exponential mixing variable `v` of an
@@ -323,7 +334,20 @@ cond_gradient <- function(ctx, var) {
 #' @param shape,scale,df Parameters of the distribution.
 #' @param y,eta Response (0 or 1) and linear predictor.
 #' @param r,sigma,tau Residual, scale and quantile level.
-#' @return A numeric vector; a matrix for `cond_draw_invwishart()`.
+#' @param X A matrix, one row per unit.
+#' @param Sigma The covariance matrix of a row of `X`.
+#' @param mean0,cov0 Mean and covariance matrix of the prior of the mean.
+#' @param x1,x2,cor Two vectors and the current correlation.
+#' @param steps,step Number and standard deviation of the random walk steps. By default the
+#'   standard deviation goes with the length of `x1`.
+#' @param theta,a,b Abilities, and the current slopes and difficulties.
+#' @param mean,prec_items Prior mean of `(a, b)`, two numbers or a matrix with one row per
+#'   item, and the 2 x 2 prior precision matrix.
+#' @param link `"logit"` or `"probit"`.
+#' @return A numeric vector; a matrix for `cond_draw_invwishart()`. `cond_draw_items()`
+#'   returns a list with `a`, `b` and `accept`, the numbers of accepted and proposed
+#'   items, ready for `ctx$accept`. `cond_draw_cor()` has the share of accepted steps in the
+#'   attribute `"accepted"`.
 #' @references Kozumi, H., & Kobayashi, G. (2011). Gibbs sampling methods for
 #'   Bayesian quantile regression. *Journal of Statistical Computation and
 #'   Simulation, 81*(11), 1565-1578.
@@ -412,3 +436,110 @@ cond_draw_ald <- function(r, sigma, tau) {
   if (any(a$tau <= 0 | a$tau >= 1)) stop("jaba: `tau` in cond_draw_ald() must be between 0 and 1", call. = FALSE)
   ald_draw_v(a$r, list(sigma = a$sigma, shift = (1 - 2 * a$tau) / (a$tau * (1 - a$tau)), k2 = 2 / (a$tau * (1 - a$tau))))
 }
+
+#' @rdname cond_draw
+#' @export
+cond_draw_mean_mvn <- function(X, Sigma, mean0 = rep(0, ncol(X)), cov0) {
+  X <- as.matrix(X)
+  d <- ncol(X)
+  inverse <- function(S, name) {
+    R <- tryCatch(chol(as.matrix(S)), error = \(e) NULL)
+    if (is.null(R) || ncol(R) != d) {
+      stop(sprintf("jaba: `%s` in cond_draw_mean_mvn() must be a positive definite %d x %d matrix", name, d, d), call. = FALSE)
+    }
+    chol2inv(R)
+  }
+  if (length(mean0) != d) stop(sprintf("jaba: `mean0` in cond_draw_mean_mvn() must have %d values", d), call. = FALSE)
+  P <- inverse(Sigma, "Sigma")
+  P0 <- inverse(cov0, "cov0")
+  cond_draw_mvn(nrow(X) * P + P0, drop(P %*% colSums(X) + P0 %*% mean0))
+}
+
+#' @rdname cond_draw
+#' @export
+cond_draw_cor <- function(x1, x2, cor, steps = 5, step = NULL) {
+  n <- length(x1)
+  if (length(x2) != n || length(cor) != 1 || !isTRUE(abs(cor) < 1)) {
+    stop("jaba: cond_draw_cor() needs two vectors of the same length and a current value between -1 and 1", call. = FALSE)
+  }
+  ss <- sum(x1^2) + sum(x2^2)
+  s12 <- sum(x1 * x2)
+  # 最後一項是 tanh 的 Jacobian
+  lp <- \(r) (1 - n / 2) * log1p(-r^2) - (ss - 2 * r * s12) / (2 * (1 - r^2))
+  step <- step %||% (2.4 / sqrt(n + 1))
+  z <- atanh(cor)
+  taken <- 0
+  for (k in seq_len(steps)) {
+    new <- z + step * stats::rnorm(1)
+    if (log(stats::runif(1)) < lp(tanh(new)) - lp(tanh(z))) {
+      z <- new
+      taken <- taken + 1
+    }
+  }
+  structure(tanh(z), accepted = taken / steps)
+}
+
+#' @rdname cond_draw
+#' @export
+cond_draw_items <- function(y, theta, a, b, mean = c(1, 0), prec_items = diag(c(1, 1 / 9)), link = c("logit", "probit"), lower = -Inf) {
+  link <- match.arg(link)
+  y <- as.matrix(y)
+  J <- ncol(y)
+  if (length(theta) != nrow(y) || length(a) != J || length(b) != J) {
+    stop(sprintf("jaba: cond_draw_items() needs %d values in `theta` and %d in `a` and `b`", nrow(y), J), call. = FALSE)
+  }
+  seen <- !is.na(y)
+  y[!seen] <- 0
+  if (!all(y %in% 0:1)) stop("jaba: `y` in cond_draw_items() must be 0, 1 or NA", call. = FALSE)
+  P <- as.matrix(prec_items)
+  if (!identical(dim(P), c(2L, 2L)) || inherits(try(chol(P), silent = TRUE), "try-error")) {
+    stop("jaba: `prec_items` in cond_draw_items() must be a positive definite 2 x 2 matrix", call. = FALSE)
+  }
+  m <- if (is.matrix(mean)) mean else matrix(mean, J, 2, byrow = TRUE)
+  # 每題的對數密度、提議的平均與精確度（Fisher 資訊）
+  at <- function(a, b) {
+    eta <- outer(theta, a) - rep(a * b, each = length(theta))
+    if (link == "logit") {
+      p <- stats::plogis(eta)
+      ll <- y * eta - log1pexp(eta)
+      score <- y - p
+      w <- p * (1 - p)
+    } else {
+      s <- 2 * y - 1
+      ll <- stats::pnorm(s * eta, log.p = TRUE)
+      score <- s * exp(stats::dnorm(eta, log = TRUE) - ll)
+      w <- exp(2 * stats::dnorm(eta, log = TRUE) - stats::pnorm(eta, log.p = TRUE) - stats::pnorm(-eta, log.p = TRUE))
+    }
+    score <- score * seen
+    w <- w * seen
+    da <- outer(theta, b, "-")
+    d1 <- a - m[, 1]
+    d2 <- b - m[, 2]
+    g1 <- colSums(score * da) - P[1, 1] * d1 - P[1, 2] * d2
+    g2 <- -a * colSums(score) - P[1, 2] * d1 - P[2, 2] * d2
+    G11 <- colSums(w * da^2) + P[1, 1]
+    G12 <- -a * colSums(w * da) + P[1, 2]
+    G22 <- a^2 * colSums(w) + P[2, 2]
+    det <- G11 * G22 - G12^2
+    list(f = colSums(ll * seen) - (P[1, 1] * d1^2 + 2 * P[1, 2] * d1 * d2 + P[2, 2] * d2^2) / 2, G11 = G11, G12 = G12, G22 = G22, det = det,
+      m1 = a + (G22 * g1 - G12 * g2) / det, m2 = b + (G11 * g2 - G12 * g1) / det)
+  }
+  logq <- function(a, b, s) {
+    d1 <- a - s$m1
+    d2 <- b - s$m2
+    log(s$det) / 2 - (s$G11 * d1^2 + 2 * s$G12 * d1 * d2 + s$G22 * d2^2) / 2
+  }
+  now <- at(a, b)
+  z2 <- stats::rnorm(J) / sqrt(now$det / now$G11)
+  new_b <- now$m2 + z2
+  new_a <- now$m1 + stats::rnorm(J) / sqrt(now$G11) - now$G12 / now$G11 * z2
+  new <- at(new_a, new_b)
+  ratio <- suppressWarnings(new$f - now$f + logq(a, b, new) - logq(new_a, new_b, now))
+  ok <- log(stats::runif(J)) < ratio & new_a > lower
+  ok <- ok & !is.na(ok)
+  a[ok] <- new_a[ok]
+  b[ok] <- new_b[ok]
+  list(a = a, b = b, accept = c(sum(ok), J))
+}
+
+log1pexp <- function(x) ifelse(x > 0, x + log1p(exp(-x)), log1p(exp(x)))

@@ -316,14 +316,26 @@ order_total_penalty <- function(cm, values) {
 #' negative.
 #'
 #' The test passes when every p-value, after Holm's correction, is above 0.01.
-#' The chain has to travel over the whole prior. When `ess` (the effective sample
-#' size of the chain) is below 400, use a larger `n_iter` or narrower priors.
+#' The chain is cut into `n_starts` parts, and each part starts from a new draw from
+#' the prior. The parts are then independent, and the standard error comes from the
+#' spread of their means. The p-values are right even when the chain moves
+#' slowly.
+#'
+#' A slow chain can still miss a wrong step, because it stays close to its correct starts.
+#' When `ess` (the effective sample size of the chain) is below 400, use a larger
+#' `n_iter` or narrower priors. A half-t prior on a variance makes the chain
+#' stay near 0 for long periods, and then a correct sampler still fails a little too often
+#' (3 of 80 tests in a simulation). Test the model with an inverse gamma prior, such
+#' as `inv_gamma(3, 1)`, on the variances.
 #'
 #' @param cm A `jaba_cond` object, or a setup from [cond_setup()] (method
 #'   `"gibbs"`): then the sweep under test is the one of the setup, your own
-#'   steps included, with its `mh` and `moves` settings.
+#'   steps included, with its `mh` and `moves` settings. Or the `steps` of a
+#'   [cond_sampler()], a named list of functions of `ctx`: then `prior` and `simulate`
+#'   are needed.
 #' @param plan A plan from [cond_plan()].
-#' @param n_iter Length of the successive-conditional chain.
+#' @param n_iter Length of the successive-conditional chain, all parts together.
+#' @param n_starts Number of parts, each with its own start from the prior.
 #' @param n_forward Number of forward draws.
 #' @param n_warmup Sweeps used to tune the MH steps before the chain starts.
 #' @param max_elem Blocks larger than this are tested through their average.
@@ -332,19 +344,44 @@ order_total_penalty <- function(cm, values) {
 #'   The prior draws and the data then come from it, and the sampler is still that of
 #'   `cm`. When the two models differ (another prior, another link) the test must
 #'   fail: a check of the check.
+#' @param prior,simulate For the steps of a [cond_sampler()]: functions of `ctx`.
+#'   `prior` returns a named list with all parameters, drawn from the prior;
+#'   `simulate` returns a named list with new data, drawn given `ctx$values`. Both
+#'   can read the constants from `ctx$data`.
+#' @param data For the steps of a [cond_sampler()]: a named list with the constants
+#'   that the steps, `prior` and `simulate` read.
 #' @return A check (see [jaba-tables]) with one row per moment: `check`,
 #'   `forward`, `chain`, `ess`, `z`, `p.value`, `p.holm` and `passed`.
 #'   `attr(x, "passed")` is `TRUE` when all passed.
+#' @examples
+#' # the steps of your own sampler: y ~ normal(mu, 1), mu ~ normal(0, 1)
+#' set.seed(1)
+#' steps <- list(mu = function(ctx) {
+#'   y <- ctx$data$y
+#'   ctx$values$mu <- rnorm(1, sum(y) / (length(y) + 1), 1 / sqrt(length(y) + 1))
+#' })
+#' cond_geweke(steps, n_iter = 2000, n_forward = 2000, n_warmup = 0,
+#'   prior = function(ctx) list(mu = rnorm(1)),
+#'   simulate = function(ctx) list(y = rnorm(ctx$data$n, ctx$values$mu)),
+#'   data = list(n = 5))
 #' @export
 cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20000,
-                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL) {
+                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL, n_starts = 50,
+                        prior = NULL, simulate = NULL, data = list()) {
+  check_whole(n_starts, "n_starts", 5)
+  if (!is.null(prior) || !is.null(simulate) || is.list(cm) && !inherits(cm, c("jaba_cond", "jaba_cond_setup")) && all(vapply(cm, is.function, TRUE))) {
+    if (inherits(cm, c("jaba_cond", "jaba_cond_setup"))) {
+      stop("jaba: `prior` and `simulate` are for your own steps; a model already has both. Leave them out", call. = FALSE)
+    }
+    return(geweke_own(cm, data, prior, simulate, n_iter, n_forward, n_warmup, max_elem, n_starts))
+  }
   custom <- list()
   if (inherits(cm, "jaba_cond_setup")) {
     if (cm$method != "gibbs") stop("jaba: cond_geweke() needs a setup with method \"gibbs\"", call. = FALSE)
     if (isTRUE(cm$options$collapse)) {
       stop("jaba: cond_geweke() tests the uncollapsed Gibbs sweep; use cond_sbc() or cond_check_grid() for collapse = TRUE", call. = FALSE)
     }
-    custom <- cm$custom
+    custom <- setup_steps(cm)
     plan <- cm$plan
     if (missing(mh) && !is.null(cm$options$mh)) mh <- cm$options$mh
     if (missing(moves) && !is.null(cm$options$moves)) moves <- cm$options$moves
@@ -369,6 +406,7 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     if (n > max_elem) sprintf("mean(%s)", v) else elem_names(v, n, cm)
   }))
   forward <- matrix(t(replicate(n_forward, g(simulate(cm$values, "all")))), n_forward)
+  if (n_iter < 10 * n_starts) stop(sprintf("jaba: `n_iter` must be at least 10 times `n_starts` (%d)", as.integer(n_starts)), call. = FALSE)
   state <- gibbs_state(cm, own, simulate(cm$values, "all"))
   state$steps <- gibbs_steps(cm, plan, custom)
   if (length(custom) > 0) {
@@ -387,19 +425,21 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     if (it %% 50 == 0) state <- adapt_steps(state)
   }
   chain <- matrix(NA_real_, n_iter, ncol(forward))
+  part <- ceiling(seq_len(n_iter) * n_starts / n_iter)
   for (it in seq_len(n_iter)) {
     state$it <- it
+    if (it == 1 || part[it] != part[it - 1]) state$values <- simulate(cm$values, "all")
     if (!is.null(state$ctx)) { state$ctx$iter <- n_warmup + it; state$ctx$burn <- FALSE }
     state <- gibbs_sweep(cm, plan, state)
     state$values <- simulate(state$values, "data")
     chain[it, ] <- g(state$values)
   }
-  geweke_table(forward, chain, labels, n_iter)
+  geweke_table(forward, chain, labels, part)
 }
 
 # 先驗與資料的抽樣。from 是另一個模型時，只拿有分配的變數，其他（資料、常數）留 cm 的
 geweke_simulator <- function(cm, from) {
-  if (is.null(from)) return(\(values, what) cond_simulate(cm, values, what))
+  if (is.null(from)) return(\(values, what) simulate_values(cm, values, if (what == "data") cm$est_vars))
   if (!inherits(from, "jaba_cond")) stop("jaba: `simulate_from` must come from cond_model()", call. = FALSE)
   shared <- c(cm$est_vars, observed_targets(cm))
   bad <- Filter(\(v) length(from$values[[v]]) != length(cm$values[[v]]), shared)
@@ -410,12 +450,12 @@ geweke_simulator <- function(cm, from) {
   \(values, what) {
     v <- from$values
     v[shared] <- values[shared]
-    values[shared] <- cond_simulate(from, v, what)[shared]
+    values[shared] <- simulate_values(from, v, if (what == "data") from$est_vars)[shared]
     values
   }
 }
 
-geweke_table <- function(forward, chain, labels, n_iter) {
+geweke_table <- function(forward, chain, labels, part) {
   rows <- lapply(seq_along(labels), \(j) {
     f <- forward[, j]
     x <- chain[, j]
@@ -429,8 +469,12 @@ geweke_table <- function(forward, chain, labels, n_iter) {
       label <- sprintf(if (up) "log %s" else "asinh %s", label)
     }
     one <- function(f, x, label) {
-      se <- sqrt(stats::var(f) / length(f) + batch_mcse(x)^2)
-      data.frame(check = label, forward = mean(f), chain = mean(x), ess = mcmc_ess(x), z = (mean(x) - mean(f)) / se)
+      # 各段從先驗的新抽樣開始，互相獨立：段平均的變異就是標準誤，自由度照 Welch。z 是同樣 p 值的標準常態分位數
+      m <- tapply(x, part, mean)
+      v <- c(stats::var(f) / length(f), stats::var(m) / length(m))
+      t <- (mean(m) - mean(f)) / sqrt(sum(v))
+      z <- -sign(t) * stats::qnorm(stats::pt(-abs(t), sum(v)^2 / (v[2]^2 / (length(m) - 1)), log.p = TRUE), log.p = TRUE)
+      data.frame(check = label, forward = mean(f), chain = mean(m), ess = sum(tapply(x, part, mcmc_ess)), z = z)
     }
     # 0/1 變數的平方和它自己相同
     rbind(one(f, x, sprintf("E[%s]", label)), if (!all(f %in% 0:1)) one(f^2, x^2, sprintf("E[(%s)^2]", label)))
@@ -440,8 +484,8 @@ geweke_table <- function(forward, chain, labels, n_iter) {
   out$p.holm <- stats::p.adjust(out$p.value, "holm")
   out$passed <- out$p.holm > 0.01
   low <- which(out$ess < 400)
-  as_cond_check(out, title = sprintf("Geweke test: %d sweeps", as.integer(n_iter)), note = if (length(low) > 0) {
-    sprintf("The smallest effective sample size is %.0f (%s). Below 400 the test is not reliable; use a larger `n_iter` or narrower priors.",
+  as_cond_check(out, title = sprintf("Geweke test: %d sweeps from %d starts", length(part), max(part)), note = if (length(low) > 0) {
+    sprintf("The smallest effective sample size is %.0f (%s). Below 400 a wrong step can stay unnoticed; use a larger `n_iter` or narrower priors.",
       min(out$ess), out$check[which.min(out$ess)])
   })
 }

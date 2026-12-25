@@ -33,13 +33,15 @@
 #'   nodes of [cond_ecm()]. Several such variables of a person keep their
 #'   dependence.
 #'
-#' Rows can be normal, or Bernoulli and binomial with a logit or probit link.
+#' Rows can be normal, Bernoulli with a logit or probit link, or binomial with a
+#' logit link.
 #' Every predictor must be a sum of products of parameters and data. Other
 #' blocks and rows stop with a message that names them.
 #'
 #' @param cm A `jaba_cond` object from [cond_model()].
 #' @param plan A plan from [cond_plan()].
-#' @param n_nodes Number of quadrature nodes, as in [cond_ecm()].
+#' @param n_nodes Number of quadrature nodes, as in [cond_ecm()]. The nodes are always
+#'   adaptive; the same nodes for everybody (`adaptive = FALSE` in `cond_ecm()`) would give the same result.
 #' @param tol Stop when the relative change of the lower bound is below `tol`.
 #' @param max_iter Largest number of sweeps.
 #' @param init Starting values, as in [cond_ecm()].
@@ -288,8 +290,12 @@ vi_decl <- function(E, k) {
     a <- jaba.ir::ir_dist_args(d)
     fam <- list(type = "gauss", eta = a$mean, scale = a$sd, log_response = FALSE)
   }
+  if (d$dist == "dbin" && !fam$type %in% c("logit", "probit")) {
+    vi_stop(sprintf("has no closed form for binomial() rows with `probit =` (`%s`). Use `logit =`, or one bernoulli(probit = ) row per trial. ", d$target),
+      vi_other)
+  }
   if (!fam$type %in% c("gauss", "logit", "probit")) {
-    vi_stop(sprintf("has no closed form for the rows of `%s`. They must be normal(), or bernoulli() and binomial() with `logit =` or `probit =`. ",
+    vi_stop(sprintf("has no closed form for the rows of `%s`. They must be normal(), bernoulli() with `logit =` or `probit =`, or binomial() with `logit =`. ",
       d$target), vi_other)
   }
   n <- d$n_rows

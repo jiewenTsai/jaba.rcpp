@@ -135,6 +135,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
     prior = "map"
   ))
   cm$values <- enforce_fixed(cm, initial_values(cm, ir$values, inits))
+  check_quantiles(cm)
   for (v in names(cm$ordered)) cm$ordered[[v]] <- order_pairs(cm$values[[v]], cm$ordered[[v]])
   cm$values <- start_ordered(cm, cm$values, inits)
   cm$values <- enforce_fixed(cm, cm$values)
@@ -157,6 +158,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   check_variation(cm)
   warn_ordered(cm)
   note_unread(ir, cm$est_vars, cm$fixed)
+  check_covariates(cm)
   cm$gibbs_only <- gibbs_only_reasons(cm, missing$partial)
   cm$ir <- slim_ir(cm$ir, cm$est_vars)
   if (!is.null(cml)) cm$cml <- cml_setup(cm, cml)
@@ -196,6 +198,21 @@ n_categories <- function(cm, k) {
 
 # 觀測資料的定義域檢查：該錯就錯，不讓超出範圍的資料靜默變成 -Inf 或被當成別的值
 # （例如 bernoulli 的 y = 2、poisson 的負數或小數、觀測值是 NA）
+# asymmetric_laplace(mu, sigma, q)：q 是資料時要在 0 與 1 之間
+check_quantiles <- function(cm) {
+  for (k in seq_along(cm$ir$decls)) {
+    d <- cm$ir$decls[[k]]
+    if (d$type != "stoch" || d$dist != "dald") next
+    tau <- jaba.ir::ir_dist_args(d)$tau
+    if (any(all.vars(tau) %in% cm$est_vars)) next
+    q <- eval_decl(cm, k, tau, cm$values)
+    bad <- q[!is.finite(q) | q <= 0 | q >= 1]
+    if (length(bad) > 0) {
+      stop(sprintf("jaba: the quantile of `%s` in asymmetric_laplace() must be between 0 and 1, and it is %s", d$target, format(bad[1])), call. = FALSE)
+    }
+  }
+}
+
 check_observed <- function(cm) {
   int_dists <- c("dbern", "dbin", "dpois", "dnegbin", "dzipois", "dcat", "dcatlogit", ordinal_dists)
   for (k in seq_along(cm$ir$decls)) {

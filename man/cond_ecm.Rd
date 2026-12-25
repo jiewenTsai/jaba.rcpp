@@ -58,7 +58,9 @@ variables whose prior has estimated parameters, and for a \code{multi_normal()} 
 with an estimated covariance. If the grid check then fails for one variable (ML
 slopes that go to infinity make the posteriors far from normal), the fixed grid is
 run too, and the fit with the smaller change is kept. It is not available for an
-\code{asymmetric_laplace()} likelihood, which has kinks, or with your own CM steps.}
+\code{asymmetric_laplace()} likelihood, which has kinks, or with your own CM steps.
+\code{adaptive = FALSE} together with \code{collapse = TRUE} is the method of Bock and Aitkin (1981):
+the same nodes for everybody, and persons with the same data are merged.}
 
 \item{max_phases}{Maximum number of adaptive phases. A phase cut short because the grid no longer covers
 the posteriors is not counted.}
@@ -192,7 +194,9 @@ On a fixed grid the nodes are \code{pi / sqrt(n_nodes + 1/2)} prior standard dev
 fit this distance is divided by the smallest posterior standard deviation of a
 person (\code{fit$grid_check$spacing}), and the objective is computed once more on a
 finer grid (\code{fit$grid_check$change}). You get a warning when the distance is above
-1.5 posterior standard deviations or the objective moves by more than 0.1. Above
+1.5 posterior standard deviations or the objective moves by more than 0.1. A change of
+more than 1 means that the log-likelihood is wrong (a slope that goes to infinity), and
+the fit reports \code{converged = FALSE}. Above
 2 there are no standard errors either. \code{\link[=cond_check_grid]{cond_check_grid()}} says how far a finer grid
 would move every estimate. When the standard deviation of the
 integrated variable itself becomes smaller than the distance between the nodes of

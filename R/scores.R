@@ -174,6 +174,11 @@ draw_moments <- function(fit, vars, what) {
       if (length(several) > 0) several[length(several)] else "theta"), call. = FALSE)
   }
   use <- if (is.null(vars)) marked else known_latent(vars, cm$est_vars, what)
+  classes <- intersect(use, class_vars(cm))
+  if (length(classes) > 0) {
+    stop(sprintf("jaba: `%s` is a class, so it has probabilities and no mean. The share of the draws in class 1: mean(as.matrix(draws)[, \"%s\"] == 1)",
+      classes[1], elem_names(classes[1], length(cm$values[[classes[1]]]), cm)[1]), call. = FALSE)
+  }
   index <- draw_index(cm, colnames(fit$draws))
   check_monitored(cm, index, use)
   plan <- fit$plan %||% cond_plan(cm)

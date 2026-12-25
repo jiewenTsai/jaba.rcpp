@@ -12,7 +12,8 @@ gibbs_settings <- function(cm, o, n_iter = NULL, n_burn = NULL) {
   s <- list(n_iter = whole(n_iter %||% 2000, "n_iter", 1L), n_burn = whole(n_burn %||% 1000, "n_burn", 0L),
     thin = whole(o$thin %||% 1, "thin", 1L), monitor = o$monitor %||% setdiff(cm$est_vars, cm$cml$excluded),
     rng = match.arg(o$rng %||% "stream", c("stream", "r")), mh = match.arg(o$mh %||% "newton", c("newton", "rw")),
-    moves = o$moves %||% TRUE, keep_mean = o$keep_mean, progress = isTRUE(o$progress))
+    moves = o$moves %||% TRUE, keep_mean = o$keep_mean, keep_burn = isTRUE(o$keep_burn),
+    progress = isTRUE(o$progress))
   check_kept(s$n_iter, s$thin)
   check_monitor(cm, s$monitor, "monitor")
   check_monitor(cm, s$keep_mean, "keep_mean")
@@ -214,6 +215,10 @@ gibbs_combine <- function(fits) {
   n <- vapply(fits, \(f) nrow(f$draws), integer(1))
   out$draws <- do.call(rbind, lapply(fits, \(f) f$draws))
   out$chain <- rep(seq_along(fits), n)
+  if (!is.null(out$burn)) {
+    out$burn_chain <- rep(seq_along(fits), vapply(fits, \(f) nrow(f$burn), integer(1)))
+    out$burn <- do.call(rbind, lapply(fits, `[[`, "burn"))
+  }
   out$n_chains <- length(fits)
   if (length(fits) > 1L && is.numeric(out$eap) && is.numeric(out$psd) && all(n == n[1])) {
     eap <- vapply(fits, \(f) as.vector(f$eap), numeric(length(out$eap)))
@@ -302,6 +307,7 @@ cond_continue <- function(fit, n_iter, progress = interactive()) {
     more$draws <- rbind(fit$draws[chain == k, , drop = FALSE], more$draws)
     if (!is.null(more$records)) more$records <- append_records(old[[k]], more$records)
     more$resume$settings <- r$settings
+    if (!is.null(fit$burn)) more$burn <- fit$burn[(fit$burn_chain %||% rep(1L, nrow(fit$burn))) == k, , drop = FALSE]
     more
   })
   if (n == 1) fits[[1]] else gibbs_combine(fits)
@@ -311,7 +317,7 @@ append_records <- function(a, b) {
   for (v in names(b)) {
     x <- a[[v]]
     y <- b[[v]]
-    b[[v]] <- if (is.null(x)) y else if (is.matrix(x) && is.matrix(y) && ncol(x) == ncol(y)) rbind(x, y) else c(x, y)
+    b[[v]] <- if (is.null(x)) y else if (v == "person_fit" && is.data.frame(x)) person_fit_pool(x, y) else if (is.matrix(x) && is.matrix(y) && ncol(x) == ncol(y)) rbind(x, y) else c(x, y)
   }
   c(a[setdiff(names(a), names(b))], b)
 }

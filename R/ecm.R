@@ -79,6 +79,8 @@
 #'   slopes that go to infinity make the posteriors far from normal), the fixed grid is
 #'   run too, and the fit with the smaller change is kept. It is not available for an
 #'   `asymmetric_laplace()` likelihood, which has kinks, or with your own CM steps.
+#'   `adaptive = FALSE` together with `collapse = TRUE` is the method of Bock and Aitkin (1981):
+#'   the same nodes for everybody, and persons with the same data are merged.
 #' @param max_phases Maximum number of adaptive phases. A phase cut short because the grid no longer covers
 #'   the posteriors is not counted.
 #' @param bounds Optional box constraints for the CM steps: a named list,
@@ -138,7 +140,9 @@
 #' fit this distance is divided by the smallest posterior standard deviation of a
 #' person (`fit$grid_check$spacing`), and the objective is computed once more on a
 #' finer grid (`fit$grid_check$change`). You get a warning when the distance is above
-#' 1.5 posterior standard deviations or the objective moves by more than 0.1. Above
+#' 1.5 posterior standard deviations or the objective moves by more than 0.1. A change of
+#' more than 1 means that the log-likelihood is wrong (a slope that goes to infinity), and
+#' the fit reports `converged = FALSE`. Above
 #' 2 there are no standard errors either. [cond_check_grid()] says how far a finer grid
 #' would move every estimate. When the standard deviation of the
 #' integrated variable itself becomes smaller than the distance between the nodes of
@@ -213,6 +217,7 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
     cm <- g$cm
   }
   check_engine(cm, "ecm")
+  check_plan(plan, "cond_ecm()")
   prior <- match.arg(prior)
   fit_from <- function(init) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases,
     bounds, newton, cm_steps, collapse, report = FALSE, analytic = analytic)
@@ -289,7 +294,7 @@ ecm_downhill <- function(fit) {
 # 因為使用者的步驟是照原來的資料寫的。report = FALSE：檢查的結果留在 fit 裡，由呼叫端決定要不要警告
 ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, bounds, newton,
                     cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE, analytic = TRUE, algorithm = "ecm") {
-  hooked <- length(custom) > 0 || length(callbacks) > 0
+  hooked <- length(custom) > 0 || !is.null(attr(custom, "order")) || length(callbacks) > 0
   if (length(attr(plan, "cut")) > 0) {
     stop("jaba: a plan with `cut` has no objective function to maximize; use cond_gibbs(cm, plan)", call. = FALSE)
   }
@@ -354,7 +359,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   grown <- list()
   repeat {
     fit <- ecm_phases(run$cm, run$plan, run$setup, from, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps)
-    if (max_iter < 2) break
+    if (max_iter < 2 || length(fit$unbounded) > 0) break
     # 節點夠不夠密（R/ecm.R 的 grid_check()）。使用者沒有指定節點數時加密再跑，從目前的估計值出發，很快
     chk <- grid_check(run, fit, adapt, grid_at)
     # 適應式是預設選的、卻不夠準時（作答幾乎是階梯函數，事後不像常態），固定的格點也跑一次，留下加密後變化比較小的那個
@@ -415,6 +420,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   if (length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || isTRUE(fit$grid_check$collapsed) || !is.finite(utils::tail(fit$objective, 1))) fit$converged <- FALSE
   # 迭代次數用完了（使用者的回呼叫停的不算）
   fit$out_of_steps <- !isTRUE(fit$converged) && max_iter > 1 && !isTRUE(ctx$stop)
+  # 加密之後差超過 1：斜率跑到無窮大時作答函數變成兩個節點之間的一階，對數概似是錯的
+  fit$bad_grid <- max_iter > 1 && !isTRUE(fit$grid_check$collapsed) && isTRUE(abs(fit$grid_gap %||% 0) > 1)
+  if (fit$bad_grid) fit$converged <- FALSE
   if (report) ecm_report(fit)
   fit
 }
@@ -433,7 +441,8 @@ ecm_report <- function(fit) {
     warn_as("jaba_not_converged", ...)
     told <<- TRUE
   }
-  told <- isTRUE(chk$collapsed)
+  told <- isTRUE(chk$collapsed) || isTRUE(fit$bad_grid)
+  map <- identical(fit$prior, "map")
   if (!is.finite(utils::tail(fit$objective, 1))) {
     bad("the objective is not a finite number at the last values, so the estimates cannot be used (converged = FALSE). ",
       "Try other starting values with `init`")
@@ -444,8 +453,7 @@ ecm_report <- function(fit) {
   }
   if (length(fit$unbounded) > 0) {
     bad("the standard deviation (scale) of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
-      "not a maximum (converged = FALSE). Give the standard deviations a prior that is 0 at 0, for example ",
-      "inv_gamma(2, 1) on the variance, and use prior = \"map\", or use cond_gibbs()")
+      "not a maximum (converged = FALSE). ", scale_advice(fit))
     # 值已經沒有意義，格點與範圍的警告不用再說
     return(invisible())
   }
@@ -456,9 +464,10 @@ ecm_report <- function(fit) {
       if (length(moving) > 0) c("Still moving: ", some(moving), ". ")), collapse = "")
     if (length(fit$drifting) > 0) {
       warn_as(c("jaba_boundary", "jaba_not_converged"), text, some(fit$drifting), " keeps moving in one direction, so the maximum is ",
-        "probably on the limit of its range. Use prior = \"map\", or `bounds`")
+        "probably on the limit of its range. ", if (map) paste0(tighter(fit, fit$drifting), ", or use `bounds`") else "Use prior = \"map\", or `bounds`")
     } else {
-      bad(text, "The estimates can be far from the maximum. Use a larger `max_iter`, other starting values with `init`, or prior = \"map\"")
+      bad(text, "The estimates can be far from the maximum. Use a larger `max_iter`, or other starting values with `init`",
+        if (!map) ", or prior = \"map\"")
     }
   }
   if (length(fit$at_limits) > 0) {
@@ -468,8 +477,8 @@ ecm_report <- function(fit) {
   away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting))
   if (length(away) > 0) {
     warn_as("jaba_boundary", "there is no maximum inside the range for ", some(away), ": the objective goes up, more and more ",
-      "slowly, as the value moves to its limit or to infinity. The value depends on `tol`, and its standard error means nothing",
-      if (identical(fit$prior, "ml")) ". Use prior = \"map\"")
+      "slowly, as the value moves to its limit or to infinity. The value depends on `tol`, and its standard error means nothing. ",
+      if (map) tighter(fit, away) else "Use prior = \"map\"")
   }
   if (is.null(chk)) return(invisible())
   if (isTRUE(chk$collapsed)) {
@@ -486,11 +495,58 @@ ecm_report <- function(fit) {
       v, max(wide), v, chk$unit[[v]], chk$n_nodes[[v]]), if (max(wide) > 2) "Standard errors are not computed. ",
       sprintf("Use more nodes, for example n_nodes = c(%s = %d)%s", v, chk$need[[v]], if (chk$can_adapt) " or adaptive = TRUE" else ""))
   }
-  if (isTRUE(abs(chk$change) > 0.1)) {
+  if (isTRUE(fit$bad_grid)) {
+    steep <- steep_elements(fit)
+    warn_as(c("jaba_coarse_grid", "jaba_not_converged"), sprintf(paste0("the objective moves by %.2g on a finer grid (%s instead of %s nodes), ",
+      "so the log-likelihood and the estimates are wrong (converged = FALSE). "), chk$change, paste(chk$finer, collapse = " x "),
+      paste(chk$n_nodes, collapse = " x ")), if (length(steep) > 0) {
+        sprintf("%s goes to infinity, and the response function becomes a step between two nodes. %sbounds = list(%s = c(0, 20))", some(steep),
+          if (map) paste0(tighter(fit, steep), ", or use ") else "Use prior = \"map\", or ", coordinate_vars(steep[1]))
+      } else if (map) "Use more `n_nodes`" else "Use more `n_nodes`, or prior = \"map\"")
+  } else if (isTRUE(abs(chk$change) > 0.1)) {
     say(sprintf("the objective moves by %.2g on a finer grid (%s instead of %s nodes), so the grid is too coarse. ",
       chk$change, paste(chk$finer, collapse = " x "), paste(chk$n_nodes, collapse = " x ")), "Use more `n_nodes`")
   }
   invisible()
+}
+
+# 標準差縮到 0 時要換的先驗。rt_model() 的模型寫出 rt_priors() 的引數
+scale_advice <- function(fit) {
+  cm <- fit$cm
+  ml <- if (identical(fit$prior, "ml")) " and prior = \"map\"" else ""
+  if (!is.null(attr(cm$source$model, "rt_model"))) {
+    arg <- unique(ifelse(fit$unbounded == "zeta", "speed", "sigma"))
+    return(sprintf("Use a prior that is 0 at 0, priors = rt_priors(%s) in rt_model()%s, or use cond_gibbs()",
+      paste(sprintf("%s = c(shape = 2, scale = 0.1)", arg), collapse = ", "), ml))
+  }
+  width <- unique(unlist(lapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && d$target %in% fit$unbounded) {
+    a <- jaba.ir::ir_dist_args(d)
+    intersect(unlist(lapply(a[-1], all.vars)), fit$setup$params)
+  })))
+  sprintf("Give %s a prior that is 0 at 0, for example %s ~ inv_gamma(2, 1)%s, or use cond_gibbs()",
+    if (length(width) > 0) paste0("`", width, "`", collapse = " and ") else "the standard deviations",
+    if (length(width) > 0) width[1] else "variance", if (nzchar(ml)) paste0(",", sub("^ and", " and use", ml)) else "")
+}
+
+# 已經是 MAP 時的建議：哪個參數的先驗要窄一點
+tighter <- function(fit, who) {
+  v <- coordinate_vars(who)[1]
+  if (!is.null(attr(fit$cm$source$model, "rt_model"))) {
+    arg <- if (v %in% c("sigma", "sigma2")) "sigma" else if (v == "v") "speed" else if (v == "cc" || startsWith(v, "beta_")) "beta" else v
+    now <- c(a = "c(1, 0.5)", b = "c(0, 1.5)", lambda = "c(0, 5)", rho = "0.5", beta = "0.5", sigma = "c(shape = 2, scale = 0.1)",
+      speed = "c(shape = 2, scale = 0.1)")
+    if (arg %in% names(now)) return(sprintf("Use a tighter prior, for example rt_priors(%s = %s)", arg, now[[arg]]))
+  }
+  sprintf("Give `%s` a tighter prior", v)
+}
+
+# 比同一個變數的其他元素大很多的正參數（斜率跑到無窮大）
+steep_elements <- function(fit) {
+  as.character(unlist(lapply(fit$plan[fit$setup$params], \(b) {
+    x <- as.numeric(fit$values[[b$var]])
+    if (!identical(as.numeric(b$support), c(0, Inf))) return(NULL)
+    elem_names(b$var, length(x), fit$cm)[which(x > 50 * max(1, stats::median(x)))]
+  })))
 }
 
 # ---- 節點數與格點的檢查 -------------------------------------------------------------
@@ -660,7 +716,8 @@ grid_collapsed <- function(cm, setup, values) {
   NULL
 }
 
-# 適應式格點只有一維會自動加密，到 63 個節點為止
+# 適應式格點只有一維會自動加密，到 63 個節點為止。二維不加密：斜率很大的 ML 解加密後會被假的階梯解吸走，
+# 改由 cond_se() 在密的格點上比標準誤（warn_grid_se()）
 grid_limit <- function(setup) {
   D <- length(setup$cont_cols)
   if (!isTRUE(setup$adaptive)) most_nodes(D) else if (D == 1) 63L else 0L
@@ -707,7 +764,7 @@ ald_blocks_numeric <- function(plan, cm = NULL) {
 # 每個階段內單調；參數不再變動（或到 max_phases）就停。不是適應式時只有一個階段
 ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, still = 1e-5) {
   phases <- list()
-  n_escape <- n_before <- 0
+  n_escape <- n_before <- n_zero <- 0
   if (!is.null(setup$ctx)) {
     setup$ctx$nodes <- setup$nodes
     setup$ctx$latent <- setup$latent
@@ -730,6 +787,9 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     phases[[length(phases) + 1]] <- list(objective = utils::tail(fit$objective, 1), iterations = fit$iterations,
       n_steps = fit$n_steps, n_accepted = fit$n_accepted, stale = fit$stale)
     if (!isTRUE(setup$adaptive) || isTRUE(setup$ctx$stop)) break
+    # 標準差連著三個階段都是 0：回不來了，重放格點只是在捨入誤差裡打轉
+    n_zero <- if (length(fit$unbounded) > 0) n_zero + 1 else 0
+    if (n_zero == 3) break
     u_new <- ecm_pack(plan[setup$params], fit$values)
     u_old <- ecm_pack(plan[setup$params], init)
     same_inf <- is.infinite(u_new) & is.infinite(u_old) & sign(u_new) == sign(u_old)
@@ -1085,7 +1145,7 @@ ecm_steps <- function(cm, setup, blocks, cm_steps = 1) {
     }
   }
   for (s in custom[is.na(first)]) steps[[length(steps) + 1]] <- custom_ecm_step(cm, setup, s)
-  steps
+  put_in_order(steps, attr(custom, "order"))
 }
 
 # 收斂的第二個條件（一階條件）。權重固定時，期望目標的導數就是邊際目標的導數（EM 的恆等式），所以只要在每個
@@ -2020,7 +2080,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     # o 是維度的順序：排在後面的維度在給定前面的維度時的條件分配上放節點
     V <- inv_neg_hess(d$H, i) * outer(S[i, ], S[i, ])
     A <- matrix(0, D, D)
-    A[o, o] <- t(chol(V[o, o]))
+    A[o, o] <- lower_root(V[o, o])
     arr[i, , ] <- sweep(Z %*% t(A), 2, X[i, ], "+")
     log_base[i, ] <- -sum(log(diag(A))) - D / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)
   }
@@ -2037,6 +2097,21 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     setup$active_decls <- union(setup$weighted_decls, setup$other_decls)
   }
   setup
+}
+
+# V 的 Cholesky 因子（下三角）。積分變數的標準差快到 0 時 V 幾乎退化，補到剛好可以分解；
+# 這種擬合由 zero_scales()、sunk_scales() 停下來
+lower_root <- function(V) {
+  A <- tryCatch(t(chol(V)), error = function(e) NULL)
+  if (!is.null(A)) return(A)
+  s <- sqrt(pmax(diag(V), .Machine$double.xmin))
+  C <- V / outer(s, s)
+  C[!is.finite(C)] <- 0
+  for (add in 10^(-14:0)) {
+    A <- tryCatch(t(chol(C + diag(add, nrow(C)))), error = function(e) NULL)
+    if (!is.null(A)) return(s * A)
+  }
+  diag(s)
 }
 
 # 一維適應式格點的尺度上限：先驗標準差的兩倍，每個單位一個值
@@ -2824,7 +2899,8 @@ print.jaba_cond_ecm <- function(x, ...) {
     if (isTRUE(x$collapse$setup$by_score)) "classes (same items, prior and total score)" else "response patterns", nrow(x$weights)))
   if (length(x$drifting) > 0) {
     cat(sprintf("Still moving at a steady pace: %s\n", paste(utils::head(x$drifting, 8), collapse = ", ")))
-    cat("The ML estimate is probably on the boundary: use a weak prior (prior = \"map\"),\n")
+    cat(if (identical(x$prior, "map")) "The maximum is probably on the boundary: use a tighter prior,\n" else
+      "The ML estimate is probably on the boundary: use a weak prior (prior = \"map\"),\n")
     cat("or bound it (bounds = list(<variable> = c(lower, upper))) so the other parameters converge.\n")
   }
   if (length(x$at_bounds) > 0) {

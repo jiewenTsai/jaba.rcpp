@@ -18,7 +18,9 @@ A \code{jaba_cond_data} list as from \code{\link[=cond_data]{cond_data()}}, with
 \description{
 The index vectors of a test in which every person answers every item, for the
 models of \code{\link[=rt_model]{rt_model()}} and for your own models. \code{\link[=cond_simulate]{cond_simulate()}} adds the
-responses and times.
+responses and times. \code{rt_priors("julia")} also reads the mean and the standard
+deviation of the log times: write them into the design, \code{d$lt_mean <- 3} and
+\code{d$lt_sd <- 0.5}.
 }
 \examples{
 set.seed(1)

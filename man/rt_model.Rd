@@ -57,7 +57,7 @@ residual variance 1. \code{zeta} is speed, and the log time has mean \code{lambd
 
 For \code{"null"} and \code{"latreg"} the speed of a person is \code{cc} times the ability
 residual plus a residual with variance \code{v}. So the variance of speed is \code{cc^2 + v}, and its correlation with ability is \code{cc / sqrt(cc^2 + v)}. These formulas are
-kept in \code{attr(model, "derived")}. With \code{speed_var = "fixed"} the variance of
+kept in \code{attr(model, "derived")}, and \code{\link[=cond_derived]{cond_derived()}} computes them. With \code{speed_var = "fixed"} the variance of
 speed is 1 and \code{cc} is the correlation.
 }
 \section{Quantile models}{

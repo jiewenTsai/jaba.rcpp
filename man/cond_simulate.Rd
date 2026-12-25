@@ -13,7 +13,7 @@ cond_simulate(
 )
 }
 \arguments{
-\item{x}{A model (\code{jaba_dsl}) or a \code{jaba_cond} object.}
+\item{x}{A model (\code{jaba_dsl}), a \code{jaba_cond} object, or a \code{\link[=cond_ecm]{cond_ecm()}} fit.}
 
 \item{values}{Current values (compiled model only).}
 
@@ -43,7 +43,13 @@ result goes straight to \code{\link[=cond_model]{cond_model()}}.
 With a compiled model from \code{\link[=cond_model]{cond_model()}} it draws the declarations in order
 and returns the values: \code{what = "all"} draws the estimated variables from their
 priors and then the data, \code{"data"} draws only the observed variables given the
-current values. With \code{at} it returns data, as above.
+current values. With \code{at} it returns data, as above. The values of a \code{\link[=cond_ecm]{cond_ecm()}}
+fit hold no persons (they are integrated out), so a \code{quadrature()} or
+\code{enumerate()} variable that still has its starting values is drawn from its prior,
+with a message.
+
+With a \code{\link[=cond_ecm]{cond_ecm()}} fit, \code{cond_simulate(fit)} returns data of new persons at the
+estimates. \code{at} replaces some of them.
 }
 \examples{
 set.seed(1)

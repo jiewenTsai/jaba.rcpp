@@ -12,7 +12,8 @@
 #' @param over A named list of values. With more than one name every combination is
 #'   fitted.
 #' @param fit A function that takes the compiled model and returns a fit:
-#'   [cond_ecm()], [cond_gibbs()], or your own.
+#'   [cond_ecm()], [cond_gibbs()], or your own. By default `cond_gibbs()` for a model with
+#'   `asymmetric_laplace()` (a quantile model), and `cond_ecm()` for all others.
 #' @param ... More arguments for `fit`.
 #' @return An object of class `jaba_cond_set`: `fits` (a list) and `grid` (a data
 #'   frame with the values, one row per fit). `coef()` gives a matrix with one
@@ -33,10 +34,17 @@
 #' coef(s)
 #' plot(s)
 #' @export
-cond_fit_set <- function(model, data, over, fit = cond_ecm, ...) {
+cond_fit_set <- function(model, data, over, fit = NULL, ...) {
   if (!inherits(model, "jaba_dsl")) stop("jaba: `model` must come from jaba_model() or rt_model()", call. = FALSE)
   if (!is.list(over) || length(over) == 0 || is.null(names(over)) || any(names(over) == "") || any(lengths(over) == 0)) {
     stop("jaba: `over` must be a named list of values, like list(q = c(0.25, 0.5, 0.75))", call. = FALSE)
+  }
+  if (is.null(fit)) {
+    fit <- cond_ecm
+    if ("asymmetric_laplace" %in% all.names(model$expr)) {
+      message("jaba: cond_fit_set() uses cond_gibbs() for this model, because it has asymmetric_laplace(). `fit` chooses another function")
+      fit <- cond_gibbs
+    }
   }
   if (!is.function(fit)) stop("jaba: `fit` must be a function, like cond_ecm", call. = FALSE)
   used <- all.names(model$expr)

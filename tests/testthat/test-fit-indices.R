@@ -114,3 +114,25 @@ test_that("anova() compares draws of different models, not of different data", {
   expect_error(anova(fit0), "two or more")
   expect_output(print(a), "smaller is better")
 })
+
+test_that("classes have no mean: no pD and DIC, and no scores", {
+  skip_if_not_installed("loo")
+  set.seed(1)
+  N <- 60
+  z <- rep(1:2, length.out = N)
+  d <- list(N = N, J = 4, K = 2, person = rep(1:N, 4), item = rep(1:4, each = N))
+  d$y <- rbinom(4 * N, 1, c(0.2, 0.8)[z[d$person]])
+  m <- jaba.ir::jaba_model({
+    w ~ dirichlet(rep(2, K))
+    p ~ beta(2, 2, dim = c(J, K))
+    cls ~ categorical(w, dim = N) |> enumerate()
+    y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+  })
+  g <- cond_gibbs(cond_model(m, d), n_iter = 80, n_burn = 40)
+  x <- suppressWarnings(cond_fit_indices(g, "conditional"))
+  expect_true(is.na(x$DIC) && is.na(x$pD))
+  expect_true(is.finite(x$WAIC))
+  expect_output(print(x), "class number and has no mean")
+  expect_true(is.finite(suppressWarnings(cond_fit_indices(g))$DIC))
+  expect_error(cond_scores(g, vars = "cls"), "`cls` is a class.*== 1")
+})

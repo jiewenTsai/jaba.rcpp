@@ -13,9 +13,15 @@
 #' With a compiled model from [cond_model()] it draws the declarations in order
 #' and returns the values: `what = "all"` draws the estimated variables from their
 #' priors and then the data, `"data"` draws only the observed variables given the
-#' current values. With `at` it returns data, as above.
+#' current values. With `at` it returns data, as above. The values of a [cond_ecm()]
+#' fit hold no persons (they are integrated out), so a `quadrature()` or
+#' `enumerate()` variable that still has its starting values is drawn from its prior,
+#' with a message.
 #'
-#' @param x A model (`jaba_dsl`) or a `jaba_cond` object.
+#' With a [cond_ecm()] fit, `cond_simulate(fit)` returns data of new persons at the
+#' estimates. `at` replaces some of them.
+#'
+#' @param x A model (`jaba_dsl`), a `jaba_cond` object, or a [cond_ecm()] fit.
 #' @param values Current values (compiled model only).
 #' @param what `"all"` or `"data"` (compiled model only).
 #' @param data The design: everything the model reads except the variables to
@@ -40,6 +46,18 @@
 #' @export
 cond_simulate <- function(x, values = x$values, what = c("all", "data"), data = NULL, at = NULL) {
   what <- match.arg(what)
+  if (inherits(x, "jaba_cond_cml") || inherits(x, c("jaba_cond_gibbs", "jaba_cond_vi"))) {
+    stop("jaba: cond_simulate() takes a cond_ecm() fit, not this result. Give the model and the values: cond_simulate(fit$cm, at = list(b = ...))",
+      call. = FALSE)
+  }
+  if (inherits(x, "jaba_cond_ecm")) {
+    # 擬合的結果：估計值當真值，人重新抽
+    true <- x$values[x$setup$params]
+    for (v in names(at)) true[[v]] <- at[[v]]
+    full <- x$cm$source$data
+    for (v in names(data)) full[[v]] <- data[[v]]
+    return(simulate_data(x$cm$source$model, full, true))
+  }
   if (inherits(x, "jaba_dsl")) {
     # cond_simulate(model, design)：第二個位置就是設計
     if (is.null(data) && !missing(values)) data <- values
@@ -52,7 +70,29 @@ cond_simulate <- function(x, values = x$values, what = c("all", "data"), data = 
     for (v in names(data)) full[[v]] <- data[[v]]
     return(simulate_data(x$source$model, full, at %||% list()))
   }
-  simulate_values(x, values, if (what == "data") x$est_vars)
+  if (inherits(values, "jaba_cond_ecm")) values <- values$values
+  if (!is.list(values)) stop("jaba: `values` must be a named list, like fit$values or list(b = ...)", call. = FALSE)
+  if (what == "all") return(simulate_values(x, fill_values(x, values)))
+  simulate_values(x, fill_values(x, values), setdiff(x$est_vars, unset_latent(x, values)))
+}
+
+fill_values <- function(cm, values) {
+  for (v in setdiff(names(cm$values), names(values))) values[[v]] <- cm$values[[v]]
+  values
+}
+
+# 積分掉的變數還停在起始值（cond_ecm() 的 values 就是這樣）：那不是任何人的值，重新從先驗抽
+unset_latent <- function(cm, values) {
+  marked <- intersect(unlist(cm$latent, use.names = FALSE), cm$est_vars)
+  rest <- setdiff(cm$est_vars, marked)
+  same <- \(v) is.null(values[[v]]) || identical(as.numeric(values[[v]]), as.numeric(cm$values[[v]]))
+  moved <- !all(vapply(rest, same, TRUE))
+  flat <- \(x) length(x) > 1 && all(x == x[1])
+  out <- Filter(\(v) is.null(values[[v]]) || same(v) && (moved || flat(cm$values[[v]])), marked)
+  if (length(out) > 0) {
+    message(sprintf("jaba: `values` has only starting values of `%s`, so new ones are drawn from the prior", paste(out, collapse = "`, `")))
+  }
+  out
 }
 
 # 照順序抽每個宣告，keep 裡的變數不抽
@@ -78,7 +118,13 @@ simulate_data <- function(model, data, at) {
     filled[[v]] <- if (is.null(y)) placeholder(observed[[v]], v, data) else replace(y, is.na(y), y[!is.na(y)][1])
     data[[v]] <- NULL
   }
-  cm <- suppressWarnings(suppressMessages(cond_model(model, filled)))
+  cm <- tryCatch(suppressWarnings(suppressMessages(cond_model(model, filled))), error = function(e) {
+    lost <- regmatches(conditionMessage(e), regexec("`([^`]+)` is used before it is defined", conditionMessage(e)))[[1]][2]
+    if (is.na(lost) || lost %in% names(data)) stop(e)
+    fix <- if (lost %in% c("lt_mean", "lt_sd")) "design$lt_mean <- 3; design$lt_sd <- 0.5 (the mean and sd of the log times)" else
+      sprintf("design$%s <- ...", lost)
+    stop(sprintf("jaba: the model reads `%s`, and the design does not have it. Add it: %s", lost, fix), call. = FALSE)
+  })
   bad <- setdiff(names(at), cm$est_vars)
   if (length(at) > 0 && (is.null(names(at)) || any(names(at) == ""))) stop("jaba: `at` must be a named list, like list(b = c(-1, 0, 1))", call. = FALSE)
   if (length(bad) > 0) {
@@ -98,7 +144,13 @@ simulate_data <- function(model, data, at) {
     v <- cm$ir$decls[[which(flat)[1]]]$target
     stop(sprintf("jaba: `%s` has a flat prior, so it cannot be drawn. Give its value: at = list(%s = ...)", v, v), call. = FALSE)
   }
-  values <- simulate_values(cm, values, names(at))
+  values <- suppressWarnings(simulate_values(cm, values, names(at)))
+  for (v in cm$est_vars) {
+    if (any(!is.finite(values[[v]]))) {
+      stop(sprintf("jaba: a draw of `%s` from its prior is not finite; the prior is too wide to simulate from. Give its value: at = list(%s = ...)", v, v),
+        call. = FALSE)
+    }
+  }
   for (v in names(observed)) {
     x <- values[[v]]
     if (any(!is.finite(x))) stop(sprintf("jaba: the simulated `%s` is not finite; check the values in `at` and the priors", v), call. = FALSE)

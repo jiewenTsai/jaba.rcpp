@@ -24,8 +24,14 @@
 #' priors on the variances the posterior can be improper in small samples; use
 #' them for ECM, not for [cond_gibbs()].
 #'
-#' `rt_priors("julia")` gives the priors of ExtendedRtIrtModeling.jl: `b` normal(0,
-#' 1) between -4 and 4, `lambda` positive and centred at the mean and standard
+#' **Small samples.** The density of a half-t prior goes to infinity at variance 0.
+#' With few persons (below about 60 with 5 items) that differ little in speed, the
+#' posterior mode of `v` can then be 0, and [cond_ecm()] ends with `converged = FALSE`. Two
+#' ways out: [cond_gibbs()], whose posterior mean does not have this problem, or priors that are 0 at 0,
+#' `rt_priors(speed = c(shape = 2, scale = 0.1), sigma = c(shape = 2, scale = 0.1))`.
+#'
+#' `rt_priors("julia")` gives the priors of ExtendedRtIrtModeling.jl: `b` has a
+#' standard normal prior between -4 and 4, `lambda` positive and centred at the mean and standard
 #' deviation of the log times (`lt_mean` and `lt_sd` of [cond_data()]), and
 #' inverse-gamma(0.001, 0.001) variances.
 #'

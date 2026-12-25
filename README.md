@@ -232,7 +232,7 @@ One chain looks fine. The two chains together show that they sit in different mo
 | Tests and derived quantities | `anova()`, `cond_score_test()`, `cond_lm_test()`, `cond_derived()` | Likelihood ratio tests, parameter invariance along a variable of the persons, a term that the model does not have, and functions of the parameters |
 | Conditional maximum likelihood | `cond_model(..., cml = "theta")` | CML and Bayesian CML for the Rasch family |
 | Simulation | `cond_simulate()`, `cond_recovery()`, `cond_simstudy()` | Data from a model with true values, a comparison of a fit with them, and repetitions of both |
-| Show and change the steps | `cond_setup()`, `set_step()`, `add_step()`, `add_move()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
+| Show and change the steps | `cond_setup()`, `set_step()`, `add_step()`, `order_steps()`, `add_move()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
 | Your own algorithm | `cond_sampler()`, `cond_em()`, `cond_steps()` | Runs steps that you write, without a model declaration |
 | Pieces for steps | `cond_draw_*()`, `cond_step_mala()`, `cond_gradient()`, `cond_log_conditional()`, `cond_nodes()`, `cond_node_weights()`, `cond_expected_pg()`, `cond_artificial_data()`, `cond_item_step()` | Random draws, gradients and the E and M steps of item response models |
 | Checks | `cond_check_conditionals()`, `cond_geweke()`, `cond_sbc()`, `cond_check_ecm()`, `cond_check_mixing()`, `cond_check_grid()` | Generic checks that run on any model that can be planned |
@@ -597,7 +597,7 @@ c(all = fit$iterations, stopped = fit_50$iterations)
 #>     120      50
 ```
 
-Values stored with `ctx$log(name, value)` are returned in `fit$records`. The built-in callbacks are `cond_callback_progress()` and `cond_callback_history()`. With `accelerate = TRUE` SQUAREM also runs iterations from extrapolated values, so the objective that a callback sees can go down for a moment. Use `accelerate = FALSE` for teaching.
+Values stored with `ctx$log(name, value)` are returned in `fit$records`. The built-in callbacks are `cond_callback_progress()`, `cond_callback_history()`, `cond_callback_loglik()` (the log-likelihood of every sweep) and `cond_callback_person_fit()` (person fit of response times). With `accelerate = TRUE` SQUAREM also runs iterations from extrapolated values, so the objective that a callback sees can go down for a moment. Use `accelerate = FALSE` for teaching.
 
 ### Your own algorithm
 
@@ -619,7 +619,7 @@ summary(own)
 ### What you can customize
 
 - Expressions and link functions: a model can contain any R expression, or a function of your own (`options(jaba.ir.custom_funs = list(f = ...))`, or a function of the calling environment used directly). Forms that the planner does not recognize get MH (Gibbs) and numerical Newton steps (ECM).
-- Updates: `set_step()`, `add_step()` and `add_move()` (a joint proposal of several variables).
+- Updates: `set_step()`, `add_step()`, `order_steps()` and `add_move()` (a joint proposal of several variables).
 - Watching and controlling a fit: `cond_callback()`.
 - New distributions: `cond_distribution()` registers a log density for one number per row with scalar arguments. The package knows nothing about its form, so the parameters involved get MH in Gibbs and numerical Newton steps in ECM. Any other distribution needs a change in the tables of jaba.ir (`dsl_dists`) and jaba (`dist_table`).
 
