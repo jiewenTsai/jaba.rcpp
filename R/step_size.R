@@ -248,7 +248,7 @@ slow_steps <- function(cm, state, min_tries = 100) {
 }
 
 # moving：抽樣值還在往同一個方向走，最後四分之一離最初四分之一超過 5 個標準差（最後四分之一的）。
-# stuck：1000 次以上的抽樣，有效樣本數不到 10。先看四段的平均差很多的，才算有效樣本數
+# stuck、few：1000 次以上的抽樣，有效樣本數不到 10、不到 40。先看四段的平均差很多的，才算有效樣本數
 drifting_draws <- function(cm, state, draws) {
   n <- nrow(draws)
   names <- unlist(lapply(names(state$step), \(v) elem_names(v, length(state$step[[v]]), cm)))
@@ -260,9 +260,9 @@ drifting_draws <- function(cm, state, draws) {
   d <- m[, -1, drop = FALSE] - m[, -4, drop = FALSE]
   moving <- abs(rowSums(sign(d))) == 3 & abs(m[, 4] - m[, 1]) > 5 * s
   inside <- rowMeans(matrix(vapply(1:4, \(k) colMeans(sweep(part[[k]], 2, m[, k])^2), numeric(ncol(x))), ncol(x)))
-  slow <- if (n < 1000) integer() else which(!moving & rowMeans((m - rowMeans(m))^2) > inside)
-  slow <- slow[vapply(slow, \(j) mcmc_ess(x[, j]) < 10, logical(1))]
-  list(moving = colnames(x)[moving], stuck = colnames(x)[slow])
+  slow <- if (n < 1000) integer() else which(!moving & rowMeans((m - rowMeans(m))^2) > inside / 100)
+  ess <- vapply(slow, \(j) mcmc_ess(x[, j]), numeric(1))
+  list(moving = colnames(x)[moving], stuck = colnames(x)[slow[ess < 10]], few = colnames(x)[slow[ess >= 10 & ess < 40]])
 }
 
 some_names <- function(x) paste(c(sprintf("`%s`", utils::head(x, 5)), if (length(x) > 5) sprintf("%d more", length(x) - 5L)), collapse = ", ")
@@ -285,8 +285,13 @@ warn_slow <- function(fits) {
     warning(sprintf(paste0("jaba: the draws of %s hardly move: the effective sample size is below 10. Do not use these draws. ",
       "Center the covariates, use a narrower prior, or run more iterations"), some_names(stuck)), call. = FALSE)
   }
+  few <- setdiff(unlist(lapply(fits, `[[`, "few")), c(moving, stuck))
+  if (length(few) > 0) {
+    warning(sprintf(paste0("jaba: %s moves slowly: the effective sample size is below 40 in a chain, so its mean and standard deviation are rough. ",
+      "Run more iterations"), some_names(few)), call. = FALSE)
+  }
   lapply(fits, \(f) {
-    f$slow <- f$moving <- f$stuck <- NULL
+    f$slow <- f$moving <- f$stuck <- f$few <- NULL
     f
   })
 }
