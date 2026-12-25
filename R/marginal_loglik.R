@@ -120,6 +120,10 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   make <- function(n, adaptive = NULL) ecm_setup(at, plan, "ml", n, adaptive)
   # 一維、先驗是常數的變數，格點也跟著每個人走
   setup <- make(n_nodes, if (moving_grid(cm, plan)) TRUE)
+  if (isTRUE(setup$kinks)) {
+    stop("jaba: the marginal likelihood is not available for this asymmetric_laplace() model: the kinks make the quadrature inaccurate. ",
+      "Use cond_fit_indices(type = \"conditional\")", call. = FALSE)
+  }
   check_monitored(cm, index, setup$params)
   note_not_integrated(cm, setup)
   adaptive <- !is.null(setup$grid_z) && length(setup$disc_cols) == 0 && is.null(setup$bifactor)

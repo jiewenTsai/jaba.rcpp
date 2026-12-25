@@ -36,6 +36,22 @@ quantile_frame <- function(cm) {
     if (length(cm$values[[other]]) != n) fail(sprintf("`%s` and `%s` have different lengths", other, z))
     if (z %in% reads[[defining_decl(cm, other)]]) fail(sprintf("the mean of `%s` depends on `%s`", other, z))
   }
+  used <- which(lengths(reads) > 0)
+  for (k in used) {
+    if (isTRUE(cm$ir$decls[[k]]$truncated) || target[k] %in% names(cm$ordered)) {
+      fail(sprintf("`%s` is truncated or ordered", target[k]))
+    }
+    if (target[k] %in% setdiff(cm$est_vars, c(z, other))) fail(sprintf("the prior of `%s` depends on an integrated variable", target[k]))
+  }
+  # zeta[i] 的先驗只能讀同一個人的 theta[i]
+  if (length(other) == 1) {
+    r <- var_reads(cm, other)
+    own <- which(cm$ir$row_decl == prior)
+    at <- match(own, r$row)
+    if (other %in% reads[[prior]] && !identical(as.integer(r$elem[at]), as.integer(cm$elem_of_row[[prior]]))) {
+      fail(sprintf("`%s` does not read `%s` of the same person", z, other))
+    }
+  }
   with_z <- Filter(\(k) z %in% reads[[k]], data_decls)
   for (k in with_z) if (dist[k] != if (dist[prior] == "dald") "dnorm" else "dald") {
     fail(sprintf("`%s` reads `%s`, and it must be %s", target[k], z, if (dist[prior] == "dald") "normal()" else "asymmetric_laplace()"))
