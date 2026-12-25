@@ -70,7 +70,7 @@ really_rises <- function(down) {
   FALSE
 }
 
-fit_has_kinks <- function(fit) isTRUE(fit$setup$kinks) || has_kinks(fit$cm, setdiff(fit$setup$active_decls, which(vapply(fit$cm$ir$decls,
+fit_has_kinks <- function(fit) isTRUE(fit$setup$kinks) || reads_ald(fit$cm, setdiff(fit$setup$active_decls, which(vapply(fit$cm$ir$decls,
   \(d) d$target %in% fit$setup$params, logical(1)))))
 
 cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
@@ -95,15 +95,17 @@ ecm_downhill <- function(fit) {
   h <- abs(diag(curve$H))
   g <- curve$g
   # 沒有範圍的位置參數；全是常態的列一定有極大點，不看
-  can_run <- unlist(lapply(blocks, \(b) rep(any(is.finite(b$support)) ||
+  can_run <- unlist(lapply(blocks, \(b) rep_len(!sup_open(b$support) |
     any(vapply(child_decls(b), \(k) !cm_is_gauss(ccm, k), logical(1))), block_n_free(b))))
   used <- !is.na(unlist(m$index))
   names <- coordinate_names(blocks)[used]
   away <- names[(h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & can_run[used]]
   part <- abs(curve$step * g)
   # 往範圍的邊上走的元素：牛頓步的方向上有一個有限的界
-  side <- unlist(lapply(blocks, \(b) rep(if (is.null(b$ordered_tr) && length(b$support) == 2) is.finite(b$support) else c(FALSE, FALSE), block_n_free(b))))
-  side <- matrix(side, 2)[, used, drop = FALSE]
+  side <- do.call(cbind, lapply(blocks, \(b) {
+    limit <- is.null(b$ordered_tr) && !is.null(b$support)
+    vapply(1:2, \(s) limit & rep_len(is.finite(sup_side(b$support, s)), block_n_free(b)), logical(block_n_free(b))) |> matrix(ncol = 2) |> t()
+  }))[, used, drop = FALSE]
   to_edge <- which(ifelse(g > 0, side[2, ], side[1, ]) & (names %in% away | part > 0.1 * max(part)) & g != 0)
   o <- order(-part)
   out <- list(away = away, m = m, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])

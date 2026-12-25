@@ -45,10 +45,11 @@ bifactor_shape <- function(cm, plan, latent) {
 
 bifactor_setup <- function(cm, plan, bf, setup, n_nodes) {
   if (identical(n_nodes, "stroud7")) stop("jaba: n_nodes = \"stroud7\" is not available for bifactor models", call. = FALSE)
-  setup$kinks <- has_kinks(cm, bf$decls)
-  nn <- node_counts(n_nodes, stats::setNames(c(21L, 21L), c(bf$gen, bf$spec)))
+  setup$kinks <- has_kinks(cm, bf$decls, c(bf$gen, bf$spec))
+  nn <- node_counts(n_nodes, stats::setNames(c(21L, 21L), c(bf$gen, bf$spec)), model_points(cm, c(bf$gen, bf$spec)))
   setup$n_nodes <- nn$n
   setup$n_nodes_user <- nn$user
+  setup$n_nodes_base <- nn$base
   gh <- lapply(nn$n, gauss_hermite)
   Q <- lengths(lapply(gh, `[[`, "nodes"))
   n_units <- length(bf$person)

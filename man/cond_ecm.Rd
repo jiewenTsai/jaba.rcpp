@@ -33,11 +33,15 @@ cond_ecm(
 
 \item{n_nodes}{Number of Gauss–Hermite nodes: one number for every dimension, or one per
 integrated variable, by name, like \code{c(theta = 41, zeta = 3)}. The default for one
-variable is 15 on an adaptive grid, 61 on a fixed grid and 121 with an
-\code{asymmetric_laplace()} likelihood; for two dimensions it is 9 per dimension and
-for more 5. When a posterior is too narrow for the default, the number is increased
+variable is 15 on an adaptive grid and 61 on a fixed grid; for two dimensions it is
+9 per dimension and for more 5. When the likelihood has a kink in the integrated
+variable (\code{asymmetric_laplace()}, \code{min(t1 - b1, t2 - b2)}, \code{max()}, \code{abs()}), the grid
+is fixed and dense: 121 for one variable, 21 per dimension for two.
+\code{quadrature(points = )} in the model replaces the default. When a posterior is too
+narrow for the default or for \code{points}, the number is increased
 (one variable: at most 63 on an adaptive and 241 on a fixed grid; 31 or 11 per
-dimension on a fixed grid with more dimensions); your own number is never changed.
+dimension on a fixed grid with more dimensions, 61 for two dimensions with a kink);
+your own number is never changed.
 See the section on the quadrature check.}
 
 \item{max_iter}{Maximum number of iterations, over all placements of an adaptive grid.}
@@ -55,8 +59,9 @@ normal variable with a known mean and standard deviation, for several integrated
 variables whose prior has estimated parameters, and for a \code{multi_normal()} variable
 with an estimated covariance. If the grid check then fails for one variable (ML
 slopes that go to infinity make the posteriors far from normal), the fixed grid is
-run too, and the fit with the smaller change is kept. It is not available for an
-\code{asymmetric_laplace()} likelihood, which has kinks, or with your own CM steps.}
+run too, and the fit with the smaller change is kept. It is not available for a
+likelihood with a kink in the integrated variable, like \code{asymmetric_laplace()} or
+\code{max()}, or with your own CM steps.}
 
 \item{max_phases}{Maximum number of adaptive phases. A phase cut short because the grid no longer covers
 the posteriors is not counted.}
@@ -185,12 +190,17 @@ turns the check off.
 On a fixed grid the nodes are \code{pi / sqrt(n_nodes + 1/2)} prior standard deviations apart. After the
 fit this distance is divided by the smallest posterior standard deviation of a
 person (\code{fit$grid_check$spacing}), and the objective is computed once more on a
-finer grid (\code{fit$grid_check$change}). You get a warning when the distance is above
+finer grid (\code{fit$grid_check$change}; with a kink in two or more dimensions the change is
+extrapolated to the whole error, which falls slowly there). You get a warning when the distance is above
 1.5 posterior standard deviations or the objective moves by more than 0.1. Above
 2 there are no standard errors either. \code{\link[=cond_check_grid]{cond_check_grid()}} says how far a finer grid
 would move every estimate. When the standard deviation of the
 integrated variable itself becomes smaller than the distance between the nodes of
 a fixed grid, the objective has no maximum, and the fit reports \code{converged = FALSE}.
+
+A likelihood that jumps in the integrated variable, like \code{step(theta - b)}, stops: the
+error of the quadrature does not go away with more nodes. Use \code{\link[=cond_gibbs]{cond_gibbs()}}. The
+integrated variable needs a normal prior without \code{lower} and \code{upper}.
 }
 
 \section{Warnings}{

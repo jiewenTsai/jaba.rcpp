@@ -161,7 +161,7 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   free <- lapply(cml$item_vars, \(v) free_mask(cm, v, length(cm$values[[v]])))
   names(free) <- cml$item_vars
   # 只處理難度直接以加法進入、支撐是整條實數線的情況
-  if (!all(vapply(cml$support, \(s) identical(from_free(0.37, s), 0.37), logical(1)))) return(NULL)
+  if (!all(sup_open(do.call(rbind, cml$support)))) return(NULL)
   sizes <- vapply(free, sum, numeric(1))
   unpack <- function(u) {
     values <- cm$values
@@ -267,7 +267,7 @@ location_relax_impl <- function(cm, plan) {
   by <- 0.731
   while (by < 1e20 && isTRUE(all.equal(total(replace(base, latent, list(base[[latent]] + by))), ll, tolerance = 1e-6))) by <- by * 10
   for (v in item_vars) {
-    if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !identical(from_free(0.37, plan[[v]]$support), 0.37)) next
+    if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !all(sup_open(plan[[v]]$support))) next
     for (sign in c(1, -1)) {
       if (!isTRUE(all.equal(total(move(base, v, sign, by)), ll, tolerance = 1e-10))) next
       cm2 <- cm

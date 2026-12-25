@@ -58,11 +58,15 @@
 #'   (truncation bounds are kept).
 #' @param n_nodes Number of Gauss–Hermite nodes: one number for every dimension, or one per
 #'   integrated variable, by name, like `c(theta = 41, zeta = 3)`. The default for one
-#'   variable is 15 on an adaptive grid, 61 on a fixed grid and 121 with an
-#'   `asymmetric_laplace()` likelihood; for two dimensions it is 9 per dimension and
-#'   for more 5. When a posterior is too narrow for the default, the number is increased
+#'   variable is 15 on an adaptive grid and 61 on a fixed grid; for two dimensions it is
+#'   9 per dimension and for more 5. When the likelihood has a kink in the integrated
+#'   variable (`asymmetric_laplace()`, `min(t1 - b1, t2 - b2)`, `max()`, `abs()`), the grid
+#'   is fixed and dense: 121 for one variable, 21 per dimension for two.
+#'   `quadrature(points = )` in the model replaces the default. When a posterior is too
+#'   narrow for the default or for `points`, the number is increased
 #'   (one variable: at most 63 on an adaptive and 241 on a fixed grid; 31 or 11 per
-#'   dimension on a fixed grid with more dimensions); your own number is never changed.
+#'   dimension on a fixed grid with more dimensions, 61 for two dimensions with a kink);
+#'   your own number is never changed.
 #'   See the section on the quadrature check.
 #' @param max_iter Maximum number of iterations, over all placements of an adaptive grid.
 #' @param tol Stop when the objective changes by less than `tol`.
@@ -75,8 +79,9 @@
 #'   variables whose prior has estimated parameters, and for a `multi_normal()` variable
 #'   with an estimated covariance. If the grid check then fails for one variable (ML
 #'   slopes that go to infinity make the posteriors far from normal), the fixed grid is
-#'   run too, and the fit with the smaller change is kept. It is not available for an
-#'   `asymmetric_laplace()` likelihood, which has kinks, or with your own CM steps.
+#'   run too, and the fit with the smaller change is kept. It is not available for a
+#'   likelihood with a kink in the integrated variable, like `asymmetric_laplace()` or
+#'   `max()`, or with your own CM steps.
 #' @param max_phases Maximum number of adaptive phases. A phase cut short because the grid no longer covers
 #'   the posteriors is not counted.
 #' @param bounds Optional box constraints for the CM steps: a named list,
@@ -131,12 +136,17 @@
 #' On a fixed grid the nodes are `pi / sqrt(n_nodes + 1/2)` prior standard deviations apart. After the
 #' fit this distance is divided by the smallest posterior standard deviation of a
 #' person (`fit$grid_check$spacing`), and the objective is computed once more on a
-#' finer grid (`fit$grid_check$change`). You get a warning when the distance is above
+#' finer grid (`fit$grid_check$change`; with a kink in two or more dimensions the change is
+#' extrapolated to the whole error, which falls slowly there). You get a warning when the distance is above
 #' 1.5 posterior standard deviations or the objective moves by more than 0.1. Above
 #' 2 there are no standard errors either. [cond_check_grid()] says how far a finer grid
 #' would move every estimate. When the standard deviation of the
 #' integrated variable itself becomes smaller than the distance between the nodes of
 #' a fixed grid, the objective has no maximum, and the fit reports `converged = FALSE`.
+#'
+#' A likelihood that jumps in the integrated variable, like `step(theta - b)`, stops: the
+#' error of the quadrature does not go away with more nodes. Use [cond_gibbs()]. The
+#' integrated variable needs a normal prior without `lower` and `upper`.
 #' @section Warnings:
 #' The warnings have classes, for `withCallingHandlers()` or `tryCatch()`:
 #' `jaba_not_converged` (the estimates are not a maximum, or `max_iter` was too small),
@@ -238,6 +248,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     return(cml_mode(cm, plan, prior, init %||% cm$values, max_iter))
   }
   if (length(custom) > 0) collapse <- FALSE
+  plan <- elem_boxes(cm, plan)
   if (is.null(init)) {
     init <- cond_start(cm, plan, collapse)
   } else if (identical(init, cm$values)) {
@@ -279,7 +290,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   setup$unit <- param_units(cm, plan, init)
   setup$param_size <- param_sizes(cm)$size[setup$params]
   if (isTRUE(adaptive) && isTRUE(setup$kinks)) {
-    stop("jaba: adaptive = TRUE needs a smooth likelihood, and asymmetric_laplace() has kinks. Leave `adaptive` out ",
+    v <- setdiff(setup$latent, cm$latent$sum)
+    stop("jaba: adaptive = TRUE needs a smooth likelihood, and ",
+      paste0(utils::head(kink_names(cm, setup$weighted_decls, v), 3), "()", collapse = " and "), " has kinks. Leave `adaptive` out ",
       "(the fit then uses a dense fixed grid), or use cond_gibbs()", call. = FALSE)
   }
   adaptive <- adaptive %||% (isTRUE(setup$prior_varies) && !is.null(setup$grid_z) && length(setup$disc_cols) == 0 &&
@@ -440,6 +453,12 @@ ecm_report <- function(fit) {
       if (identical(fit$prior, "ml")) ". Use prior = \"map\"")
   }
   if (is.null(chk)) return(invisible())
+  asked <- model_points(fit$cm, names(chk$n_nodes)[!fit$setup$n_nodes_user])
+  more <- names(asked)[chk$n_nodes[names(asked)] > asked]
+  if (length(more) > 0) {
+    message(sprintf("jaba: quadrature(points = %d) is too few for `%s` on this grid; %d nodes were used. `n_nodes` sets a number that is not changed",
+      as.integer(asked[[more[1]]]), more[1], chk$n_nodes[[more[1]]]))
+  }
   if (isTRUE(chk$collapsed)) {
     warn_as(c("jaba_coarse_grid", "jaba_not_converged"), "the prior sd of `", chk$small, "` became smaller than the distance between the nodes. On a fixed grid the ",
       "objective then grows without a limit, so the estimates are wrong (converged = FALSE). ",
@@ -464,7 +483,7 @@ ecm_report <- function(fit) {
 # ---- 節點數與格點的檢查 -------------------------------------------------------------
 
 # 固定格點的預設節點數。一維 61：間距 pi / sqrt(Q + 1/2) 是先驗標準差的 0.4 倍，事後標準差大於 0.27 就夠密。
-# 有折點的概似（ALD）收斂慢，要更多。適應式格點照每個人的事後分配放，21 就夠
+# 有折點的概似（ALD、min(t1 - b1, t2 - b2)）收斂慢，要更多。適應式格點照每個人的事後分配放，21 就夠
 default_nodes <- function(D, moves = FALSE, kinks = FALSE) {
   if (D <= 1) return(if (kinks) 121L else if (moves) 15L else 61L)
   if (kinks) return(c(21L, 9L)[min(D, 3) - 1])
@@ -472,11 +491,13 @@ default_nodes <- function(D, moves = FALSE, kinks = FALSE) {
 }
 
 # 自動加密的上限（每個維度）
-most_nodes <- function(D) c(241L, 31L, 11L)[min(max(D, 1), 3)]
+most_nodes <- function(D, kinks = FALSE) c(241L, if (kinks) 61L else 31L, 11L)[min(max(D, 1), 3)]
 
 # 每個積分變數的節點數。n_nodes 是 NULL（用 default）、一個數，或有名字的向量 c(theta = 21, zeta = 3)，
-# 沒有寫到的變數用 default。default 是有名字的向量
-node_counts <- function(n_nodes, default) {
+# 沒有寫到的變數用 default。default 是有名字的向量，model 是模型裡 quadrature(points = ) 寫的數（太疏時照樣加密）
+node_counts <- function(n_nodes, default, model = NULL) {
+  base <- default
+  default[names(model)] <- as.integer(model)
   out <- default
   user <- rep(FALSE, length(out))
   if (!is.null(n_nodes)) {
@@ -496,7 +517,7 @@ node_counts <- function(n_nodes, default) {
       user <- names(out) %in% names(n_nodes)
     }
   }
-  list(n = out, user = user)
+  list(n = out, user = user, base = base)
 }
 
 check_node_names <- function(n_nodes, latent) {
@@ -508,8 +529,11 @@ check_node_names <- function(n_nodes, latent) {
       sprintf("The quadrature() variables are %s", paste0("`", latent, "`", collapse = ", "))), call. = FALSE)
 }
 
-# 一個區塊讀到的宣告有沒有折點
-has_kinks <- function(cm, decls) any(vapply(decls, \(k) identical(cm$families[[k]]$type, "ald"), logical(1)))
+# 一個區塊讀到的宣告在積分變數上有沒有折點（R/symbolic.R）
+has_kinks <- function(cm, decls, latent) length(kink_names(cm, decls, latent)) > 0
+
+# ALD 的密度在參數上也有折點，不管有沒有積分變數
+reads_ald <- function(cm, decls) any(vapply(decls, \(k) identical(cm$families[[k]]$type, "ald"), logical(1)))
 
 # 格點夠不夠密。節點在標準化的 z 上，間距是 pi / sqrt(Q + 1/2)。每個人的事後分配也在 z 上算標準差（好幾維時是
 # 給定其他維度的條件標準差），間距除以它就是「間距是幾個事後標準差」：1.5 以內積分準，2 以上標準誤不可信。
@@ -563,6 +587,8 @@ grid_check <- function(run, fit, adapt, grid_at) {
       }
     }
   }
+  # 有折點時誤差大約和節點數成反比，換到 finer 只去掉一部分：換算成整個誤差
+  if (isTRUE(setup$kinks) && D > 1) change <- change * max(finer / (finer - n_nodes))
   list(n_nodes = n_nodes, spacing = spacing, unit = unlist(unit), need = unlist(need), finer = finer,
     change = change,
     collapsed = !is.null(collapsed), small = collapsed, can_adapt = !isTRUE(setup$adaptive) && !isTRUE(setup$kinks) &&
@@ -665,7 +691,7 @@ grid_collapsed <- function(cm, setup, values) {
 # 適應式格點只有一維會自動加密，到 63 個節點為止
 grid_limit <- function(setup) {
   D <- length(setup$cont_cols)
-  if (!isTRUE(setup$adaptive)) most_nodes(D) else if (D == 1) 63L else 0L
+  if (!isTRUE(setup$adaptive)) most_nodes(D, isTRUE(setup$kinks)) else if (D == 1) 63L else 0L
 }
 
 grid_can_grow <- function(setup) any(!setup$n_nodes_user & setup$n_nodes < grid_limit(setup))
@@ -679,7 +705,8 @@ grid_more <- function(setup, chk) {
   grow <- wide & !setup$n_nodes_user & chk$n_nodes < top
   if (!any(grow)) return(NULL)
   n <- chk$n_nodes
-  n[grow] <- pmin(top, pmax(chk$need, chk$finer))[grow]
+  # 模型裡寫的 points 太少時，至少用這個模型的預設
+  n[grow] <- pmin(top, pmax(chk$need, chk$finer, setup$n_nodes_base %||% 0L))[grow]
   n
 }
 
@@ -1177,11 +1204,11 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
       e <- which(pos == p & free & is.finite(f0[unit]))
       if (length(e) == 0) next
       u <- elem_to_free(b, x)
-      back <- \(at, w) from_free(if (is.null(b$size)) w else w * b$size[at], b$support)
+      back <- \(at, w) from_free(if (is.null(b$size)) w else w * b$size[at], sup_at(b$support, at))
       inside <- e[is.finite(u[e])]
       if (length(inside) > 0) {
         d <- diff_pair(\(w) f(replace(x, inside, back(inside, w)))[unit[inside]], u[inside], f0[unit[inside]], h)
-        step <- newton_move(d$grad, d$hess, u[inside], b$support, cap = 1)
+        step <- newton_move(d$grad, d$hess, u[inside], sup_at(b$support, inside), cap = 1)
         gain <- abs(d$grad * step) / 2
         # 兩邊都比較低（含 lasso 的尖點）就是極大
         gain[!is.finite(gain) | pmax(d$fp, d$fm) <= f0[unit[inside]]] <- 0
@@ -1196,12 +1223,14 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
           }
         }
       }
-      for (side in which(is.finite(b$support))) {
-        near <- e[abs(x[e] - b$support[side]) < 1e-6 * max(1, abs(b$support[side]))]
+      for (side in 1:2) {
+        s <- rep_len(sup_side(b$support, side), n)
+        near <- e[is.finite(s[e]) & abs(x[e] - s[e]) < 1e-6 * pmax(1, abs(s[e]))]
         if (length(near) == 0) next
-        width <- if (all(is.finite(b$support))) diff(b$support) else max(1, abs(b$support[side]))
-        for (d in c(1e-4, 1e-3, 1e-2, 0.1, 0.5) * width) {
-          got <- try_at(near, rep(b$support[side] + if (side == 1) d else -d, length(near)))
+        width <- abs(rep_len(sup_side(b$support, 3 - side), n) - s)[near]
+        width <- ifelse(is.finite(width), width, pmax(1, abs(s[near])))
+        for (d in c(1e-4, 1e-3, 1e-2, 0.1, 0.5)) {
+          got <- try_at(near, s[near] + (if (side == 1) d else -d) * width)
           out[near] <- out[near] + got
         }
       }
@@ -1218,20 +1247,24 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
 # 回傳 list(state, names)，沒有更好的點就是 NULL
 leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone = 30) {
   usable <- Filter(\(b) b$update %in% grid_updates && length(b$mvn_children) == 0 && b$n_elem > 0, blocks)
-  is_open <- \(b) all(is.infinite(b$support))
+  is_open <- \(b) all(sup_open(b$support))
   sizes <- setup$param_size %||% param_sizes(cm)$size
   edges <- list()
   for (b in Filter(Negate(is_open), usable)) {
     x <- as.numeric(state$values[[b$var]])
     start <- as.numeric(cm$values[[b$var]])
-    for (side in which(is.finite(b$support))) {
-      s <- b$support[side]
+    for (side in 1:2) {
+      s <- rep_len(sup_side(b$support, side), b$n_elem)
+      has <- is.finite(s)
+      if (!any(has)) next
       far <- abs(x - s)
       # 大小看資料與模型（R/scale.R），不看其他元素現在的值：有一題的斜率很大時，其他題還是在範圍裡
-      ref <- pmax(sizes[[b$var]], stats::median(abs(start - s)))
-      if (all(is.finite(b$support))) ref <- pmin(ref, diff(b$support) / 2)
-      e <- which(far < 1e-3 * ref & rep_len(b$free %||% TRUE, b$n_elem))
-      if (length(e) > 0) edges[[length(edges) + 1]] <- data.frame(var = b$var, elem = e, bound = s, ref = (if (side == 1) ref else -ref)[e])
+      ref <- pmax(sizes[[b$var]], stats::median(abs(start - s)[has]))
+      ref <- pmin(ref, abs(rep_len(sup_side(b$support, 3 - side), b$n_elem) - s) / 2)
+      e <- which(has & far < 1e-3 * ref & rep_len(b$free %||% TRUE, b$n_elem))
+      if (length(e) > 0) {
+        edges[[length(edges) + 1]] <- data.frame(var = b$var, elem = e, bound = s[e], ref = (if (side == 1) ref else -ref)[e])
+      }
     }
   }
   if (length(edges) == 0) return(NULL)
@@ -1473,6 +1506,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   stoch <- which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1)))
   setup <- list(latent = NULL, params = cm$est_vars, latent_decls = integer(), weighted_decls = integer(),
     discrete = FALSE)
+  for (v in latent) stop_truncated_latent(cm, v, defining_decl(cm, v)[1])
   # 好幾個變數一起積分（SEM 的 eta1、eta2），或一維常態的先驗依參數而定：聯合積分，通用的適應式格點
   # 好幾個積分變數、enumerate() 與 quadrature() 混用、屬性矩陣（聯合離散區塊）走聯合積分
   joint_vars <- c(latent, enumerated)
@@ -1536,10 +1570,11 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
       ecm_memory_check(cm, lb$n_units, nrow(grid), D, child_decls(lb))
     } else {
       # 乘積格點建之前先檢查記憶體（n^D 列的格點本身就可能很大）
-      setup$kinks <- has_kinks(cm, child_decls(lb))
-      nn <- node_counts(n_nodes, stats::setNames(default_nodes(D, kinks = setup$kinks), latent))
+      setup$kinks <- has_kinks(cm, child_decls(lb), latent)
+      nn <- node_counts(n_nodes, stats::setNames(default_nodes(D, kinks = setup$kinks), latent), model_points(cm, latent))
       setup$n_nodes <- nn$n
       setup$n_nodes_user <- nn$user
+      setup$n_nodes_base <- nn$base
       n_gh <- nn$n[[1]]
       ecm_memory_check(cm, lb$n_units, n_gh^D, D, child_decls(lb))
       gh <- gauss_hermite(n_gh)
@@ -1596,10 +1631,11 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
         call. = FALSE)
     }
     if (identical(n_nodes, "stroud7")) stroud7(1)
-    setup$kinks <- has_kinks(cm, child_decls(lb))
-    nn <- node_counts(n_nodes, stats::setNames(default_nodes(1, kinks = setup$kinks), latent))
+    setup$kinks <- has_kinks(cm, child_decls(lb), latent)
+    nn <- node_counts(n_nodes, stats::setNames(default_nodes(1, kinks = setup$kinks), latent), model_points(cm, latent))
     setup$n_nodes <- nn$n
     setup$n_nodes_user <- nn$user
+    setup$n_nodes_base <- nn$base
     ecm_memory_check(cm, length(cm$values[[latent]]), nn$n[[1]], 1, child_decls(lb))
     gh <- gauss_hermite(nn$n[[1]])
     setup$latent <- latent
@@ -1621,6 +1657,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   }
   setup$other_decls <- other
   check_unit_rows(cm, setup)
+  check_jumps(cm, setup$weighted_decls, setup$latent)
   setup$use_prior <- prior == "map"
   setup$active_decls <- union(setup$weighted_decls, setup$other_decls)
   setup$has_discrete <- isTRUE(setup$discrete) || length(setup$disc_cols) > 0
@@ -1740,7 +1777,7 @@ default_adaptive <- function(cm, plan, n_nodes, custom) {
 moving_grid <- function(cm, plan) {
   if (length(cm$latent$quadrature) != 1 || length(cm$latent$sum) > 0) return(FALSE)
   lb <- plan[[cm$latent$quadrature]]
-  lb$update %in% c("normal", "mh") && length(lb$mvn_children) == 0 && !has_kinks(cm, child_decls(lb)) && constant_normal_prior(cm, lb)
+  lb$update %in% c("normal", "mh") && length(lb$mvn_children) == 0 && !has_kinks(cm, child_decls(lb), lb$var) && constant_normal_prior(cm, lb)
 }
 
 constant_normal_prior <- function(cm, lb) {
@@ -1827,7 +1864,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     stop("jaba: n_nodes = \"stroud7\" is available for one multi_normal() |> quadrature() variable", call. = FALSE)
   }
   if (length(cont_cols) > 0) {
-    setup$kinks <- has_kinks(cm, kids)
+    setup$kinks <- has_kinks(cm, c(kids, priors), names(Filter(\(p) !p$discrete, parts)))
     moves <- !isFALSE(adaptive) && length(disc_cols) == 0 && !setup$kinks
     # 給定其他積分變數是常態的變數（速度）排在最後：格點跟著每個人走時 3 個節點就精確
     exact <- if (moves && analytic) normal_given_rest(cm, parts, c(kids, priors)) else character()
@@ -1835,9 +1872,10 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     if (length(exact) == length(vars)) exact <- exact[-1]
     k <- length(cont_cols) - length(exact)
     default <- stats::setNames(ifelse(vars %in% exact, 3L, default_nodes(k, moves, setup$kinks)), vars)
-    nn <- node_counts(n_nodes, default)
+    nn <- node_counts(n_nodes, default, model_points(cm, vars))
     setup$n_nodes <- nn$n
     setup$n_nodes_user <- nn$user
+    setup$n_nodes_base <- nn$base
     setup$exact_vars <- exact
     setup$grid_order <- order(unlist(lapply(parts, \(p) rep(p$var %in% exact, length(p$cols)))))
     gh <- lapply(nn$n, gauss_hermite)
@@ -2412,14 +2450,14 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
     x0 <- as.numeric(values[[b$var]])
     x <- tryCatch(solve(part$Q, part$num), error = function(e) x0)
     if (any(!is.finite(x))) x <- x0
-    if (any(is.finite(b$support))) {
-      if (any(x < b$support[1] | x > b$support[2])) x <- box_qp(part$Q, part$num, x0, b$support)
-    }
+    lo <- rep_len(sup_side(b$support, 1), length(x))
+    hi <- rep_len(sup_side(b$support, 2), length(x))
+    if (any(x < lo | x > hi)) x <- box_qp(part$Q, part$num, x0, lo, hi)
     values[[b$var]][] <- x
     return(values)
   }
   x <- part$num / part$prec
-  x <- pmin(pmax(x, b$support[1]), b$support[2])
+  x <- pmin(pmax(x, sup_side(b$support, 1)), sup_side(b$support, 2))
   # 資料沒有提供資訊的元素（例如 a = 0 時的 b）保留原值，目標函數不會因此下降
   x <- ifelse(is.finite(x) & part$prec > 0, x, values[[b$var]])
   values[[b$var]][] <- x
@@ -2428,12 +2466,12 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
 
 # 有範圍的二次式 -x'Qx / 2 + num'x 的最大值：逐座標的精確最大值，每一步都不下降。
 # 直接把無限制的解夾進範圍不是最大值，有時還比原來低
-box_qp <- function(Q, num, x, s, max_sweep = 500) {
-  x <- pmin(pmax(x, s[1]), s[2])
+box_qp <- function(Q, num, x, lo, hi, max_sweep = 500) {
+  x <- pmin(pmax(x, lo), hi)
   for (it in seq_len(max_sweep)) {
     old <- x
     for (j in seq_along(x)) {
-      if (Q[j, j] > 0) x[j] <- min(max((num[j] - sum(Q[j, -j] * x[-j])) / Q[j, j], s[1]), s[2])
+      if (Q[j, j] > 0) x[j] <- min(max((num[j] - sum(Q[j, -j] * x[-j])) / Q[j, j], lo[j]), hi[j])
     }
     if (max(abs(x - old)) <= 1e-12 * max(1, abs(x))) break
   }
@@ -2712,7 +2750,7 @@ group_step_scale <- function(g, step, u) {
   k <- numeric(length(step)) + 1
   for (i in seq_along(g$vars)) {
     r <- g$tab$var == i
-    k[r] <- pmin(1, step_limit(u[r], g$blocks[[i]]$support) / abs(step[r]))
+    k[r] <- pmin(1, step_limit(u[r], sup_at(g$blocks[[i]]$support, g$tab$elem[r])) / abs(step[r]))
   }
   k[is.nan(k)] <- 1
   low <- rep(1, g$n_unit)
@@ -2840,7 +2878,11 @@ apply_bounds <- function(plan, bounds, values) {
     if (any(x <= r[1] | x >= r[2])) {
       stop(sprintf("jaba: starting values of `%s` must lie strictly inside its bounds", v), call. = FALSE)
     }
-    b$support <- c(max(b$support[1], r[1]), min(b$support[2], r[2]))
+    b$support <- if (is.matrix(b$support)) {
+      cbind(pmax(b$support[, 1], r[1]), pmin(b$support[, 2], r[2]))
+    } else {
+      c(max(b$support[1], r[1]), min(b$support[2], r[2]))
+    }
     b$bounded <- TRUE
     plan[[v]] <- b
   }
@@ -2852,7 +2894,7 @@ elements_at_bounds <- function(blocks, values) {
   for (b in blocks) {
     if (!isTRUE(b$bounded)) next
     x <- values[[b$var]]
-    hit <- abs(x - b$support[1]) < 1e-10 | abs(x - b$support[2]) < 1e-10
+    hit <- abs(x - sup_side(b$support, 1)) < 1e-10 | abs(x - sup_side(b$support, 2)) < 1e-10
     out <- c(out, block_names(b, length(x))[hit])
   }
   out
@@ -2862,10 +2904,10 @@ elements_at_bounds <- function(blocks, values) {
 # 停在宣告的範圍邊上的元素（截斷的先驗、變異數 0、機率 0 或 1），使用者沒有另外給 bounds 的那些區塊
 elements_at_limits <- function(blocks, values) {
   as.character(unlist(lapply(blocks, \(b) {
-    if (isTRUE(b$bounded) || !b$update %in% grid_updates || !is.null(b$ordered_tr) || !any(is.finite(b$support))) return(NULL)
+    if (isTRUE(b$bounded) || !b$update %in% grid_updates || !is.null(b$ordered_tr) || all(sup_open(b$support))) return(NULL)
     x <- as.numeric(values[[b$var]])
     u <- to_free(x, b$support)
-    hit <- (!is.finite(u) | abs(u) > 30) & rep_len(b$free %||% TRUE, length(x))
+    hit <- (!is.finite(u) | abs(u) > 30) & !rep_len(sup_open(b$support), length(x)) & rep_len(b$free %||% TRUE, length(x))
     block_names(b, length(x))[hit]
   })))
 }
@@ -2887,7 +2929,7 @@ jump_to_bounds <- function(blocks, state, history, evaluate) {
       nm <- block_names(b, n)
       hit <- which(nm %in% drift)
       for (e in hit) {
-        values[[b$var]][e] <- if (direction[pos + e] < 0) b$support[1] else b$support[2]
+        values[[b$var]][e] <- rep_len(sup_side(b$support, if (direction[pos + e] < 0) 1 else 2), n)[e]
         moved <- TRUE
       }
     }
@@ -3145,7 +3187,7 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
         grad_step <- numeric(length(u))
         for (i in seq_along(g$vars)) {
           v <- g$tab$var == i
-          grad_step[v] <- newton_move(G[at][v], -diag_h[v], u[v], g$blocks[[i]]$support)
+          grad_step[v] <- newton_move(G[at][v], -diag_h[v], u[v], sup_at(g$blocks[[i]]$support, g$tab$elem[v]))
         }
         step[r] <- (grad_step / D)[r]
       }

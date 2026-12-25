@@ -185,7 +185,8 @@ group_free <- function(g, values) {
   u <- numeric(nrow(g$tab))
   for (i in seq_along(g$vars)) {
     r <- g$tab$var == i
-    u[r] <- to_free(values[[g$vars[i]]][g$tab$elem[r]], g$blocks[[i]]$support) / (g$blocks[[i]]$size[g$tab$elem[r]] %||% 1)
+    e <- g$tab$elem[r]
+    u[r] <- to_free(values[[g$vars[i]]][e], sup_at(g$blocks[[i]]$support, e)) / (g$blocks[[i]]$size[e] %||% 1)
   }
   if (!is.null(g$tab$size)) u <- u / g$tab$size
   if (is.null(g$A)) u else group_turn(g, g$A_inv, u)
@@ -195,7 +196,8 @@ group_set <- function(g, values, u) {
   u <- group_raw(g, u)
   for (i in seq_along(g$vars)) {
     r <- g$tab$var == i
-    values[[g$vars[i]]][g$tab$elem[r]] <- from_free(u[r] * (g$blocks[[i]]$size[g$tab$elem[r]] %||% 1), g$blocks[[i]]$support)
+    e <- g$tab$elem[r]
+    values[[g$vars[i]]][e] <- from_free(u[r] * (g$blocks[[i]]$size[e] %||% 1), sup_at(g$blocks[[i]]$support, e))
   }
   values
 }
@@ -425,7 +427,7 @@ group_set_some <- function(g, values, u, take) {
   u <- group_raw(g, u)
   for (i in seq_along(g$vars)) {
     r <- g$tab$var == i & take
-    values[[g$vars[i]]][g$tab$elem[r]] <- from_free(u[r], g$blocks[[i]]$support)
+    values[[g$vars[i]]][g$tab$elem[r]] <- from_free(u[r], sup_at(g$blocks[[i]]$support, g$tab$elem[r]))
   }
   values
 }
@@ -605,6 +607,15 @@ trial_sizes <- function(cm, plan) {
 }
 
 is_invariant <- function(cm, move, n_state = 3) {
+  # 動到的變數進了 max()、ifelse() 的條件或範圍時，在幾個狀態下不變不代表處處不變
+  moved <- c(move$t, names(move$coef))
+  for (k in move$decls) {
+    d <- cm$ir$decls[[k]]
+    rhs <- as.list(d$rhs)
+    if (any(vapply(rhs[-1L], bends, logical(1), vars = moved))) return(FALSE)
+    if (reads_any(rhs$lower_, moved) || reads_any(rhs$upper_, moved)) return(FALSE)
+    if (d$dist == "dunif" && reads_any(d$rhs, moved)) return(FALSE)
+  }
   for (s in seq_len(n_state)) {
     values <- sorted_jitter(cm, move$sizes)
     new <- apply_move(move, values, move_step(move) * c(0.37, -0.23, 0.11)[(s - 1) %% 3 + 1])
@@ -678,6 +689,8 @@ is_quadratic <- function(cm, plan, move) {
   if (move$type == "scale") return(FALSE)
   normal <- vapply(move$priors, \(k) cm$ir$decls[[k]]$dist == "dnorm" && !cm$ir$decls[[k]]$truncated, logical(1))
   if (!all(normal)) return(FALSE)
+  moved <- c(move$t, names(move$coef))
+  if (!all(vapply(move$priors, \(k) affine_in(jaba.ir::ir_dist_args(cm$ir$decls[[k]])$mean, moved), logical(1)))) return(FALSE)
   step <- move_step(move)
   for (s in 1:2) {
     values <- sorted_jitter(cm, move$sizes)

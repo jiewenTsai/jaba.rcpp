@@ -322,10 +322,11 @@ scale_leaf <- function(cm, arg, skip) {
 solve_scale <- function(cm, k, arg, b, to, values) {
   if (is.null(b) || !any(is.infinite(b$support))) return(NULL)
   v <- b$var
-  positive <- is.finite(b$support[1])
+  low <- rep_len(sup_side(b$support, 1), length(values[[v]]))
+  positive <- is.finite(low)
   t <- seq(-60, 60)
   put <- function(t) {
-    values[[v]][] <- if (positive) b$support[1] + exp(t) else t
+    values[[v]][] <- ifelse(positive, low + exp(t), t)
     enforce_fixed(cm, values)
   }
   child <- Filter(\(c) c$decl == k && length(c$elem) == length(to), b$children)
@@ -345,12 +346,12 @@ solve_scale <- function(cm, k, arg, b, to, values) {
   if (length(best) == 1) best <- rep(best, length(x))
   length(best) <- length(x)
   ok <- is.finite(best)
-  x[ok] <- (if (positive) b$support[1] + exp(best) else best)[ok]
+  x[ok] <- ifelse(positive, low + exp(best), best)[ok]
   values[[v]][] <- x
   values
 }
 
-# 區塊加上 size。只有沒有範圍的元素、共變數矩陣 Cholesky 因子的非對角需要
+# 區塊加上 size。只有沒有範圍的元素（有範圍的是 1）、共變數矩陣 Cholesky 因子的非對角需要
 param_units <- function(cm, plan, values) {
   p <- param_sizes(cm)
   out <- list()
@@ -360,9 +361,10 @@ param_units <- function(cm, plan, values) {
       l <- tryCatch(diag(t(chol(matrix(values[[b$var]], b$dim)))), error = function(e) rep(1, b$dim))
       at <- which(lower.tri(diag(b$dim), diag = TRUE), arr.ind = TRUE)
       out[[b$var]] <- ifelse(at[, 1] == at[, 2], 1, two_power(l[at[, 1]]))
-    } else if (b$update %in% c("mh", "normal", "lasso", "mvnormal") && all(is.infinite(b$support %||% c(-Inf, Inf))) &&
+    } else if (b$update %in% c("mh", "normal", "lasso", "mvnormal") && any(sup_open(b$support)) &&
       !b$var %in% names(cm$ordered)) {
-      out[[b$var]] <- two_power(p$size[[b$var]])
+      s <- two_power(p$size[[b$var]])
+      out[[b$var]] <- ifelse(rep_len(sup_open(b$support), length(s)), s, 1)
     }
   }
   out
@@ -423,7 +425,7 @@ diff_pair <- function(f, u, f0, h, cache = NULL, key = "", sel = rep(TRUE, lengt
 worth_step <- function(step, grad, f0) ifelse(abs(step * grad) > 1e-14 * (1 + abs(f0)), step, 0)
 
 # 一步最多走多遠：log 與 logit 尺度 5，沒有範圍的元素是自己大小的 5 倍（離得遠時相對於目前的值）
-step_limit <- function(u, support, cap = 5) if (any(is.finite(support))) rep(cap, length(u)) else cap * pmax(1, abs(u))
+step_limit <- function(u, support, cap = 5) ifelse(rep_len(sup_open(support), length(u)), cap * pmax(1, abs(u)), cap)
 
 # 一維牛頓步 grad / |hess|。往上彎時仍然往上坡走；曲率量不到時走到上限。之後由呼叫端把不上升的步減半
 newton_move <- function(grad, hess, u, support, cap = 5) {
