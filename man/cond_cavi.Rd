@@ -2,118 +2,181 @@
 % Please edit documentation in R/cavi.R
 \name{cond_cavi}
 \alias{cond_cavi}
-\alias{print.jaba_cond_cavi}
 \alias{coef.jaba_cond_cavi}
 \alias{vcov.jaba_cond_cavi}
 \alias{confint.jaba_cond_cavi}
 \alias{summary.jaba_cond_cavi}
-\title{Coordinate Ascent Variational Inference (CAVI) and Collapsed Variational Bayes (CVB)}
+\alias{print.jaba_cond_cavi}
+\title{Variational inference}
 \usage{
 cond_cavi(
   cm,
   plan = cond_plan(cm),
   collapse = NULL,
   n_nodes = NULL,
-  max_iter = 500L,
-  tol = 1e-06,
-  init = cm$values,
+  max_iter = 1000L,
+  tol = 1e-10,
+  init = NULL,
   lr_se = FALSE,
   lr_max_dim = 150L
 )
-
-\method{print}{jaba_cond_cavi}(x, digits = 4L, ...)
 
 \method{coef}{jaba_cond_cavi}(object, ...)
 
 \method{vcov}{jaba_cond_cavi}(object, method = c("mf", "lr"), ...)
 
-\method{confint}{jaba_cond_cavi}(object, parm, level = 0.95, method = c("mf", "lr"), ...)
+\method{confint}{jaba_cond_cavi}(object, parm = NULL, level = 0.95, method = c("mf", "lr"), ...)
 
 \method{summary}{jaba_cond_cavi}(object, level = 0.95, method = c("mf", "lr"), ...)
+
+\method{print}{jaba_cond_cavi}(x, ...)
 }
 \arguments{
 \item{cm}{A \code{jaba_cond} object from \code{\link[=cond_model]{cond_model()}}.}
 
 \item{plan}{A plan from \code{\link[=cond_plan]{cond_plan()}}.}
 
-\item{collapse}{Logical or \code{NULL} (default): \code{TRUE} collapses the
-\code{quadrature()} / \code{enumerate()} variable (CVB); \code{FALSE} gives every block
-its own mean-field variational distribution (CAVI); \code{NULL} defaults to
-\code{TRUE} when a \code{quadrature()} or \code{enumerate()} variable is declared.}
+\item{collapse}{\code{TRUE} keeps the variables marked \code{quadrature()} or \code{enumerate()} together, on their nodes.
+\code{FALSE} gives every variable its own distribution (plain mean-field). \code{NULL}, the default, means \code{TRUE}
+when the model marks such a variable.}
 
-\item{n_nodes}{Number of Gauss–Hermite nodes per dimension when \code{collapse = TRUE}.}
+\item{n_nodes}{Number of quadrature nodes, as in \code{\link[=cond_ecm]{cond_ecm()}}. The nodes move with every person.}
 
-\item{max_iter}{Maximum number of CAVI/CVB sweeps (default 500).}
+\item{max_iter}{Largest number of sweeps.}
 
-\item{tol}{Stop when the ELBO change is smaller than \code{tol} (default \code{1e-6}).}
+\item{tol}{Stop when the relative change of the lower bound is below \code{tol}.}
 
-\item{init}{Starting values (a named list like \code{cm$values}).}
+\item{init}{Starting values, as in \code{\link[=cond_ecm]{cond_ecm()}}: a named list of some or all variables, or a fit.}
 
-\item{lr_se}{Logical: compute Linear-Response Variational Bayes covariance
-(Giordano, Broderick and Jordan, 2018) on normal blocks when total normal
-dimension is \verb{<= lr_max_dim} (default \code{FALSE} for speed; \code{vcov(fit, method = "lr")}
-can also compute it on demand).}
+\item{lr_se}{\code{TRUE} also computes the linear response covariance matrix and keeps it in \code{vcov_lr}. Without it
+\code{vcov(fit, method = "lr")} and \code{summary(fit, method = "lr")} compute it when they are called.}
 
-\item{lr_max_dim}{Maximum normal-block dimension for automatic \code{lr_se} (default 150).}
+\item{lr_max_dim}{With more free parameters than this, \code{lr_se = TRUE} does not compute the matrix and says so.}
 
-\item{x, object}{A \code{jaba_cond_cavi} fit returned by \code{cond_cavi()}.}
+\item{...}{Not used.}
 
-\item{digits}{Significant digits printed by \code{print()}.}
+\item{method}{Which standard deviations: \code{"mf"}, those of \code{q}, which are too small, or \code{"lr"}, linear response.}
 
-\item{...}{Unused.}
+\item{parm}{Variables (\code{"b"}), elements (\code{"b[2]"}) or positions; all by default.}
 
-\item{method}{Covariance / standard error method for \code{vcov()}, \code{confint()},
-and \code{summary()}: \code{"mf"} (mean-field diagonal variational variance, fast) or
-\code{"lr"} (Giordano–Broderick–Jordan Linear-Response Variational Bayes
-covariance, capturing posterior correlation across normal blocks).}
+\item{level}{Probability of the central interval.}
 
-\item{parm}{Optional character or integer subset of parameter names for \code{confint()}.}
-
-\item{level}{Credible interval level (default \code{0.95}).}
+\item{x, object}{A fit from \code{cond_cavi()}.}
 }
 \value{
-A \code{jaba_cond_cavi} object with \code{means}, \code{sds}, \code{q} (per-block
-variational parameters), \code{elbo} (trace), \code{value} (final ELBO), \code{converged},
-\code{iterations}, \code{collapsed} (\code{TRUE} for CVB, \code{FALSE} for CAVI),
-\code{eap}/\code{psd}/\code{weights} (when collapsed), and optional \code{vcov_lr}.
+An object of class \code{jaba_cond_cavi}, a list with
+\itemize{
+\item \code{q}: for every block of parameters a list with \code{form} (\code{"normal"}, \code{"variance"},
+\code{"sd"}, \code{"precision"}, \code{"beta"}, \code{"dirichlet"}), \code{mean} and \code{sd}, and the parameters: \code{mu},
+\code{sigma}, \code{lower}, \code{upper} of the normal, \code{shape} and \code{scale} of the
+inverse gamma distribution of the variance, \code{shape1} and \code{shape2} of the beta or \code{alpha} of the
+Dirichlet distribution;
+\item \code{means}, \code{sds}: the means and standard deviations of \code{q}, by variable;
+\item \code{elbo}: the lower bound of the log evidence after every sweep, and \code{value}, the last one;
+\item \code{converged}, \code{iterations}, \code{values} (the means, with the most probable class for discrete variables), \code{start} (the starting values
+that were used), \code{cm} and \code{plan};
+\item \code{collapsed}, and \code{method}: \code{"cvb"} (collapsed) or \code{"cavi"};
+\item \code{eap} and \code{psd} (means and standard deviations of the \code{quadrature()} variables), \code{weights}
+(person by node, for collapsed variables) and \code{posterior} (class probabilities of every discrete variable);
+\item \code{vcov_lr}: the linear response covariance matrix, or \code{NULL};
+\item \code{monotone}: the largest relative drop of the bound between two sweeps, \code{same_classes}: groups of classes with the
+same parameters, and \code{frame}: the nodes and the rows as the algorithm uses them.
+}
+
+\code{coef()} gives the means, \code{vcov()} the covariance matrix, \code{confint()} intervals, and
+\code{summary()} the means, standard deviations and intervals.
 }
 \description{
-Full-Bayes variational inference using the conjugate block plan from
-\code{\link[=cond_plan]{cond_plan()}}. Every parameter block receives a variational distribution
-(Gaussian, Gamma, Inverse-Gamma, Beta, Dirichlet, or Categorical), maximizing
-the Evidence Lower Bound (ELBO) by coordinate ascent.
+\code{cond_cavi()} approximates the posterior by a product of independent parts
+and finds the closest such product by coordinate ascent (CAVI). It uses the
+same model and the same plan as \code{\link[=cond_gibbs]{cond_gibbs()}} and \code{\link[=cond_ecm]{cond_ecm()}}, and takes
+about as long as ECM.
 }
 \details{
-When the model marks a latent variable with \verb{|> quadrature()} or
-\verb{|> enumerate()} and \code{collapse = TRUE} (the default when present), that
-variable is collapsed out on its quadrature/enumeration grid (Collapsed
-Variational Bayes, CVB), yielding a strictly tighter ELBO than mean-field
-CAVI while still giving full-Bayes variational posteriors for all other
-blocks.
+The means are usually close to those of \code{\link[=cond_gibbs]{cond_gibbs()}}. \strong{The standard
+deviations of the product (\code{method = "mf"}, mean-field) are too small},
+because it leaves out the posterior correlations. \code{method = "lr"} gives the
+linear response covariance matrix of Giordano, Broderick and Jordan (2018)
+for all parameters: the derivative of the means of \code{q} when a small multiple
+of a parameter is added to the log posterior. It is exact when the posterior
+is normal and usually much closer to the posterior otherwise.
+
+Each block gets the form of its full conditional:
+\itemize{
+\item a normal block gets a normal distribution, truncated when the prior is;
+\item a variance with an \code{inv_gamma()} or \code{half_t_var()} prior gets an inverse
+gamma distribution. So does the square of a standard deviation with a
+\code{half_t()} prior. A precision with a \code{gamma()} prior gets a gamma
+distribution;
+\item a probability with a \code{beta()} prior gets a beta distribution, a
+\code{dirichlet()} vector a Dirichlet distribution;
+\item a variable marked \code{quadrature()} or \code{enumerate()} gets a distribution of
+any form, on moving nodes or on its classes. Several such variables of a
+person keep their dependence. This is collapsed variational Bayes: nothing
+is lost for these variables when the parameters are given. With
+\code{collapse = FALSE} a \code{quadrature()} variable gets a normal distribution
+and every discrete variable its own class probabilities, and the lower bound
+is lower or the same;
+\item a discrete variable without a mark gets its own class probabilities.
 }
+
+Rows can be normal, lognormal, Bernoulli with a logit or probit link, or binomial with a
+logit link. Every predictor must be a sum of products of parameters and data;
+the part that reads \code{quadrature()} variables and classes can be any function of them.
+Bernoulli and binomial rows can also read a \code{beta()} probability (\code{p = p[item, z[person]]}),
+and categorical rows a \code{dirichlet()} vector. Other blocks and rows stop with a
+message that names them.
+}
+\section{Models with classes}{
+
+When all classes start with the same values, they stay the same. \code{cond_cavi()}
+then tries several starting values, which do not depend on the random seed, and keeps the
+solution with the highest lower bound. Without \code{init} the classes of one
+\code{categorical()} variable are ordered by size, the largest first. With \code{init}
+they keep the order of the starting values, as in \code{\link[=cond_ecm]{cond_ecm()}}.
+}
+
+\section{Intervals}{
+
+With \code{method = "mf"} the limits are quantiles of \code{q}. With \code{method = "lr"} they are
+quantiles of a distribution of the same form as \code{q}, with the mean of \code{q} and the linear
+response standard deviation. So the limits of a variance are positive, those
+of a probability are between 0 and 1, and those of a truncated normal
+parameter are inside its bounds.
+}
+
 \examples{
 set.seed(1)
-N <- 60
-J <- 5
-person <- rep(seq_len(N), each = J)
-item <- rep(seq_len(J), times = N)
-y <- rbinom(N * J, 1, plogis(rnorm(N)[person] - seq(-1, 1, length.out = J)[item]))
+d <- list(person = rep(1:200, 5), item = rep(1:5, each = 200), N = 200, J = 5)
+d$y <- rbinom(1000, 1, plogis(rnorm(200)[d$person] - c(-1, -0.5, 0, 0.5, 1)[d$item]))
 m <- jaba.ir::jaba_model({
-  b ~ normal(0, 2, dim = J)
-  theta ~ normal(0, 1, dim = N) |> quadrature(points = 11)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  a ~ normal(1, 1, dim = J, lower = 0)
+  b ~ normal(0, 3, dim = J)
+  theta ~ normal(0, 1, dim = N) |> quadrature()
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
 })
-cm <- cond_model(m, list(y = y, person = person, item = item, N = N, J = J))
-fit_cvb <- cond_cavi(cm, collapse = TRUE, lr_se = TRUE)
-fit_cvb
-summary(fit_cvb, method = "lr")
+fit <- cond_cavi(cond_model(m, d))
+fit
+summary(fit, method = "lr")
+head(cond_scores(fit))
 }
 \references{
-Giordano, R., Broderick, T., and Jordan, M. I. (2018). Covariances,
-robustness, and variational Bayes. \emph{Journal of Machine Learning Research},
-19(51), 1–49.
+Blei, D. M., Kucukelbir, A., and McAuliffe, J. D. (2017). Variational
+inference: A review for statisticians. \emph{Journal of the American Statistical
+Association, 112}(518), 859-877.
 
-Teh, Y. W., Newman, D., and Welling, M. (2006). A collapsed variational
+Durante, D., and Rigon, T. (2019). Conditionally conjugate mean-field
+variational Bayes for logistic models. \emph{Statistical Science, 34}(3),
+472-485.
+
+Giordano, R., Broderick, T., and Jordan, M. I. (2018). Covariances,
+robustness, and variational Bayes. \emph{Journal of Machine Learning Research,
+19}(51), 1-49.
+
+Teh, Y. W., Newman, D., and Welling, M. (2007). A collapsed variational
 Bayesian inference algorithm for latent Dirichlet allocation. \emph{Advances in
-Neural Information Processing Systems}, 19.
+Neural Information Processing Systems, 19}, 1353-1360.
+}
+\seealso{
+\code{\link[=cond_check_cavi]{cond_check_cavi()}}
 }

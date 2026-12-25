@@ -71,7 +71,7 @@
 #' @param max_iter Maximum number of iterations, over all placements of an adaptive grid.
 #' @param tol Stop when the objective changes by less than `tol`.
 #' @param init Starting values: a named list with some or all variables, or a fit from
-#'   [cond_ecm()], [cond_newton()], [cond_vi()] or [cond_gibbs()] of the same model and data. By default
+#'   [cond_ecm()], [cond_newton()], [cond_cavi()] or [cond_gibbs()] of the same model and data. By default
 #'   those of the model, improved by [cond_start()] when it applies.
 #' @param accelerate Use SQUAREM.
 #' @param adaptive Adaptive Gauss–Hermite quadrature: each person's grid is centred at
@@ -2133,7 +2133,7 @@ latent_prior_sd <- function(cm, setup, values) {
 # 曲率取眾數的負 Hessian。和 adapt_setup() 一樣把格點放成 mu_i + A_i z。
 # 整個計算在 X / S 上做，S 是每個人、每個維度的條件標準差（從先驗的標準差開始，之後由曲率更新）：
 # 差分的步長、曲率的下限、停止的門檻都是相對於 S，所以和資料的單位無關
-# target：換掉每個人的目標（X 是人 × 維度），cond_vi() 用
+# target：換掉每個人的目標（X 是人 × 維度），cond_cavi() 用
 adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, target = NULL) {
   X <- get_joint(setup, values)
   n <- nrow(X)
