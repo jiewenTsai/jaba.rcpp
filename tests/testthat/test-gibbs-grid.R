@@ -226,9 +226,10 @@ test_that("a start at a saddle point is left, towards the mirror mode with the l
   d$zero <- matrix(c(0, NA, NA), 3, 3, byrow = TRUE)
   cm <- cond_model(model_nrm, d)
   set.seed(1)
-  # 只准有抽樣走得慢的警告（600 次抽樣太短），不能有起點的警告
+  # 只有抽樣走得慢的警告（600 次抽樣太短），沒有起點的警告
   said <- capture_warnings(g <- cond_gibbs(cm, collapse = TRUE, n_iter = 600, n_burn = 600, n_weights = 0))
-  expect_true(all(grepl("move badly", said)))
+  expect_match(said, "collapse = TRUE move badly.*effective draws out of 600")
+  expect_length(said, 1)
   expect_gt(g$accept, 0.1)
   # 兩個鏡像的眾數一樣高，固定取斜率為正的那個：能力估計和總分同方向
   slopes <- colMeans(g$draws)[paste0("sl[", 4:9, "]")]
