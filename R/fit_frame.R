@@ -118,7 +118,7 @@ fit_frame <- function(fit, collapse = TRUE) {
   raw <- \(H) if (!is.null(H)) H / outer(unit, unit)
   if (!is.null(setup$laplace)) {
     point <- laplace_points(cm, setup, blocks, s, unit)
-    grad <- function(v = v0, h = 1e-4, at = NULL) stats::setNames(point(v, h)$g, names)
+    grad <- function(v = v0, h = 1e-4, at = marginal) stats::setNames(point(v, h)$g, names)
     louis <- function(v = v0) NULL
     dense <- function(v = v0) {
       G <- vapply(seq_len(s$p), \(i) {

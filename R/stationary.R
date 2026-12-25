@@ -252,8 +252,9 @@ edge_reached <- function(down) {
   m <- down$m
   at <- \(j) replace(m$u0, j, sign(down$curve$g[j]) * Inf)
   top <- down$at_rest(m$u0)
+  # 在極限上算出 NaN（0 * Inf）是常有的事，isTRUE() 會略過
   for (j in c(list(down$to_edge), if (length(down$to_edge) > 1) as.list(utils::head(down$to_edge, 10)))) {
-    if (isTRUE(down$at_rest(at(j)) > top + 1e-7)) return(m$values_at(at(j)))
+    if (isTRUE(suppressWarnings(down$at_rest(at(j))) > top + 1e-7)) return(m$values_at(at(j)))
   }
   NULL
 }
