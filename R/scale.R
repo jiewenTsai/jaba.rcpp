@@ -356,17 +356,37 @@ start_scale <- function(cm, plan, values = cm$values) {
     now <- tryCatch(eval_decl(cm, a$decl, a$arg, values), error = function(e) NULL)
     if (is.null(now)) next
     to <- a$to * if (isTRUE(a$latent)) 0.5 else 1
-    # 係數的式子可以變號（a + d * x），少數幾列靠近 0 不算太小：看一半以上的列
-    if (!(if (isTRUE(a$factor)) isTRUE(mean(far(abs(now), to, 8)) > 0.5) else isTRUE(any(far(abs(now), to, 30))))) next
     v <- scale_leaf(cm, a$arg, skip)
     if (is.null(v)) next
+    # 起始值在平的一段上（pmax(s, 20) 的 s = 1）：s 動一動沒有作用，ECM 也離不開，所以差得不多也要換
+    stuck <- bends(a$arg, v) && flat_at(cm, a$decl, a$arg, plan[[v]], now, values)
+    # 係數的式子可以變號（a + d * x），少數幾列靠近 0 不算太小：看一半以上的列
+    off_size <- if (isTRUE(a$factor)) mean(far(abs(now), to, 8)) > 0.5 else any(far(abs(now), to, 30))
+    if (!stuck && !isTRUE(off_size)) next
     new <- solve_scale(cm, a$decl, a$arg, plan[[v]], to, values)
     if (is.null(new)) next
+    if (stuck) {
+      # 式子到不了更接近資料的大小（資料的標準差比 20 小）時不換
+      then <- tryCatch(eval_decl(cm, a$decl, a$arg, new), error = function(e) NULL)
+      off <- \(x) stats::median(abs(log(abs(x) / to)), na.rm = TRUE)
+      if (is.null(then) || !isTRUE(off(then) < off(now) - 0.05)) next
+    }
     new[[v]][] <- back_inside(as.numeric(new[[v]]), plan[[v]]$support, p$size[[v]])
     values <- new
   }
   values <- enforce_fixed(cm, values)
   if (all(is.finite(unlist(values[cm$est_vars])))) values else cm$values
+}
+
+# 起始值在平的一段上：變數動一點點（1%），式子的值都不變
+flat_at <- function(cm, k, arg, b, now, values) {
+  if (is.null(b)) return(FALSE)
+  x <- values[[b$var]]
+  move <- function(sign) {
+    values[[b$var]][] <- if (all(sup_open(b$support))) x + sign * 0.01 * pmax(1, abs(x)) else from_free(to_free(x, b$support) + sign * 0.01, b$support)
+    enforce_fixed(cm, values)
+  }
+  all(vapply(c(-1, 1), \(s) isTRUE(all.equal(tryCatch(eval_decl(cm, k, arg, move(s)), error = function(e) NULL), now, tolerance = 1e-12)), logical(1)))
 }
 
 # 跑出範圍的元素（相關係數在 (-1, 1)）放回範圍裡面，離那一邊十分之一寬（另一邊沒有界時是元素大小的十分之一）。
@@ -417,8 +437,8 @@ solve_scale <- function(cm, k, arg, b, to, values) {
   }
   ids <- scale_rows(b, k, values[[v]], to)
   gap <- vapply(t, \(x) {
-    r <- tryCatch(eval_decl(cm, k, arg, put(x)), error = function(e) NA_real_) / to
-    r <- log(ifelse(r >= 0, r, NA_real_))
+    # 式子可以是負的（線性的標準差）：log 給 NaN，那個值不算
+    r <- suppressWarnings(log(tryCatch(eval_decl(cm, k, arg, put(x)), error = function(e) NA_real_) / to))
     as.numeric(tapply(rep_len(r, length(to)), factor(ids, seq_len(max(ids, na.rm = TRUE))), stats::median, na.rm = TRUE))
   }, numeric(max(ids, na.rm = TRUE)))
   gap <- matrix(gap, ncol = length(t))

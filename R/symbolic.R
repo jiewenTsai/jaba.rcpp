@@ -58,10 +58,62 @@ smooth_funs <- c("(", "+", "-", "*", "/", "^", "pow", "c", "sum", "prod", "mean"
   "expm1", "sqrt", "sin", "cos", "tan", "tanh", "ilogit", "inv_logit", "expit", "plogis", "logit", "qlogis", "phi", "Phi", "iprobit",
   "pnorm", "probit", "qnorm", "icloglog", "cloglog", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce")
 
-user_fun_bends <- function(fn, funs = bend_funs) {
-  f <- get0(fn, envir = cond_fun_env(), mode = "function")
-  if (is.null(f) || is.primitive(f)) return(FALSE)
-  any(all.names(body(f)) %in% c(funs, "if", "ifelse", "switch"))
+# 使用者的函數裡有沒有會轉折的函數。它呼叫的函數也是使用者寫的時候，一起看
+user_fun_bends <- function(fn, funs = bend_funs, env = cond_fun_env(), seen = list()) {
+  f <- get0(fn, envir = env, mode = "function")
+  if (is.null(f) || is.primitive(f) || any(vapply(seen, identical, logical(1), f))) return(FALSE)
+  used <- all.names(body(f))
+  if (any(used %in% c(funs, "if", "ifelse", "switch"))) return(TRUE)
+  own <- Filter(\(g) is_own_fun(g, environment(f)), unique(used))
+  any(vapply(own, user_fun_bends, logical(1), funs = funs, env = environment(f), seen = c(seen, f)))
+}
+
+# 名稱 fn 是不是使用者寫的函數（不在任何套件裡）
+is_own_fun <- function(fn, env) {
+  f <- get0(fn, envir = env, mode = "function")
+  !is.null(f) && !is.primitive(f) && !isNamespace(environment(f))
+}
+
+# 寫函數時的語法與排列資料的函數：本身不會讓結果轉折
+plain_funs <- c("{", "<-", "=", "return", ":", "[[", "$", "length", "nrow", "ncol", "NROW", "NCOL", "dim", "seq_len", "seq_along",
+  "rep", "rep_len", "matrix", "array", "numeric", "cbind", "rbind", "t", "outer", "crossprod", "tcrossprod", "%o%", "drop", "unname",
+  "as.numeric", "as.vector", "as.matrix", "rowSums", "colSums", "rowMeans", "colMeans", "cumsum", "exp", "sinh", "cosh", "atan")
+
+# 式子在 vars 上可能有轉折，比 bend_heads() 寬：除了名稱就看得出來的，還有 sqrt((a - 1)^2)、不認得的函數、
+# 內容不全是平滑函數的使用者函數。只用在參數上，真的有沒有由 on_crease() 代值決定；多列的只多花一點時間
+may_bend <- function(e, vars) length(bend_heads(e, vars)) > 0 || not_surely_smooth(e, vars)
+
+not_surely_smooth <- function(e, vars) {
+  if (is.null(e) || !is.call(e) || !reads_any(e, vars)) return(FALSE)
+  fn <- call_name(e)
+  a <- call_args(e)
+  if (any(vapply(a, not_surely_smooth, logical(1), vars = vars))) return(TRUE)
+  # 開根號的底碰到 0 又回頭時有尖點。底是仿射的（sqrt(v)）只在範圍的邊上到 0
+  if (fn == "sqrt") return(!affine_in(a[[1L]], vars))
+  if (fn %in% c("^", "pow")) return(!whole_power(a[[2L]]) && !affine_in(a[[1L]], vars))
+  if (fn %in% smooth_funs) return(FALSE)
+  !user_fun_smooth(fn)
+}
+
+whole_power <- function(e) {
+  while (is.call(e) && call_name(e) == "(") e <- e[[2L]]
+  is.numeric(e) && length(e) == 1L && e == round(e)
+}
+
+user_fun_smooth <- function(fn, env = cond_fun_env(), seen = list()) {
+  # 沒有名稱的（stats::approx()、當場寫的函數）：不認得
+  if (!nzchar(fn)) return(FALSE)
+  f <- get0(fn, envir = env, mode = "function")
+  if (is.null(f) || is.primitive(f) || isNamespace(environment(f))) return(FALSE)
+  if (any(vapply(seen, identical, logical(1), f))) return(TRUE)
+  powers_ok <- function(e) {
+    if (!is.call(e)) return(TRUE)
+    if (call_name(e) %in% c("^", "pow") && !whole_power(e[[3L]])) return(FALSE)
+    all(vapply(as.list(e)[-1L], powers_ok, logical(1)))
+  }
+  # 引數可以是任何式子，所以開根號一律不算平滑
+  known <- setdiff(c(smooth_funs, plain_funs), c("sqrt", "ifelse"))
+  powers_ok(body(f)) && all(vapply(setdiff(expr_call_heads(body(f)), known), user_fun_smooth, logical(1), env = environment(f), seen = c(seen, f)))
 }
 
 # ---- 係數與常數項讀到哪些變數 --------------------------------------------------------------

@@ -58,8 +58,9 @@ coordinate_names <- function(blocks) {
 #   gradient_moving(v) 同 gradient(v)，但適應式的節點跟著 v 重放，離估計值遠時用
 #   gradient(v)        objective 的梯度；hessian(v) 是 Hessian（可以時用 Louis 的恆等式）
 #   louis(v)、dense(v)  hessian(v) 的兩種算法，給 cond_se() 分開用。Louis 不適用時是 NULL
+# follow = TRUE 時節點一律跟著參數重放（settled_curves()）
 #   point(v)           有 laplace() 的向量 u 時才有：目標函數、梯度、u 的眾數與共變數（laplace_points()）
-fit_frame <- function(fit, collapse = TRUE) {
+fit_frame <- function(fit, collapse = TRUE, follow = FALSE) {
   if (!inherits(fit, "jaba_cond_ecm") || inherits(fit, "jaba_cond_cml")) {
     stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
   }
@@ -93,20 +94,20 @@ fit_frame <- function(fit, collapse = TRUE) {
     as.numeric(unlist(lapply(shown, \(b) vals[[b$var]]), use.names = FALSE))
   }
   # 標準差幾乎是 0 的積分變數：節點跟著參數重放，差分才量得到（tiny_prior()）
-  small_sd <- is.null(setup$laplace) && tiny_prior(cm, setup, fit$values)
-  follow <- \(cm, setup, vals) if (small_sd) place_nodes(cm, setup, vals) else setup
+  small_sd <- is.null(setup$laplace) && (follow || tiny_prior(cm, setup, fit$values))
+  settle <- \(cm, setup, vals) if (small_sd) place_nodes(cm, setup, vals) else setup
   objective <- function(v) {
     vals <- s$values_at(v)
-    ecm_objective(cm, follow(cm, setup, vals), vals)$value
+    ecm_objective(cm, settle(cm, setup, vals), vals)$value
   }
   # full：每個人各自一列；FALSE 時用壓縮過的（每個組型一列）
   whole <- NULL
   unit_loglik <- function(v, full = TRUE) {
     no_laplace(fit$cm, "the log-likelihood of every person")
     vals <- s$values_at(v)
-    if (!full || !small) return(unit_loglik_at(cm, follow(cm, setup, vals), vals))
+    if (!full || !small) return(unit_loglik_at(cm, settle(cm, setup, vals), vals))
     if (is.null(whole)) whole <<- if (lagging(fit$setup, fit)) place_nodes(fit$cm, fit$setup, fit$values) else fit$setup
-    unit_loglik_at(fit$cm, follow(fit$cm, whole, vals), vals)
+    unit_loglik_at(fit$cm, settle(fit$cm, whole, vals), vals)
   }
   # 節點跟著參數重放。壓縮過的是每個組型一列
   unit_moving <- function(v) {

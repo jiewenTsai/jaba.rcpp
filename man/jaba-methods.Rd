@@ -104,7 +104,8 @@ latent variables of \code{quadrature()}, \code{enumerate()} or \code{laplace()} 
 out, and \code{df} is the number of free parameters: the SD of a smooth curve
 counts, its weights do not. \code{AIC()} and \code{BIC()} use both.
 With \code{prior = "ml"} a parameter that the likelihood does not read (a
-hyperparameter of a prior, an item without data) does not count.
+hyperparameter of a prior, an item without data, a loading that is multiplied
+by 0 in every row) does not count.
 With \code{prior = "map"} the estimate is a posterior mode: the value is the
 log-likelihood there, without the priors of the estimated variables. It
 is below the maximum, so \code{AIC()} and \code{BIC()} are a little larger than

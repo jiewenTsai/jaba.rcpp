@@ -63,6 +63,17 @@
 #' a row. The free elements then have the normal distribution of these
 #' elements alone, not the conditional one given the fixed elements.
 #' With `as_data = TRUE` a row must be fixed completely or not at all.
+#'
+#' Anchor items with ordered thresholds (a graded response model): `ordered()`
+#' and `fix()` do not go together. Write
+#' `k ~ normal(0, 2, dim = c(J, K)) |> fix(anchors)` without `ordered()`, and
+#' give increasing starting values for the free rows:
+#' `cond_model(model, data, inits = list(k = start), strict = FALSE)`. Thresholds in
+#' the wrong order have likelihood 0, so the estimates stay in order.
+#'
+#' Persons with a known ability: a variable with `quadrature()` cannot have
+#' `fix()`. Leave `quadrature()` out and use [cond_gibbs()]. Then
+#' `cond_scores(draws, vars = "theta")` gives the scores.
 #' @section Ordered elements:
 #' `|> ordered()` multiplies the priors of the elements by the condition that
 #' they increase. The product is not divided by the probability of that

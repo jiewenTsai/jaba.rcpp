@@ -169,7 +169,7 @@ test_that("fixed elements are NA, and lr_se, lr_max_dim and unusable matrices ar
   expect_true(all(is.na(fit$vcov_lr["a[1]", ])))
   expect_true(all(is.finite(fit$vcov_lr[-1, -1])))
   expect_equal(summary(fit, method = "lr")$sd[1], 0)
-  expect_equal(unname(confint(fit, "a[1]", method = "lr")[1, ]), c(1, 1))
+  expect_true(all(is.na(confint(fit, "a[1]", method = "lr"))))
   expect_message(few <- cond_cavi(cm, lr_se = TRUE, lr_max_dim = 5), "more than lr_max_dim = 5")
   expect_null(few$vcov_lr)
   expect_equal(suppressMessages(vcov(few, "lr")), fit$vcov_lr)
