@@ -18,6 +18,7 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
   repeat {
     down <- tryCatch(ecm_downhill(fit), error = function(e) NULL)
     fit$running_away <- down$away
+    fit$no_effect <- down$idle
     if (kinks || !really_rises(down)) down$downhill <- NULL
     if (is.null(down) || !isTRUE(fit$converged)) break
     top <- utils::tail(fit$objective, 1)
@@ -73,7 +74,7 @@ really_rises <- function(down) {
 cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
 
 # 停下來的那一點的梯度與曲率。downhill 是往上彎的方向（鞍點才有），gain 是一步牛頓的增加量，names 是增加量主要來自
-# 哪些元素，away 是還在往無限遠或範圍的邊上跑的元素：沿著無限遠的方向，梯度和曲率一起變成 0，牛頓步卻一直是同樣大小。
+# 哪些元素，idle 是在平的一段上、對目標函數沒有作用的元素（R/crease.R），away 是還在往無限遠或範圍的邊上跑的元素：沿著無限遠的方向，梯度和曲率一起變成 0，牛頓步卻一直是同樣大小。
 # 檢查不了的模型回 NULL
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
@@ -99,7 +100,29 @@ ecm_downhill <- function(fit) {
     any(vapply(child_decls(b), \(k) !cm_is_gauss(ccm, k), logical(1))), block_n_free(b))))
   used <- !is.na(unlist(m$index))
   names <- coordinate_names(blocks)[used]
-  away <- names[(h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & can_run[used]]
+  running <- which((h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & can_run[used])
+  # ML 的概似沒讀到的參數（只出現在先驗裡的超參數、沒有資料的題目）留在起始值，沒有在跑。
+  # 看合併之前的模型：依總分合併的人不是每一題都有列
+  if (!isTRUE(setup$use_prior)) {
+    running <- intersect(running, which(unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b)))[used]))
+  }
+  # 停在折點上的已經到頂了；在平的那一段上的（pmax(s, 0.6) 的 s 比 0.6 小很多）也沒有在跑
+  idle <- integer()
+  bent <- if (length(running) > 0 && !fit_has_kinks(fit)) running[coordinate_vars(names[running]) %in% bend_params(ccm, setup$params)]
+  if (length(bent) > 0) {
+    still <- setup
+    still$adaptive <- FALSE
+    linear <- unlist(lapply(blocks, free_is_linear))[used]
+    one <- rep(1, m$p)
+    idle <- no_effect_here(\(v, u) {
+      own <- vapply(ccm$ir$decls[still$other_decls], \(d) identical(d$target, v), logical(1))
+      still$other_decls <- still$other_decls[!own]
+      ecm_objective(ccm, still, m$values_at(u))$value
+    }, m$u0, coordinate_vars(names), bent)
+    creased <- which(crease_coords(\(u) ecm_objective(ccm, still, m$values_at(u))$value, m$u0, one, linear, setdiff(bent, idle)))
+    running <- setdiff(running, c(idle, creased))
+  }
+  away <- names[running]
   part <- abs(curve$step * g)
   # 往範圍的邊上走的元素：牛頓步的方向上有一個有限的界
   side <- do.call(cbind, lapply(blocks, \(b) {
@@ -111,7 +134,7 @@ ecm_downhill <- function(fit) {
   # 節點停住時的目標函數，給 edge_reached() 用：標準差是 0 的地方放不了節點
   setup$adaptive <- FALSE
   at_rest <- \(u) ecm_objective(ccm, setup, m$values_at(u))$value
-  out <- list(away = away, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
+  out <- list(away = away, idle = names[idle], m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
   if (curve$low < -1e-3) {
     out$downhill <- list(at = m$u0, dir = curve$dir, curv = curve$dir_curv)
     out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]

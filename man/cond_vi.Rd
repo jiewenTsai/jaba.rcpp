@@ -5,6 +5,7 @@
 \alias{coef.jaba_cond_vi}
 \alias{vcov.jaba_cond_vi}
 \alias{summary.jaba_cond_vi}
+\alias{confint.jaba_cond_vi}
 \alias{print.jaba_cond_vi}
 \title{Variational inference}
 \usage{
@@ -22,6 +23,8 @@ cond_vi(
 \method{vcov}{jaba_cond_vi}(object, ...)
 
 \method{summary}{jaba_cond_vi}(object, level = 0.95, ...)
+
+\method{confint}{jaba_cond_vi}(object, parm = NULL, level = 0.95, ...)
 
 \method{print}{jaba_cond_vi}(x, ...)
 }
@@ -42,6 +45,8 @@ adaptive; the same nodes for everybody (\code{adaptive = FALSE} in \code{cond_ec
 \item{...}{Not used.}
 
 \item{level}{Probability of the central interval.}
+
+\item{parm}{Variables (\code{"b"}), elements (\code{"b[2]"}) or positions; all by default.}
 
 \item{x, object}{A fit from \code{cond_vi()}.}
 }

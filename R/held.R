@@ -9,7 +9,7 @@
 #   每一列的先驗是自由元素的邊際分配（mvn_prior()）
 
 translate_held <- function(model, data, coords, strict) {
-  translate <- \(m) jaba.ir::dsl_translate(m, data, coords = coords, strict = strict)
+  translate <- \(m) withCallingHandlers(jaba.ir::dsl_translate(m, data, coords = coords, strict = strict), error = explain_fix)
   tr <- translate(model)
   held <- tr$held
   if (length(held) == 0) return(tr)
@@ -45,6 +45,20 @@ translate_held <- function(model, data, coords, strict) {
   tr$code <- as.call(c(as.name("{"), stmts))
   tr$constants[names(tr$whole)] <- tr$whole
   tr
+}
+
+# jaba.ir 不收的兩種寫法：說在 jaba 裡要怎麼寫
+explain_fix <- function(e) {
+  text <- conditionMessage(e)
+  v <- sub("^[^`]*`([^`]*)`.*$", "\\1", text)
+  if (grepl("cannot combine ordered() with fix()", text, fixed = TRUE)) {
+    stop(sprintf(paste0("jaba: `%s` cannot have both ordered() and fix(). Leave ordered() out, and give increasing starting values: ",
+      "cond_model(model, data, inits = list(%s = ...), strict = FALSE)"), v, v), call. = FALSE)
+  }
+  if (grepl("cannot combine integration", text, fixed = TRUE) && grepl("fix()", text, fixed = TRUE)) {
+    stop(sprintf(paste0("jaba: `%s` is integrated out (quadrature(), laplace() or enumerate()), so fix(), tie(), ordered() and cut() cannot ",
+      "hold it. For persons with a known value, leave the integration out and use cond_gibbs()"), v), call. = FALSE)
+  }
 }
 
 row_length <- function(x) {

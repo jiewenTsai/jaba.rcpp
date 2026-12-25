@@ -19,7 +19,8 @@
 #' [logLik()][jaba-methods].
 #'
 #' The fits must have the same observed variables with the same values, and the
-#' same units (persons). Fits of different data stop with an error. A larger
+#' same units (persons). Values held by `fix(as_data = TRUE)` are data too, so they
+#' must be the same in all fits. Fits of different data stop with an error. A larger
 #' model with a lower log-likelihood gives a warning: one of the two did not reach
 #' its maximum, or the models are not nested.
 #'
@@ -108,6 +109,18 @@ check_same_data <- function(a, b, label) {
     stop(sprintf("jaba: `%s` and `%s` are fits of different data: `%s` differs%s. Fit both models to the same rows", label[1], label[2],
       differs[1], if (length(x[[differs[1]]]) != length(y[[differs[1]]])) sprintf(" (%d and %d values)", length(x[[differs[1]]]),
         length(y[[differs[1]]])) else ""), call. = FALSE)
+  }
+  # fix(as_data = TRUE) 的固定值也在概似裡
+  held <- function(fit) lapply(fit$cm$held[vapply(fit$cm$held, \(h) !is.null(h$data_var), logical(1))], \(h) as.numeric(h$values))
+  x <- held(a)
+  y <- held(b)
+  for (v in union(names(x), names(y))) {
+    if (isTRUE(all.equal(x[[v]], y[[v]], tolerance = 1e-12))) next
+    one <- is.null(x[[v]]) || is.null(y[[v]])
+    stop(sprintf(paste0("jaba: `%s` and `%s` are fits of different data: %s. Their likelihoods cannot be compared. ",
+      "Use the same fix() in both models"), label[1], label[2],
+      if (one) sprintf("only `%s` counts the fixed values of `%s` as data (as_data = TRUE)", label[if (is.null(x[[v]])) 2 else 1], v) else
+        sprintf("the fixed values of `%s` count as data (as_data = TRUE) and differ", v)), call. = FALSE)
   }
   n <- c(stats::nobs(a), stats::nobs(b))
   if (n[1] != n[2]) {

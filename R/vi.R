@@ -733,6 +733,19 @@ summary.jaba_cond_vi <- function(object, level = 0.95, ...) {
     note = vi_note)
 }
 
+#' @rdname cond_vi
+#' @param parm Variables (`"b"`), elements (`"b[2]"`) or positions; all by default.
+#' @export
+confint.jaba_cond_vi <- function(object, parm = NULL, level = 0.95, ...) {
+  check_level(level)
+  tail <- (1 - level) / 2
+  # q 自己的分位數：變異數的下限不會是負的。固定的元素沒有區間
+  bound <- \(p) unlist(lapply(c(object$q, held_q(object$cm)), \(q) ifelse(q$sd == 0, NA, q_quantile(q, p))), use.names = FALSE)
+  out <- cbind(bound(tail), bound(1 - tail))
+  dimnames(out) <- list(names(coef(object)), sprintf("%g %%", 100 * c(tail, 1 - tail)))
+  out[chosen_elements(parm, rownames(out)), , drop = FALSE]
+}
+
 vi_note <- "The standard deviations are too small: q leaves out the correlations between the blocks. Use cond_gibbs() for the posterior"
 
 q_quantile <- function(q, p) {

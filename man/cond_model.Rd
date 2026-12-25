@@ -95,6 +95,17 @@ change to it is undone. \code{ctx$plan$b$free} tells which elements are free.
 a row. The free elements then have the normal distribution of these
 elements alone, not the conditional one given the fixed elements.
 With \code{as_data = TRUE} a row must be fixed completely or not at all.
+
+Anchor items with ordered thresholds (a graded response model): \code{ordered()}
+and \code{fix()} do not go together. Write
+\code{k ~ normal(0, 2, dim = c(J, K)) |> fix(anchors)} without \code{ordered()}, and
+give increasing starting values for the free rows:
+\code{cond_model(model, data, inits = list(k = start), strict = FALSE)}. Thresholds in
+the wrong order have likelihood 0, so the estimates stay in order.
+
+Persons with a known ability: a variable with \code{quadrature()} cannot have
+\code{fix()}. Leave \code{quadrature()} out and use \code{\link[=cond_gibbs]{cond_gibbs()}}. Then
+\code{cond_scores(draws, vars = "theta")} gives the scores.
 }
 
 \section{Ordered elements}{
