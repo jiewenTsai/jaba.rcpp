@@ -109,7 +109,7 @@ steps_learn <- function(cm, plan, state, it, n_burn) {
     state$batch_tries[[v]][new] <- 0
   }
   # 群移動裡切片抽樣的寬度也有單位
-  if (it %% max(10, n_burn %/% 10) == 0) {
+  if (length(state$moves) > 0 && it %% max(10, n_burn %/% 10) == 0) {
     state$moves <- lapply(state$moves, \(m) {
       if (!isTRUE(m$quadratic)) m$size <- move_size(cm, plan, m, state$values)
       m
