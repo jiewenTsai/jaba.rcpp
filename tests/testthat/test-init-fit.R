@@ -70,3 +70,14 @@ test_that("a speed variance that runs to 0 under half_t_var() is a clear warning
   expect_true(fit$converged)
   expect_gt(fit$values$v, 0.01)
 })
+
+test_that("the refusals for a quantile model and an own sampler name another way", {
+  set.seed(1)
+  d <- cond_simulate(rt_model("latent"), rt_design(30, 3), at = list(a = 1, b = 0, lambda = 3, sigma2 = 0.25, cc = 0.3, v = 0.2))
+  cm <- cond_model(rt_model("latent", quantile = 0.5), d)
+  expect_error(cond_ecm(cm), "`zeta` is marked quadrature.*cond_gibbs")
+  g <- cond_gibbs(cm, n_iter = 20, n_burn = 10)
+  expect_error(cond_fit_indices(g), "distribution of `zeta` is not normal.*conditional")
+  own <- cond_sampler(init = list(mu = 0), steps = list(mu = function(ctx) ctx$values$mu <- stats::rnorm(1)), n_iter = 10, n_burn = 0)
+  expect_error(cond_geweke(own), "needs a model from cond_model")
+})

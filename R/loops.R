@@ -269,7 +269,7 @@ run_own_step <- function(ctx, own, name, run, values, hook) {
 #'   data = list(x = x),
 #'   steps = list(
 #'     E = function(ctx) {
-#'       d <- cbind(1 - ctx$values$p, ctx$values$p) * dnorm(cbind(ctx$data$x, ctx$data$x - 3))
+#'       d <- cbind((1 - ctx$values$p) * dnorm(ctx$data$x), ctx$values$p * dnorm(ctx$data$x, 3))
 #'       ctx$weights <- d / rowSums(d)
 #'       ctx$loglik <- sum(log(rowSums(d)))
 #'     },
