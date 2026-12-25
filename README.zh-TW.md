@@ -145,7 +145,7 @@ c(map = AIC(fit_ecm), ml = AIC(fit_ml))
 #> 1807.851 1804.431
 ```
 
-`cond_gibbs(cm, init = fit_ecm)` 讓鏈從一個擬合出發。`cond_vi(cm)` 給快速的近似和一個下界，但是標準差偏小。
+`cond_gibbs(cm, init = fit_ecm)` 讓鏈從一個擬合出發。`cond_cavi(cm)` 給快速的近似和對數證據的一個下界。它的標準差偏小；`summary(fit, method = "lr")` 給比較好的標準差。
 
 ### 跑幾條鏈
 
@@ -223,7 +223,7 @@ max(summary(two)$rhat)
 | Gibbs 抽樣 | `cond_gibbs()`、`cond_continue()`、`cond_convergence()` | logit 用 Pólya–Gamma 擴充，probit 用 Albert–Chib，共軛區塊精確抽，其餘用 MH。`collapse = TRUE` 先把能力積分掉再抽 |
 | ECM | `cond_ecm()` | 用 Gauss–Hermite 求積，求事後眾數或邊際最大概似。有 SQUAREM 加速，會離開鞍點 |
 | 直接最大化 | `cond_newton()` | 同一個目標函數，改用牛頓法。它不用 ECM 的步驟，可以拿來核對 |
-| 變分推論 | `cond_vi()`、`cond_check_vi()` | 快速的近似，下界每一輪都上升 |
+| 變分推論 | `cond_cavi()`、`cond_check_cavi()` | 快速的近似，下界每一輪都上升，有類別的模型也可以。`method = "lr"` 給線性回應的標準差 |
 | 同一個模型、幾個常數 | `cond_fit_set()` | 每個值估一次，例如每個分位數 |
 | 標準誤 | `cond_se()` | Louis 資訊、數值 Hessian、外積或 sandwich，加上 delta 法 |
 | 個人的結果 | `cond_scores()`、`cond_reliability()`、`cond_person_fit()`、`cond_preknowledge()` | 個人分數與標準誤、信度、作答時間的個人適配、題目是否事先外洩的檢定 |
@@ -568,7 +568,7 @@ ML 沒有收斂時，`fit$drifting` 列出最後 20 輪步伐沒有等比縮小�
 
 ### 個人分數
 
-`cond_scores(fit)` 每個人一列，給每個 `quadrature()` 變數的事後平均（EAP）與標準差。可以用 `cond_ecm()` 或 `cond_vi()` 的擬合，也可以用 `cond_gibbs()` 的抽樣。`cond_reliability(fit)` 是這些平均的經驗信度，var(EAP) / (var(EAP) + mean(SD²))。
+`cond_scores(fit)` 每個人一列，給每個 `quadrature()` 變數的事後平均（EAP）與標準差。可以用 `cond_ecm()` 或 `cond_cavi()` 的擬合，也可以用 `cond_gibbs()` 的抽樣。`cond_reliability(fit)` 是這些平均的經驗信度，var(EAP) / (var(EAP) + mean(SD²))。
 
 ECM 之後，只有一個一維潛在變數的模型還有三種方法：`"wle"`（Warm 的加權概似）、`"jeffreys"`（Jeffreys 先驗的 MAP，kits 套件稱為 WLE）、`"map"`（模型先驗的事後眾數）。前兩種差 Σ p l′ l″ / (2I)。這一項在 Rasch、PCM、GPCM、logit 2PL、NRM 與 logit GRM 是 0，在 probit 不是。
 
