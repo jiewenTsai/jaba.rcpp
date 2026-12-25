@@ -66,13 +66,12 @@ cond_marginal_loglik <- function(fit, n_draws = 200, n_nodes = NULL) {
   structure(out$loglik, draw = out$draw, n_nodes = out$n_nodes, error = out$error)
 }
 
-# cond_gibbs() 的結果，而且帶著模型
+# cond_gibbs() 的結果
 check_draws <- function(x, what) {
   if (!inherits(x, "jaba_cond_gibbs")) {
     stop(sprintf("jaba: %s needs the draws of cond_gibbs()%s", what,
       if (inherits(x, "jaba_cond_ecm")) ", and this is a cond_ecm() fit" else ""), call. = FALSE)
   }
-  if (is.null(x$cm)) stop(sprintf("jaba: %s needs draws that hold their model; run cond_gibbs() on a cond_model()", what), call. = FALSE)
   if (is.null(x$draws) || nrow(x$draws) == 0 || ncol(x$draws) == 0) stop(sprintf("jaba: %s: there are no draws", what), call. = FALSE)
   invisible(x)
 }

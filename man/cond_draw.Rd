@@ -79,7 +79,7 @@ attribute \code{"accepted"}.
 }
 \description{
 The samplers the built-in Gibbs steps use, for your own steps
-(\code{\link[=set_step]{set_step()}}) and for samplers written from scratch.
+(\code{\link[=set_step]{set_step()}}, \code{\link[=add_step]{add_step()}}).
 }
 \details{
 \itemize{

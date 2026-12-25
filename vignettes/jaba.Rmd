@@ -232,6 +232,7 @@ The curve has mean 0 over the persons, because the item parameters `d` hold the 
 - `?cond_setup`, `?set_step` and `?cond_callback` to change a step or to watch a fit.
 - `?cond_geweke`, `?cond_check_ecm` and `?cond_check_conditionals` for checks that run on any planned model.
 - `?cond_se` and `?cond_scores` for standard errors and person scores.
+- The package jw.tutor has tutorials, in English and in Chinese.
 
 ## Reference
 

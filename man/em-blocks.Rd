@@ -46,8 +46,8 @@ item and of the person. Rows with \code{NA} in \code{y} are left out.}
 \code{weights}.}
 
 \item{prior_a, prior_b}{Mean and standard deviation of the normal priors of
-\code{a} (above 0) and \code{b}. \code{NULL} for no prior. Give the same priors to
-\code{cond_em(log_prior = )}.}
+\code{a} (above 0) and \code{b}. \code{NULL} for no prior. Give the priors of the model,
+and \code{NULL} for a fit with \code{prior = "ml"}.}
 }
 \value{
 \itemize{
@@ -61,8 +61,9 @@ in columns.
 }
 }
 \description{
-Small functions for the E step and the M step that you write yourself, for
-\code{\link[=cond_em]{cond_em()}} or for \code{\link[=set_step]{set_step()}} with \code{method = "ecm"}.
+Small functions for the E step and the M step of an item response model. Use them
+in your own steps of an ECM fit: \code{\link[=set_step]{set_step()}} and \code{\link[=add_step]{add_step()}} on a
+\code{cond_setup(cm, "ecm")}.
 }
 \details{
 \itemize{
@@ -81,36 +82,32 @@ the expected log posterior.
 }
 }
 \examples{
-# The 2PL model with priors, from the pieces
+# An M step for the items of a 2PL model, in place of the built-in ones
 set.seed(1)
 N <- 300
 J <- 5
-d <- list(person = rep(1:N, J), item = rep(1:J, each = N))
+d <- list(person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J)
 d$y <- rbinom(N * J, 1, plogis(rnorm(N)[d$person] - seq(-1, 1, length.out = J)[d$item]))
-grid <- cond_nodes(21)
-e_step <- function(ctx) {
-  d <- ctx$data
-  v <- ctx$values
-  eta <- outer(v$a, grid$nodes) - v$a * v$b             # items x nodes
-  ll <- rowsum(d$y * eta[d$item, ] - log1p(exp(eta[d$item, ])), d$person)
-  cond_node_weights(ll, grid$log_weights)
-}
-fit <- cond_em(
-  init = list(a = rep(1, J), b = rep(0, J)), data = d, positive = "a", nobs = N,
-  steps = list(
-    E = function(ctx) {
-      e <- e_step(ctx)
-      ctx$loglik <- e$loglik
-      ctx$sums <- cond_artificial_data(d$y, d$item, d$person, e$weights)
-    },
-    items = function(ctx) {
-      new <- cond_item_step(ctx$sums, ctx$values$a, ctx$values$b, grid$nodes)
-      ctx$values[c("a", "b")] <- new
-    }
-  ),
-  loglik = function(ctx) e_step(ctx)$loglik,
-  log_prior = function(ctx) sum(dnorm(ctx$values$a, 1, 1, log = TRUE)) + sum(dnorm(ctx$values$b, 0, 3, log = TRUE)))
+m <- jaba.ir::jaba_model({
+  a ~ normal(1, 1, dim = J, lower = 0)
+  b ~ normal(0, 3, dim = J)
+  theta ~ normal(0, 1, dim = N) |> quadrature()
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+})
+s <- set_step(cond_setup(cond_model(m, d), "ecm"), "items", function(ctx) {
+  sums <- cond_artificial_data(ctx$data$y, ctx$data$item, ctx$data$person, ctx$weights)
+  ctx$values[c("a", "b")] <- cond_item_step(sums, ctx$values$a, ctx$values$b, ctx$nodes[, 1])
+}, replaces = c("a", "b"))
+fit <- cond_fit(s)
 fit
+
+# The E step at the solution: the marginal log-likelihood, as in logLik(fit)
+grid <- cond_nodes(41)
+v <- fit$values
+eta <- outer(v$a, grid$nodes) - v$a * v$b               # items x nodes
+ll <- rowsum(d$y * eta[d$item, ] - log1p(exp(eta[d$item, ])), d$person)
+cond_node_weights(ll, grid$log_weights)$loglik
+logLik(fit)
 }
 \references{
 Bock, R. D., and Aitkin, M. (1981). Marginal maximum likelihood

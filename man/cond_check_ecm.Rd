@@ -10,7 +10,7 @@ cond_check_ecm(fit, n_start = 3, seed = NULL)
 \method{$}{jaba_cond_check}(x, name)
 }
 \arguments{
-\item{fit}{A result of \code{\link[=cond_ecm]{cond_ecm()}} or \code{\link[=cond_em]{cond_em()}}.}
+\item{fit}{A result of \code{\link[=cond_ecm]{cond_ecm()}}.}
 
 \item{n_start}{Number of random starting values to fit again from; 0 skips this
 check.}
@@ -58,16 +58,5 @@ once;
 merging persons;
 \item \code{unbounded}: the number of data variables whose standard deviation goes to 0
 (\code{fit$unbounded} has their names), where the likelihood has no maximum.
-}
-}
-\details{
-For an algorithm of your own (\code{\link[=cond_em]{cond_em()}}) the rows are:
-\itemize{
-\item \code{steps}: from \code{n_start} random values near the solution the steps of one iteration
-run one after another. After none of them the objective may be lower than at the
-start of the iteration. \code{detail} names the step;
-\item \code{gradient}: the largest gain in the objective that one Newton step in one parameter
-still promises;
-\item \code{optim_gain} and \code{starts}, as above.
 }
 }

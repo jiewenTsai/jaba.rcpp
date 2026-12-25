@@ -243,7 +243,7 @@ test_that("an effect per person, u[person] |> laplace(), is the same as an indic
 })
 
 test_that("cond_check_ecm() wants a fit", {
-  expect_error(cond_check_ecm(smooth_cm(smooth_m1, smooth_data1())), "needs a cond_ecm() or cond_em() fit", fixed = TRUE)
+  expect_error(cond_check_ecm(smooth_cm(smooth_m1, smooth_data1())), "needs a cond_ecm() fit", fixed = TRUE)
 })
 
 test_that("what has no version for laplace() stops and says so", {
