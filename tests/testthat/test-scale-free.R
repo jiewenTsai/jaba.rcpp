@@ -166,3 +166,55 @@ test_that("a fixed grid moves with the prior sd (asymmetric Laplace random inter
   expect_equal(b$values$su / 1e4, a$values$su, tolerance = 0.05)
   expect_gt(a$values$su, 0.4)
 })
+
+test_that("a quantile regression reaches the minimum of the check function", {
+  m <- jaba.ir::jaba_model({
+    b0 ~ normal(0, 10)
+    b1 ~ normal(0, 10)
+    s ~ half_normal(5)
+    y ~ asymmetric_laplace(b0 + b1 * x, s, tau, observed = TRUE)
+  })
+  for (seed in c(1, 29, 31)) {
+    set.seed(seed)
+    x <- rnorm(40)
+    y <- 1 + x + stats::rt(40, 3)
+    f <- suppressWarnings(cond_ecm(cond_model(m, list(y = y, x = x, tau = 0.9)), prior = "ml"))
+    rho <- function(b) sum((y - b[1] - b[2] * x) * (0.9 - (y < b[1] + b[2] * x)))
+    # 最小值在通過兩個資料點的某一條線上
+    ij <- utils::combn(40, 2)
+    slope <- (y[ij[1, ]] - y[ij[2, ]]) / (x[ij[1, ]] - x[ij[2, ]])
+    best <- min(apply(cbind(y[ij[1, ]] - slope * x[ij[1, ]], slope), 1, rho))
+    expect_lt(40 * log(rho(c(f$values$b0, f$values$b1)) / best), 0.005)
+  }
+})
+
+test_that("the default start of a nominal response model is not a saddle", {
+  d <- sim_poly(N = 400, J = 3, K = 3, type = "gpcm")
+  d$zero <- matrix(c(0, NA, NA), 3, 3, byrow = TRUE)
+  cm <- cond_model(model_nrm, d)
+  expect_true(all(cond_start(cm)$sl[, 2:3] != 0))
+  f <- cond_ecm(cm, prior = "ml")
+  expect_true(f$converged)
+  expect_true(all(f$values$sl[, 2:3] > 0.3))
+})
+
+test_that("an adaptive grid that must move often: Poisson with a covariate far from 0, non-centred", {
+  set.seed(37)
+  G <- 40
+  g <- rep(1:G, 30)
+  x <- 30 + rnorm(G * 30)
+  y <- rpois(G * 30, exp(1 + 0.4 * (x - 30) + 1.5 * rnorm(G)[g]))
+  m <- jaba.ir::jaba_model({
+    mu ~ normal(0, 100)
+    b ~ normal(0, 10)
+    su ~ half_normal(5)
+    z ~ normal(0, 1, dim = G) |> quadrature()
+    y ~ poisson(log = mu + b * x + su * z[g], observed = TRUE)
+  })
+  far <- cond_ecm(cond_model(m, list(y = y, x = x, g = g, G = G)), prior = "ml")
+  near <- cond_ecm(cond_model(m, list(y = y, x = x - 30, g = g, G = G)), prior = "ml")
+  expect_true(far$converged)
+  expect_equal(last(far), last(near), tolerance = 1e-7)
+  expect_equal(far$values$su, near$values$su, tolerance = 1e-3)
+  expect_equal(cond_se(far)$se$b, cond_se(near)$se$b, tolerance = 5e-3)
+})
