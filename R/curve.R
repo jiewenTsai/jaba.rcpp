@@ -30,7 +30,10 @@ plan_curve <- function(cm, b) {
 }
 
 # eta 是不是 c0 + Z w。NA：不是。TRUE：是，而且 Z 是常數。FALSE：是，但 Z 隨其他未知數改變
+# 由式子決定，代值只確認算得出來
 curve_affine <- function(cm, v, k) {
+  eta <- cm$families[[k]]$eta
+  if (!affine_in(eta, v)) return(NA)
   n <- length(cm$values[[v]])
   probe <- list(numeric(n), stats::rnorm(n), stats::rnorm(n))
   probe[[4]] <- probe[[2]] - 2.5 * probe[[3]]
@@ -43,7 +46,8 @@ curve_affine <- function(cm, v, k) {
     d[[1]]
   })
   if (any(vapply(slopes, is.null, logical(1)))) return(NA)
-  max(abs(slopes[[1]] - slopes[[2]])) <= 1e-8 * (1 + max(abs(slopes[[1]])))
+  reads <- intersect(slope_reads(eta, v), cm$est_vars)
+  !any(vapply(reads, \(w) any(free_mask(cm, w, length(cm$values[[w]]))), logical(1)))
 }
 
 curve_eta <- function(cm, k, v, values, u) {
@@ -55,7 +59,8 @@ curve_eta <- function(cm, k, v, values, u) {
 curve_scales <- function(cm, v, k) {
   fam <- cm$families[[k]]
   s <- intersect(all.vars(fam$scale), cm$est_vars)
-  if (length(s) != 1 || s %in% c(all.vars(fam$eta), names(cm$fixed), names(cm$ordered)) || is_discrete_var(cm, s)) return(list())
+  # sd 要正好是那個元素：max(s, 0.1) 在 s 大的時候看起來也是 s
+  if (length(s) != 1 || !only_reads(fam$scale, s) || s %in% c(all.vars(fam$eta), names(cm$fixed), names(cm$ordered)) || is_discrete_var(cm, s)) return(list())
   pk <- defining_decl(cm, s)
   if (cm$ir$decls[[pk]]$dist %in% c("ddirch", "dmnorm", mat_dists) || !all(block_support(cm, pk)[1] >= 0)) return(list())
   reads <- var_reads(cm, s)

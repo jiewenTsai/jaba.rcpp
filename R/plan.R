@@ -380,7 +380,7 @@ is_scale_linear <- function(cm, v, child, power) {
   # power = 1（標準差、ALD 的尺度）：ir_scale_trait() 只認得變異數與精確度，看式子是不是 v 的一次式，再加數值檢查
   if (v %in% all.vars(fam$eta)) return(FALSE)
   if (power == 1) {
-    if (!affine_in(fam$scale, v)) return(FALSE)
+    if (!affine_in(fam$scale, v) || !zero_with(fam$scale, v)) return(FALSE)
   } else {
     st <- jaba.ir::ir_scale_trait(fam$scale, v)
     if (!st$ok || !identical(st$kind, if (power == -2) "precision" else "variance")) return(FALSE)

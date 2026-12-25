@@ -229,6 +229,15 @@ check_observed <- function(cm) {
       stop(sprintf("jaba: observed %s has %s (first at element %d: %s)", d$target, what,
         e[rows][i[1]], format(x[i[1]])), call. = FALSE)
     }
+    # factor 會變成 1、2、...：0/1 的反應變成 1/2，次數變成第幾個水準
+    if (is.factor(cm$source$data[[d$target]]) && !d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) {
+      lv <- levels(cm$source$data[[d$target]])
+      numbers <- !anyNA(suppressWarnings(as.numeric(lv)))
+      stop(sprintf("jaba: `%s` is a factor (levels %s), and its codes are 1, 2, ..., not the numbers that this distribution needs. Use %s", d$target,
+        paste(c(utils::head(lv, 4), if (length(lv) > 4) "..."), collapse = ", "),
+        if (numbers) sprintf("%s = as.numeric(as.character(%s))", d$target, d$target) else
+          sprintf("a number for each level, for example %s = as.numeric(%s == \"%s\")", d$target, d$target, utils::tail(lv, 1))), call. = FALSE)
+    }
     if (anyNA(x)) bad("missing values; drop those rows or leave them unobserved", which(is.na(x)))
     if (d$dist %in% int_dists && any(x != round(x))) bad("non-integer values", which(x != round(x)))
     dist <- sub("^d_cens_", "", d$dist)

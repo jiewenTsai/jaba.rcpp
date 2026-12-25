@@ -43,7 +43,9 @@ then has their acceptance rate;
 \item ECM: \code{ctx$weights} (posterior weights, one row per element of the
 quadrature variable, one column per node), \code{ctx$nodes} (the nodes, one
 column per dimension; when every person has its own nodes, a matrix with one
-row per person, or with several dimensions an array), \code{ctx$latent}, \code{ctx$objective};
+row per person, or with several dimensions an array), \code{ctx$latent}, \code{ctx$objective}.
+These are read-only: the package computes the weights itself before every
+iteration, so a step that writes \code{ctx$weights} stops the fit;
 \item \code{ctx$log(name, value)} stores a value, returned in \code{fit$records};
 \item \code{ctx$stop <- TRUE} ends the fit after this iteration.
 }

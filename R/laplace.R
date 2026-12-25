@@ -55,7 +55,7 @@ laplace_setup <- function(cm, plan, setup) {
   setup$laplace$closed <- all(vapply(setup$laplace$on_latent, gauss, logical(1)))
   setup$laplace$skew <- !all(vapply(kids, gauss, logical(1)))
   setup$laplace$straight <- if (!setup$laplace$closed) {
-    keep_seed(Filter(\(k) !is.null(laplace_straight(cm, setup, k, jitter_values(cm, cm$values), TRUE)), setup$laplace$on_latent))
+    keep_seed(Filter(\(k) affine_in(cm$families[[k]]$eta, setup$latent) && !is.null(laplace_straight(cm, setup, k, jitter_values(cm, cm$values), TRUE)), setup$laplace$on_latent))
   }
   setup$laplace$slopes <- keep_seed(laplace_slopes(cm, setup, weighted))
   setup
@@ -84,20 +84,15 @@ laplace_check <- function(cm, plan, setup, vars) {
   }
 }
 
-# 殘差的斜率 C 會隨哪些參數改變（常態列的因素負荷）。這些參數的 CM 步要把 x_r 一起算進去
+# 殘差的斜率 C 會隨哪些參數改變（常態列的因素負荷），從式子看。這些參數的 CM 步要把 x_r 一起算進去
 laplace_slopes <- function(cm, setup, weighted) {
   latent <- setup$latent
   out <- character()
   for (k in weighted) {
-    values <- jitter_values(cm, cm$values)
-    C <- laplace_residual(cm, setup, k, values)
+    eta <- cm$families[[k]]$eta
+    C <- if (affine_in(eta, latent)) laplace_residual(cm, setup, k, jitter_values(cm, cm$values))
     if (is.null(C)) laplace_stop(setup$laplace$vars[1], sprintf("the mean of `%s` is not linear in the variable that is summed out", cm$ir$decls[[k]]$target))
-    for (v in intersect(setdiff(all.vars(cm$families[[k]]$eta), c(latent, setup$laplace$vars)), setup$params)) {
-      moved <- values
-      moved[[v]] <- jitter_values(cm, values)[[v]]
-      C2 <- laplace_residual(cm, setup, k, moved)
-      if (is.null(C2) || max(abs(C2$C - C$C)) > 1e-9 * (1 + max(abs(C$C)))) out <- union(out, v)
-    }
+    out <- union(out, intersect(setdiff(slope_reads(eta, latent), setup$laplace$vars), setup$params))
   }
   out
 }

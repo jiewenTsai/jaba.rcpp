@@ -109,6 +109,7 @@ check_additive <- function(cm, g, members, fail) {
     use <- Filter(\(v) !is.null(member_child(members[[v]], k)), vars)
     if (length(use) < 2) next
     fam <- cm$families[[k]]
+    if (!affine_in(fam$eta, use)) fail(sprintf("in `%s` they multiply each other", cm$ir$decls[[k]]$target))
     for (state in 1:2) {
       values <- jitter_values(cm, cm$values)
       rows <- group_rows(cm, g, members, k, values, NULL)

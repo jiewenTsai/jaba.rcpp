@@ -17,6 +17,13 @@ item_group <- function(cm, a, b) {
     vapply(a$children, \(ch) item_form(item_parts(cm, a, b, ch, values)), character(1))
   })))
   if (length(forms) != 1 || forms == "none") return(NULL)
+  # 哪一項永遠是 0 由式子決定：係數裡有 max(k - 5, 0) 的項，代幾組值都是 0，之後不是
+  sure <- vapply(a$children, \(ch) {
+    eta <- cm$families[[ch$decl]]$eta
+    switch(forms, linear = affine_in(eta, c(a$var, b$var)), first = !b$var %in% offset_reads(eta, a$var),
+      second = !a$var %in% offset_reads(eta, b$var))
+  }, logical(1))
+  if (!all(sure)) return(NULL)
   vars <- c(a$var, b$var)
   if (forms == "second") vars <- rev(vars)
   list(kind = "item", vars = vars, form = if (forms == "linear") "linear" else "product", name = paste(vars, collapse = " + "))

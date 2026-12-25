@@ -85,23 +85,6 @@ latent_affine_coef <- function(cm, setup, k, expr, values, dims = NULL) {
   }, error = function(e) NULL)
 }
 
-# 積分變數的係數讀到哪些參數（換掉一個參數的值看係數有沒有變）
-load_vars <- function(cm, setup, k, expr, values, vars) keep_seed({
-  set.seed(20261223)
-  vj <- jitter_values(cm, values)
-  one <- latent_affine_coef(cm, setup, k, expr, vj)
-  moves <- vapply(vars, \(v) {
-    vp <- vj
-    vp[[v]] <- jitter_values(cm, vj)[[v]]
-    two <- if (!identical(vp[[v]], vj[[v]])) latent_affine_coef(cm, setup, k, expr, vp)
-    is.null(one) || is.null(two) || differs(one$G, two$G, abs(one$g0) + abs(two$g0))
-  }, logical(1))
-  vars[as.logical(moves)]
-})
-
-# 兩次算出來的係數差得比捨入誤差多。size 是相減之前的數有多大
-differs <- function(a, b, size) !isTRUE(all(abs(a - b) <= 1e-13 * (size + abs(a) + abs(b))))
-
 # 式子讀到積分變數的哪幾維（反應是積分變數時也算）。其他維度的係數是 0
 read_by <- function(cm, setup, k, expr, D) {
   if (!isTRUE(setup$joint)) return(seq_len(D))
@@ -221,7 +204,7 @@ affine_cat_family <- function(cm, setup, k, values, unit) {
 
 # z 對積分變數是不是仿射，以及 Z0、Z1 各依賴哪些估計的參數：
 # 優先呼叫 jaba.ir::ir_cat_deps() 做零亂數符號拆解（即使斜率起始值全為 0 也不漏判）；
-# 若含自訂函數或聯合潛在變數，再退回擾動探測
+# 若含自訂函數或聯合潛在變數，代兩組值確認是仿射，依賴哪些參數一樣看式子
 cat_affine_deps <- function(cm, setup, z, values, at) {
   if (!affine_in(z, setup$latent)) return(FALSE)
   n_units <- affine_n_units(setup, values)
@@ -261,35 +244,8 @@ cat_affine_deps <- function(cm, setup, z, values, at) {
       if (!all(is.finite(got)) || max(abs(got - pred)) > 1e-8 * (1 + max(abs(got)))) return(FALSE)
     }
   }
-  vj <- probes[[1]]
-  Z0 <- at(vj, 0)
-  Z1 <- at(vj, 1) - Z0
-  scale <- 1 + max(abs(Z0), abs(Z1))
-  vars <- expr_vars(z, vj, setup)
-  est <- intersect(vars, cm$est_vars)
-  dep0 <- dep1 <- setdiff(vars, est)
-  for (v in est) {
-    vp <- keep_seed({
-      set.seed(20261224 + match(v, est))
-      out <- vj
-      out[[v]] <- jitter_values(cm, vj)[[v]]
-      out
-    })
-    if (identical(vp[[v]], vj[[v]])) {
-      dep0 <- c(dep0, v)
-      dep1 <- c(dep1, v)
-      next
-    }
-    moved <- tryCatch({
-      P0 <- at(vp, 0)
-      P1 <- at(vp, 1) - P0
-      c(!all(is.finite(P0)) || max(abs(P0 - Z0)) > 1e-10 * scale,
-        !all(is.finite(P1)) || max(abs(P1 - Z1)) > 1e-10 * scale)
-    }, error = function(e) c(TRUE, TRUE))
-    if (moved[1]) dep0 <- c(dep0, v)
-    if (moved[2]) dep1 <- c(dep1, v)
-  }
-  list(z0 = dep0, z1 = dep1)
+  vars <- expr_vars(z, values, setup)
+  list(z0 = intersect(vars, offset_reads(z, setup$latent)), z1 = intersect(vars, slope_reads(z, setup$latent)))
 }
 
 # 子宣告 k 的對數概似。W 是 NULL 時回傳單位 × 節點的加總，否則回傳每列 sum_q W ll（長度 n_rows）。
@@ -334,7 +290,7 @@ affine_parts <- function(cm, setup, k, values, unit) {
     if (!affine_verified(cm, setup, k, fa$eta, values, unit)) return(NULL)
     vars <- expr_vars(fa$eta, values, setup)
     # 積分變數的係數 G 通常只讀一部分的參數（截距變了不用重算）
-    dep <- shape_memo(setup, paste0("load:", k, ":", deparse1(fa$eta)), \() load_vars(cm, setup, k, fa$eta, values, vars))
+    dep <- shape_memo(setup, paste0("load:", k, ":", deparse1(fa$eta)), \() intersect(vars, slope_reads(fa$eta, setup$latent)))
     coef <- \(dims) latent_affine_coef(cm, setup, k, fa$eta, values, dims) %||% FALSE
     zero <- memo_by_vars(setup, paste0("zero:", k), vars, values, \() coef(integer()))
     load <- if (isFALSE(zero)) FALSE else memo_by_vars(setup, paste0("load:", k), dep, values, \() coef(NULL))
@@ -438,17 +394,7 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
         pred <- co$g0 + s1$B * xe + rowSums((co$G + s1$D * xe) * tt)
         good <- !is.null(direct) && near(pred[rows], direct[rows])
       }
-      if (!good) FALSE else {
-        vars <- setdiff(expr_vars(fam$eta, values, setup), b$var)
-        moves <- vapply(vars, \(v) {
-          vp <- vj
-          vp[[v]] <- jitter_values(cm, vj)[[v]]
-          s2 <- if (!identical(vp[[v]], vj[[v]])) tryCatch(slopes(vp), error = function(e) NULL)
-          size <- (abs(co$g0) + abs(f(vp, 0, matrix(0, n, D)))) / affine_step(b, values)
-          is.null(s2) || differs(s1$B, s2$B, size) || differs(s1$D, s2$D, size + abs(s1$B))
-        }, logical(1))
-        vars[as.logical(moves)]
-      }
+      if (!good) FALSE else intersect(expr_vars(fam$eta, values, setup), slope_reads(fam$eta, b$var))
     })
   })
   if (isFALSE(dep)) return(NULL)

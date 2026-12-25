@@ -28,8 +28,10 @@
 #' @section Quantile models:
 #' With `quantile = 0.25` the model describes the 0.25 quantile in place of the
 #' mean, with an asymmetric Laplace working likelihood: of the log times
-#' (`"cross"`) or of speed (`"latent"`). Use [cond_gibbs()] for these models.
-#' [cond_ecm()] runs on a dense grid and warns. `quantile = "q"` writes the name
+#' (`"cross"`) or of speed (`"latent"`). Use [cond_gibbs()] for these models, with
+#' the default `collapse = FALSE`. [cond_ecm()] runs `"cross"` on a dense grid and
+#' warns; it stops for `"latent"`, because speed has no normal distribution there.
+#' `quantile = "q"` writes the name
 #' `q`, to be given in the data; [cond_fit_set()] then fits several quantiles, for
 #' example `cond_fit_set(rt_model("cross", quantile = "q"), d, over = list(q =
 #' c(0.25, 0.5, 0.75)))`. The working likelihood finds the quantile. Its standard
