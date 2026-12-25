@@ -1447,10 +1447,4 @@ cond_distribution <- function(name, args, logd, rand = NULL, support = c(-Inf, I
 }
 
 # 每一列的 log-sum-exp（整列皆為 -Inf 時回傳 -Inf 而非 NaN）
-row_logsumexp <- function(M) {
-  top <- apply(M, 1, max)
-  ok <- is.finite(top)
-  out <- rep(-Inf, nrow(M))
-  if (any(ok)) out[ok] <- top[ok] + log(rowSums(exp(M[ok, , drop = FALSE] - top[ok])))
-  out
-}
+row_logsumexp <- function(M) .node_posterior(dbl(M), FALSE)$log_marginal

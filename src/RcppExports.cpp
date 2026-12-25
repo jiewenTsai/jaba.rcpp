@@ -261,6 +261,302 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// used_dims
+Rcpp::IntegerVector used_dims(const arma::mat& G);
+RcppExport SEXP _jaba_used_dims(SEXP GSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type G(GSEXP);
+    rcpp_result_gen = Rcpp::wrap(used_dims(G));
+    return rcpp_result_gen;
+END_RCPP
+}
+// fold_nodes
+Rcpp::List fold_nodes(const arma::cube& T, const Rcpp::IntegerVector& dims);
+RcppExport SEXP _jaba_fold_nodes(SEXP TSEXP, SEXP dimsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::cube& >::type T(TSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type dims(dimsSEXP);
+    rcpp_result_gen = Rcpp::wrap(fold_nodes(T, dims));
+    return rcpp_result_gen;
+END_RCPP
+}
+// fold_weights
+arma::mat fold_weights(const arma::mat& W, const Rcpp::IntegerVector& map, int n_node);
+RcppExport SEXP _jaba_fold_weights(SEXP WSEXP, SEXP mapSEXP, SEXP n_nodeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type map(mapSEXP);
+    Rcpp::traits::input_parameter< int >::type n_node(n_nodeSEXP);
+    rcpp_result_gen = Rcpp::wrap(fold_weights(W, map, n_node));
+    return rcpp_result_gen;
+END_RCPP
+}
+// node_moments
+arma::mat node_moments(const arma::cube& X, const arma::mat& W);
+RcppExport SEXP _jaba_node_moments(SEXP XSEXP, SEXP WSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::cube& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    rcpp_result_gen = Rcpp::wrap(node_moments(X, W));
+    return rcpp_result_gen;
+END_RCPP
+}
+// gauss_rows
+Rcpp::NumericVector gauss_rows(const arma::vec& y, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::mat& M, const arma::vec& sd, const arma::vec& add, bool ss);
+RcppExport SEXP _jaba_gauss_rows(SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP MSEXP, SEXP sdSEXP, SEXP addSEXP, SEXP ssSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type g0(g0SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type G(GSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type unit(unitSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type M(MSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type sd(sdSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type add(addSEXP);
+    Rcpp::traits::input_parameter< bool >::type ss(ssSEXP);
+    rcpp_result_gen = Rcpp::wrap(gauss_rows(y, g0, G, unit, M, sd, add, ss));
+    return rcpp_result_gen;
+END_RCPP
+}
+// gauss_block
+Rcpp::List gauss_block(const arma::vec& y, const arma::vec& A, const arma::vec& B, const arma::mat& C, const arma::mat& Dm, const Rcpp::IntegerVector& unit, const arma::mat& M, const arma::vec& sd);
+RcppExport SEXP _jaba_gauss_block(SEXP ySEXP, SEXP ASEXP, SEXP BSEXP, SEXP CSEXP, SEXP DmSEXP, SEXP unitSEXP, SEXP MSEXP, SEXP sdSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type C(CSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type Dm(DmSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type unit(unitSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type M(MSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type sd(sdSEXP);
+    rcpp_result_gen = Rcpp::wrap(gauss_block(y, A, B, C, Dm, unit, M, sd));
+    return rcpp_result_gen;
+END_RCPP
+}
+// gauss_units
+arma::mat gauss_units(const arma::vec& y, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::cube& X, const arma::vec& sd, const arma::vec& add, int n_units, const arma::vec& freq);
+RcppExport SEXP _jaba_gauss_units(SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP sdSEXP, SEXP addSEXP, SEXP n_unitsSEXP, SEXP freqSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type g0(g0SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type G(GSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type unit(unitSEXP);
+    Rcpp::traits::input_parameter< const arma::cube& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type sd(sdSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type add(addSEXP);
+    Rcpp::traits::input_parameter< int >::type n_units(n_unitsSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type freq(freqSEXP);
+    rcpp_result_gen = Rcpp::wrap(gauss_units(y, g0, G, unit, X, sd, add, n_units, freq));
+    return rcpp_result_gen;
+END_RCPP
+}
+// logit_units
+arma::mat logit_units(const arma::vec& y, const arma::vec& size, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::cube& X, int n_units, const Rcpp::IntegerVector& map, const arma::vec& freq);
+RcppExport SEXP _jaba_logit_units(SEXP ySEXP, SEXP sizeSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP n_unitsSEXP, SEXP mapSEXP, SEXP freqSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type g0(g0SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type G(GSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type unit(unitSEXP);
+    Rcpp::traits::input_parameter< const arma::cube& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type n_units(n_unitsSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type map(mapSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type freq(freqSEXP);
+    rcpp_result_gen = Rcpp::wrap(logit_units(y, size, g0, G, unit, X, n_units, map, freq));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cum_split
+SEXP cum_split(const arma::vec& y, const arma::mat& cut);
+RcppExport SEXP _jaba_cum_split(SEXP ySEXP, SEXP cutSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type cut(cutSEXP);
+    rcpp_result_gen = Rcpp::wrap(cum_split(y, cut));
+    return rcpp_result_gen;
+END_RCPP
+}
+// logit_score
+arma::mat logit_score(const arma::mat& base, const Rcpp::List& dir, const Rcpp::IntegerVector& group, int n_group, const arma::vec& freq, bool hess);
+RcppExport SEXP _jaba_logit_score(SEXP baseSEXP, SEXP dirSEXP, SEXP groupSEXP, SEXP n_groupSEXP, SEXP freqSEXP, SEXP hessSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type base(baseSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type dir(dirSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type group(groupSEXP);
+    Rcpp::traits::input_parameter< int >::type n_group(n_groupSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type freq(freqSEXP);
+    Rcpp::traits::input_parameter< bool >::type hess(hessSEXP);
+    rcpp_result_gen = Rcpp::wrap(logit_score(base, dir, group, n_group, freq, hess));
+    return rcpp_result_gen;
+END_RCPP
+}
+// louis_cross
+arma::mat louis_cross(const arma::mat& S, const arma::mat& W, const arma::vec& size);
+RcppExport SEXP _jaba_louis_cross(SEXP SSEXP, SEXP WSEXP, SEXP sizeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type S(SSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type size(sizeSEXP);
+    rcpp_result_gen = Rcpp::wrap(louis_cross(S, W, size));
+    return rcpp_result_gen;
+END_RCPP
+}
+// louis_scores
+arma::mat louis_scores(const Rcpp::List& tasks, const arma::cube& X, const arma::mat& W, const arma::vec& size, int p);
+RcppExport SEXP _jaba_louis_scores(SEXP tasksSEXP, SEXP XSEXP, SEXP WSEXP, SEXP sizeSEXP, SEXP pSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type tasks(tasksSEXP);
+    Rcpp::traits::input_parameter< const arma::cube& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< int >::type p(pSEXP);
+    rcpp_result_gen = Rcpp::wrap(louis_scores(tasks, X, W, size, p));
+    return rcpp_result_gen;
+END_RCPP
+}
+// unfold
+arma::mat unfold(const arma::mat& L, const Rcpp::IntegerVector& map);
+RcppExport SEXP _jaba_unfold(SEXP LSEXP, SEXP mapSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type L(LSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type map(mapSEXP);
+    rcpp_result_gen = Rcpp::wrap(unfold(L, map));
+    return rcpp_result_gen;
+END_RCPP
+}
+// logit_base
+arma::mat logit_base(const arma::vec& y, const arma::vec& size, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::cube& X, const arma::mat& W, bool pg_only);
+RcppExport SEXP _jaba_logit_base(SEXP ySEXP, SEXP sizeSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP WSEXP, SEXP pg_onlySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type g0(g0SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type G(GSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type unit(unitSEXP);
+    Rcpp::traits::input_parameter< const arma::cube& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    Rcpp::traits::input_parameter< bool >::type pg_only(pg_onlySEXP);
+    rcpp_result_gen = Rcpp::wrap(logit_base(y, size, g0, G, unit, X, W, pg_only));
+    return rcpp_result_gen;
+END_RCPP
+}
+// all_finite
+bool all_finite(const Rcpp::List& x);
+RcppExport SEXP _jaba_all_finite(SEXP xSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type x(xSEXP);
+    rcpp_result_gen = Rcpp::wrap(all_finite(x));
+    return rcpp_result_gen;
+END_RCPP
+}
+// logit_near
+Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const arma::mat& bG, const arma::vec& g0, const arma::mat& G, const arma::vec& top, double far);
+RcppExport SEXP _jaba_logit_near(SEXP BSEXP, SEXP b0SEXP, SEXP bGSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP topSEXP, SEXP farSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type b0(b0SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type bG(bGSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type g0(g0SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type G(GSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type top(topSEXP);
+    Rcpp::traits::input_parameter< double >::type far(farSEXP);
+    rcpp_result_gen = Rcpp::wrap(logit_near(B, b0, bG, g0, G, top, far));
+    return rcpp_result_gen;
+END_RCPP
+}
+// logit_block
+Rcpp::List logit_block(const arma::mat& base, const arma::vec& y, const arma::vec& size, const arma::vec& A, const arma::vec& B, const arma::mat& C, const arma::mat& Dm, const Rcpp::IntegerVector& unit, const arma::mat& M);
+RcppExport SEXP _jaba_logit_block(SEXP baseSEXP, SEXP ySEXP, SEXP sizeSEXP, SEXP ASEXP, SEXP BSEXP, SEXP CSEXP, SEXP DmSEXP, SEXP unitSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type base(baseSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type C(CSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type Dm(DmSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type unit(unitSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(logit_block(base, y, size, A, B, C, Dm, unit, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// changed_rows
+SEXP changed_rows(const Rcpp::List& old, const Rcpp::List& now, int n, int most);
+RcppExport SEXP _jaba_changed_rows(SEXP oldSEXP, SEXP nowSEXP, SEXP nSEXP, SEXP mostSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type old(oldSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type now(nowSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type most(mostSEXP);
+    rcpp_result_gen = Rcpp::wrap(changed_rows(old, now, n, most));
+    return rcpp_result_gen;
+END_RCPP
+}
+// node_posterior
+Rcpp::List node_posterior(const arma::mat& J, bool want_weights);
+RcppExport SEXP _jaba_node_posterior(SEXP JSEXP, SEXP want_weightsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type J(JSEXP);
+    Rcpp::traits::input_parameter< bool >::type want_weights(want_weightsSEXP);
+    rcpp_result_gen = Rcpp::wrap(node_posterior(J, want_weights));
+    return rcpp_result_gen;
+END_RCPP
+}
+// place_concave
+SEXP place_concave(const Rcpp::List& parts, const arma::mat& start, const arma::mat& Z, const Rcpp::IntegerVector& order, int max_iter);
+RcppExport SEXP _jaba_place_concave(SEXP partsSEXP, SEXP startSEXP, SEXP ZSEXP, SEXP orderSEXP, SEXP max_iterSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type parts(partsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type start(startSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type Z(ZSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type order(orderSEXP);
+    Rcpp::traits::input_parameter< int >::type max_iter(max_iterSEXP);
+    rcpp_result_gen = Rcpp::wrap(place_concave(parts, start, Z, order, max_iter));
+    return rcpp_result_gen;
+END_RCPP
+}
 // mvn_draw_prec
 arma::mat mvn_draw_prec(const arma::cube& Q, const arma::mat& num);
 RcppExport SEXP _jaba_mvn_draw_prec(SEXP QSEXP, SEXP numSEXP) {
@@ -430,6 +726,26 @@ static const R_CallMethodDef CallEntries[] = {
     {"_jaba_normal_part", (DL_FUNC) &_jaba_normal_part, 11},
     {"_jaba_score_by", (DL_FUNC) &_jaba_score_by, 9},
     {"_jaba_item_terms", (DL_FUNC) &_jaba_item_terms, 9},
+    {"_jaba_used_dims", (DL_FUNC) &_jaba_used_dims, 1},
+    {"_jaba_fold_nodes", (DL_FUNC) &_jaba_fold_nodes, 2},
+    {"_jaba_fold_weights", (DL_FUNC) &_jaba_fold_weights, 3},
+    {"_jaba_node_moments", (DL_FUNC) &_jaba_node_moments, 2},
+    {"_jaba_gauss_rows", (DL_FUNC) &_jaba_gauss_rows, 8},
+    {"_jaba_gauss_block", (DL_FUNC) &_jaba_gauss_block, 8},
+    {"_jaba_gauss_units", (DL_FUNC) &_jaba_gauss_units, 9},
+    {"_jaba_logit_units", (DL_FUNC) &_jaba_logit_units, 9},
+    {"_jaba_cum_split", (DL_FUNC) &_jaba_cum_split, 2},
+    {"_jaba_logit_score", (DL_FUNC) &_jaba_logit_score, 6},
+    {"_jaba_louis_cross", (DL_FUNC) &_jaba_louis_cross, 3},
+    {"_jaba_louis_scores", (DL_FUNC) &_jaba_louis_scores, 5},
+    {"_jaba_unfold", (DL_FUNC) &_jaba_unfold, 2},
+    {"_jaba_logit_base", (DL_FUNC) &_jaba_logit_base, 8},
+    {"_jaba_all_finite", (DL_FUNC) &_jaba_all_finite, 1},
+    {"_jaba_logit_near", (DL_FUNC) &_jaba_logit_near, 7},
+    {"_jaba_logit_block", (DL_FUNC) &_jaba_logit_block, 9},
+    {"_jaba_changed_rows", (DL_FUNC) &_jaba_changed_rows, 4},
+    {"_jaba_node_posterior", (DL_FUNC) &_jaba_node_posterior, 2},
+    {"_jaba_place_concave", (DL_FUNC) &_jaba_place_concave, 5},
     {"_jaba_mvn_draw_prec", (DL_FUNC) &_jaba_mvn_draw_prec, 2},
     {"_jaba_pg_normal_nodes", (DL_FUNC) &_jaba_pg_normal_nodes, 6},
     {"_jaba_logit_loglik_nodes", (DL_FUNC) &_jaba_logit_loglik_nodes, 3},

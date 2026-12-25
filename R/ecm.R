@@ -393,7 +393,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
       auto <- FALSE
       fixed <- tryCatch(ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, first_init, accelerate, FALSE, max_phases, NULL, newton,
         cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm), error = function(e) NULL)
-      if (isTRUE(abs(fixed$grid_check$change) < abs(chk$change)) || (!is.null(fixed) && !is.finite(chk$change %||% NA))) {
+      # 兩邊都差超過 1（斜率跑到無窮大）：變化的大小看停在哪裡，差不到一倍就用固定的，標準誤才看得出沒有極大點
+      slack <- if (isTRUE(abs(chk$change) > 1)) 2 else 1
+      if (isTRUE(abs(fixed$grid_check$change) < slack * abs(chk$change)) || (!is.null(fixed) && !is.finite(chk$change %||% NA))) {
         # 適應式剛試過、比較差，警告裡不要再建議它
         if (!is.null(fixed$grid_check)) fixed$grid_check$can_adapt <- FALSE
         if (report) ecm_report(fixed)
@@ -1032,7 +1034,9 @@ climb_moving <- function(cm, plan, setup, values) {
   setup$stack_init <- values
   m <- marginal_frame(cm, setup, with_units(plan[setup$params], setup$unit), values, with_jacobian = FALSE)
   if (m$p == 0 || m$p > 200) return(NULL)
-  newton_climb(m, n = 6, max_eval = 1000)
+  # 曲率在停住的格點上算（Louis 的公式），梯度與目標函數每次都重放格點
+  blocks <- with_units(plan[setup$params], setup$unit)
+  newton_climb(m, n = 6, max_eval = 1000, hessian = \(u) frozen_hessian(cm, setup, blocks, m, u, m$lp(u)$setup))
 }
 ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = TRUE, cm_steps = 1) {
   prior <- if (setup$use_prior) "map" else "ml"
@@ -1622,7 +1626,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   enumerated <- cm$latent$sum
   stoch <- which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1)))
   setup <- list(latent = NULL, params = cm$est_vars, latent_decls = integer(), weighted_decls = integer(),
-    discrete = FALSE)
+    discrete = FALSE, shape_cache = new.env(parent = emptyenv()))
   for (v in latent) stop_truncated_latent(cm, v, defining_decl(cm, v)[1])
   # 好幾個變數一起積分（SEM 的 eta1、eta2），或一維常態的先驗依參數而定：聯合積分，通用的適應式格點
   # 好幾個積分變數、enumerate() 與 quadrature() 混用、屬性矩陣（聯合離散區塊）走聯合積分
@@ -2103,6 +2107,8 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
   X <- get_joint(setup, values)
   n <- nrow(X)
   D <- ncol(X)
+  fast <- if (is.null(target)) place_concave(cm, setup, values, X)
+  if (!is.null(fast)) return(placed_setup(cm, setup, values, fast$nodes, fast$log_base))
   S0 <- S <- matrix(rep(latent_prior_sd(cm, setup, values), each = n), n)
   f <- target %||% function(X) unit_logjoint(cm, setup, set_joint(setup, values, X))
   derivs <- function(X) {
@@ -2189,8 +2195,13 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     arr[i, , ] <- sweep(Z %*% t(A), 2, X[i, ], "+")
     log_base[i, ] <- -sum(log(diag(A))) - D / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)
   }
+  placed_setup(cm, setup, values, arr, log_base)
+}
+
+# 節點與基準密度放進 setup
+placed_setup <- function(cm, setup, values, arr, log_base) {
   setup$node_array <- arr
-  setup$log_prior_nodes <- sweep(-log_base, 2, setup$logw, "+")
+  setup$log_prior_nodes <- rep(setup$logw, each = nrow(log_base)) - log_base
   # 先驗是常數時，節點上的先驗密度先算好，每次 E 步不必重算
   setup$prior_varies <- !isTRUE(setup$prior_known)
   if (isTRUE(setup$prior_known)) {
@@ -2394,6 +2405,18 @@ latent_n <- function(setup, values) setup$n_units %||% length(values[[setup$late
 # 離散積分變數每個元素在每個值的對數先驗（元素 × 值）
 latent_log_prior <- function(cm, setup, values) {
   if (isTRUE(setup$joint)) {
+    if (affine_available(setup)) {
+      out <- matrix(0, setup$n_units, nrow(setup$grid_z))
+      for (p in setup$prior_list) {
+        ll <- affine_loglik(cm, setup, p$decl, values, p$unit)
+        if (is.null(ll)) {
+          out <- NULL
+          break
+        }
+        out <- out + ll
+      }
+      if (!is.null(out)) return(out)
+    }
     if (!is.null(stacked_of(setup))) {
       out <- matrix(0, setup$n_units, nrow(setup$grid_z))
       for (p in setup$prior_list) {
@@ -2442,11 +2465,11 @@ ecm_objective <- function(cm, setup, values) {
   if (is.matrix(setup$log_prior_nodes)) {
     joint <- joint + setup$log_prior_nodes
   } else if (!is.null(setup$log_prior_nodes)) {
-    joint <- sweep(joint, 2, setup$log_prior_nodes, "+")
+    joint <- joint + rep(setup$log_prior_nodes, each = nrow(joint))
   }
-  log_marginal <- row_logsumexp(joint)
-  weights <- exp(joint - log_marginal)
-  weights[!is.finite(log_marginal)] <- 0
+  post <- .node_posterior(joint, TRUE)
+  log_marginal <- post$log_marginal
+  weights <- post$weights
   # 反應組型壓縮（R/collapse.R）：每列是一個組型，乘上人數。
   # CM 步的加總都是「列的量 × 節點權重」，權重乘上人數就等於對每個人加總
   if (!is.null(setup$freq)) return(list(value = sum(setup$freq * log_marginal) + other, weights = weights * setup$freq))
@@ -2646,7 +2669,12 @@ cm_gamma <- function(cm, setup, b, values, weights) {
   has_prior <- setup$use_prior || (b$prior_decl %in% setup$weighted_decls)
   for (child in b$children) {
     on_latent <- child$decl %in% setup$weighted_decls
-    n_q <- if (on_latent) nrow(setup$nodes) else 1
+    fast <- if (on_latent) child_gamma_part_affine(cm, setup, b, child, values, weights)
+    if (!is.null(fast)) {
+      part$shape <- part$shape + fast$shape
+      part$rate <- part$rate + fast$rate
+    }
+    n_q <- if (!is.null(fast)) 0 else if (on_latent) nrow(setup$nodes) else 1
     for (q in seq_len(n_q)) {
       values_q <- values
       w <- 1

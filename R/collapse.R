@@ -88,6 +88,7 @@ collapse_setup <- function(cm, plan, setup) {
   cm_c$ir$reads <- NULL
   unit_of <- \(k) units[[as.character(k)]]
   setup_c <- setup
+  setup_c$shape_cache <- new.env(parent = emptyenv())
   setup_c$n_units <- pat$n_patterns
   setup_c$rep <- pat$rep
   setup_c$n_rows_full <- vapply(ir$decls, `[[`, numeric(1), "n_rows")

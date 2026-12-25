@@ -701,7 +701,16 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     }
     g[free]
   }
-  list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, values_at = values_at, free_of = space$free_of, index = space$index,
+  # 完整資料分數在節點事後分配下的變異（Louis 公式的第二部分），走過資料一次就得到所有參數的分數
+  louis_part <- function(v, weights, h) {
+    if (!is.null(adapt) || !all(easy)) return(NULL)
+    u <- full(v)
+    at <- \(x) ecm_unpack(blocks, x, values, ordered_free = TRUE)
+    affine_louis_part(cm, setup, blocks, lapply(groups, \(gr) {
+      list(block = gr$block, unit = gr$unit, col = to_v[gr$index], up = at(replace(u, gr$index, u[gr$index] + h)), down = at(replace(u, gr$index, u[gr$index] - h)))
+    }), at(u), weights, h, sum(free))
+  }
+  list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, louis_part = louis_part, values_at = values_at, free_of = space$free_of, index = space$index,
     pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
     free = free, freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
     n_far = sum(far), slice = which(soft[free]),
@@ -802,6 +811,11 @@ marginal_hessian_louis <- function(m, u, h = 1e-4, central = FALSE) {
     for (j in cols) H[A[, j], j] <- d[A[, j]]
   }
   for (j in which(hub)) H[, j] <- H[j, ] <- column(j)
+  fast <- m$louis_part(u, W, h)
+  if (!is.null(fast)) {
+    H <- H + fast
+    return((H + t(H)) / 2)
+  }
   live <- W > 0
   logW <- log(W)
   S <- matrix(0, length(W), m$p)
@@ -812,10 +826,7 @@ marginal_hessian_louis <- function(m, u, h = 1e-4, central = FALSE) {
     s[!live | !is.finite(s)] <- 0
     S[, j] <- s
   }
-  w <- as.numeric(W)
-  size <- m$freq %||% rep(1, nrow(W))
-  G <- rowsum(w * S, rep(seq_len(nrow(W)), ncol(W)), reorder = TRUE)
-  H <- H + crossprod(S, w * S) - crossprod(G, G / size)
+  H <- H + .louis_cross(S, dbl(W), dbl(m$freq %||% rep(1, nrow(W))))
   (H + t(H)) / 2
 }
 

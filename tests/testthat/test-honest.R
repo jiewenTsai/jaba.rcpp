@@ -114,7 +114,8 @@ test_that("an item that jumps from 0 to 1 between two nodes gives a grid warning
     y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
   })
   cm <- cond_model(m, list(y = as.vector(Y), person = rep(1:N, 6), item = rep(1:6, each = N), N = N, J = 6))
-  expect_warning(f <- cond_ecm(cm, prior = "ml"), "so the grid is too coarse")
+  # 沒有極大點：停在哪裡由捨入誤差決定，格點的差可能在 1 的任一邊，兩種說法都對
+  expect_warning(f <- cond_ecm(cm, prior = "ml"), "on a finer grid .*(so the grid is too coarse|estimates are wrong)")
   expect_gt(f$values$a[6], 50)
   w <- testthat::capture_warnings(s <- cond_se(f))
   expect_match(w, "no standard error for .*a\\[6\\]", all = FALSE)
