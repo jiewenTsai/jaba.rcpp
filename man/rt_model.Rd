@@ -64,8 +64,10 @@ speed is 1 and \code{cc} is the correlation.
 
 With \code{quantile = 0.25} the model describes the 0.25 quantile in place of the
 mean, with an asymmetric Laplace working likelihood: of the log times
-(\code{"cross"}) or of speed (\code{"latent"}). Use \code{\link[=cond_gibbs]{cond_gibbs()}} for these models.
-\code{\link[=cond_ecm]{cond_ecm()}} runs on a dense grid and warns. \code{quantile = "q"} writes the name
+(\code{"cross"}) or of speed (\code{"latent"}). Use \code{\link[=cond_gibbs]{cond_gibbs()}} for these models, with
+the default \code{collapse = FALSE}. \code{\link[=cond_ecm]{cond_ecm()}} runs \code{"cross"} on a dense grid and
+warns; it stops for \code{"latent"}, because speed has no normal distribution there.
+\code{quantile = "q"} writes the name
 \code{q}, to be given in the data; \code{\link[=cond_fit_set]{cond_fit_set()}} then fits several quantiles, for
 example \code{cond_fit_set(rt_model("cross", quantile = "q"), d, over = list(q = c(0.25, 0.5, 0.75)))}. The working likelihood finds the quantile. Its standard
 errors, AIC and BIC are not those of a model for the whole distribution.

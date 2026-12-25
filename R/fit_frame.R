@@ -66,6 +66,15 @@ fit_frame <- function(fit, collapse = TRUE) {
   small <- isTRUE(collapse) && !is.null(fit$collapse)
   cm <- if (small) fit$collapse$cm else fit$cm
   setup <- if (small) fit$collapse$setup else fit$setup
+  # 每次從空的暫存開始：擬合留下的那一份會被前一次呼叫改掉，同樣的擬合、同樣的呼叫要給同樣的數字（到最後一位）
+  fresh <- function(setup) {
+    if (is.null(setup$stack_cache)) return(setup)
+    setup$stack_cache <- new.env(parent = emptyenv())
+    setup$stack_init <- fit$values
+    setup
+  }
+  setup <- fresh(setup)
+  fit$setup <- fresh(fit$setup)
   # 最後一個階段還在動：曲率要在放好的節點上算
   if (lagging(setup, fit)) setup <- place_nodes(cm, setup, fit$values)
   blocks <- (if (small) fit$collapse$plan else fit$plan)[setup$params]
@@ -96,6 +105,11 @@ fit_frame <- function(fit, collapse = TRUE) {
     if (!full || !small) return(unit_loglik_at(cm, follow(cm, setup, vals), vals))
     if (is.null(whole)) whole <<- if (lagging(fit$setup, fit)) place_nodes(fit$cm, fit$setup, fit$values) else fit$setup
     unit_loglik_at(fit$cm, follow(fit$cm, whole, vals), vals)
+  }
+  # 節點跟著參數重放。壓縮過的是每個組型一列
+  unit_moving <- function(v) {
+    vals <- s$values_at(v)
+    unit_loglik_at(cm, if (nodes_move(setup)) place_nodes(cm, setup, vals) else setup, vals)
   }
   # 梯度用 EM 的恆等式。這部分要先整理區塊，用到才做
   m <- m_moving <- NULL
@@ -143,7 +157,7 @@ fit_frame <- function(fit, collapse = TRUE) {
       }, numeric(length(elements)))
       matrix(J, length(elements), s$p, dimnames = list(elements, names))
     },
-    objective = objective, unit_loglik = unit_loglik, rest = function(v) objective(v) - sum(unit_loglik(v)),
+    objective = objective, unit_loglik = unit_loglik, unit_moving = unit_moving, rest = function(v) objective(v) - sum(unit_loglik(v)),
     point = point,
     gradient = function(v = v0, h = 1e-4) if (s$p == 0) numeric(0) else grad(v, h),
     gradient_moving = function(v = v0, h = 1e-4) if (s$p == 0) numeric(0) else grad(v, h, moving),

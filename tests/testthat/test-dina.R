@@ -187,5 +187,5 @@ test_that("bounds are checked", {
   expect_error(cond_ecm(cm, bounds = list(nope = c(-1, 1))), "not an estimated variable")
   expect_error(cond_ecm(cm, bounds = list(pk = c(0.1, 0.9))), "normal and MH blocks")
   expect_error(cond_ecm(cm, bounds = list(guess = c(1, -1))), "c\\(lower, upper\\)")
-  expect_error(cond_ecm(cm, bounds = list(guess = c(0.5, 1))), "strictly inside")
+  expect_error(cond_ecm(cm, bounds = list(guess = c(0.5, 1)), init = list(guess = 0 * cm$values$guess + 0.2)), "strictly inside")
 })

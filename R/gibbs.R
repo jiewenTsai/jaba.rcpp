@@ -158,10 +158,15 @@
 #'   is a slice sampling step (Neal, 2003) along one bounded parameter
 #'   (a standard deviation, a variance, an element of a covariance matrix),
 #'   which reaches the tail near the bound. When every person has their own
-#'   grid and there are more than five free parameters, about half of the
+#'   grid, there are more than five free parameters and a gradient is cheap
+#'   (measured in evaluations of the posterior), about half of the
 #'   moves are Hamiltonian: a few steps along the gradient of the marginal
 #'   posterior, scaled by the curvature, then a Metropolis decision. One
-#'   costs several evaluations, but moves all parameters far. When the ECM fit that starts
+#'   costs several evaluations, but moves all parameters far. The gradient is not cheap
+#'   when many parameters need differences (an `inv_wishart()` covariance
+#'   matrix, for example); the other moves are then used alone. Data with
+#'   `asymmetric_laplace()` that read the integrated variable need a finer grid than this
+#'   sampler can use: it stops and says to use `collapse = FALSE`. When the ECM fit that starts
 #'   the sampler is not near a mode, it is run once more from perturbed
 #'   starting values (those of `init`, if given; this uses R's random
 #'   numbers, so `set.seed()` still fixes the result). The sampler stops

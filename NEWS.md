@@ -73,6 +73,11 @@ Fit these models again.
 - `summary()` of more than about 32,000 draws gave `NA` for the effective sample size.
 - `cond_fit()` runs the number of `chains` given to `cond_setup()`; it used to run one chain without a message.
 - `cond_check_conditionals()` really checks conditional ML (`cml = `). It used to give 0 for every model.
+- A parameter inside a function that is flat somewhere (`pmin(a, 1)`, `pmax(s, 0.6)`, `tanh(a)`) could stay at its
+  starting value, or be sampled wrongly by `cond_gibbs()`, when the start was on the flat part. What depends on what is now
+  read from the expression, not tried at one point. The same holds for a function of your own that mixes rows (`max(x, 1)`).
+- A slope written as `a^3`, `a * a * a` or a product of several slopes stopped far from the maximum or gave a false warning
+  that there is no maximum.
 
 ## Smooth curves
 
@@ -158,7 +163,8 @@ Fit these models again.
 - `order_steps()` changes the order of the steps of a setup. `cond_callback_loglik()` and `cond_callback_person_fit()` follow the
   log-likelihood and the person fit during a fit. `keep_burn = TRUE` keeps the first sweeps, and `plot()` shows them.
 - `cond_gibbs(collapse = TRUE)` warns when the draws hardly move. Models in which every person has their own grid, such as
-  the models of responses and times, have a new Hamiltonian move. Without `collapse` these models are still sampled faster.
+  the models of responses and times, have a new Hamiltonian move, used when a gradient is cheap enough. Without `collapse` these models are still sampled
+  faster. `collapse = TRUE` stops for `asymmetric_laplace()` data that read the integrated variable: its grid is too coarse.
 
 ## ECM and direct maximization
 
@@ -194,7 +200,7 @@ Fit these models again.
   random effects (also written as `exp(lu) * z`), and Poisson, gamma, Weibull and negative binomial regressions. With
   outliers the middle half of the data gives the size. Loadings, standard deviations of random effects and the slopes of a
   nominal response model do not start at 0, because these are saddle points. With `cond_ecm(bounds = )`, starting values
-  from the data are moved inside the bounds; those of the model or in `init` must lie inside.
+  from the data or from the model are moved inside the bounds; those in `init` must lie inside.
 - An adaptive grid that must move after every few steps does not use up `max_iter`: `cond_ecm()` takes Newton steps on the
   marginal objective between the placements. The fixed grid of a variable whose prior is estimated moves to the estimate.
 - Models with `asymmetric_laplace()`: ECM could stop on the edge of a kink. It goes on with Newton steps on a rounded
@@ -209,6 +215,11 @@ Fit these models again.
 - `cond_se()` and conditional ML say why a standard error is `NA`: an estimate that runs to infinity (complete separation,
   an item that everyone passes), elements tied to such an estimate (`a` and `b` in `a * (theta - b)`), and collinear
   covariates.
+- `cond_se()` gives `NA`, with one message that names them, for all parameters that the data do not identify, and standard
+  errors for the others. All methods and all calls name the same parameters. Before, some gave huge numbers.
+- Elements on your own `bounds` no longer give a warning about an infinite estimate.
+- A step of your own that writes `ctx$weights` stops with a message: the weights are read-only. The change was ignored.
+- A 0/1 response stored as a factor stops with a message that says how to turn it into numbers.
 - `cond_check_ecm()` also reports the one-sided derivative on a bound, the distance between the nodes, the change on a
   finer grid, the rows that are not used once, the effect of merging persons, and standard deviations that go to 0.
 - `summary()` of a fit has `z`, `p`, `pars` and `method`.
