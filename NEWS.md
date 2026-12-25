@@ -11,7 +11,7 @@
 - `cond_ecm()` refuses `b ~ uniform(-s, s)` with an unknown `s`. It gave a small `s` with `converged = TRUE`.
 - A kink in an integrated variable (`min(t1 - b1, t2 - b2)`, `max()`, `abs()`) uses a dense fixed grid, as
   `asymmetric_laplace()` did. The adaptive grid gave a log likelihood that was wrong by 3 in an example.
-  `cond_se()` gives `NA` with a warning for such a model. Its numbers were up to 60 percent off in an example.
+  `cond_se()` gives `NA` with a warning for such a model. One of its numbers was 63 percent too small in an example.
 - `quadrature(points = )` in the model now sets the number of nodes of `cond_ecm()`. It was ignored. `n_nodes` goes first.
   When `points` is too few on the grid, more nodes are used and a message says so.
 - `cond_ecm()` stops for a likelihood that jumps in an integrated variable (`step(theta - b)`, `theta > b`,
