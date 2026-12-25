@@ -398,7 +398,7 @@ free_directions <- function(fit, fr, info, keep, grad, information = NULL) {
 
 # 每個人的對數概似沿幾個方向的斜率，外積加總。人數不夠多（不到參數的五倍）或資料不分人時是 NULL
 direction_scores <- function(fit, fr, keep, B, h = 0.01) {
-  if (!is.null(fit$setup$laplace) || inherits(tryCatch(check_unit_data(fit, ""), error = identity), "error")) return(NULL)
+  if (!is.null(fit$setup$laplace) || inherits(tryCatch(check_unit_data(fit, "", held = TRUE), error = identity), "error")) return(NULL)
   # 依總分合併的類只有平均，要逐人算
   if (!is.null(fr$setup$freq) && isTRUE(fr$setup$by_score)) fr <- fit_frame(fit, collapse = FALSE)
   at <- \(d) fr$unit_moving(replace(fr$v0, keep, fr$v0[keep] + d))
@@ -407,8 +407,10 @@ direction_scores <- function(fit, fr, keep, B, h = 0.01) {
     t <- min(h, 0.05 / max(abs(d / fr$unit[keep])))
     (at(t * d) - at(-t * d)) / (2 * t)
   }), error = function(e) NULL)
-  freq <- fr$setup$freq %||% rep(1, NROW(S))
-  if (is.null(S) || !all(is.finite(S)) || length(freq) != NROW(S) || sum(freq) < 5 * fr$p) return(NULL)
+  if (is.null(S) || !all(is.finite(S))) return(NULL)
+  # fix(as_data = TRUE) 的固定值排在最後，各算一個單位
+  freq <- unit_freq(fr$setup, nrow(S)) %||% rep(1, nrow(S))
+  if (sum(freq) < 5 * fr$p) return(NULL)
   crossprod(S, S * freq)
 }
 

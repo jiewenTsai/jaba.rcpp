@@ -96,6 +96,7 @@
 #'   that is logits in +-9.21) and lets the others converge. `fit$at_bounds`
 #'   lists the elements that end on a bound. Starting values in
 #'   `init` must lie inside; all others (from the data or from the model) are moved inside.
+#'   Elements held by `fix()` keep their values, also outside the bounds.
 #' @param newton When elements keep drifting toward the boundary (ML with a
 #'   probability going to 0 or 1), take ECME-style steps on the observed-data
 #'   objective itself: a Newton direction in the drifting elements, then a
@@ -3094,7 +3095,9 @@ apply_bounds <- function(plan, bounds, values, edge = FALSE) {
     }
     r <- bounds[[v]]
     if (length(r) != 2 || !(r[1] < r[2])) stop(sprintf("jaba: bounds$%s must be c(lower, upper)", v), call. = FALSE)
-    x <- values[[v]]
+    # fix() 固定的元素不受 bounds 限制
+    free <- rep_len(b$free %||% TRUE, b$n_elem)
+    x <- values[[v]][free]
     if (if (edge) any(x < r[1] | x > r[2]) else any(x <= r[1] | x >= r[2])) {
       stop(sprintf("jaba: starting values of `%s` must lie strictly inside its bounds", v), call. = FALSE)
     }
@@ -3102,6 +3105,13 @@ apply_bounds <- function(plan, bounds, values, edge = FALSE) {
       cbind(pmax(b$support[, 1], r[1]), pmin(b$support[, 2], r[2]))
     } else {
       c(max(b$support[1], r[1]), min(b$support[2], r[2]))
+    }
+    held <- values[[v]][!free]
+    if (any(held <= r[1] | held >= r[2])) {
+      side <- \(s, i) rep_len(sup_side(s, i), b$n_elem)
+      old <- plan[[v]]$support
+      b$support <- cbind(ifelse(free, side(b$support, 1), side(old, 1)), ifelse(free, side(b$support, 2), side(old, 2)))
+      b$ordered_tr <- NULL
     }
     b$bounded <- TRUE
     plan[[v]] <- b
@@ -3119,7 +3129,7 @@ move_inside <- function(cm, plan, bounds, values, edge = FALSE) {
     range <- cbind(pmax(sup_side(s, 1), r[1]), pmin(sup_side(s, 2), r[2]))
     values[[v]][] <- back_inside(as.numeric(values[[v]]), if (nrow(range) == 1) as.numeric(range) else range, size[[v]], edge)
   }
-  values
+  enforce_fixed(cm, values)
 }
 
 elements_at_bounds <- function(blocks, values) {
@@ -3127,7 +3137,7 @@ elements_at_bounds <- function(blocks, values) {
   for (b in blocks) {
     if (!isTRUE(b$bounded)) next
     x <- values[[b$var]]
-    hit <- abs(x - sup_side(b$support, 1)) < 1e-10 | abs(x - sup_side(b$support, 2)) < 1e-10
+    hit <- (abs(x - sup_side(b$support, 1)) < 1e-10 | abs(x - sup_side(b$support, 2)) < 1e-10) & rep_len(b$free %||% TRUE, length(x))
     out <- c(out, block_names(b, length(x))[hit])
   }
   out
