@@ -212,7 +212,7 @@ finer_grid <- function(setup, prepare) {
 marginal_names <- function(cm, setup, others, n) {
   v <- node_vars(setup)
   row_names <- \(ks) unlist(lapply(ks, \(k) elem_names(cm$ir$decls[[k]]$target, length(cm$values[[cm$ir$decls[[k]]$target]]))[cm$elem_of_row[[k]]]))
-  if (length(v) == 0) return(row_names(setup$other_decls))
+  if (length(v) == 0) return(row_names(setdiff(setup$other_decls, held_copies(cm))))
   if (!is.null(setup$bifactor)) v <- v[1]
   extra <- row_names(others)
   c(as.character(unit_column(cm, v[1], n - length(extra))), extra)

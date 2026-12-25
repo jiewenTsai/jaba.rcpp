@@ -59,6 +59,11 @@ passes): the objective has no curvature there that a standard error could be
 computed from, and a warning names them. Elements tied to such an element (\code{a} and \code{b} in
 \code{a * (theta - b)}) also get \code{NA} and a warning.
 
+An estimate can lie exactly on a bend of a parameter: with a slope \code{pmin(a, 1)} the data ask for
+\code{a > 1} and the prior pulls \code{a} back to 1. The objective has a different slope on each side and no
+second derivative, so the element gets \code{NA} with a warning, and the other standard errors take it
+as known. The posterior standard deviation of \code{\link[=cond_gibbs]{cond_gibbs()}} has no such problem.
+
 Elements that the data (and, under \code{prior = "map"}, the priors) do not identify get \code{NA}:
 collinear covariates, a Rasch model where the mean of \code{theta} and all difficulties are free,
 two factors without a rule for their rotation. One warning names them. The other elements keep their

@@ -48,6 +48,11 @@
 #' computed from, and a warning names them. Elements tied to such an element (`a` and `b` in
 #' `a * (theta - b)`) also get `NA` and a warning.
 #'
+#' An estimate can lie exactly on a bend of a parameter: with a slope `pmin(a, 1)` the data ask for
+#' `a > 1` and the prior pulls `a` back to 1. The objective has a different slope on each side and no
+#' second derivative, so the element gets `NA` with a warning, and the other standard errors take it
+#' as known. The posterior standard deviation of [cond_gibbs()] has no such problem.
+#'
 #' Elements that the data (and, under `prior = "map"`, the priors) do not identify get `NA`:
 #' collinear covariates, a Rasch model where the mean of `theta` and all difficulties are free,
 #' two factors without a rule for their rotation. One warning names them. The other elements keep their
@@ -138,6 +143,10 @@ cond_se_impl <- function(fit, method, h) {
     at_mu <- which(fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu)
     kink[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
   }
+  # 估計值在參數的折點上（pmin(a, 1) 的 a 剛好是 1）：同樣沒有二階導數（R/crease.R）
+  creased <- frame_creases(fit, fr)
+  if (any(creased)) warn_crease(fr$names[creased])
+  kink <- kink | creased
   # "xpd" 要每個單位的值，有 laplace() 時順便拿那一點的梯度與 u，其他只要總和
   curves <- frame_curves(fr, h, if (method == "xpd") \(v) fr$unit_loglik(v, full = FALSE) else fr$point %||% fr$objective, skip = kink)
   n_eval <- curves$n_eval
@@ -160,6 +169,13 @@ cond_se_impl <- function(fit, method, h) {
   # 次序變數的間距縮到 0 不算：切點本身是有限的
   gaps <- rep(vapply(blocks, \(b) !is.null(b$ordered_tr), logical(1)), vapply(blocks, block_n_free, numeric(1)))[fr$free]
   open <- curves$open
+  # 折點離估計值比差分的步長近：曲率一樣不能用，但不是往無限遠跑
+  near <- !kink & !fr$names %in% fit$running_away & frame_creases(fit, fr, curves)
+  if (any(near)) {
+    warn_crease(fr$names[near])
+    kink <- kink | near
+    open <- open & !near
+  }
   away <- fr$names %in% fit$running_away & !gaps & !curves$flat & !open
   # 和跑掉的元素綁在一起的（a * (theta - b) 的 a 與 b）也沒有標準誤：把跑掉的當成已知會太小
   if (any(away)) {
@@ -446,6 +462,12 @@ warn_not_identified <- function(who, prior) {
     ": the objective stays the same when they move together (collinear covariates, or a free mean or SD that the other parameters ",
     "can take over). They have no standard error (NA). Leave one out, set it to a known value with fix(), or ",
     if (identical(prior, "ml")) "use prior = \"map\"" else "give it a prior that is not flat")
+}
+
+warn_crease <- function(who) {
+  warn_as("jaba_crease", "no standard error for ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
+    ": the estimate lies on or next to a bend of the model (pmin(), pmax(), abs(), ifelse()), where the objective has a different slope on each side. ",
+    "The other standard errors take it as known. Use the posterior standard deviations of cond_gibbs()")
 }
 
 warn_infinite <- function(who) {

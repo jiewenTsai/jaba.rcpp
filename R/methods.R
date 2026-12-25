@@ -26,6 +26,15 @@ likelihood_reads <- function(cm, setup, b) {
   seq_len(n) %in% elem
 }
 
+# prior = "ml" 時留在起始值的元素（整個變數都沒讀到時只寫變數的名稱）
+not_read <- function(fit) {
+  if (!identical(fit$prior, "ml") || is.null(fit$setup$active_decls)) return(character())
+  unlist(lapply(fit$plan[fit$setup$params], \(b) {
+    off <- which(!likelihood_reads(fit$cm, fit$setup, b) & rep_len(b$free %||% TRUE, block_n_free(b)))
+    if (length(off) == block_n_free(b)) b$var else if (length(off) > 0) block_names(b, length(fit$values[[b$var]]))[off]
+  }), use.names = FALSE)
+}
+
 # 估計變數的先驗在目標函數裡的那一部分。prior = "ml" 時這些宣告本來就不在目標函數裡，回 0
 ecm_prior_part <- function(fit) {
   if (!identical(fit$prior, "map")) return(0)

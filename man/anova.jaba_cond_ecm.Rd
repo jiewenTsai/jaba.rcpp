@@ -34,7 +34,8 @@ the p-value are then empty; use \code{AIC} and \code{BIC}, or fit again with
 \link[=jaba-methods]{logLik()}.
 
 The fits must have the same observed variables with the same values, and the
-same units (persons). Fits of different data stop with an error. A larger
+same units (persons). Values held by \code{fix(as_data = TRUE)} are data too, so they
+must be the same in all fits. Fits of different data stop with an error. A larger
 model with a lower log-likelihood gives a warning: one of the two did not reach
 its maximum, or the models are not nested.
 }

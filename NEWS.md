@@ -91,6 +91,16 @@ Fit these models again.
   read from the expression, not tried at one point. The same holds for a function of your own that mixes rows (`max(x, 1)`).
 - A slope written as `a^3`, `a * a * a` or a product of several slopes stopped far from the maximum or gave a false warning
   that there is no maximum.
+- `cond_se()`, `summary()` and `confint()` gave a wrong standard error when the estimate lies on a bend of a parameter
+  (a slope `pmin(a, 1)` with `a` at exactly 1). There is no second derivative, so the element gets `NA` with a warning,
+  and the other standard errors take it as known. `cond_gibbs()` gives the posterior standard deviation.
+- `cond_ecm(prior = "ml")` no longer warns about hyperparameters that the likelihood does not read (`vb` in
+  `b ~ normal(mb, sqrt(vb))`). `print()` lists them; they stay at their starting values.
+- A scale that starts on the flat side of `pmax(s, 20)` starts from the size of the data. When a parameter ends where it
+  has no effect, the fit says so; it used to say that there is no maximum.
+- `anova()` stops when the values held by `fix(as_data = TRUE)` are not the same in all fits.
+- `confint()` of a `cond_vi()` fit gives the quantiles of `q`, as `summary()` does. The lower limit of a variance could be
+  negative.
 
 ## Smooth curves
 
