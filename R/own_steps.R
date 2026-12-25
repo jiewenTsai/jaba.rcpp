@@ -304,7 +304,7 @@ group_inside <- function(g, values) {
 }
 
 # 有對數條件密度可以算的區塊
-step_kinds <- c("mh", "normal", "lasso", "gamma", "invgamma", "beta", "coef", "scale")
+step_kinds <- c("mh", "normal", "lasso", "gamma", "invgamma", "beta", "coef", "scale", "curve")
 
 #' @rdname cond_step_mala
 #' @param ctx The context passed to a step.

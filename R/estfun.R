@@ -35,6 +35,7 @@ need_ml <- function(fit, what) {
       if (inherits(fit, "jaba_cond_cml")) ", not conditional ML" else if (inherits(fit, "jaba_cond_gibbs")) ", not posterior draws" else ""),
       call. = FALSE)
   }
+  no_laplace(fit$cm, what)
   if (!identical(fit$prior, "ml")) {
     stop(sprintf(paste0("jaba: %s needs the maximum of the likelihood, and this fit is a posterior mode (prior = \"map\"). ",
       "Fit it again: fit_ml <- cond_ecm(fit$cm, prior = \"ml\", init = fit$values)"), what), call. = FALSE)

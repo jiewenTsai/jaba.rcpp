@@ -77,7 +77,7 @@ cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
 # 檢查不了的模型回 NULL
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
-  if (is.null(setup) || !is.null(setup$bifactor)) return(NULL)
+  if (is.null(setup) || !is.null(setup$bifactor) || !is.null(setup$laplace)) return(NULL)
   # 節點停在擬合結束的位置
   setup$adaptive <- FALSE
   ccm <- fit$collapse$cm %||% fit$cm

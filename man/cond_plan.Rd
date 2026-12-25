@@ -53,8 +53,17 @@ or quotients in which one factor reads the block. A block inside \code{max()},
 numerical update. For indexes that depend on a class the predictor is also
 evaluated at random values and compared with \code{c0 + c1 * x}.
 
-Every row of a child declaration has to read at most one element of
-a block, with no deterministic declaration in between.
+A vector with a normal prior that the rows read as a sum, such as the
+weights of a smooth curve \code{Z \%*\% w}, is drawn together with its SD
+(\code{"curve"}) when that SD is an unknown that only this prior reads:
+first the SD with the vector integrated out, then the vector as one normal
+draw. This holds for logit, probit and normal rows and up to 200
+elements (1000 when the vector is marked \code{laplace()}). A vector with another
+SD is a \code{"coef"} block (see below).
+
+In all other cases every row of a child declaration has to read at most one
+element of a block, with no deterministic declaration in between, for an
+exact draw.
 }
 \section{Exact draws given auxiliary variables}{
 

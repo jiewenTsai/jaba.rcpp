@@ -31,8 +31,17 @@
 #' numerical update. For indexes that depend on a class the predictor is also
 #' evaluated at random values and compared with `c0 + c1 * x`.
 #'
-#' Every row of a child declaration has to read at most one element of
-#' a block, with no deterministic declaration in between.
+#' A vector with a normal prior that the rows read as a sum, such as the
+#' weights of a smooth curve `Z %*% w`, is drawn together with its SD
+#' (`"curve"`) when that SD is an unknown that only this prior reads:
+#' first the SD with the vector integrated out, then the vector as one normal
+#' draw. This holds for logit, probit and normal rows and up to 200
+#' elements (1000 when the vector is marked `laplace()`). A vector with another
+#' SD is a `"coef"` block (see below).
+#'
+#' In all other cases every row of a child declaration has to read at most one
+#' element of a block, with no deterministic declaration in between, for an
+#' exact draw.
 #'
 #' @section Exact draws given auxiliary variables:
 #' Some blocks have no closed form, but have one given auxiliary variables.
@@ -119,7 +128,11 @@ cond_plan_impl <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) {
     }
     blocks <- plan_cml(cm, blocks)
   }
+  # 使用者要和別的區塊一起抽的向量，以及有 cut 時，不和標準差一起抽
   for (v in names(blocks)) {
+    if (identical(blocks[[v]]$update, "curve") && (length(cut) > 0 || v %in% c(names(marginalize), unlist(marginalize), if (!isFALSE(joint)) unlist(joint)))) {
+      blocks[[v]]$update <- "mh"
+    }
     more <- if (is.null(cm$cml)) exact_update(cm, v, blocks[[v]])
     blocks[[v]][names(more)] <- more
   }
@@ -281,7 +294,7 @@ plan_block <- function(cm, v) {
   }
   is_ord <- v %in% names(cm$ordered)
   if (is_ord || any(vapply(children, \(ch) isTRUE(ch$multi), logical(1)))) {
-    return(plan_unit_block(cm, v, prior_decl, children))
+    return(plan_curve(cm, plan_unit_block(cm, v, prior_decl, children)))
   }
   child_types <- vapply(children, `[[`, character(1), "type")
   normal_ok <- !is_ord && prior$dist == "dnorm" &&

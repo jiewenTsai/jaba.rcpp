@@ -329,3 +329,26 @@ test_that("ordered() variables start increasing inside the bounds of each elemen
   expect_true(all(cm$values$k > c(-4, 1) & cm$values$k < d$hi))
   expect_error(cond_model(mk(), utils::modifyList(d, list(lo = c(2, -4), hi = c(3, 1)))), "no increasing values of `k`")
 })
+
+test_that("the default start of a correlation lies inside its range", {
+  set.seed(2)
+  N <- 200
+  z <- matrix(rnorm(2 * N), N) %*% chol(matrix(c(1, 0.5, 0.5, 1), 2))
+  p <- expand.grid(person = 1:N, item = 1:4)
+  dm <- c(1, 1, 2, 2)
+  cm <- cond_model(jaba.ir::jaba_model({
+    a ~ normal(1, 1, dim = J, lower = 0)
+    r ~ uniform(-1, 1)
+    t1 ~ normal(0, 1, dim = N) |> quadrature()
+    t2 ~ normal(r * t1, sqrt(1 - r^2), dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * ((dm[item] == 1) * t1[person] + (dm[item] == 2) * t2[person]), observed = TRUE)
+  }), list(N = N, J = 4, person = p$person, item = p$item, dm = dm,
+    y = rbinom(nrow(p), 1, plogis(c(4, 1, 1, 4)[p$item] * z[cbind(p$person, dm[p$item])]))))
+  expect_lt(abs(cond_start(cm)$r), 1)
+  fit <- cond_ecm(cm)
+  expect_true(fit$converged)
+  # 從 0 出發到同一個地方
+  same <- cond_ecm(cm, init = cm$values)
+  expect_equal(fit$values$r, same$values$r, tolerance = 1e-3)
+  expect_equal(utils::tail(fit$objective, 1), utils::tail(same$objective, 1), tolerance = 1e-6)
+})

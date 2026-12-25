@@ -73,7 +73,9 @@ support_modifiers <- local({
       "weibull and beta, without lower = or upper =")),
     row("quadrature()", "yes", "yes", "cond_gibbs() draws the variable, or sums it out with collapse = TRUE"),
     row("enumerate()", "yes", "yes", "cond_gibbs() draws the variable"),
-    row("laplace(), variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature()"),
+    row("laplace()", "yes", "yes", paste("cond_ecm(): for a vector with a normal prior that normal, logit or probit rows read",
+      "as a sum (a matrix product) or through an index; cond_gibbs() draws the variable")),
+    row("variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature()"),
     row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
     row("cut()", "no", "no", paste0("leave it out and use cond_plan(cm, cut = list(theta = \"lt\")) with cond_gibbs(), or ", other)),
     row("missing responses", "yes", "yes", "the rows are dropped, with a message"),
@@ -545,7 +547,7 @@ check_partial <- function(ir, partial) {
 # 區塊能不能固定觀測到的元素：和 cond_plan() 對 fix() 的條件相同，但訊息說的是缺失的共變數
 check_partial_block <- function(cm, v) {
   b <- tryCatch(plan_block(cm, v), error = function(e) NULL)
-  ok <- !is.null(b) && b$update %in% c("mh", "normal", "lasso", "gamma", "invgamma", "beta") && length(b$mvn_children) == 0
+  ok <- !is.null(b) && b$update %in% c("mh", "curve", "normal", "lasso", "gamma", "invgamma", "beta") && length(b$mvn_children) == 0
   if (!ok) {
     stop(sprintf("jaba: `%s` has missing values, and cond_gibbs() cannot draw them in this model. Drop these rows", v), call. = FALSE)
   }
@@ -598,7 +600,7 @@ gibbs_only_reasons <- function(cm, partial) {
       out <- c(out, sprintf("the ends of the uniform() of `%s` depend on the unknown `%s`, so the objective jumps", d$target, end[1]))
     }
   }
-  for (how in setdiff(names(cm$latent), c("quadrature", "sum"))) {
+  for (how in setdiff(names(cm$latent), c("quadrature", "sum", "laplace"))) {
     v <- cm$latent[[how]]
     if (is.character(v)) out <- c(out, sprintf("cond_ecm() cannot integrate `%s` with %s(); write |> quadrature()", v, how))
   }

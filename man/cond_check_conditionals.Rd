@@ -32,6 +32,10 @@ A \code{"gamma"} block is checked the same way: its planned gamma log density
 minus the log full conditional computed from the declarations (prior plus
 every child's normal log density) must be constant.
 
+A \code{"curve"} block is checked at random values of the SD and the vector
+together: the planned log density of the SD (vector integrated out) plus the
+normal log density of the vector, against the full joint log density.
+
 For each \code{"normal"} block, draws the augmentation variables at the current
 values, then evaluates at random points both the planned normal density
 \verb{log q(x)} and the augmented log full conditional computed directly from

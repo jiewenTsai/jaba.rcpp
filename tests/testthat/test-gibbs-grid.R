@@ -398,7 +398,9 @@ test_that("a hierarchical scale that the ECM fit sends to 0: restart from other 
   }
   # b 從 0 出發，sg 的 CM 步一次就到 0：那是聯合密度的奇異點。從擾動過的起始值再跑會找到裡面的眾數
   cm <- cond_model(model_h, data_h(1))
-  expect_lt(suppressWarnings(cond_ecm(cm, prior = "map", init = cm$values))$values$sg, 1e-8)
+  expect_warning(zero <- cond_ecm(cm, prior = "map", init = cm$values), "the SD of `b` went to 0", fixed = TRUE)
+  expect_lt(zero$values$sg, 1e-8)
+  expect_false(zero$converged)
   # 預設的起始值從資料來（cond_start()），直接到裡面的眾數
   expect_gt(cond_ecm(cm, prior = "map")$values$sg, 0.2)
   set.seed(1)

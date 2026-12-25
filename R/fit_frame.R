@@ -57,6 +57,7 @@ coordinate_names <- function(blocks) {
 #   rest(v)            objective(v) 減掉 sum(unit_loglik(v))：先驗與不屬於任何人的資料
 #   gradient(v)        objective 的梯度；hessian(v) 是 Hessian（可以時用 Louis 的恆等式）
 #   louis(v)、dense(v)  hessian(v) 的兩種算法，給 cond_se() 分開用。Louis 不適用時是 NULL
+#   point(v)           有 laplace() 的向量 u 時才有：目標函數、梯度、u 的眾數與共變數（laplace_points()）
 fit_frame <- function(fit, collapse = TRUE) {
   if (!inherits(fit, "jaba_cond_ecm") || inherits(fit, "jaba_cond_cml")) {
     stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
@@ -69,12 +70,19 @@ fit_frame <- function(fit, collapse = TRUE) {
   v0 <- s$u[s$free]
   names <- coordinate_names(fit$plan[setup$params])[s$free]
   elements <- as.character(unlist(lapply(fit$plan[setup$params], \(b) block_names(b, length(fit$values[[b$var]])))))
+  if (!is.null(setup$laplace)) {
+    setup$laplace$tol <- 1e-16
+    setup$laplace$now <- new.env(parent = emptyenv())
+  }
   x <- function(v) {
     vals <- s$values_at(v)
     as.numeric(unlist(lapply(blocks, \(b) vals[[b$var]]), use.names = FALSE))
   }
   objective <- function(v) ecm_objective(cm, setup, s$values_at(v))$value
-  unit_loglik <- function(v) unit_loglik_at(fit$cm, fit$setup, s$values_at(v))
+  unit_loglik <- function(v) {
+    no_laplace(fit$cm, "the log-likelihood of every person")
+    unit_loglik_at(fit$cm, fit$setup, s$values_at(v))
+  }
   # 梯度用 EM 的恆等式。這部分要先整理區塊，用到才做
   m <- NULL
   marginal <- function() {
@@ -88,6 +96,24 @@ fit_frame <- function(fit, collapse = TRUE) {
   # 沒有範圍的參數，差分在自己的單位上做（R/scale.R）
   unit <- as.numeric(unlist(lapply(blocks, \(b) rep_len(setup$unit[[b$var]] %||% 1, block_n_free(b)))))[s$free]
   raw <- \(H) if (!is.null(H)) H / outer(unit, unit)
+  if (!is.null(setup$laplace)) {
+    point <- laplace_points(cm, setup, blocks, s, unit)
+    grad <- function(v = v0, h = 1e-4) stats::setNames(point(v, h)$g, names)
+    louis <- function(v = v0) NULL
+    dense <- function(v = v0) {
+      G <- vapply(seq_len(s$p), \(i) {
+        e <- replace(numeric(s$p), i, 1e-3 * unit[i])
+        (point(v + e)$g - point(v - e)$g) / (2e-3 * unit[i])
+      }, numeric(s$p))
+      matrix((G + t(G)) / 2, s$p)
+    }
+  } else {
+    point <- NULL
+    # 差分在每個座標自己的單位上做（marginal() 的座標是 v / unit），結果換回 v 的尺度
+    grad <- function(v = v0, h = 1e-4) stats::setNames(marginal()$grad(v / unit, h) / unit, names)
+    louis <- function(v = v0) raw(marginal_hessian_louis(marginal(), v / unit, central = TRUE))
+    dense <- function(v = v0) raw(marginal_hessian_dense(marginal(), v / unit))
+  }
   list(cm = cm, setup = setup, blocks = blocks, values = fit$values, v0 = v0, p = s$p, free = s$free, names = names,
     elements = elements, index = s$index, unit = unit, at = s$values_at, back = s$free_of, x = x,
     jacobian = function(v = v0, h = 1e-6) {
@@ -99,13 +125,13 @@ fit_frame <- function(fit, collapse = TRUE) {
       matrix(J, length(elements), s$p, dimnames = list(elements, names))
     },
     objective = objective, unit_loglik = unit_loglik, rest = function(v) objective(v) - sum(unit_loglik(v)),
-    # 差分在每個座標自己的單位上做（marginal() 的座標是 v / unit），結果換回 v 的尺度
-    gradient = function(v = v0, h = 1e-4) if (s$p == 0) numeric(0) else stats::setNames(marginal()$grad(v / unit, h) / unit, names),
-    louis = function(v = v0) if (s$p > 0) raw(marginal_hessian_louis(marginal(), v / unit, central = TRUE)),
-    dense = function(v = v0) if (s$p > 0) raw(marginal_hessian_dense(marginal(), v / unit)),
+    point = point,
+    gradient = function(v = v0, h = 1e-4) if (s$p == 0) numeric(0) else grad(v, h),
+    louis = function(v = v0) if (s$p > 0) louis(v),
+    dense = function(v = v0) if (s$p > 0) dense(v),
     hessian = function(v = v0) {
       if (s$p == 0) return(matrix(numeric(0), 0, 0))
-      H <- raw(marginal_hessian_louis(marginal(), v / unit, central = TRUE)) %||% raw(marginal_hessian_dense(marginal(), v / unit))
+      H <- louis(v) %||% dense(v)
       dimnames(H) <- list(names, names)
       H
     })

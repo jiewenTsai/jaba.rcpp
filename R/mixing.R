@@ -447,7 +447,7 @@ group_moves <- function(cm, plan) {
   warn_narrow_spike(cm, plan)
   sizes <- trial_sizes(cm, plan)
   # lasso 區塊不動：它的擴充變數 tau2 跨掃描保留，移動會打破兩者的關係
-  cont <- Filter(\(b) b$update %in% c("mh", "normal", "gamma", "invgamma", "coef", "scale") &&
+  cont <- Filter(\(b) b$update %in% c("mh", "normal", "gamma", "invgamma", "coef", "scale", "curve") &&
     length(b$mvn_children) == 0 && is.null(b$cut) && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
   readers <- lapply(plan, \(b) vapply(c(b$children, b$mvn_children), `[[`, integer(1), "decl"))
   out <- list()
@@ -482,7 +482,7 @@ group_moves <- function(cm, plan) {
 # 落進尖峰的寬度裡才換得過去，gam 停在起始值附近，納入機率是錯的。列舉的 gam 由 ECM 積分掉，沒有這個問題
 warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
   for (b in plan) {
-    if (!b$update %in% c("normal", "mh", "coef")) next
+    if (!b$update %in% c("normal", "mh", "coef", "curve")) next
     d <- cm$ir$decls[[b$prior_decl]]
     if (d$dist != "dnorm") next
     on <- Filter(\(v) is_discrete_var(cm, v), intersect(all.vars(jaba.ir::ir_dist_args(d)$sd), names(plan)))
@@ -584,7 +584,7 @@ trial_sizes <- function(cm, plan) {
   out <- list()
   for (b in plan) {
     x <- cm$values[[b$var]]
-    if (!b$update %in% c("mh", "normal", "coef") || !all(is.infinite(b$support)) || length(b$children) == 0) next
+    if (!b$update %in% c("mh", "normal", "coef", "curve") || !all(is.infinite(b$support)) || length(b$children) == 0) next
     decls <- unique(vapply(b$children, `[[`, integer(1), "decl"))
     ll <- function(v) unlist(lapply(decls, \(k) decl_loglik(cm, k, v)))
     a <- ll(cm$values)
@@ -723,7 +723,7 @@ carry_means <- function(cm, plan, move) {
   if (d$dist != "dnorm" || d$truncated) return(NULL)
   vars <- Filter(\(v) {
     b <- plan[[v]]
-    b$update %in% c("normal", "mh", "coef") && all(is.infinite(b$support)) && is.null(b$cut) && !v %in% c(names(cm$ordered), names(move$coef)) &&
+    b$update %in% c("normal", "mh", "coef", "curve") && all(is.infinite(b$support)) && is.null(b$cut) && !v %in% c(names(cm$ordered), names(move$coef)) &&
       length(b$mvn_children) == 0 && length(b$children) == 1 && b$children[[1]]$decl == k0
   }, intersect(all.vars(jaba.ir::ir_dist_args(d)$mean), names(plan)))
   # 平均要正好跟著平移（迴歸係數不會）
