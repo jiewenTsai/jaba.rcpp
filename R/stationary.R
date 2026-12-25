@@ -119,6 +119,18 @@ ecm_downhill <- function(fit) {
   out
 }
 
+# 沿著方向 b 走牛頓步的一部分，目標函數有沒有照梯度說的變高（梯度是 0 / 0 時不會）
+climbs <- function(m, u, live, b, g) {
+  slope <- sum(b * g)
+  if (slope^2 / 2 < 1e-7) return(TRUE)
+  top <- m$lp(u)$value
+  for (t in c(1, 0.1, 0.01, 1e-3)) {
+    up <- m$lp(replace(u, live, u[live] + t * slope * b))$value - top
+    if (isTRUE(up > max(0.5 * t * slope^2, 1e-9 * (1 + abs(top))))) return(TRUE)
+  }
+  FALSE
+}
+
 # u 的梯度、Hessian、牛頓步與它的增加量。negative curvature 看相關尺度：S H S，S 讓對角變成 1。
 # 沒有中心化的共變數讓截距與斜率幾乎完全相關，差分的 Hessian 在那個方向上只剩誤差：
 # 換到特徵方向上再差分一次梯度（whitened），那裡的曲率都在 1 附近，準確得多。
@@ -152,7 +164,10 @@ marginal_curve <- function(m, u, max_eval = 3000) {
     if (min(abs(ev$values)) < 1e-4 && low > -1e-3 && length(live) * m$grad_cost <= max_eval) {
       w <- whiten(\(t, h) m$grad(replace(u, live, t), h)[live], u[live], own, flat = which(abs(ev$values) < 1e-2))
       if (is.null(w)) return(NULL)
+      # 曲率只剩捨入誤差的方向（平均和所有難度一起動）：那裡的牛頓步是 0 / 0，不走。幾乎共線的共變數（x 和 x^2、x 在 2005
+      # 附近）的曲率一樣小，但是真的還有路可走：照梯度走一點，目標函數跟著變高的就留著
       own <- w$basis
+      for (j in which(w$sign == 0 | sqrt(colSums((own / s)^2)) > 2e5)) if (!climbs(m, u, live, own[, j], g[live])) own[, j] <- 0
     }
     basis[live, live] <- own
   }

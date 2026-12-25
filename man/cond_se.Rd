@@ -57,7 +57,14 @@ Elements fixed by \code{fix()} or ending on a bound get \code{NA}. So do element
 estimate runs to infinity (complete separation, an item that everyone
 passes): the objective has no curvature there that a standard error could be
 computed from, and a warning names them. Elements tied to such an element (\code{a} and \code{b} in
-\code{a * (theta - b)}) and collinear covariates also get \code{NA} and a warning. When the quadrature
+\code{a * (theta - b)}) also get \code{NA} and a warning.
+
+Elements that the data (and, under \code{prior = "map"}, the priors) do not identify get \code{NA}:
+collinear covariates, a Rasch model where the mean of \code{theta} and all difficulties are free,
+two factors without a rule for their rotation. One warning names them. The other elements keep their
+standard errors, and all methods and all calls give the same elements.
+
+When the quadrature
 nodes are more than 2 posterior standard deviations apart
 (\code{fit$grid_check$spacing}), the curvature comes from the grid and not from
 the data: all standard errors are \code{NA}, with a warning. The same holds for a

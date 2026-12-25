@@ -46,7 +46,14 @@
 #' estimate runs to infinity (complete separation, an item that everyone
 #' passes): the objective has no curvature there that a standard error could be
 #' computed from, and a warning names them. Elements tied to such an element (`a` and `b` in
-#' `a * (theta - b)`) and collinear covariates also get `NA` and a warning. When the quadrature
+#' `a * (theta - b)`) also get `NA` and a warning.
+#'
+#' Elements that the data (and, under `prior = "map"`, the priors) do not identify get `NA`:
+#' collinear covariates, a Rasch model where the mean of `theta` and all difficulties are free,
+#' two factors without a rule for their rotation. One warning names them. The other elements keep their
+#' standard errors, and all methods and all calls give the same elements.
+#'
+#' When the quadrature
 #' nodes are more than 2 posterior standard deviations apart
 #' (`fit$grid_check$spacing`), the curvature comes from the grid and not from
 #' the data: all standard errors are `NA`, with a warning. The same holds for a
@@ -172,7 +179,11 @@ cond_se_impl <- function(fit, method, h) {
   vcov_free <- matrix(NA_real_, p, p)
   keep <- which(!flat)
   if (length(keep) > 0) {
-    inv <- invert_info(info[keep, keep, drop = FALSE], if (method != "xpd") \(t, h) fr$gradient_moving(replace(v0, keep, v0[keep] + t), h)[keep])
+    grad <- \(t, h) fr$gradient_moving(replace(v0, keep, v0[keep] + t), h)[keep]
+    free <- free_directions(fit, fr, info[keep, keep, drop = FALSE], keep, grad,
+      if (method %in% c("auto", "louis", "sandwich")) NULL else \() -frame_hessian(fr, "auto", curves)$hessian[keep, keep, drop = FALSE])
+    n_eval <- n_eval + free$n_eval
+    inv <- invert_info(info[keep, keep, drop = FALSE], if (method != "xpd") grad, free$rest)
     if (is.null(inv$V)) {
       warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
     } else {
@@ -188,15 +199,12 @@ cond_se_impl <- function(fit, method, h) {
       # map 的分數加起來不是 0（和先驗的斜率相抵），外積要對平均算
       vcov_free[keep, keep] <- inv$V %*% crossprod(sweep(scores, 2, colMeans(scores))) %*% inv$V
     }
-    if (any(inv$tied)) {
-      who <- unique(fr$names[keep[inv$tied]])
-      warning("jaba: no standard error for ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
-        ": the objective does not change when they move together, so the data cannot tell them apart (collinear covariates). ",
-        "Leave one out, or use prior = \"map\"", call. = FALSE)
-      flat[keep[inv$tied]] <- TRUE
+    if (any(free$tied)) {
+      flat[keep[free$tied]] <- TRUE
       vcov_free[flat, ] <- NA_real_
       vcov_free[, flat] <- NA_real_
     }
+    warn_not_identified(whole_names(fr$names, keep[free$tied]), fit$prior)
   }
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
   x0 <- fr$x(v0)
@@ -337,32 +345,105 @@ frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr)) {
   list(hessian = H, method = "hessian", n_eval = 2 * length(use) * max(length(use) - 1, 0))
 }
 
+# 參數怎麼一起動，目標函數都不變的方向（Rasch 模型裡能力的平均與所有難度一起加上 c，完全共線的共變數）。
+# 每一種方法都用同一個判斷，才不會一種給 NA、另一種給很大的數：
+# 1. 候選的方向是 information()（method = "auto" 的資訊，先化成對角是 1）特徵值小的那幾個。
+# 2. 節點跟著參數重放，沿這些方向再差分一次梯度（whiten()）。曲率只剩捨入誤差的就是平的。
+# 3. ML 時，真的平的方向上每個人的概似都不變；可以識別的方向上，每個人分數的平方和差不多等於曲率。
+#    曲率大於 0、每個人的分數卻都是 0，那個曲率是格點造成的（沒有轉軸的二因素模型）。
+# 回傳 tied（在平的方向裡的元素）與 rest（其餘方向的正交基底，座標是「條件標準誤」的倍數；沒有平的方向時是 NULL）
+free_directions <- function(fit, fr, info, keep, grad, information = NULL) {
+  p <- ncol(info)
+  out <- list(tied = logical(p), rest = NULL, n_eval = 0)
+  split <- function(A) {
+    s <- 1 / sqrt(abs(diag(A)))
+    R <- A * outer(s, s)
+    list(s = s, ev = eigen((R + t(R)) / 2, symmetric = TRUE))
+  }
+  ml <- identical(fit$prior, "ml")
+  limit <- if (ml) 0.02 else if (p <= 60) 1e-3 else 1e-4
+  e <- split(info)
+  if (!all(is.finite(e$s)) || min(e$ev$values) >= limit) return(out)
+  if (!is.null(information)) {
+    A <- information()
+    if (all(is.finite(A)) && all(diag(A) > 0)) e <- split(A)
+  }
+  near <- which(e$ev$values < limit)
+  # 很負的特徵值：不是極大點，不是平的
+  near <- near[e$ev$values[near] > -1e-3]
+  if (length(near) == 0) return(out)
+  basis <- sweep(e$s * e$ev$vectors, 2, sqrt(pmax(abs(e$ev$values), 1e-12)), "/")
+  w <- tryCatch(whiten(grad, numeric(p), basis, flat = near), error = function(err) NULL)
+  if (is.null(w)) return(out)
+  B <- w$basis[, near, drop = FALSE]
+  none <- w$sign[near] == 0 | sqrt(colSums((B / e$s)^2)) > 2e5
+  F <- B[, none, drop = FALSE]
+  left <- which(!none)
+  if (ml && length(left) > 0) {
+    G <- direction_scores(fit, fr, keep, B[, left, drop = FALSE])
+    if (!is.null(G)) {
+      out$n_eval <- 2 * length(left)
+      g <- eigen(G, symmetric = TRUE)
+      F <- cbind(F, B[, left, drop = FALSE] %*% g$vectors[, g$values < 0.01, drop = FALSE])
+    }
+  }
+  if (ncol(F) == 0) return(out)
+  Z <- F / e$s
+  Q <- qr.Q(qr(sweep(Z, 2, sqrt(colSums(Z^2)), "/")), complete = TRUE)
+  on <- sqrt(rowSums(Q[, seq_len(ncol(F)), drop = FALSE]^2))
+  out$tied <- on > 0.02 * max(on)
+  out$rest <- Q[, -seq_len(ncol(F)), drop = FALSE]
+  out
+}
+
+# 每個人的對數概似沿幾個方向的斜率，外積加總。人數不夠多（不到參數的五倍）或資料不分人時是 NULL
+direction_scores <- function(fit, fr, keep, B, h = 0.01) {
+  if (!is.null(fit$setup$laplace) || inherits(tryCatch(check_unit_data(fit, ""), error = identity), "error")) return(NULL)
+  # 依總分合併的類只有平均，要逐人算
+  if (!is.null(fr$setup$freq) && isTRUE(fr$setup$by_score)) fr <- fit_frame(fit, collapse = FALSE)
+  at <- \(d) fr$unit_moving(replace(fr$v0, keep, fr$v0[keep] + d))
+  S <- tryCatch(apply(B, 2, \(d) {
+    # 對數尺度上一步最多 0.05，走太遠就不是斜率了
+    t <- min(h, 0.05 / max(abs(d / fr$unit[keep])))
+    (at(t * d) - at(-t * d)) / (2 * t)
+  }), error = function(e) NULL)
+  freq <- fr$setup$freq %||% rep(1, NROW(S))
+  if (is.null(S) || !all(is.finite(S)) || length(freq) != NROW(S) || sum(freq) < 5 * fr$p) return(NULL)
+  crossprod(S, S * freq)
+}
+
 # 資訊矩陣的反矩陣。先把對角化成 1。沒有中心化的共變數（年份、離 0 很遠的 x）讓截距與斜率的相關很接近 1，
-# 差分的誤差就會蓋過最小的特徵值：沿特徵方向再差分一次梯度，那些方向上的曲率才準（whiten()）
-invert_info <- function(info, grad = NULL) {
+# 差分的誤差就會蓋過最小的特徵值：沿特徵方向再差分一次梯度，那些方向上的曲率才準（whiten()）。
+# rest：只看這幾個方向，其餘的是平的（free_directions()）
+invert_info <- function(info, grad = NULL, rest = NULL) {
   s <- 1 / sqrt(abs(diag(info)))
-  R <- info * outer(s, s)
+  W <- rest %||% diag(length(s))
+  R <- crossprod(W, (info * outer(s, s)) %*% W)
+  if (ncol(R) == 0) return(list(V = matrix(0, length(s), length(s)), positive = TRUE))
   ev <- eigen((R + t(R)) / 2, symmetric = TRUE)
   low <- min(ev$values)
   if (!is.null(grad) && low < (if (length(s) <= 60) 1e-3 else 1e-4) && low > -1e-3) {
-    basis <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
+    basis <- sweep(s * (W %*% ev$vectors), 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
     w <- tryCatch(whiten(grad, numeric(length(s)), basis), error = function(e) NULL)
-    if (!is.null(w)) {
-      # 曲率只剩捨入誤差的方向：資料分不開這幾個元素（完全共線的共變數）
-      z <- w$basis / s
-      size <- sqrt(colSums(z^2))
-      none <- w$sign == 0 | size > 2e5
-      if (!any(none) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
-      if (any(none)) {
-        # 拿掉最平的那幾個方向，其他元素照原來的特徵分解
-        last <- order(ev$values)[seq_len(sum(none))]
-        tied <- rowSums(abs(ev$vectors[, last, drop = FALSE]) > 0.05) > 0
-        A <- sweep(s * ev$vectors[, -last, drop = FALSE], 2, sqrt(pmax(ev$values[-last], 0)), "/")
-        if (all(ev$values[-last] > 1e-8)) return(list(V = tcrossprod(A), positive = TRUE, tied = tied))
-      }
-    }
+    if (!is.null(w) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
   }
-  list(V = tryCatch(solve(R), error = function(e) NULL) |> (\(V) if (!is.null(V)) V * outer(s, s))(), positive = low > 0)
+  V <- tryCatch(solve(R), error = function(e) NULL)
+  list(V = if (!is.null(V)) (W %*% V %*% t(W)) * outer(s, s), positive = low > 0)
+}
+
+# 一個變數的每個元素都在裡面時只寫變數的名稱
+whole_names <- function(names, at) {
+  v <- coordinate_vars(names)
+  all_in <- vapply(split(seq_along(names) %in% at, v), all, logical(1))
+  unique(ifelse(all_in[v[at]], v[at], names[at]))
+}
+
+warn_not_identified <- function(who, prior) {
+  if (length(who) == 0) return(invisible())
+  warn_as("jaba_not_identified", "the data do not identify ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
+    ": the objective stays the same when they move together (collinear covariates, or a free mean or SD that the other parameters ",
+    "can take over). They have no standard error (NA). Leave one out, set it to a known value with fix(), or ",
+    if (identical(prior, "ml")) "use prior = \"map\"" else "give it a prior that is not flat")
 }
 
 warn_infinite <- function(who) {
