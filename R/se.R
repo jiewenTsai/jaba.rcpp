@@ -106,7 +106,7 @@ cond_se_impl <- function(fit, method, h) {
   cm <- fr$cm
   blocks <- fr$blocks
   if (method == "xpd" && fit$prior != "ml") stop("jaba: method = \"xpd\" needs prior = \"ml\"", call. = FALSE)
-  if (method %in% c("xpd", "sandwich")) check_unit_data(fit, sprintf("method = \"%s\"", method))
+  if (method %in% c("xpd", "sandwich")) check_unit_data(fit, sprintf("method = \"%s\"", method), held = TRUE)
   p <- fr$p
   # 節點太疏時目標函數的曲率是格點造成的，不是資料的資訊
   coarse <- coarse_grid(fit)
@@ -124,10 +124,10 @@ cond_se_impl <- function(fit, method, h) {
   }
   nm <- fr$elements
   if (p == 0 || coarse || kinks) {
-    x0 <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
+    x0 <- unlist(lapply(fr$shown, \(b) fit$values[[b$var]]), use.names = FALSE)
     se <- stats::setNames(rep(NA_real_, length(nm)), nm)
     V <- matrix(NA_real_, length(nm), length(nm), dimnames = list(nm, nm))
-    return(laplace_join(structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = matrix(NA_real_, p, p),
+    return(laplace_join(structure(list(se = shape_elements(fr$shown, fit$values, se), se_vector = se, vcov = V, vcov_free = matrix(NA_real_, p, p),
       estimate = stats::setNames(x0, nm), method = method, n_eval = 0L, info_free = matrix(NA_real_, p, p)),
       class = "jaba_cond_se"), fit))
   }
@@ -145,7 +145,7 @@ cond_se_impl <- function(fit, method, h) {
     scores <- vapply(curves$steps, \(s) (s$up - s$down) / (2 * s$step), numeric(curves$n))
     scores <- matrix(scores, ncol = p)
     # 壓縮過：每列是一個組型，外積乘上人數
-    info <- if (is.null(fr$setup$freq)) crossprod(scores) else crossprod(scores, scores * fr$setup$freq)
+    info <- if (is.null(fr$setup$freq)) crossprod(scores) else crossprod(scores, scores * unit_freq(fr$setup, nrow(scores)))
     used <- method
   } else if (method == "auto" && !is.null(curves$at$g)) {
     info <- -laplace_hessian(curves)
@@ -220,7 +220,7 @@ cond_se_impl <- function(fit, method, h) {
   V[is.na(se), ] <- NA
   V[, is.na(se)] <- NA
   if (isTRUE(abs(fit$grid_gap %||% 0) > 5e-3) && !isTRUE(fit$bad_grid)) warn_grid_se(fit, method, h, se)
-  out <- structure(list(se = shape_elements(blocks, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
+  out <- structure(list(se = shape_elements(fr$shown, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
     estimate = stats::setNames(x0, nm), method = used, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
   if (is.null(fr$point)) return(out)
   # u 的共變數是 V 加上參數的不確定性帶來的部分
@@ -287,8 +287,8 @@ frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE,
   v0 <- fr$v0
   unit <- fr$unit
   n_eval <- 1
-  freq <- fr$setup$freq
-  total <- \(x) if (is.list(x)) x$value else if (length(x) > 1 && !is.null(freq)) sum(x * freq) else sum(x)
+  collapsed <- !is.null(fr$setup$freq)
+  total <- \(x) if (is.list(x)) x$value else if (length(x) > 1 && collapsed) sum(x * unit_freq(fr$setup, length(x))) else sum(x)
   at0 <- eval_at(v0)
   linear <- unlist(lapply(fr$blocks, free_is_linear))[fr$free]
   steps <- lapply(seq_len(p), \(i) {

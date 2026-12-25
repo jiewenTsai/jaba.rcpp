@@ -109,11 +109,11 @@ cond_plan_impl <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) {
   names(blocks) <- cm$est_vars
   for (v in names(cm$fixed)) {
     b <- blocks[[v]]
-    if (!b$update %in% c("mh", "normal", "lasso", "gamma", "invgamma", "beta") || length(b$mvn_children) > 0) {
-      stop(sprintf("jaba: fix() on `%s` is supported for MH and independent conjugate blocks; it is a %s block",
-        v, b$update), call. = FALSE)
+    if (b$update %in% c("invwishart", "wishart", "curve")) {
+      stop(sprintf("jaba: fix() on single elements of `%s` is not available; it is a %s block", v, b$update), call. = FALSE)
     }
     blocks[[v]]$free <- free_mask(cm, v, b$n_elem)
+    if (b$update == "dirichlet") blocks[[v]]$hold <- as.vector(cm$fixed[[v]])
   }
   for (v in intersect(names(cm$labels), cm$est_vars)) blocks[[v]]$labels <- elem_names(v, length(cm$values[[v]]), cm)
   for (v in names(cm$ordered)) {
@@ -152,6 +152,9 @@ check_cut <- function(cm, cut) {
   }
   target <- vapply(cm$ir$decls, `[[`, character(1), "target")
   for (v in names(cut)) {
+    if (v %in% names(held_whole(cm))) {
+      stop(sprintf("jaba: `cut` names `%s`, which fix() holds completely, so there is nothing to cut", v), call. = FALSE)
+    }
     check_block_names(v, cm$est_vars, "cut")
     readers <- unique(target[cm$ir$row_decl[var_reads(cm, v)$row]])
     bad <- setdiff(cut[[v]], readers)
@@ -218,6 +221,9 @@ plan_groups_all <- function(cm, blocks, joint, marginalize) {
   if (!is.null(joint) && (!is.list(joint) || !all(vapply(joint, \(x) is.character(x) && length(unique(x)) > 1, logical(1))))) {
     stop("jaba: `joint` must be a list of blocks to draw together, like list(c(\"a\", \"b\")), or FALSE", call. = FALSE)
   }
+  # 整個固定的變數不必抽：留下組裡其他的
+  known <- names(held_whole(cm))
+  joint <- Filter(\(x) length(x) > 1, lapply(joint, setdiff, y = known))
   check_block_names(unlist(joint), names(blocks), "joint")
   twice <- unlist(joint)[duplicated(unlist(joint))]
   if (length(twice) > 0) stop(sprintf("jaba: in `joint`, `%s` is in two groups", twice[1]), call. = FALSE)
@@ -225,6 +231,7 @@ plan_groups_all <- function(cm, blocks, joint, marginalize) {
     !all(vapply(marginalize, \(x) is.character(x) && length(x) == 1, logical(1))))) {
     stop("jaba: `marginalize` must be a named list with one block each, like list(theta = \"zeta\")", call. = FALSE)
   }
+  marginalize <- marginalize[!(names(marginalize) %in% known | vapply(marginalize, \(x) all(x %in% known), logical(1)))]
   check_block_names(c(names(marginalize), unlist(marginalize)), names(blocks), "marginalize")
   out <- list()
   for (vars in c(joint, as.list(setdiff(names(marginalize), unlist(joint))))) {
@@ -260,13 +267,17 @@ plan_block <- function(cm, v) {
     stop(sprintf("jaba: `%s` must be defined by exactly one declaration", v), call. = FALSE)
   }
   prior <- ir$decls[[prior_decl]]
+  # 先驗只有自由元素的列，區塊的長度照變數
+  n_elem <- length(cm$values[[v]])
   if (prior$dist == "dmnorm") return(plan_mvn_block(cm, v, prior_decl))
   if (prior$dist %in% mat_dists) return(plan_mat_block(cm, v, prior_decl))
   # 向量值與離散的先驗先處理：Dirichlet 的子宣告每列讀整個向量，不走 child_maps() 的檢查
   if (prior$dist == "ddirch") {
     rows <- ddirch_rows(cm, prior_decl)
-    return(list(var = v, prior_decl = prior_decl, n_elem = length(cm$values[[v]]), rows = rows,
-      children = dirichlet_children(cm, v, rows), update = "dirichlet", support = c(0, 1)))
+    # 固定的機率向量沒有先驗列，但資料可以讀
+    all_rows <- if (is.null(cm$fixed[[v]])) rows else asplit(matrix(seq_len(n_elem), ncol = row_length(cm$fixed[[v]])), 1)
+    return(list(var = v, prior_decl = prior_decl, n_elem = n_elem, rows = rows,
+      children = dirichlet_children(cm, v, lapply(all_rows, as.vector)), update = "dirichlet", support = c(0, 1)))
   }
   if ((is_cat_dist(prior$dist) || prior$dist == "dbern") && reads_several_in_row(cm, v, prior_decl)) {
     return(plan_discrete_joint(cm, v, prior_decl))
@@ -283,13 +294,13 @@ plan_block <- function(cm, v) {
       stop(sprintf(paste("jaba: `%s` is read by the mean of a multi_normal(); it needs an untruncated normal",
         "prior and every reader affine in it"), v), call. = FALSE)
     }
-    return(list(var = v, prior_decl = prior_decl, n_elem = prior$n_rows, children = children,
+    return(list(var = v, prior_decl = prior_decl, n_elem = n_elem, children = children,
       mvn_children = mvn_kids, update = "normal", support = c(-Inf, Inf)))
   }
   if (is_cat_dist(prior$dist) || prior$dist == "dbern") {
     levels <- discrete_levels(cm, prior_decl, cm$values)
     coupled <- any(vapply(children, \(ch) isTRUE(ch$multi), logical(1)))
-    return(list(var = v, prior_decl = prior_decl, n_elem = prior$n_rows, children = children,
+    return(list(var = v, prior_decl = prior_decl, n_elem = n_elem, children = children,
       update = "discrete", levels = levels, support = range(levels), coupled = coupled))
   }
   is_ord <- v %in% names(cm$ordered)
@@ -317,7 +328,7 @@ plan_block <- function(cm, v) {
   list(
     var = v,
     prior_decl = prior_decl,
-    n_elem = prior$n_rows,
+    n_elem = n_elem,
     children = children,
     update = if (normal_ok) "normal" else if (lasso_ok) "lasso" else if (gamma_ok) "gamma" else if (invgamma_ok) "invgamma"
       else if (beta_ok) "beta" else "mh",
@@ -650,7 +661,7 @@ group_line <- function(g) {
 # 區塊用 MH（Gibbs）或逐座標牛頓（ECM）更新，每次只動每個單位的第 h 個元素，
 # 目標函數是單位的總和（先驗加上讀到這個單位的列）
 plan_unit_block <- function(cm, v, prior_decl, children) {
-  n <- cm$ir$decls[[prior_decl]]$n_rows
+  n <- length(cm$values[[v]])
   parent <- seq_len(n)
   find <- function(i) {
     while (parent[i] != i) i <- parent[i]

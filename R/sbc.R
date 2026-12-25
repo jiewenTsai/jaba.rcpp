@@ -46,8 +46,8 @@ cond_sbc <- function(cm, n_rep = 200, n_draws = 99, fit = function(cm) cond_gibb
   tell <- if (progress) progress_printer(c(1, 1), n_rep, 0)
   ranks <- ess <- NULL
   for (r in seq_len(n_rep)) {
-    truth <- cond_simulate(cm, cm$values, "all")
-    f <- tryCatch(fit(sbc_model(cm, truth, observed)), error = function(e) {
+    truth <- simulate_values(cm, cm$values)
+    f <- tryCatch(quiet_held(fit(sbc_model(cm, truth, observed)), r > 1), error = function(e) {
       stop(sprintf("jaba: the fit of simulated data set %d stopped: %s", r, conditionMessage(e)), call. = FALSE)
     })
     d <- if (inherits(f, "jaba_cond_gibbs")) f$draws else as.matrix(f)
@@ -95,6 +95,7 @@ observed_targets <- function(cm) {
 
 # 換上模擬的反應。值的形狀照原來的資料
 sbc_model <- function(cm, truth, observed) {
+  observed <- setdiff(observed, cm$held_data)
   new <- lapply(stats::setNames(observed, observed), \(v) {
     old <- cm$source$data[[v]]
     x <- as.vector(truth[[v]])
@@ -104,7 +105,9 @@ sbc_model <- function(cm, truth, observed) {
     old[] <- x
     old
   })
-  rebuild_model(cm, data = new)
+  out <- rebuild_model(cm, data = new)
+  out$values[cm$held_data] <- truth[cm$held_data]
+  out
 }
 
 # 每個檢查項目：真值與抽樣。元素太多的變數看平均

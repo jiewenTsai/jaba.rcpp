@@ -44,11 +44,25 @@
 #' is not available. Such a covariate needs one continuous univariate
 #' distribution.
 #' @section Fixed elements:
-#' Elements held by `fix()` still have their prior. When the prior has
-#' unknown parameters, as in `b ~ normal(mu, s, dim = J) |> fix(...)`, the
-#' fixed values count as observations of that prior: they inform `mu` and `s`
-#' in [cond_gibbs()] and in [cond_ecm()] with `prior = "map"`. To keep an
-#' anchor out of it, give the fixed elements a variable or a prior of their own.
+#' `|> fix(values)` holds elements at known values (`NA` marks a free
+#' element). By default the fixed values are not data: in
+#' `b ~ normal(mu, s, dim = J) |> fix(values)` only the free elements of `b`
+#' inform `mu` and `s`. `fix(values, as_data = TRUE)` counts the fixed values
+#' as observations of the prior too. They are then a part of the likelihood:
+#' in [cond_ecm()] they enter `prior = "ml"` and `prior = "map"`, and
+#' `logLik()`, `AIC()` and `BIC()`. `nobs()` does not count them. Every fit
+#' prints which of the two was used.
+#'
+#' A fixed element keeps its name and its value in `coef()`, `summary()` and
+#' the draws, without a standard error. This is also so for a variable with
+#' all its elements fixed; it has no block in [cond_plan()]. In `ctx$values`
+#' of a callback or of your own step a fixed element has its value, and a
+#' change to it is undone. `ctx$plan$b$free` tells which elements are free.
+#'
+#' `fix()` takes a row of a `multi_normal()` variable too, or some elements of
+#' a row. The free elements then have the normal distribution of these
+#' elements alone, not the conditional one given the fixed elements.
+#' With `as_data = TRUE` a row must be fixed completely or not at all.
 #' @section Ordered elements:
 #' `|> ordered()` multiplies the priors of the elements by the condition that
 #' they increase. The product is not divided by the probability of that
@@ -83,7 +97,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   # 規劃之前：引擎不會算的寫法、缺失值、超出範圍的索引都在這裡處理（R/support.R）
   filled <- fill_missing(model, data)
   check_support(model, filled)
-  translated <- jaba.ir::dsl_translate(model, filled, coords = coords, strict = strict)
+  translated <- translate_held(model, filled, coords, strict)
   if (length(translated$cut$vars) > 0) check_support(call("~", as.name(translated$cut$vars[1]), quote(cut(x))), data)
   if (length(translated$tie) > 0) check_support(call("~", as.name(names(translated$tie)[1]), quote(tie(x, y))), data)
   censored <- join_censored(translated$code, data, utils::modifyList(data, c(translated$constants, translated$data)))
@@ -92,11 +106,11 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   determ <- attr(translated$code, "determ")
   attr(translated$code, "determ") <- NULL
   missing <- drop_missing(translated$code, censored$data)
-  check_reads(missing$code, missing$data, missing$partial)
+  check_reads(missing$code, missing$data, missing$partial, translated$fixed)
   ir_data <- missing$data
   sw <- switch_links(missing$code, names(ir_data))
   translated$code <- sw$code
-  ir <- with_censored(censored$dists, jaba.ir::ir_compile(translated$code, ir_data, inits = inits))
+  ir <- with_censored(censored$dists, jaba.ir::ir_compile(translated$code, ir_data, inits = held_inits(translated$fixed, inits)))
   est_vars <- estimated_vars(ir, missing$partial)
   check_ir_support(ir, est_vars)
   check_partial(ir, missing$partial)
@@ -120,7 +134,12 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   cm$row_elems <- lapply(seq_along(ir$decls), \(k) decl_row_elems(ir, k))
   cm$def_elems <- lapply(seq_along(ir$decls), \(k) decl_def_elems(ir, k))
   cm$est_vars <- est_vars
-  cm$fixed <- Filter(Negate(is.null), translated$fix[intersect(names(translated$fix), cm$est_vars)])
+  # 固定的元素（R/held.R）：fixed 是部分固定的變數（NA 是自由的），constants 是整個固定的，
+  # held_data 是 fix(as_data = TRUE) 的那份觀測值的名稱
+  cm$held <- translated$held
+  cm$fixed <- translated$fixed
+  cm$constants <- translated$whole
+  cm$held_data <- translated$held_data
   # 部分缺失的共變數：觀測到的元素固定在資料上，缺的元素由 Gibbs 抽
   cm$fixed[missing$partial] <- lapply(ir_data[missing$partial], as.numeric)
   cm$dropped <- missing$dropped
@@ -1139,6 +1158,7 @@ build_graph <- function(cm, original_code, determ) {
   nodes$children <- vapply(nodes$target, \(v) paste(nodes$target[vapply(stmts, \(x) v %in% x$reads, logical(1))],
     collapse = ", "), "")
   nodes$estimated <- nodes$target %in% cm$est_vars
+  nodes$fixed <- nodes$target %in% cm$held_data
   structure(list(nodes = nodes, determ = determ), class = "jaba_cond_graph")
 }
 
@@ -1158,8 +1178,12 @@ cond_graph <- function(cm) cm$graph
 #' @export
 print.jaba_cond <- function(x, ...) {
   n <- lengths(x$values[x$est_vars])
-  cat(sprintf("jaba model: %d unknown variables (%d elements)\n", length(n), sum(n)))
-  if (length(n) > 0) cat(paste0("  ", names(n), ": ", n, collapse = "\n"), "\n", sep = "")
+  held <- vapply(names(n), \(v) sum(!is.na(x$held[[v]]$values)), numeric(1))
+  cat(sprintf("jaba model: %d unknown variables (%d elements)\n", length(n), as.integer(sum(n) - sum(held))))
+  if (length(n) > 0) cat(paste0("  ", names(n), ": ", n, ifelse(held > 0, sprintf(" (%d fixed)", as.integer(held)), ""), collapse = "\n"), "\n", sep = "")
+  whole <- held_whole(x)
+  if (length(whole) > 0) cat(paste0("  ", names(whole), ": ", lengths(whole), " (all fixed)", collapse = "\n"), "\n", sep = "")
+  print_held(x)
   if (!is.null(x$cml)) cat(sprintf("  conditioned out: %s\n", paste(x$cml$excluded, collapse = ", ")))
   print(x$graph)
   cat("Not fitted yet: pass it to cond_ecm() or cond_gibbs(); cond_plan() shows the update of each block.\n")
@@ -1170,7 +1194,7 @@ print.jaba_cond <- function(x, ...) {
 print.jaba_cond_graph <- function(x, ...) {
   cat("jaba graph: one node per declaration\n")
   n <- x$nodes
-  n$type <- ifelse(n$type == "determ", "determ (inlined)", ifelse(n$estimated, "stoch", "stoch (data)"))
+  n$type <- ifelse(n$type == "determ", "determ (inlined)", ifelse(n$estimated, "stoch", ifelse(n$fixed, "stoch (fixed)", "stoch (data)")))
   print(n[, c("target", "type", "parents", "children")], row.names = FALSE, right = FALSE)
   invisible(x)
 }
@@ -1178,7 +1202,7 @@ print.jaba_cond_graph <- function(x, ...) {
 
 # ---- fix() 與 ordered() ----------------------------------------------------------------
 
-# fix()：jaba.ir 把固定的元素放在 translated$fix（NA 是自由的）。固定元素一直保持原值，
+# fix()：部分固定的變數的值在 cm$fixed（NA 是自由的，見 R/held.R）。固定元素一直保持原值，
 # MH 不提議、CM 步不動，精確抽樣之後放回去（只允許元素彼此條件獨立的區塊）
 enforce_fixed <- function(cm, values) {
   for (v in names(cm$fixed)) {

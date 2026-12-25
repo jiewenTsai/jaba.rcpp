@@ -6,7 +6,7 @@
 
 # 估計的元素：名稱、值、自由參數個數（和 cond_se() 的算法相同）
 ecm_elements <- function(fit) {
-  blocks <- fit$plan[(fit$collapse$setup %||% fit$setup)$params]
+  blocks <- c(fit$plan[(fit$collapse$setup %||% fit$setup)$params], held_blocks(fit$cm))
   nm <- unlist(lapply(blocks, \(b) block_names(b, length(fit$values[[b$var]]))), use.names = FALSE)
   est <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
   free <- free_space(blocks, fit$values)$free
@@ -65,8 +65,11 @@ ecm_prior_part <- function(fit) {
 #'   is below the maximum, so `AIC()` and `BIC()` are a little larger than
 #'   with `prior = "ml"`, and with strong priors `df` overstates how flexible
 #'   the model is.
+#'   Values held by `fix(as_data = TRUE)` are data: `logLik()` includes the
+#'   log density of their prior, and the parameters of that prior count.
 #' * `nobs()` gives the number of units of the integrated variable (persons),
-#'   or the number of observed rows when the model has none.
+#'   or the number of observed rows when the model has none. Fixed values do
+#'   not count.
 #' * `summary()` gives a data frame with the estimates, the standard errors,
 #'   the Wald test of 0 (`z`, `p`) and the intervals of `confint()`. `z` and `p`
 #'   are empty when 0 is not inside the allowed range, for example for a
@@ -170,7 +173,7 @@ nobs.jaba_cond_ecm <- function(object, ...) {
   # 缺失的列在建模型時已經拿掉
   cm <- object$cm
   alone <- if (is.null(object$weights)) cm$ir$decls else cm$ir$decls[object$setup$other_decls]
-  rows <- sum(vapply(alone, \(d) if (identical(d$type, "stoch") && !d$target %in% cm$est_vars) as.numeric(d$n_rows) else 0, numeric(1)))
+  rows <- sum(vapply(alone, \(d) if (identical(d$type, "stoch") && !d$target %in% c(cm$est_vars, cm$held_data)) as.numeric(d$n_rows) else 0, numeric(1)))
   as.integer(rows + if (is.null(object$weights)) 0 else nrow(object$weights))
 }
 
@@ -225,7 +228,7 @@ check_level <- function(level) {
 # 共變異數矩陣只有對角線是正的，機率在 0 與 1 之間
 element_limits <- function(fit) {
   if (inherits(fit, "jaba_cond_cml")) stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
-  limits <- do.call(rbind, lapply(fit$plan[fit$setup$params], \(b) {
+  limits <- do.call(rbind, lapply(c(fit$plan[fit$setup$params], held_blocks(fit$cm)), \(b) {
     n <- length(fit$values[[b$var]])
     if (b$update == "dirichlet") return(cbind(rep(0, n), rep(1, n)))
     if (b$update %in% c("wishart", "invwishart")) return(cbind(ifelse(as.vector(diag(b$dim)) == 1, 0, -Inf), rep(Inf, n)))
@@ -398,5 +401,6 @@ print.jaba_cond_gibbs <- function(x, ...) {
         if (n_chains > 1L) "the chains or their halves differ" else "the two halves of the chain differ", drift))
     }
   }
+  print_held(x$cm)
   invisible(x)
 }

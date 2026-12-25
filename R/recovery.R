@@ -129,14 +129,18 @@ cond_simstudy <- function(model, data, at, n_rep = 100, fit = function(cm) cond_
   one <- function(r) {
     d <- cond_simulate(model, data, at = at)
     row <- tryCatch(withCallingHandlers({
-      f <- fit(cond_model(fit_model, d))
+      cm <- cond_model(fit_model, d)
+      held <<- held_notes(cm)
+      f <- fit(cm)
       data.frame(converged = f$converged %||% NA, unclass(cond_recovery(f, d, ...)), error = NA_character_)
     }, warning = \(w) invokeRestart("muffleWarning"), message = \(m) invokeRestart("muffleMessage")),
     error = \(e) data.frame(converged = NA, par = NA_character_, n = NA_integer_, bias = NA_real_, rmse = NA_real_, corr = NA_real_,
       coverage = NA_real_, error = conditionMessage(e)))
     data.frame(rep = r, row)
   }
+  held <- NULL
   out <- do.call(rbind, lapply(seq_len(n_rep), one))
+  for (n in held) message("jaba: ", n)
   failed <- length(unique(out$rep[!is.na(out$error)]))
   if (failed == n_rep) stop(sprintf("jaba: every replication stopped with an error, the first with: %s", out$error[1]), call. = FALSE)
   if (failed > 0) warning(sprintf("jaba: %d of %d replications stopped with an error; see the column `error`", failed, n_rep), call. = FALSE)

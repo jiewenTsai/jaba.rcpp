@@ -82,7 +82,8 @@ test_that("Bayesian CML: Gibbs draws reproduce the posterior mean from a grid", 
     sum(-X %*% b - lg[rowSums(X) + 1]) + sum(stats::dnorm(b[-1], 0, 3, log = TRUE))
   }
   map <- cond_ecm(cm, prior = "map")
-  expect_close(map$objective - logpost(map$values$b), sum(stats::dnorm(0, 0, 3, log = TRUE)), 1e-8)
+  # fix() 固定的 b[1] 不在聯合密度裡
+  expect_close(map$objective, logpost(map$values$b), 1e-8)
   g2 <- map$values$b[2] + seq(-6, 6, length.out = 121) * map$se$b[2]
   g3 <- map$values$b[3] + seq(-6, 6, length.out = 121) * map$se$b[3]
   lp <- outer(g2, g3, Vectorize(\(u, v) logpost(c(0, u, v))))

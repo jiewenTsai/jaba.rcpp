@@ -429,7 +429,8 @@ zero_sd_vectors <- function(cm, plan, setup, values) {
     if (!marked && !setup$use_prior) next
     if (!marked && !is.null(b$curve)) out$joint <- c(out$joint, v)
     now <- eval_decl(cm, k, fam$scale, values)
-    if (sum(now < 1e-6 * stats::median(sizes[[v]])) < 2) next
+    # fix() 只留一個自由元素時一列就夠
+    if (sum(now < 1e-6 * stats::median(sizes[[v]])) < min(2, length(now))) next
     if (marked) out$flat <- union(out$flat, s) else out$zero <- c(out$zero, v)
   }
   out
@@ -449,6 +450,12 @@ report_zero_sd <- function(fit) {
       "%s ~ normal(0, %s, dim = K) |> laplace(), or use cond_gibbs()"), v, sd_of(v), v, gsub("`", "", sd_of(v))))
   }
   for (v in found$zero) {
+    if (!is.null(fit$cm$fixed[[v]])) {
+      warn_as("jaba_not_converged", sprintf(paste("the SD of `%s` went to 0. This is not an estimate: the joint density has no upper limit there",
+        "(converged = FALSE). Use cond_gibbs()%s"), v,
+        if (isFALSE(fit$cm$held[[v]]$as_data)) ", or count the fixed values with fix(as_data = TRUE)" else ""))
+      next
+    }
     warn_as("jaba_not_converged", sprintf(paste("the SD of `%s` went to 0. This is not an estimate: the joint density has no upper limit there",
       "(converged = FALSE). %s"), v, if (v %in% found$joint || can_laplace(fit$cm, fit$plan[[v]])) "Write |> laplace() after its prior, or use cond_gibbs()" else "Use cond_gibbs()"))
   }

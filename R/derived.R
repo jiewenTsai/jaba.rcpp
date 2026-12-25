@@ -66,6 +66,8 @@ cond_derived <- function(fit, ..., limits = NULL, level = 0.95, method = "auto")
   latent <- if (inherits(fit, "jaba_cond_ecm")) node_vars(fit$setup)
   used <- unique(unlist(lapply(names(exprs), \(n) derived_reads(cm, exprs[[n]], n, scope, latent))))
   data <- cm$source$data
+  # 整個固定的變數照原來的名稱
+  data[names(held_whole(cm))] <- held_whole(cm)
   evaluate <- function(values) {
     env <- list2env(c(data[setdiff(names(data), used)], values[used]), parent = scope)
     lapply(names(exprs), \(n) {
@@ -87,10 +89,10 @@ derived_reads <- function(cm, e, name, scope, latent) {
     stop(sprintf("jaba: `%s` reads `%s`, which cond_ecm() integrates out. Use cond_scores() for persons, or cond_gibbs() with monitor = \"%s\"",
       name, v[v %in% latent][1], v[v %in% latent][1]), call. = FALSE)
   }
-  known <- v %in% c(cm$est_vars, names(cm$source$data)) | vapply(v, exists, TRUE, envir = scope, mode = "numeric")
+  known <- v %in% c(named_vars(cm), names(cm$source$data)) | vapply(v, exists, TRUE, envir = scope, mode = "numeric")
   if (!all(known)) {
     stop(sprintf("jaba: `%s` reads `%s`, which is not in the model or its data.%s", name, v[!known][1],
-      did_you_mean(v[!known][1], c(cm$est_vars, names(cm$source$data)))), call. = FALSE)
+      did_you_mean(v[!known][1], c(named_vars(cm), names(cm$source$data)))), call. = FALSE)
   }
   intersect(v, cm$est_vars)
 }
@@ -108,7 +110,7 @@ derived_names <- function(cm, exprs, sizes) {
   unlist(lapply(seq_along(exprs), \(k) {
     n <- names(exprs)[k]
     if (sizes[k] == 1) return(n)
-    for (v in intersect(all.vars(exprs[[k]]), cm$est_vars)) {
+    for (v in intersect(all.vars(exprs[[k]]), named_vars(cm))) {
       if (length(cm$values[[v]]) == sizes[k]) return(sub(v, n, elem_names(v, sizes[k], cm), fixed = TRUE))
     }
     sprintf("%s[%d]", n, seq_len(sizes[k]))

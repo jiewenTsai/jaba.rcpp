@@ -86,6 +86,7 @@ cond_vi <- function(cm, plan = cond_plan(cm), n_nodes = NULL, tol = 1e-10, max_i
   if (!is.numeric(max_iter) || length(max_iter) != 1 || !isTRUE(max_iter >= 1)) {
     stop("jaba: `max_iter` must be one whole number, 1 or more", call. = FALSE)
   }
+  say_held(cm)
   E <- keep_seed(vi_setup(cm, plan, n_nodes))
   vi_fit(E, vi_start(E, init), tol, max_iter)
 }
@@ -268,11 +269,11 @@ vi_block <- function(cm, b, free, unknown) {
   }
   if (d$truncated) no("its prior is truncated", vi_other)
   if (!constant) no("its prior has unknown parameters", vi_other)
-  if (!all(free)) no("only some of its elements are fixed", "Put the fixed ones in a variable of their own")
   a <- decl_args(cm, b$prior_decl, cm$values)
   at <- cm$elem_of_row[[b$prior_decl]]
-  put <- \(x) replace(numeric(length(free)), at, x)
-  out <- list(var = v, form = form, free = free)
+  # 固定的元素沒有先驗列：放 1，不進下界
+  put <- \(x) replace(rep(1, length(free)), at, x)
+  out <- list(var = v, form = form, free = free, at = as.numeric(cm$values[[v]]))
   c(out, if (d$dist %in% c("d_half_t", "d_half_t_var")) list(prior = "half_t", df = put(a$df), scale0 = put(a$scale)) else
     if (d$dist == "dinvgamma") list(prior = "inv_gamma", shape0 = put(a$shape), scale0 = put(1 / a$rate)) else
       list(prior = "inv_gamma", shape0 = put(a$shape), scale0 = put(1 / a$scale)))
@@ -495,7 +496,7 @@ vi_precision <- function(Q, D) {
   if (is.null(D$scale_var)) return(list(w = 1 / D$var_c, l = log(D$var_c)))
   q <- Q[[D$scale_var]]
   e <- D$scale_elem
-  list(w = (q$shape / q$scale)[e] / D$var_c, l = log(D$var_c) + (log(q$scale) - digamma(q$shape))[e])
+  list(w = q$e_inv[e] / D$var_c, l = log(D$var_c) + q$e_log[e])
 }
 
 # E_q[log p] 的下界，每列（每個節點）一個
@@ -568,8 +569,8 @@ vi_block_bound <- function(b, q, E, v) {
     }
     return(out)
   }
-  e_log <- log(q$scale) - digamma(q$shape)
-  e_inv <- q$shape / q$scale
+  e_log <- q$e_log
+  e_inv <- q$e_inv
   prior <- if (b$prior == "inv_gamma") {
     b$shape0 * log(b$scale0) - lgamma(b$shape0) - (b$shape0 + 1) * e_log - b$scale0 * e_inv
   } else {
@@ -580,7 +581,7 @@ vi_block_bound <- function(b, q, E, v) {
       log(b$scale0) - lgamma(0.5) - 1.5 * u_log - u_inv / b$scale0^2 + ig_entropy(q$aux_shape, q$aux_scale)
   }
   # 先驗與熵都用變異數的尺度寫，換變數的 Jacobian 在兩者之間抵消
-  sum(prior + ig_entropy(q$shape, q$scale))
+  sum((prior + ig_entropy(q$shape, q$scale))[b$free])
 }
 
 ig_entropy <- function(a, b) a + log(b) + lgamma(a) - (1 + a) * digamma(a)
@@ -627,7 +628,7 @@ vi_update <- function(E, Q, e, v) {
   if (b$form == "normal") return(q_normal(num / prec, 1 / sqrt(prec), b, Q[[v]]))
   if (b$prior == "inv_gamma") return(q_scale(b, b$shape0 + count, b$scale0 + num))
   aux_shape <- (b$df + 1) / 2
-  aux_scale <- b$df * Q[[v]]$shape / Q[[v]]$scale + 1 / b$scale0^2
+  aux_scale <- b$df * Q[[v]]$e_inv + 1 / b$scale0^2
   q_scale(b, b$df / 2 + count, b$df * aux_shape / aux_scale + num, aux_shape + 0 * num, aux_scale)
 }
 
@@ -666,7 +667,18 @@ q_scale <- function(b, shape, scale, aux_shape = NULL, aux_scale = NULL) {
       list(inf(shape > 0.5, m1), inf(shape > 1, sqrt(pmax(scale / (shape - 1) - m1^2, 0))))
     },
     precision = list(shape / scale, sqrt(shape) / scale))
-  list(form = b$form, mean = m[[1]], sd = m[[2]], shape = shape, scale = scale, aux_shape = aux_shape, aux_scale = aux_scale)
+  out <- list(form = b$form, mean = m[[1]], sd = m[[2]], shape = shape, scale = scale, aux_shape = aux_shape, aux_scale = aux_scale,
+    e_inv = shape / scale, e_log = log(scale) - digamma(shape))
+  # fix() 固定的元素：已知的值
+  if (!all(b$free)) {
+    x <- b$at[!b$free]
+    v <- switch(b$form, variance = x, sd = x^2, precision = 1 / x)
+    out$mean[!b$free] <- x
+    out$sd[!b$free] <- 0
+    out$e_inv[!b$free] <- 1 / v
+    out$e_log[!b$free] <- log(v)
+  }
+  out
 }
 
 # 起點：q 的平均是起始值，標準差 0.1；變異數的 E[v] 是起始值
@@ -677,6 +689,7 @@ vi_start <- function(E, init = NULL) {
     x <- as.numeric(values[[b$var]])
     if (b$form == "normal") return(q_normal(x, 0 * x + 0.1, b))
     v <- switch(b$form, variance = x, sd = x^2, precision = 1 / x)
+    if (b$prior == "inv_gamma") return(q_scale(b, 3 + 0 * v, 2 * v))
     q_scale(b, 3 + 0 * v, 2 * v, 1 + 0 * v, 1 + 0 * v)
   })
 }
@@ -684,8 +697,16 @@ vi_start <- function(E, init = NULL) {
 # ---- 方法 --------------------------------------------------------------------------
 
 vi_elements <- function(fit, what) {
-  out <- lapply(names(fit$q), \(v) stats::setNames(fit$q[[v]][[what]], elem_names(v, length(fit$q[[v]]$mean), fit$cm)))
-  unlist(out)
+  q <- c(fit$q, held_q(fit$cm))
+  unlist(lapply(names(q), \(v) stats::setNames(q[[v]][[what]], elem_names(v, length(q[[v]]$mean), fit$cm))))
+}
+
+# 整個固定的變數在表格裡：標準差 0
+held_q <- function(cm) {
+  lapply(held_whole(cm), \(x) {
+    x <- as.numeric(x)
+    list(form = "normal", mean = x, sd = 0 * x, mu = x, sigma = 0 * x, lower = -Inf + 0 * x, upper = Inf + 0 * x)
+  })
 }
 
 #' @rdname cond_vi
@@ -708,7 +729,7 @@ vcov.jaba_cond_vi <- function(object, ...) {
 #' @export
 summary.jaba_cond_vi <- function(object, level = 0.95, ...) {
   tail <- (1 - level) / 2
-  bound <- function(p) unlist(lapply(object$q, q_quantile, p = p), use.names = FALSE)
+  bound <- function(p) unlist(lapply(c(object$q, held_q(object$cm)), \(q) ifelse(q$sd == 0, q$mean, q_quantile(q, p))), use.names = FALSE)
   m <- coef(object)
   as_cond_table(data.frame(par = names(m), mean = unname(m), sd = unname(vi_elements(object, "sd")), lower = bound(tail), upper = bound(1 - tail)),
     note = vi_note)
@@ -732,6 +753,7 @@ q_quantile <- function(q, p) {
 print.jaba_cond_vi <- function(x, ...) {
   cat(sprintf("jaba variational fit: lower bound %.4f, %d sweeps, converged = %s\n", utils::tail(x$elbo, 1), x$iterations, x$converged))
   print(summary(x))
+  print_held(x$cm)
   invisible(x)
 }
 
