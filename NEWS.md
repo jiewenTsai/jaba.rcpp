@@ -45,6 +45,8 @@
 - `cond_se()` is right for covariates far from 0 (checked against glm and lme4 with x moved by up to 10000 standard
   deviations). It uses Louis' formula where that agrees with the differences, so it took 0.4 seconds and not 12
   for a 2PL with 15 items and 500 persons. Models with `asymmetric_laplace()` get `NA` with a message: the density has a kink.
+- An adaptive grid that must move after every few steps no longer uses up `max_iter`: `cond_ecm()` takes Newton steps on the marginal objective
+  between the placements, and stops early when 15 nodes per dimension cannot follow a very steep slope.
 - `cond_ecm()` finds a scale that goes to 0 for `beta()` and `beta_proportion()` too. A small
   residual standard deviation (1e-9 of the spread of the data) is no longer taken for one.
 - The fixed grid of a variable whose prior is estimated moves to the estimate. An `asymmetric_laplace()` random intercept with a
