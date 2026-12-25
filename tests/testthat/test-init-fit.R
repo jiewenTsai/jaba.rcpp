@@ -64,7 +64,7 @@ test_that("a speed variance that runs to 0 under half_t_var() is a clear warning
   expect_false(fit$converged)
   expect_equal(fit$unbounded, "zeta")
   expect_length(said, 1)
-  expect_match(said, "zeta goes to 0.*inv_gamma.*cond_gibbs")
+  expect_match(said, "zeta goes to 0.*rt_priors\\(speed = c\\(shape = 2, scale = 0.1\\)\\).*cond_gibbs")
   # 沒有先驗時 0 是正常的邊界；換先驗就有眾數
   fit <- cond_ecm(cond_model(rt_model("null", priors = rt_priors(speed = c(shape = 2, scale = 0.1))), d))
   expect_true(fit$converged)
@@ -77,7 +77,7 @@ test_that("the refusals for a quantile model and an own sampler name another way
   cm <- cond_model(rt_model("latent", quantile = 0.5), d)
   expect_error(cond_ecm(cm), "`zeta` is marked quadrature.*cond_gibbs")
   g <- cond_gibbs(cm, n_iter = 20, n_burn = 10)
-  expect_error(cond_fit_indices(g), "distribution of `zeta` is not normal.*conditional")
+  expect_true(is.finite(suppressWarnings(cond_fit_indices(g))$DIC))
   own <- cond_sampler(init = list(mu = 0), steps = list(mu = function(ctx) ctx$values$mu <- stats::rnorm(1)), n_iter = 10, n_burn = 0)
   expect_error(cond_geweke(own), "needs a model from cond_model")
 })

@@ -167,7 +167,7 @@ nobs.jaba_cond_ecm <- function(object, ...) {
   cm <- object$cm
   alone <- if (is.null(object$weights)) cm$ir$decls else cm$ir$decls[object$setup$other_decls]
   rows <- sum(vapply(alone, \(d) if (identical(d$type, "stoch") && !d$target %in% cm$est_vars) as.numeric(d$n_rows) else 0, numeric(1)))
-  rows + if (is.null(object$weights)) 0 else nrow(object$weights)
+  as.integer(rows + if (is.null(object$weights)) 0 else nrow(object$weights))
 }
 
 #' @rdname jaba-methods
