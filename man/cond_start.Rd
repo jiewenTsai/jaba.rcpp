@@ -31,8 +31,14 @@ difficulties held. An estimated slope counts as 1 in the first step.
 For other models with a \code{quadrature()} variable, the intercepts and the residual
 standard deviations start from the data: with the integrated variables at
 their prior means, an intercept of normal rows starts at the mean of its rows
-and an intercept of logit rows at the logit of the proportion. Slopes and
-the parameters of the person distribution keep the values in \code{cm$values}.
+and an intercept of logit rows at the logit of the proportion.
+
+A coefficient of a random effect that would start at 0 (a loading, or \code{su} in
+\code{mu + su * z}) starts at a value above 0 instead: at 0 the objective has no
+slope in that coefficient, so ECM could not leave it. Coefficients of random effects and
+standard deviations that are more than 30 times too large or too small for the
+data start at the size that the data suggest. The other values are those in
+\code{cm$values}.
 
 \code{\link[=cond_ecm]{cond_ecm()}} calls it when \code{init} is not given. For Gibbs sampling pass the
 result as \code{init}.
