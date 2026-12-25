@@ -135,3 +135,14 @@ test_that("cond_gradient() and cond_step_mala() follow the units", {
   })
   near(fits[[2]], colMeans(fits[[1]]), apply(fits[[1]], 2, sd))
 })
+
+test_that("moves = FALSE stays FALSE during the burn-in", {
+  cm <- cond_model(jaba.ir::jaba_model({
+    b ~ normal(0, 10)
+    s ~ half_normal(1)
+    y ~ normal(b * x, s, observed = TRUE)
+  }), list(x = 1:20 / 10, y = 1:20 / 5 + sin(1:20)))
+  plan <- jaba:::gibbs_plan(cond_plan(cm), "rw")
+  state <- jaba:::gibbs_state(cm, plan, cm$values)
+  expect_null(jaba:::steps_learn(cm, plan, state, 20, 100)$moves)
+})
