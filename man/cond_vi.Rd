@@ -71,7 +71,7 @@ ECM.
 The means are usually close to those of \code{\link[=cond_gibbs]{cond_gibbs()}}. \strong{The standard
 deviations are too small}, because the product leaves out the posterior
 correlations. Use it for a first look at a model or for starting values
-(\code{cond_gibbs(cm, init = fit$values)}), and \code{\link[=cond_gibbs]{cond_gibbs()}} for the standard
+(\code{cond_gibbs(cm, init = fit)}), and \code{\link[=cond_gibbs]{cond_gibbs()}} for the standard
 errors that you report.
 
 Each block gets the form of its full conditional:

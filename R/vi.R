@@ -19,7 +19,7 @@
 #' The means are usually close to those of [cond_gibbs()]. **The standard
 #' deviations are too small**, because the product leaves out the posterior
 #' correlations. Use it for a first look at a model or for starting values
-#' (`cond_gibbs(cm, init = fit$values)`), and [cond_gibbs()] for the standard
+#' (`cond_gibbs(cm, init = fit)`), and [cond_gibbs()] for the standard
 #' errors that you report.
 #'
 #' Each block gets the form of its full conditional:
