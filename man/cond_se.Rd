@@ -30,8 +30,8 @@ A list with \code{se} (a list shaped like the estimated values),
 Observed information at the ECM solution: the negative Hessian of the
 observed-data objective (marginal log-likelihood under \code{prior = "ml"}, log
 posterior under \code{"map"}) on ECM's unconstrained scale, carried to the
-natural scale by the delta method. The quadrature nodes stay where the fit
-left them.
+natural scale by the delta method. The quadrature nodes are those of the
+estimate.
 }
 \details{
 The methods:
@@ -56,7 +56,8 @@ includes the priors and J has the scores of the data around their mean.
 Elements fixed by \code{fix()} or ending on a bound get \code{NA}. So do elements whose
 estimate runs to infinity (complete separation, an item that everyone
 passes): the objective has no curvature there that a standard error could be
-computed from, and a warning names them. When the quadrature
+computed from, and a warning names them. Elements tied to such an element (\code{a} and \code{b} in
+\code{a * (theta - b)}) and collinear covariates also get \code{NA} and a warning. When the quadrature
 nodes are more than 2 posterior standard deviations apart
 (\code{fit$grid_check$spacing}), the curvature comes from the grid and not from
 the data: all standard errors are \code{NA}, with a warning. The same holds for a
@@ -68,7 +69,8 @@ posterior standard deviations of \code{\link[=cond_gibbs]{cond_gibbs()}} there; 
 The differences are taken in units of each parameter that come from the data and the
 model, so the unit of a response or a covariate does not matter. Covariates that are far
 from 0 (a calendar year) make the intercept and the slope almost perfectly correlated;
-the differences are then taken along the eigenvectors of the information.
+the differences are then taken along the eigenvectors of the information, with the nodes
+placed again for each of them.
 
 A vector marked \code{laplace()} (the weights of a smooth curve) comes after the parameters.
 Its covariance contains the uncertainty of the other parameters, the SD of the curve

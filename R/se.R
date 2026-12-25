@@ -22,8 +22,8 @@
 #' Observed information at the ECM solution: the negative Hessian of the
 #' observed-data objective (marginal log-likelihood under `prior = "ml"`, log
 #' posterior under `"map"`) on ECM's unconstrained scale, carried to the
-#' natural scale by the delta method. The quadrature nodes stay where the fit
-#' left them.
+#' natural scale by the delta method. The quadrature nodes are those of the
+#' estimate.
 #'
 #' The methods:
 #' * `"auto"` (the default) takes the Hessian from the identity of Louis
@@ -45,7 +45,8 @@
 #' Elements fixed by `fix()` or ending on a bound get `NA`. So do elements whose
 #' estimate runs to infinity (complete separation, an item that everyone
 #' passes): the objective has no curvature there that a standard error could be
-#' computed from, and a warning names them. When the quadrature
+#' computed from, and a warning names them. Elements tied to such an element (`a` and `b` in
+#' `a * (theta - b)`) and collinear covariates also get `NA` and a warning. When the quadrature
 #' nodes are more than 2 posterior standard deviations apart
 #' (`fit$grid_check$spacing`), the curvature comes from the grid and not from
 #' the data: all standard errors are `NA`, with a warning. The same holds for a
@@ -57,7 +58,8 @@
 #' The differences are taken in units of each parameter that come from the data and the
 #' model, so the unit of a response or a covariate does not matter. Covariates that are far
 #' from 0 (a calendar year) make the intercept and the slope almost perfectly correlated;
-#' the differences are then taken along the eigenvectors of the information.
+#' the differences are then taken along the eigenvectors of the information, with the nodes
+#' placed again for each of them.
 #'
 #' A vector marked `laplace()` (the weights of a smooth curve) comes after the parameters.
 #' Its covariance contains the uncertainty of the other parameters, the SD of the curve
@@ -130,7 +132,7 @@ cond_se_impl <- function(fit, method, h) {
     kink[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
   }
   # "xpd" 要每個單位的值，有 laplace() 時順便拿那一點的梯度與 u，其他只要總和
-  curves <- frame_curves(fr, h, if (method == "xpd") \(v) unit_loglik_at(cm, fr$setup, fr$at(v)) else fr$point %||% fr$objective, skip = kink)
+  curves <- frame_curves(fr, h, if (method == "xpd") \(v) fr$unit_loglik(v, full = FALSE) else fr$point %||% fr$objective, skip = kink)
   n_eval <- curves$n_eval
   if (method == "xpd") {
     scores <- vapply(curves$steps, \(s) (s$up - s$down) / (2 * s$step), numeric(curves$n))
@@ -147,9 +149,20 @@ cond_se_impl <- function(fit, method, h) {
     n_eval <- n_eval + H$n_eval
     used <- if (method == "sandwich") method else H$method
   }
-  if (any(curves$open)) warn_infinite(fr$names[curves$open])
+  # 擬合時就知道沒有極大點的元素（每個人都答錯的題目）：那裡的曲率不是資訊。
+  # 次序變數的間距縮到 0 不算：切點本身是有限的
+  gaps <- rep(vapply(blocks, \(b) !is.null(b$ordered_tr), logical(1)), vapply(blocks, block_n_free, numeric(1)))[fr$free]
+  open <- curves$open
+  away <- fr$names %in% fit$running_away & !gaps & !curves$flat & !open
+  # 和跑掉的元素綁在一起的（a * (theta - b) 的 a 與 b）也沒有標準誤：把跑掉的當成已知會太小
+  if (any(away)) {
+    s <- 1 / sqrt(abs(diag(info)))
+    R <- abs(info * outer(s, s))[, away, drop = FALSE]
+    open <- open | away | (!curves$flat & apply(R > 0.9 & is.finite(R), 1, any))
+  }
+  if (any(open)) warn_infinite(fr$names[open])
   # 目標函數完全不依賴的元素（例如被 mk = 1 遮掉的負荷）：資訊為 0，不可識別，標準誤 NA
-  flat <- curves$flat | curves$open | kink
+  flat <- curves$flat | open | kink
   bad <- !flat
   bad[bad] <- apply(!is.finite(info[!flat, !flat, drop = FALSE]), 1, any)
   if (any(bad)) {
@@ -159,7 +172,7 @@ cond_se_impl <- function(fit, method, h) {
   vcov_free <- matrix(NA_real_, p, p)
   keep <- which(!flat)
   if (length(keep) > 0) {
-    inv <- invert_info(info[keep, keep, drop = FALSE], if (method != "xpd") \(t, h) fr$gradient(replace(v0, keep, v0[keep] + t), h)[keep])
+    inv <- invert_info(info[keep, keep, drop = FALSE], if (method != "xpd") \(t, h) fr$gradient_moving(replace(v0, keep, v0[keep] + t), h)[keep])
     if (is.null(inv$V)) {
       warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
     } else {
@@ -174,6 +187,15 @@ cond_se_impl <- function(fit, method, h) {
       n_eval <- n_eval + 2 * p + 1
       # map 的分數加起來不是 0（和先驗的斜率相抵），外積要對平均算
       vcov_free[keep, keep] <- inv$V %*% crossprod(sweep(scores, 2, colMeans(scores))) %*% inv$V
+    }
+    if (any(inv$tied)) {
+      who <- unique(fr$names[keep[inv$tied]])
+      warning("jaba: no standard error for ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
+        ": the objective does not change when they move together, so the data cannot tell them apart (collinear covariates). ",
+        "Leave one out, or use prior = \"map\"", call. = FALSE)
+      flat[keep[inv$tied]] <- TRUE
+      vcov_free[flat, ] <- NA_real_
+      vcov_free[, flat] <- NA_real_
     }
   }
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
@@ -322,10 +344,23 @@ invert_info <- function(info, grad = NULL) {
   R <- info * outer(s, s)
   ev <- eigen((R + t(R)) / 2, symmetric = TRUE)
   low <- min(ev$values)
-  if (!is.null(grad) && low < 1e-4 && low > -1e-3) {
+  if (!is.null(grad) && low < (if (length(s) <= 60) 1e-3 else 1e-4) && low > -1e-3) {
     basis <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
     w <- tryCatch(whiten(grad, numeric(length(s)), basis), error = function(e) NULL)
-    if (!is.null(w) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
+    if (!is.null(w)) {
+      # 曲率只剩捨入誤差的方向：資料分不開這幾個元素（完全共線的共變數）
+      z <- w$basis / s
+      size <- sqrt(colSums(z^2))
+      none <- w$sign == 0 | size > 2e5
+      if (!any(none) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
+      if (any(none)) {
+        # 拿掉最平的那幾個方向，其他元素照原來的特徵分解
+        last <- order(ev$values)[seq_len(sum(none))]
+        tied <- rowSums(abs(ev$vectors[, last, drop = FALSE]) > 0.05) > 0
+        A <- sweep(s * ev$vectors[, -last, drop = FALSE], 2, sqrt(pmax(ev$values[-last], 0)), "/")
+        if (all(ev$values[-last] > 1e-8)) return(list(V = tcrossprod(A), positive = TRUE, tied = tied))
+      }
+    }
   }
   list(V = tryCatch(solve(R), error = function(e) NULL) |> (\(V) if (!is.null(V)) V * outer(s, s))(), positive = low > 0)
 }

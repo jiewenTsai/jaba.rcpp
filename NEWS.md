@@ -54,7 +54,9 @@ Fit these models again.
   `ifelse()` without a jump works.
 - Bounds with one value for each element (`lower = lo`, `uniform(lo, hi)`) hold for each element in every step of
   `cond_ecm()`, in `cond_se()` and in conditional ML. The fit used to end in `NaN` or to stop away from the maximum.
-  Starting values lie inside the bounds for every distribution, and an empty range stops.
+  Starting values lie inside the range for every distribution, also those that come from the data (a correlation with a
+  `uniform(-1, 1)` prior), and an empty range stops. With `cond_ecm(bounds = )`, starting values from the data are moved
+  inside the bounds; those of the model or in `init` must lie inside.
 - `quadrature(points = )` in the model was ignored. It now sets the number of nodes of `cond_ecm()`; `n_nodes` goes first.
 - `cond_ecm()` stops when a row of data reads more than one element of an integrated or enumerated variable
   (`theta[p1] - theta[p2]`, `mu[k[1:N]]`). Such rows used to be left out of the objective, and the fit said
@@ -66,12 +68,23 @@ Fit these models again.
   (`mu + su * z`) or a mean of 1000 standard deviations could stop far below the maximum with `converged = TRUE`. In the
   random intercept, factor, Poisson, gamma, Weibull and log-sd models tried, with units from 1e-6 to 1e6, the fit agrees
   with lme4, lavaan and glm.
+- A random effect or loadings written as `exp(lu) * z` start in `cond_ecm()` at the size that the data suggest. With a
+  response in small units (a proportion with a standard deviation of 0.05) or in units of 1e6, the random effect used to
+  go to 0 with `converged = TRUE`. A fit that stops with such an effect near 0 is now compared with larger values.
+- `student_t()`, `logistic()` and `asymmetric_laplace()` rows: the size of a parameter comes from the middle half of the
+  data when outliers dominate the standard deviation. A t regression with an outlier of 1e6 residual scales stopped below
+  the maximum with `converged = TRUE`.
+- An adaptive grid that still moves a little after three placements gets Newton steps on the marginal objective. Random
+  slopes with a small standard deviation stopped early, and their standard errors were too small (0.11 instead of 0.38
+  in an example).
 - The Metropolis steps of `cond_gibbs()` do not depend on the unit of the data either. With a response in units of 1e8 or
   1e-8 coefficients used to stay at their starting values, or came back from the prior, with no warning. Parameters with
   `flat()` and `half_flat()` priors start from the data. The regressions tried agreed with numerical integration for
   units from 1e-8 to 1e8.
 - `cond_se()` was wrong for covariates far from 0 (a calendar year). It agrees with glm and lme4 for `x` moved by up to
   10000 standard deviations.
+  The nodes are placed again for every difference along directions in which parameters cancel: with `u ~ normal(mu, su)`
+  and a covariate 1000 standard deviations from 0 the standard errors were some hundred times too small.
 - A linear combination with one element per category was read wrongly inside a vector argument:
   `lw <- X %*% g; z ~ categorical(logit = lw)`, steps of `partial_credit()` from a contrast matrix, class weights or
   `dirichlet()` parameters by regression. The sum ran over all categories, or was recycled.
@@ -81,7 +94,8 @@ Fit these models again.
   check. The adaptive grid gave wrong values there, so `adaptive = TRUE` stops.
 - Quadrature with more than 726 nodes gave `NaN` weights. `weibull()` gave `-Inf` for a very large shape.
 - `cond_se()` and conditional ML give `NA` with a warning for an estimate that runs to infinity (complete separation, an
-  item that everyone passes). They used to give a number such as 16271.
+  item that everyone passes). They used to give a number such as 16271. `cond_se()` does the same for elements tied to such
+  an estimate (`a` and `b` in `a * (theta - b)`) and for collinear covariates.
 - `nobs()` counts persons, also with the bifactor reduction, and the rows of the data when no variable is integrated.
   `BIC()` was wrong or `-Inf` in these cases. With `prior = "ml"`, `df` counts only parameters that the likelihood reads.
 - `summary()` of more than about 32,000 draws gave `NA` for the effective sample size.
@@ -167,7 +181,8 @@ Fit these models again.
   `coda::as.mcmc.list()` and `posterior::as_draws()`.
 - `cond_gibbs()` stops, and returns no draws, when a density is `NaN` at the starting values, a draw is not finite, or
   an element never moved. It warns, and names the parameters, when the Metropolis steps are not tuned after the burn-in,
-  when the draws still move in one direction, or when they hardly move. It also warns when the spike of a spike-and-slab prior is so narrow (a variance ratio above 1000)
+  when the draws still move in one direction, when they hardly move, or when the effective sample size of a Metropolis
+  parameter is below 40 in a chain of 1000 draws or more. It also warns when the spike of a spike-and-slab prior is so narrow (a variance ratio above 1000)
   that the inclusion indicator rarely changes.
 - `cond_sbc()`: simulation-based calibration of any fit that returns draws, also of `collapse = TRUE`.
   `cond_geweke(simulate_from = )` takes the prior and the data from another model.

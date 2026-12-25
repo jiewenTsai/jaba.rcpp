@@ -78,15 +78,18 @@ cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
   if (is.null(setup) || !is.null(setup$bifactor) || !is.null(setup$laplace)) return(NULL)
-  # 節點停在擬合結束的位置
-  setup$adaptive <- FALSE
   ccm <- fit$collapse$cm %||% fit$cm
+  # 適應式的節點跟著參數重放：標準差很小的變數、截距與斜率互相抵消的方向上，參數走一點點就離開原來的節點，
+  # 停住的節點會量出不存在的上坡。曲率在放好的節點上用 Louis 的公式算，和 climb_moving() 一樣
+  move <- nodes_move(setup)
+  setup$adaptive <- move
   cplan <- fit$collapse$plan %||% fit$plan
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- fit$values
   blocks <- with_units(cplan[setup$params], setup$unit)
   m <- marginal_frame(ccm, setup, blocks, fit$values, with_jacobian = FALSE)
   if (m$p == 0) return(NULL)
+  if (move && as.numeric(m$n_row) * m$p < 6e7) m$hessian <- \(u) frozen_hessian(ccm, setup, blocks, m, u, m$lp(u)$setup)
   curve <- if (fit_has_kinks(fit)) with_soft_kinks(0.1, marginal_curve(m, m$u0)) else marginal_curve(m, m$u0)
   if (is.null(curve)) return(NULL)
   h <- abs(diag(curve$H))
@@ -116,10 +119,10 @@ ecm_downhill <- function(fit) {
 # u 的梯度、Hessian、牛頓步與它的增加量。negative curvature 看相關尺度：S H S，S 讓對角變成 1。
 # 沒有中心化的共變數讓截距與斜率幾乎完全相關，差分的 Hessian 在那個方向上只剩誤差：
 # 換到特徵方向上再差分一次梯度（whitened），那裡的曲率都在 1 附近，準確得多。
-# hessian：換掉 Hessian 的算法
-marginal_curve <- function(m, u, max_eval = 3000, hessian = NULL) {
+# m$hessian：換掉 Hessian 的算法
+marginal_curve <- function(m, u, max_eval = 3000) {
   g <- m$grad(u)
-  H <- if (!is.null(hessian)) hessian(u) else if (is.null(m$n_row) || as.numeric(m$n_row) * m$p < 6e7) marginal_hessian_louis(m, u)
+  H <- if (!is.null(m$hessian)) m$hessian(u) else if (is.null(m$n_row) || as.numeric(m$n_row) * m$p < 6e7) marginal_hessian_louis(m, u)
   if (is.null(H)) {
     if (m$p * m$grad_cost > max_eval) return(NULL)
     H <- marginal_hessian_dense(m, u, 1e-4)
@@ -190,7 +193,7 @@ whiten <- function(grad, u, basis, rounds = 4, flat = seq_len(ncol(basis))) {
 }
 
 # 從停下來的點走牛頓步，只接受上升的。回傳參數值，沒有更高的點就是 NULL
-newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, tol = 1e-7, keep = FALSE, hessian = NULL) {
+newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, tol = 1e-7, keep = FALSE) {
   value <- function(u) {
     f <- m$lp(u)$value
     if (is.finite(f)) f else -Inf
@@ -205,7 +208,7 @@ newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, 
       curve$step <- drop(curve$basis %*% gb)
       curve$gain <- sum(gb^2) / 2
     }
-    if (is.null(curve)) curve <- marginal_curve(m, u, max_eval, hessian)
+    if (is.null(curve)) curve <- marginal_curve(m, u, max_eval)
     if (is.null(curve) || curve$gain < tol) break
     # 牛頓步走不動時（有一個方向的曲率只剩誤差），改走照對角曲率縮放的梯度
     d <- abs(diag(curve$H))
@@ -268,15 +271,28 @@ edge_better <- function(fit, max_alone = 12) {
     e <- which(x < 1e-3 * s & rep_len(b$free %||% TRUE, length(x)) & (known$loads[[b$var]] | b$var %in% spread))
     if (length(e) > 0) at[[b$var]] <- list(var = b$var, elem = e, size = s[e])
   }
-  if (length(at) == 0) return(NULL)
+  # 寫成式子的標準差與係數（exp(lu)）：式子的值比資料看得出的大小小很多的那些元素
+  exprs <- lapply(Filter(\(a) isTRUE(a$latent) && !all(is.na(a$to)), known$start), \(a) {
+    v <- scale_leaf(fit$cm, a$arg, c(fit$cm$latent$quadrature, fit$cm$latent$sum, names(cm$ordered)))
+    if (is.null(v) || !v %in% setup$params || !all(sup_open(plan[[v]]$support))) return(NULL)
+    b <- fit$plan[[v]]
+    now <- tryCatch(abs(rep_len(eval_decl(fit$cm, a$decl, a$arg, fit$values), length(a$to))), error = function(e) NULL)
+    if (is.null(now)) return(NULL)
+    low <- which(tapply(now / a$to, factor(scale_rows(b, a$decl, fit$values[[v]], a$to), seq_along(fit$values[[v]])), stats::median, na.rm = TRUE) < 1e-3)
+    if (length(low) > 0) list(var = v, elem = low, move = \(frac) solve_scale(fit$cm, a$decl, a$arg, b, frac * a$to, fit$values)[[v]])
+  })
+  exprs <- Filter(Negate(is.null), exprs)
+  if (length(at) + length(exprs) == 0) return(NULL)
   value <- function(v) tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) -Inf)
   best <- NULL
   top <- value(fit$values)
   if (!is.finite(top)) return(NULL)
   top <- top + max(1e-6, 1e-12 * abs(top))
-  try_at <- function(var, elem, size) for (frac in c(0.01, 0.1, 0.5)) {
+  try_at <- function(var, elem, put) for (frac in c(0.01, 0.1, 0.5)) {
     v <- fit$values
-    v[[var]][elem] <- frac * size
+    x <- put(frac)
+    if (is.null(x)) next
+    v[[var]][elem] <- x
     f <- value(v)
     if (isTRUE(f > top)) {
       top <<- f
@@ -284,8 +300,12 @@ edge_better <- function(fit, max_alone = 12) {
     }
   }
   for (a in at) {
-    try_at(a$var, a$elem, a$size)
-    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) try_at(a$var, a$elem[i], a$size[i])
+    try_at(a$var, a$elem, \(frac) frac * a$size)
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) try_at(a$var, a$elem[i], \(frac) frac * a$size[i])
+  }
+  for (a in exprs) {
+    try_at(a$var, a$elem, \(frac) a$move(frac)[a$elem])
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (e in a$elem) try_at(a$var, e, \(frac) a$move(frac)[e])
   }
   best
 }

@@ -233,7 +233,7 @@ conditional density, and it is computed again while the acceptance rate is
 too low or too high, so the unit of the data does not matter. A warning
 names the elements whose acceptance rate after the burn-in is below 0.05 or
 above 0.9, those whose draws still move in one direction, and those with an
-effective sample size below 10 in 1000 draws or more. These checks look at
+effective sample size below 40 in 1000 draws or more. These checks look at
 the elements with Metropolis steps only.
 
 \code{flat()} and \code{half_flat()} say nothing about the size of a parameter. The
