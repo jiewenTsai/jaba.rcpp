@@ -11,8 +11,9 @@ Simulation-based calibration (SBC; Talts, Betancourt, Simpson, Vehtari & Gelman,
 
 All other arguments are the defaults (one chain, `rng = "stream"`, `mh = "newton"`, `moves = TRUE`).
 
-The Gibbs code has not changed since then. The first six replications of each study were run again with the current
-version (commit `a7a96a3`) and the same seeds: all 114 ranks are identical.
+These are results of version 0.10.0. The studies have not been repeated with 0.11.0, which draws the 2PL with new steps:
+the slope and the difficulty of an item are also proposed together, and the grid of `collapse = TRUE` has 61 nodes.
+`tests/testthat/test-sbc.R` runs small calibrations with every version. To repeat a study, see the end of this file.
 
 ## What is tested
 
