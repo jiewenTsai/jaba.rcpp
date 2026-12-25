@@ -16,7 +16,7 @@ Needs jaba.ir 0.7.0 or later.
 - A variable with all its elements fixed has no block in `cond_plan()`. It keeps its name in `coef()`, `summary()`,
   `cond_derived()` and in the draws, where its columns are constant. `plot()` and `cond_mermaid()` of a model draw it as
   a node marked `fixed`, and give the number of fixed elements of the other variables.
-- `fix()` works for some elements of a row of `multi_normal()`, and for variances and SDs in `cond_vi()`.
+- `fix()` works for some elements of a row of `multi_normal()`, and for variances and SDs in `cond_cavi()`.
 - **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated normal variable with a known mean and standard
   deviation now has 15 nodes placed at the posterior of every person (21 fixed nodes before). With many or steep items
   this is much closer to the exact integral. When the grid check fails, the fixed grid is run too and the better fit is
@@ -125,7 +125,7 @@ Fit these models again.
 
 ## Persons, model comparison and tests
 
-- `cond_scores()` works with several latent variables, with draws of `cond_gibbs()` and with `cond_vi()` fits.
+- `cond_scores()` works with several latent variables, with draws of `cond_gibbs()` and with `cond_cavi()` fits.
   `cond_reliability()` gives the reliability of the posterior means, one value per latent variable.
 - `cond_fit_indices()`: DIC, WAIC and LOO for draws of `cond_gibbs()`, and `logLik`, `AIC` and `BIC` for `cond_ecm()` fits,
   with priors too. The latent variables are integrated out for every draw, so models with different latent variables can
@@ -159,8 +159,8 @@ Fit these models again.
 - An intercept and a slope are drawn together when the covariate is far from 0 (a year). They used to move very slowly.
   With `flat()` priors and a random intercept this can still happen; center the covariate then. The standard deviation
   of random effects with a `half_normal()` prior mixes better when the data say little about each effect.
-- `init` takes a fit of `cond_ecm()`, `cond_vi()` or `cond_gibbs()` of the same model and data. `cond_ecm()`, `cond_newton()`
-  and `cond_vi()` take one too.
+- `init` takes a fit of `cond_ecm()`, `cond_cavi()` or `cond_gibbs()` of the same model and data. `cond_ecm()`, `cond_newton()`
+  and `cond_cavi()` take one too.
 - `cond_gibbs()` and `cond_setup()` have `thin`, `keep_mean` (means and standard deviations without storing the draws) and
   `progress`. They stop when fewer than 2 draws per chain would be kept. `cond_continue()` runs more sweeps of a fit.
 - `cond_convergence()` gives rank-normalized R-hat and effective sample sizes; `summary()` of draws has `pars` and
@@ -241,10 +241,15 @@ Fit these models again.
 
 ## Variational inference and pieces for your own steps
 
-- `cond_vi()`: variational inference for models with normal, logit, probit, binomial and lognormal rows. A `quadrature()`
-  variable keeps the shape of its distribution on the grid, all other blocks are normal or gamma-type factors. The
-  lower bound rises in every sweep, and a fall is reported. `cond_check_vi()` runs other starts and compares the bound.
-  The standard deviations are too small, and the print says so.
+- `cond_cavi()`: variational inference with normal, lognormal, logit, probit and binomial rows, categorical rows with a
+  `dirichlet()` vector, and probabilities with a `beta()` prior. Variables marked `quadrature()` or `enumerate()` are
+  integrated out on moving nodes or over their classes, together when a person has both; `collapse = FALSE` gives each
+  its own distribution. The lower bound of the log evidence rises in every sweep, and a fall is reported.
+- Models with classes start from several points, so the fit does not stop where all classes are equal.
+- The standard deviations of variational inference are too small, and every table says so. `vcov()`, `summary()` and
+  `confint()` of a `cond_cavi()` fit have `method = "lr"`: linear response standard deviations for all parameters
+  (Giordano, Broderick and Jordan, 2018). They are much closer to the posterior.
+- `cond_check_cavi()` checks that the bound cannot be raised near the solution, and runs other starts.
 - Pieces for your own steps: `add_move()`, `cond_step_mala()`, `cond_gradient()`, `cond_draw_normal()`, `cond_draw_mvn()`,
   `cond_draw_invgamma()`, `cond_draw_invwishart()`, `cond_draw_probit()`,
   `cond_draw_ald()`, `cond_draw_mean_mvn()`, `cond_draw_cor()` and `cond_draw_items()` for sampling, `cond_nodes()`,
