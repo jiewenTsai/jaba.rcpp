@@ -62,6 +62,10 @@
 #' out, and `df` is smaller. An element without information (for example an item
 #' for which the covariate is always 0) has an empty row.
 #'
+#' A parameter of the fit whose estimate lies on a bend of the model (`pmin(a, 1)` with `a` at 1) has no
+#' score there. The test takes it as known, with a warning. When the null value of a new parameter lies on a
+#' bend (`pmax(delta, 0) * z[person]`) the function stops.
+#'
 #' With several new parameters the first row tests all of them. The other rows
 #' test one element each, as if only this element were added; new parameters with
 #' the same index are tested together. `estimate` is the value after one
@@ -123,8 +127,7 @@ cond_lm_test <- function(fit, add = NULL, data = NULL, model = NULL, null = NULL
     if (!is.null(null)) stop("jaba: `null` goes with `model`. The parameters of `add` are tested at 0", call. = FALSE)
     alt <- added_term(fit, add, data)
   }
-  fr <- alternative_frame(fit, alt)
-  lm_statistics(fr, alt, information)
+  lm_statistics(alternative_fit(fit, alt), alt, information)
 }
 
 observed_vars <- function(cm) {
@@ -276,8 +279,8 @@ larger_model <- function(fit, model, null, data) {
       vapply(null[new], \(x) paste(format(unique(x)), collapse = ", "), "")), collapse = ", ")))
 }
 
-# 大模型在虛無模型的解上的自由座標（fit_frame()）。節點數與放法跟著原來的擬合
-alternative_frame <- function(fit, alt) {
+# 大模型在虛無模型的解上，當成一個擬合（給 fit_frame()）。節點數與放法跟著原來的擬合
+alternative_fit <- function(fit, alt) {
   cm <- alt$cm
   values <- cm$values
   for (v in alt$new) values[[v]][] <- alt$null[[v]]
@@ -295,7 +298,7 @@ alternative_frame <- function(fit, alt) {
     stop(sprintf(paste0("jaba: at the null values the larger model has the log-likelihood %.4f, and the fit has %.4f. ",
       "It must be the fitted model there: a term must be 0 when its new parameters are 0"), value, at_fit), call. = FALSE)
   }
-  fit_frame(structure(list(cm = cm, plan = plan, setup = setup, values = values, prior = "ml", converged = TRUE), class = "jaba_cond_ecm"))
+  structure(list(cm = cm, plan = plan, setup = setup, values = values, prior = "ml", converged = TRUE), class = "jaba_cond_ecm")
 }
 
 # 期望資訊：在虛無值上抽新的人與新的資料，單位的分數外積的平均。設計（哪些格子、共變數）不變。
@@ -324,8 +327,9 @@ expected_information <- function(fr, size, n_least = 5000) {
   })
 }
 
-lm_statistics <- function(fr, alt, information) {
+lm_statistics <- function(whole, alt, information) {
   cm <- alt$cm
+  fr <- fit_frame(whole)
   # 新參數的元素：名稱、在 v 裡的位置
   elements <- do.call(rbind, lapply(alt$new, \(v) {
     n <- length(cm$values[[v]])
@@ -344,11 +348,22 @@ lm_statistics <- function(fr, alt, information) {
   elements <- elements[!is.na(elements$at), ]
   if (nrow(elements) == 0) stop("jaba: all new parameters are fixed, so there is nothing to test", call. = FALSE)
   d <- elements$at
-  curves <- frame_curves(fr)
+  at <- settled_curves(whole, fr, if (information == "expected") "xpd" else "auto")
+  fr <- at$fr
+  # 停在折點上的參數（pmin(a, 1) 的 a 剛好是 1）沒有分數，也沒有資訊：當成已知的，和它停在那裡一樣。
+  # 新參數的虛無值在折點上時，概似在那裡沒有導數，不能檢定
+  bent <- replace(frame_creases(whole, fr, at$curves), d, "")
+  new_bent <- frame_creases(whole, fr, at$curves, at_top = FALSE)[d]
+  if (any(new_bent == "bend")) {
+    stop(sprintf(paste0("jaba: the null value of `%s` lies on a bend of the larger model (pmax(), abs(), ifelse()), where the likelihood has a ",
+      "different slope on each side. Fit the larger model and compare the two with anova()"), elements$name[which(new_bent == "bend")[1]]), call. = FALSE)
+  }
+  warn_crease(fr$names, bent, "the test leaves out ", "The other parameters are tested as if it were known. Compare with the larger model by anova()")
+  curves <- leave_out(at$curves, nzchar(bent))
   latent <- length(node_vars(fr$setup)) > 0
   info <- if (information == "expected" && latent) expected_information(fr, curves$size / 10)
   type <- if (is.null(info)) "observed" else "expected"
-  if (is.null(info)) info <- -frame_hessian(fr, curves = curves)$hessian
+  if (is.null(info)) info <- -frame_hessian(fr, curves = curves, louis = at$louis)$hessian
   score <- unname(fr$gradient())
   S <- unit_scores(fr$unit_loglik, fr$v0, curves$size / 10)
   if (!all(is.finite(info)) || !all(is.finite(score)) || !all(is.finite(S))) {

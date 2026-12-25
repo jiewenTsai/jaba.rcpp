@@ -51,7 +51,14 @@
 #' An estimate can lie exactly on a bend of a parameter: with a slope `pmin(a, 1)` the data ask for
 #' `a > 1` and the prior pulls `a` back to 1. The objective has a different slope on each side and no
 #' second derivative, so the element gets `NA` with a warning, and the other standard errors take it
-#' as known. The posterior standard deviation of [cond_gibbs()] has no such problem.
+#' as known. The posterior standard deviation of [cond_gibbs()] has no such problem. This is tested with
+#' values of the objective, for every parameter inside a function that can bend: `pmin()`, `ifelse()`,
+#' `sqrt((a - 1)^2)`, or a function of your own, with the functions that it calls. An element that ends on a flat
+#' piece (`pmax(s, 20)` with `s` at 15) has no effect on the likelihood: with `prior = "ml"` it gets `NA`, and
+#' under `"map"` the standard error is that of its prior.
+#'
+#' The standard deviation of a random effect can end so close to 0 that the objective is almost flat from the
+#' estimate down to 0. It then gets `NA`, and the warning says so.
 #'
 #' Elements that the data (and, under `prior = "map"`, the priors) do not identify get `NA`:
 #' collinear covariates, a Rasch model where the mean of `theta` and all difficulties are free,
@@ -87,7 +94,8 @@
 #' @return A list with `se` (a list shaped like the estimated values),
 #'   `vcov` (natural scale, rows and columns named like `a[3]`), `vcov_free`
 #'   (unconstrained scale), `estimate`, `method` (what was used, with
-#'   `"gradient"` for the differences of the EM gradient), and `n_eval`.
+#'   `"gradient"` for the differences of the EM gradient), `n_eval`, and `on_bend` (the names
+#'   of the elements left out because they lie on a bend or a flat piece).
 #' @references
 #' Louis, T. A. (1982). Finding the observed information matrix when using the
 #' EM algorithm. *Journal of the Royal Statistical Society B*, 44(2), 226-233.
@@ -107,7 +115,8 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
 cond_se_impl <- function(fit, method, h) {
   # 壓縮過的 fit 用組型算目標函數（值相同，快很多）。
   # 依總分合併的類裡，每個人的分數向量不同（答對的題目不同），外積要逐人算
-  fr <- fit_frame(fit, collapse = !(method == "xpd" && isTRUE(fit$collapse$setup$by_score)))
+  collapse <- !(method == "xpd" && isTRUE(fit$collapse$setup$by_score))
+  fr <- fit_frame(fit, collapse = collapse)
   cm <- fr$cm
   blocks <- fr$blocks
   if (method == "xpd" && fit$prior != "ml") stop("jaba: method = \"xpd\" needs prior = \"ml\"", call. = FALSE)
@@ -143,12 +152,15 @@ cond_se_impl <- function(fit, method, h) {
     at_mu <- which(fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu)
     kink[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
   }
-  # 估計值在參數的折點上（pmin(a, 1) 的 a 剛好是 1）：同樣沒有二階導數（R/crease.R）
-  creased <- frame_creases(fit, fr)
-  if (any(creased)) warn_crease(fr$names[creased])
-  kink <- kink | creased
   # "xpd" 要每個單位的值，有 laplace() 時順便拿那一點的梯度與 u，其他只要總和
-  curves <- frame_curves(fr, h, if (method == "xpd") \(v) fr$unit_loglik(v, full = FALSE) else fr$point %||% fr$objective, skip = kink)
+  settled <- settled_curves(fit, fr, method, h, collapse, \(fr) if (method == "xpd") \(v) fr$unit_loglik(v, full = FALSE) else fr$point %||% fr$objective, kink)
+  fr <- settled$fr
+  curves <- settled$curves
+  # 估計值在參數的折點上（pmin(a, 1) 的 a 剛好是 1）：同樣沒有二階導數（R/crease.R）
+  creased <- frame_creases(fit, fr, curves)
+  warn_crease(fr$names, creased)
+  kink <- kink | nzchar(creased)
+  curves <- leave_out(curves, nzchar(creased))
   n_eval <- curves$n_eval
   if (method == "xpd") {
     scores <- vapply(curves$steps, \(s) (s$up - s$down) / (2 * s$step), numeric(curves$n))
@@ -160,7 +172,7 @@ cond_se_impl <- function(fit, method, h) {
     info <- -laplace_hessian(curves)
     used <- "gradient"
   } else {
-    H <- frame_hessian(fr, if (method == "sandwich") "auto" else method, curves)
+    H <- frame_hessian(fr, if (method == "sandwich") "auto" else method, curves, settled$louis)
     info <- -H$hessian
     n_eval <- n_eval + H$n_eval
     used <- if (method == "sandwich") method else H$method
@@ -169,13 +181,6 @@ cond_se_impl <- function(fit, method, h) {
   # 次序變數的間距縮到 0 不算：切點本身是有限的
   gaps <- rep(vapply(blocks, \(b) !is.null(b$ordered_tr), logical(1)), vapply(blocks, block_n_free, numeric(1)))[fr$free]
   open <- curves$open
-  # 折點離估計值比差分的步長近：曲率一樣不能用，但不是往無限遠跑
-  near <- !kink & !fr$names %in% fit$running_away & frame_creases(fit, fr, curves)
-  if (any(near)) {
-    warn_crease(fr$names[near])
-    kink <- kink | near
-    open <- open & !near
-  }
   away <- fr$names %in% fit$running_away & !gaps & !curves$flat & !open
   # 和跑掉的元素綁在一起的（a * (theta - b) 的 a 與 b）也沒有標準誤：把跑掉的當成已知會太小
   if (any(away)) {
@@ -183,7 +188,7 @@ cond_se_impl <- function(fit, method, h) {
     R <- abs(info * outer(s, s))[, away, drop = FALSE]
     open <- open | away | (!curves$flat & apply(R > 0.9 & is.finite(R), 1, any))
   }
-  if (any(open)) warn_infinite(fr$names[open])
+  if (any(open)) warn_infinite(fr$names[open], near_zero(fr, open))
   # 目標函數完全不依賴的元素（例如被 mk = 1 遮掉的負荷）：資訊為 0，不可識別，標準誤 NA
   flat <- curves$flat | open | kink
   bad <- !flat
@@ -237,7 +242,7 @@ cond_se_impl <- function(fit, method, h) {
   V[, is.na(se)] <- NA
   if (isTRUE(abs(fit$grid_gap %||% 0) > 5e-3) && !isTRUE(fit$bad_grid)) warn_grid_se(fit, method, h, se)
   out <- structure(list(se = shape_elements(fr$shown, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
-    estimate = stats::setNames(x0, nm), method = used, n_eval = n_eval, info_free = info), class = "jaba_cond_se")
+    estimate = stats::setNames(x0, nm), method = used, n_eval = n_eval, info_free = info, on_bend = fr$names[nzchar(creased)]), class = "jaba_cond_se")
   if (is.null(fr$point)) return(out)
   # u 的共變數是 V 加上參數的不確定性帶來的部分
   J <- laplace_slope(curves)[, !flat, drop = FALSE]
@@ -325,16 +330,46 @@ frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE,
     open = vapply(steps, `[[`, logical(1), "open"), n = length(at0), n_eval = n_eval)
 }
 
+# 停在折點上的座標（out）當成已知的，不看它的差分
+leave_out <- function(curves, out) {
+  curves$curv[out] <- 0
+  curves$flat[out] <- TRUE
+  curves$open[out] <- FALSE
+  curves
+}
+
+# Hessian 的對角和直接差分的曲率差不到 1%
+hessian_agrees <- function(H, curves) {
+  use <- which(!curves$flat & !curves$open)
+  all(is.finite(H[use, use])) && all(abs(diag(H)[use] + curves$curv[use]) <= 0.01 * abs(curves$curv[use]))
+}
+
+# 目標函數的差分（frame_curves()）和放節點的方式合得來的 fr。給定其他積分變數後是常態的變數只有 3 個節點
+# （R/latent_exact.R）：積分在放節點的地方是精確的，Louis 的公式也是，節點不動、參數走遠一點就不是了。
+# 標準差很小的隨機斜率，對數尺度上的標準誤很大，步長一定遠：差分和 Louis 不合時，節點跟著參數重放再差分一次
+settled_curves <- function(fit, fr, method, h = 1e-3, collapse = TRUE, eval_of = \(fr) fr$objective, skip = rep(FALSE, fr$p)) {
+  curves <- frame_curves(fr, h, eval_of(fr), skip = skip)
+  louis <- NULL
+  if (length(fr$setup$exact_vars) > 0 && nodes_move(fr$setup) && is.null(fr$setup$laplace)) {
+    if (method %in% c("auto", "louis", "sandwich")) louis <- fr$louis()
+    if (any(curves$open) || method == "hessian" || (!is.null(louis) && !hessian_agrees(louis, curves))) {
+      fr <- fit_frame(fit, collapse = collapse, follow = TRUE)
+      n <- curves$n_eval
+      curves <- frame_curves(fr, h, eval_of(fr), skip = skip)
+      curves$n_eval <- curves$n_eval + n
+    }
+  }
+  list(fr = fr, curves = curves, louis = louis)
+}
+
 # 目標函數在 v0 的 Hessian。auto：Louis、梯度的差分、目標函數的二次差分，用第一個和直接差分的對角合的。
 # 平的與跑到無窮遠的座標（curves$flat、curves$open）不看
-frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr)) {
+frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr), louis = NULL) {
   p <- fr$p
   use <- which(!curves$flat & !curves$open)
-  agrees <- \(H) {
-    all(is.finite(H[use, use])) && all(abs(diag(H)[use] + curves$curv[use]) <= 0.01 * abs(curves$curv[use]))
-  }
+  agrees <- \(H) hessian_agrees(H, curves)
   if (method != "hessian") {
-    H <- fr$louis()
+    H <- louis %||% fr$louis()
     if (is.null(H) && method == "louis") {
       stop("jaba: method = \"louis\" does not cover this model (a bifactor reduction, a covariance matrix, class probabilities, ",
         "or no integrated variable). Use method = \"auto\"", call. = FALSE)
@@ -464,15 +499,43 @@ warn_not_identified <- function(who, prior) {
     if (identical(prior, "ml")) "use prior = \"map\"" else "give it a prior that is not flat")
 }
 
-warn_crease <- function(who) {
-  warn_as("jaba_crease", "no standard error for ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
-    ": the estimate lies on or next to a bend of the model (pmin(), pmax(), abs(), ifelse()), where the objective has a different slope on each side. ",
-    "The other standard errors take it as known. Use the posterior standard deviations of cond_gibbs()")
+# how 是 frame_creases() 的結果
+warn_crease <- function(names, how, what = "no standard error for ", rest = paste0("The other standard errors take it as known. ",
+                        "Use the posterior standard deviations of cond_gibbs()")) {
+  some <- \(x) paste(c(utils::head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
+  if (any(how == "bend")) {
+    warn_as("jaba_crease", what, some(names[how == "bend"]),
+      ": the estimate lies on or next to a bend of the model (pmin(), pmax(), abs(), ifelse()), where the objective has a different slope on each side. ",
+      rest)
+  }
+  if (any(how == "flat")) {
+    warn_as("jaba_crease", what, some(names[how == "flat"]),
+      ": the objective does not change when the value moves, because a function such as pmax() or ifelse() is flat there. ", rest)
+  }
 }
 
-warn_infinite <- function(who) {
-  who <- unique(who)
-  warning("jaba: no standard error for ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
+# 沒有標準誤的正參數（標準差）裡，往 0 走時目標函數幾乎不變的
+near_zero <- function(fr, open) {
+  positive <- as.logical(unlist(lapply(fr$blocks, \(b) rep_len(identical(as.numeric(b$support), c(0, Inf)), block_n_free(b)))))[fr$free]
+  value <- \(v) tryCatch(suppressWarnings(ecm_objective(fr$cm, place_nodes(fr$cm, fr$setup, fr$at(v)), fr$at(v))$value), error = function(e) NA_real_)
+  out <- logical(fr$p)
+  for (i in which(open & positive)) {
+    f <- vapply(c(0, -3), \(t) value(replace(fr$v0, i, fr$v0[i] + t)), numeric(1))
+    out[i] <- isTRUE(abs(f[2] - f[1]) < 0.5)
+  }
+  out[open]
+}
+
+warn_infinite <- function(who, zero = logical(length(who))) {
+  some <- \(x) paste(c(utils::head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
+  low <- unique(who[zero])
+  who <- unique(who[!zero])
+  if (length(low) > 0) {
+    warning("jaba: no standard error for ", some(low), ": the objective is almost flat from the estimate down to 0, so the data cannot tell the ",
+      "value from 0. Compare with the model without it, or use prior = \"map\" with a prior that is 0 at 0", call. = FALSE)
+  }
+  if (length(who) == 0) return(invisible())
+  warning("jaba: no standard error for ", some(who),
     ": the objective is not curved like that of a finite estimate. The estimate probably goes to infinity ",
     "(complete separation, or an item that everyone passes). Use prior = \"map\"", call. = FALSE)
 }

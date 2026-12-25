@@ -83,6 +83,10 @@ in 12 to 17\% of the samples, and in 1 to 3\% without a difference. A result tha
 weak evidence. Fit the model with the effect as well and compare the two with \link[=anova.jaba_cond_ecm]{anova()}, or
 use \code{\link[=cond_lm_test]{cond_lm_test()}}.
 
+\strong{Bends.} A parameter whose estimate lies on a bend of the model (\code{pmin(a, 1)} with \code{a} at 1, \code{abs(a - 1)})
+has no score, because the likelihood has a different slope on each side. It is left out with a warning, and the other
+parameters are tested as if it were known.
+
 \strong{Fixed elements.} The test needs scores that belong to persons. A model
 with \code{fix(as_data = TRUE)} has data without a person, so the function stops.
 
