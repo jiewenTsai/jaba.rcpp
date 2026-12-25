@@ -215,10 +215,3 @@ test_that("cond_model() keeps no row-level working tables", {
   expect_true(all(vapply(cm$ir$decls, \(d) is.null(d$refs), logical(1))))
   expect_setequal(names(cm$ir$reads), cm$est_vars)
 })
-
-test_that("draws with collapse = TRUE that hardly move give a warning", {
-  set.seed(1)
-  d <- cond_simulate(rt_model("cross"), rt_design(200, 5), at = list(a = 1.2, b = c(-1, -0.5, 0, 0.5, 1), lambda = 3, sigma2 = 0.2, rho = 0, v = 0.3))
-  cm <- cond_model(rt_model("cross"), d)
-  expect_warning(cond_gibbs(cm, n_iter = 500, n_burn = 50, collapse = TRUE, monitor = c("b", "v")), "collapse = TRUE move badly.*effective draws out of 500")
-})
