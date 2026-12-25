@@ -25,10 +25,11 @@
 #' Otherwise the block gets random-walk Metropolis–Hastings
 #' (`"mh"`), one independent proposal per element.
 #'
-#' The affine check is numerical: the linear predictor is evaluated with the
-#' block at 0, at 1 and at random values, under two random states of the
-#' other variables. A block passes only if the predictor equals
-#' `c0 + c1 * x` to about 1e-8 in every case.
+#' The affine check reads the expression itself: sums, differences, and products
+#' or quotients in which one factor reads the block. A block inside `max()`,
+#' `abs()`, `ifelse()` or a function of your own does not pass and gets a
+#' numerical update. For indexes that depend on a class the predictor is also
+#' evaluated at random values and compared with `c0 + c1 * x`.
 #'
 #' Every row of a child declaration has to read at most one element of
 #' a block, with no deterministic declaration in between.
@@ -61,6 +62,9 @@
 #'   from their joint normal conditional. The blocks must add up in the linear
 #'   predictor. If they are the two parameters of an item, the item step is
 #'   added.
+#'   Coefficients that are strongly correlated because a covariate is far
+#'   from 0 (an intercept and the slope of a year) are drawn as one vector
+#'   without a request.
 #' * `marginalize = list(theta = "zeta")` draws `theta` with `zeta` summed out,
 #'   and then `zeta` given `theta`, in one step. For several blocks use both:
 #'   `joint = list(c("lam", "rho")), marginalize = list(lam = "zeta")`.
@@ -218,7 +222,10 @@ plan_groups_all <- function(cm, blocks, joint, marginalize) {
     out <- c(out, list(item %||% normal_group(cm, blocks, vars, z)))
   }
   # 使用者已經放進某一組的區塊不再自動配對
-  c(if (auto) find_item_groups(cm, blocks[setdiff(names(blocks), unlist(lapply(out, `[[`, "vars")))]), out)
+  if (!auto) return(out)
+  left <- \(groups) blocks[setdiff(names(blocks), unlist(lapply(groups, \(g) c(g$vars, g$out))))]
+  items <- find_item_groups(cm, left(out))
+  c(items, find_line_groups(cm, left(c(items, out))), out)
 }
 
 # CML：題目參數合成一個 "cml" 區塊，theta 與它的超參數不更新
@@ -320,6 +327,9 @@ affine_step <- function(b, values) {
   if (is.finite(m) && m > 1e4) 2^ceiling(log2(m)) else 1
 }
 
+# 兩個預測值只差捨入誤差。容許的誤差跟著預測值的大小走：反應的單位很小時，用 1 當下限什麼都算相同
+same_eta <- function(eta, pred, c0 = 0) max(abs(eta - pred), 0) <= 1e-8 * max(abs(eta), abs(c0), 0)
+
 # 式子裡出現的所有函數名稱（用來判斷是否含使用者自訂 R 函數而需退回數值檢查）
 expr_call_heads <- function(e) {
   if (!is.call(e)) return(character())
@@ -351,15 +361,19 @@ is_laplace_prior <- function(cm, k) {
 
 # 精確度與變異數區塊：子宣告是常態，平均不依賴 v，而且 sd^power = c * v[elem]（c 不依賴 v）。
 # power = -2：精確度（gamma 先驗）。power = 2：變異數（inv_gamma 先驗）。
-# 先用 jaba.ir::ir_scale_trait() 做零亂數符號判定；僅在含自訂 R 函數或動態索引時退回數值檢查
+# 由 jaba.ir::ir_scale_trait() 看式子的結構；含自訂 R 函數或動態索引時再加數值檢查
 is_scale_linear <- function(cm, v, child, power) {
   fam <- cm$families[[child$decl]]
-  # power = 1（標準差、ALD 的尺度）只用數值檢查：ir_scale_trait() 只認得變異數與精確度
-  if (!isTRUE(child$dynamic) && power != 1) {
-    eta_free <- !(v %in% all.vars(fam$eta))
+  # power = 1（標準差、ALD 的尺度）：ir_scale_trait() 只認得變異數與精確度，看式子是不是 v 的一次式，再加數值檢查
+  if (v %in% all.vars(fam$eta)) return(FALSE)
+  if (power == 1) {
+    if (!affine_in(fam$scale, v)) return(FALSE)
+  } else {
     st <- jaba.ir::ir_scale_trait(fam$scale, v)
-    want_kind <- if (power == -2) "precision" else if (power == 2) "variance" else ""
-    if (eta_free && st$ok && identical(st$kind, want_kind) && all(expr_call_heads(fam$scale) %in% std_ast_funs)) {
+    if (!st$ok || !identical(st$kind, if (power == -2) "precision" else "variance")) return(FALSE)
+  }
+  if (!isTRUE(child$dynamic) && power != 1) {
+    if (all(expr_call_heads(fam$scale) %in% std_ast_funs)) {
       rows <- !is.na(child$elem)
       v1 <- cm$values
       v1[[v]][] <- 1
@@ -367,7 +381,6 @@ is_scale_linear <- function(cm, v, child, power) {
       e1 <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, fam$eta, v1), error = function(e) NA_real_))
       return(all(is.finite(c1)) && all(c1 > 0) && all(is.finite(e1)))
     }
-    if (!st$ok && all(expr_call_heads(fam$scale) %in% std_ast_funs)) return(FALSE)
   }
   rows <- !is.na(child$elem)
   for (state in 1:2) {
@@ -383,7 +396,7 @@ is_scale_linear <- function(cm, v, child, power) {
     lhs <- eval_decl(cm, child$decl, fam$scale, values_u)[rows]^power
     pred <- c1 * u[child$elem[rows]]
     if (!all(is.finite(lhs)) || !all(is.finite(pred)) || any(c1 <= 0)) return(FALSE)
-    if (max(abs(lhs - pred)) > 1e-8 * (1 + max(abs(lhs)))) return(FALSE)
+    if (max(abs(lhs - pred)) > 1e-8 * max(abs(lhs))) return(FALSE)
     eta_1 <- eval_decl(cm, child$decl, fam$eta, values_1)
     eta_u <- eval_decl(cm, child$decl, fam$eta, values_u)
     if (!all(is.finite(eta_1)) || !all(is.finite(eta_u)) || max(abs(eta_1 - eta_u)) > 0) return(FALSE)
@@ -458,11 +471,12 @@ block_support <- function(cm, k) {
 }
 
 # 線性預測式在 v 上是不是仿射，而且尺度（sd、size）不依賴 v
-# 先用 jaba.ir::ir_linear_form() 做零亂數符號判定；僅在含自訂 R 函數或動態索引時退回數值檢查
+# 由式子的結構決定（affine_in()、jaba.ir::ir_linear_form()）；含自訂 R 函數或動態索引時再加數值檢查
 is_affine <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
   scale_exprs <- Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))
   scales_free <- !any(vapply(scale_exprs, \(se) v %in% all.vars(se), logical(1)))
+  if (!scales_free || !affine_in(fam$eta, v)) return(FALSE)
   if (!isTRUE(child$dynamic)) {
     lf <- jaba.ir::ir_linear_form(fam$eta, v, env = cm$input_env)
     if (scales_free && lf$ok && lf$single_elem && all(expr_call_heads(fam$eta) %in% std_ast_funs)) {
@@ -475,7 +489,7 @@ is_affine <- function(cm, v, child) {
         if (s_ok) return(TRUE)
       }
     }
-    if ((!scales_free || !lf$ok || !lf$single_elem) &&
+    if ((!lf$ok || !lf$single_elem) &&
         all(expr_call_heads(fam$eta) %in% std_ast_funs) &&
         all(unlist(lapply(scale_exprs, expr_call_heads)) %in% std_ast_funs)) {
       return(FALSE)
@@ -508,7 +522,7 @@ is_affine <- function(cm, v, child) {
     eta_u <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, fam$eta, values_u)[rows], error = function(e) NA_real_))
     pred <- coef$c0 + coef$c1 * u[child$elem[rows]]
     if (!all(is.finite(eta_u)) || !all(is.finite(pred))) return(FALSE)
-    if (max(abs(eta_u - pred)) > 1e-8 * (1 + max(abs(eta_u)))) return(FALSE)
+    if (!same_eta(eta_u, pred, coef$c0)) return(FALSE)
     for (scale_expr in Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))) {
       s0 <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, scale_expr, values), error = function(e) NA_real_))
       s_u <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, scale_expr, values_u), error = function(e) NA_real_))
@@ -542,7 +556,7 @@ affine_coef <- function(cm, v, child, values) {
 }
 
 # 其他估計變數加一點擾動（嚴格留在支撐與 ordered() 錐內，且不漏掉零初值的單側有界變數）
-jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3) {
+jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3, spread = list()) {
   # 截斷界的式子直接求值：檢查它的 expr_entry() 會回頭呼叫這裡
   cm$prog <- NULL
   for (w in cm$est_vars) {
@@ -565,20 +579,21 @@ jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3) {
       next
     }
     if (d$dist %in% c("ddirch", mat_dists)) next
-    s <- block_support(cm, k)
-    lo <- rep(s[1], length(x))
-    hi <- rep(s[2], length(x))
+    s <- elem_support(cm, k)
+    lo <- rep_len(sup_side(s, 1), length(x))
+    hi <- rep_len(sup_side(s, 2), length(x))
     if (d$truncated) {
       bd <- decl_bounds(cm, k, values)
       e <- cm$elem_of_row[[k]]
       lo[e] <- pmax(lo[e], bd$lower)
       hi[e] <- pmin(hi[e], bd$upper)
     }
+    size <- rep_len(spread[[w]] %||% sd, length(x))
     x_new <- vapply(seq_along(x), \(j) {
       sj <- c(lo[j], hi[j])
       uj <- to_free(x[j], sj)
       if (!is.finite(uj)) uj <- 0
-      from_free(uj + stats::rnorm(1, 0, sd), sj)
+      from_free(uj + stats::rnorm(1, 0, size[j]), sj)
     }, numeric(1))
     if (w %in% names(cm$ordered)) {
       ord <- cm$ordered[[w]]
@@ -596,7 +611,7 @@ print.jaba_cond_plan <- function(x, ...) {
     data.frame(
       block = b$var,
       n = b$n_elem,
-      support = sprintf("(%s, %s)", b$support[1], b$support[2]),
+      support = sprintf("(%s, %s)", min(sup_side(b$support, 1)), max(sup_side(b$support, 2))),
       children = paste(kids, collapse = ", "),
       update = b$exact %||% b$update
     )

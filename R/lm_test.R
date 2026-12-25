@@ -287,6 +287,7 @@ alternative_frame <- function(fit, alt) {
   for (v in intersect(names(plan), names(fit$plan))) if (!is.null(plan[[v]]$support)) plan[[v]]$support <- fit$plan[[v]]$support
   setup <- keep_seed(ecm_setup(cm, plan, "ml", fit$n_nodes, fit$adaptive))
   setup$adaptive <- isTRUE(fit$adaptive)
+  setup$unit <- param_units(cm, plan, values)
   setup <- place_nodes(cm, setup, values)
   value <- ecm_objective(cm, setup, values)$value
   at_fit <- utils::tail(fit$objective, 1)
@@ -357,7 +358,9 @@ lm_statistics <- function(fr, alt, information) {
   n <- setdiff(seq_len(fr$p), d)
   n <- n[!curves$flat[n]]
   if (length(n) > 0) {
-    A <- tryCatch(solve(info[n, n, drop = FALSE], info[n, d, drop = FALSE]), error = function(e) {
+    # 對角先化成 1，各參數的單位才不影響反矩陣
+    size <- 1 / sqrt(abs(diag(info)[n]))
+    A <- tryCatch(size * solve(info[n, n, drop = FALSE] * outer(size, size), size * info[n, d, drop = FALSE]), error = function(e) {
       stop("jaba: the information matrix of the fitted model is singular, so its parameters are not all identified", call. = FALSE)
     })
     W <- info[d, d, drop = FALSE] - info[d, n, drop = FALSE] %*% A

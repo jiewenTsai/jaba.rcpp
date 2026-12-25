@@ -8,7 +8,7 @@
 # 在 C++ 的融合迴圈裡做（src/nodes.cpp 的 .affine_loglik、.affine_normal_part），
 # 對數密度來自 libjaba/dist.hpp。
 #
-# 仿射與否先以擾動過的參數值和非整數的積分變數值檢查一次（結果存在 stack_cache），
+# 仿射與否先看式子的結構（affine_in()），再以擾動過的參數值和非整數的積分變數值檢查一次（結果存在 stack_cache），
 # 不符合（例如 DINA 的乘積、LCA 的 mu[z]）就回傳 NULL，呼叫端退回原本的路徑。
 
 affine_available <- function(setup) {
@@ -89,7 +89,7 @@ affine_verified <- function(cm, setup, k, expr, values, unit) {
   key <- paste0("aff:", k, ":", deparse1(expr))
   cache <- setup$stack_cache
   if (!is.null(cache[[key]])) return(cache[[key]])
-  ok <- keep_seed({
+  ok <- affine_in(expr, setup$latent) && keep_seed({
     set.seed(20261222)
     vj <- jitter_values(cm, values)
     co <- latent_affine_coef(cm, setup, k, expr, vj)
@@ -181,6 +181,7 @@ affine_cat_family <- function(cm, setup, k, values, unit) {
 # 優先呼叫 jaba.ir::ir_cat_deps() 做零亂數符號拆解（即使斜率起始值全為 0 也不漏判）；
 # 若含自訂函數或聯合潛在變數，再退回擾動探測
 cat_affine_deps <- function(cm, setup, z, values, at) {
+  if (!affine_in(z, setup$latent)) return(FALSE)
   n_units <- affine_n_units(setup, values)
   at_vec <- function(v, tv) eval_decl_mat(cm, setup$cat_decl, z, set_latent_units(setup, v, matrix(tv, n_units, 1)))
   if (!isTRUE(setup$joint) && length(setup$latent) == 1L && all(expr_call_heads(z) %in% std_ast_funs)) {
@@ -360,7 +361,7 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
   key <- paste0("bil:", k, ":", b$var)
   cache <- setup$stack_cache
   if (is.null(cache[[key]])) {
-    cache[[key]] <- keep_seed({
+    cache[[key]] <- affine_in(fam$eta, b$var) && affine_in(fam$eta, setup$latent) && keep_seed({
       set.seed(20261222)
       vj <- jitter_values(cm, values)
       co <- tryCatch(coef(vj), error = function(e) NULL)

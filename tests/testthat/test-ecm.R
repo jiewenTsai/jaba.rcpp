@@ -68,11 +68,14 @@ test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
   d <- sim_poly(N = 400, J = 3, K = 3, type = "gpcm")
   d$zero <- matrix(c(0, NA, NA), 3, 3, byrow = TRUE)
   cm <- cond_model(model_nrm, d)
-  stuck <- cond_ecm(cm, saddle = FALSE)
+  # 預設的起始值不是 0；要從鞍點出發得自己給
+  zero <- cm$values
+  expect_true(all(cond_start(cm)$sl[2:3, ] != 0) || all(cond_start(cm)$sl[, 2:3] != 0))
+  stuck <- cond_ecm(cm, saddle = FALSE, init = zero)
   expect_true(stuck$converged)
   expect_lt(max(abs(stuck$values$sl)), 1e-6)
   expect_null(stuck$left_saddle)
-  fit <- cond_ecm(cm)
+  fit <- cond_ecm(cm, init = zero)
   expect_equal(fit$left_saddle, 1L)
   expect_true(fit$converged)
   expect_gt(tail(fit$objective, 1), tail(stuck$objective, 1) + 10)
@@ -82,11 +85,11 @@ test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
   # 新的解是眾數：再檢查一次沒有往上彎的方向
   expect_null(ecm_downhill(fit)$downhill)
   # ML 也一樣；cond_fit() 沒有自己的步驟與回呼時走同一條路
-  ml <- cond_ecm(cm, prior = "ml")
+  ml <- cond_ecm(cm, prior = "ml", init = zero)
   expect_equal(ml$left_saddle, 1L)
   expect_true(all(as.numeric(ml$values$sl)[4:9] > 0.3))
-  expect_equal(cond_fit(cond_setup(cm, "ecm"))$values, fit$values)
-  expect_lt(max(abs(cond_fit(cond_setup(cm, "ecm", saddle = FALSE))$values$sl)), 1e-6)
+  expect_equal(cond_fit(cond_setup(cm, "ecm", init = zero))$values, fit$values)
+  expect_lt(max(abs(cond_fit(cond_setup(cm, "ecm", saddle = FALSE, init = zero))$values$sl)), 1e-6)
   # 從鏡像的眾數附近出發的人，留在那個眾數（那不是鞍點）
   init <- fit$values
   init$sl <- -init$sl
@@ -113,12 +116,14 @@ test_that("the saddle check leaves other fits alone", {
 
 test_that("ECM leaves the saddle of a higher-order DINA model (higher-order slopes that start at 0)", {
   cm <- cond_model(model_hodina, sim_hodina())
-  stuck <- cond_ecm(cm, saddle = FALSE)
+  stuck <- cond_ecm(cm, saddle = FALSE, init = cm$values)
   expect_lt(max(abs(stuck$values$lam)), 1e-6)
-  fit <- cond_ecm(cm)
+  fit <- cond_ecm(cm, init = cm$values)
   expect_equal(fit$left_saddle, 1L)
   expect_true(all(fit$values$lam > 0.5))
   expect_gt(tail(fit$objective, 1), tail(stuck$objective, 1) + 10)
+  # 預設的起始值不在鞍點上，結果一樣
+  expect_equal(tail(cond_ecm(cm)$objective, 1), tail(fit$objective, 1), tolerance = 1e-6)
 })
 
 test_that("a slope that runs away between two nodes is not a solution", {

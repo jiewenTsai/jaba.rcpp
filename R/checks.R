@@ -237,7 +237,7 @@ cml_spread <- function(cm, b, values, n_points) {
     v <- values
     if (i > 1) for (w in b$vars) {
       e <- which(b$free[[w]])
-      v[[w]][e] <- from_free(to_free(values[[w]][e], b$support[[w]]) + stats::rnorm(length(e), 0, 0.5), b$support[[w]])
+      v[[w]][e] <- from_free(to_free(values[[w]][e], sup_at(b$support[[w]], e)) + stats::rnorm(length(e), 0, 0.5), sup_at(b$support[[w]], e))
     }
     cml_logpost(cm, v) - ref(v)
   }, numeric(1))
@@ -248,8 +248,8 @@ cml_spread <- function(cm, b, values, n_points) {
 random_point_block <- function(cm, b, values, sd = 0.7) {
   x <- values[[b$var]]
   k <- b$prior_decl
-  lo <- rep(b$support[1], length(x))
-  hi <- rep(b$support[2], length(x))
+  lo <- rep_len(sup_side(b$support, 1), length(x))
+  hi <- rep_len(sup_side(b$support, 2), length(x))
   if (!is.null(k) && isTRUE(cm$ir$decls[[k]]$truncated)) {
     bd <- decl_bounds(cm, k, values)
     e <- cm$elem_of_row[[k]]
@@ -409,6 +409,7 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
   if (n_iter < 10 * n_starts) stop(sprintf("jaba: `n_iter` must be at least 10 times `n_starts` (%d)", as.integer(n_starts)), call. = FALSE)
   state <- gibbs_state(cm, own, simulate(cm$values, "all"))
   state$steps <- gibbs_steps(cm, plan, custom)
+  state$rescale <- keep_seed(rescale_pairs(cm, own))
   if (length(custom) > 0) {
     state$ctx <- new_ctx(cm, plan, "gibbs")
     state$ctx$n_iter <- n_iter
@@ -422,6 +423,7 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
     state <- gibbs_sweep(cm, plan, state)
     state <- link_learn(cm, newton_learn(cm, state, it, n_warmup), it, n_warmup)
     state$values <- simulate(state$values, "data")
+    state <- rescale_learn(cm, plan, steps_learn(cm, plan, state, it, n_warmup), it, n_warmup)
     if (it %% 50 == 0) state <- adapt_steps(state)
   }
   chain <- matrix(NA_real_, n_iter, ncol(forward))

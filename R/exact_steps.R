@@ -90,7 +90,7 @@ coef_units <- function(b) {
 is_coef_affine <- function(cm, b, child) {
   fam <- cm$families[[child$decl]]
   scales <- Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))
-  if (b$var %in% unlist(lapply(scales, all.vars))) return(FALSE)
+  if (b$var %in% unlist(lapply(scales, all.vars)) || !affine_in(fam$eta, b$var)) return(FALSE)
   rows <- !is.na(child$unit)
   for (state in 1:2) {
     values <- jitter_values(cm, cm$values)
@@ -100,7 +100,7 @@ is_coef_affine <- function(cm, b, child) {
     values[[b$var]][as.vector(b$unit_elems)] <- as.vector(u)
     eta <- eval_decl(cm, child$decl, fam$eta, values)[rows]
     pred <- co$c0[rows] + rowSums(co$C[rows, , drop = FALSE] * u[child$unit[rows], , drop = FALSE])
-    if (!all(is.finite(eta)) || !all(is.finite(pred)) || max(abs(eta - pred)) > 1e-8 * (1 + max(abs(eta)))) return(FALSE)
+    if (!all(is.finite(eta)) || !all(is.finite(pred)) || !same_eta(eta, pred, co$c0[rows])) return(FALSE)
   }
   TRUE
 }
@@ -276,7 +276,7 @@ scale_spread <- function(cm, b, values, n_points) {
 
 # ---- 尺度和它的潛在變數一起縮放 ----------------------------------------------------------
 #
-# z ~ N(mu, v) 或 ALD(mu, v, tau)，v 是 "scale" 區塊。給定 z 抽 v 時，v 一次只能走 1 / sqrt(z 的個數) 那麼遠；
+# z ~ N(mu, v) 或 ALD(mu, v, tau)，v 是 "scale" 區塊，或隨機漫步的標準差（half_normal() 之類的先驗）。給定 z 抽 v 時，v 一次只能走 1 / sqrt(z 的個數) 那麼遠；
 # 資料對 z 的資訊不多時（分位數的潛在迴歸）鏈走得很慢。這一步固定標準化的殘差：
 #   v -> v c（標準差、ALD 尺度）或 v c^2（變異數），z -> mu + (z - mu) c
 # z 的先驗密度乘上 Jacobian 不變，所以沿著 log c 的目標只剩 v 的先驗（加 Jacobian）與讀到 z 的列的概似。
@@ -284,20 +284,41 @@ scale_spread <- function(cm, b, values, n_points) {
 
 rescale_pairs <- function(cm, own) {
   out <- list()
-  for (b in Filter(\(b) b$update == "scale", own)) {
+  # 隨機漫步的標準差：反應的標準差要和它成正比
+  mh_sd <- \(b) b$update == "mh" && is.null(b$unit) && identical(as.numeric(b$support), c(0, Inf)) && length(b$children) == 1 &&
+    b$children[[1]]$type == "gauss" && !isTRUE(b$children[[1]]$dynamic) && !is.null(b$children[[1]]$elem) &&
+    isTRUE(tryCatch(is_scale_linear(cm, b$var, b$children[[1]], 1), error = function(e) FALSE))
+  for (b in Filter(\(b) b$update == "scale" || mh_sd(b), own)) {
     if (length(b$children) != 1 || b$n_elem > 5 || !all(b$free %||% TRUE)) next
     k <- b$children[[1]]$decl
     z <- own[[cm$ir$decls[[k]]$target]]
-    if (is.null(z) || !z$update %in% c("normal", "coef") || length(z$children) == 0 || length(z$mvn_children) > 0) next
+    if (is.null(z) || !z$update %in% c("normal", "coef", if (b$update == "mh") "mh") || !is_linear(z) || length(z$children) == 0 || length(z$mvn_children) > 0) next
     if (!all(z$free %||% TRUE) || z$var %in% names(cm$ordered) || cm$ir$decls[[k]]$truncated || !is.null(z$cut) || !is.null(b$cut)) next
     if (any(vapply(z$children, \(ch) isTRUE(ch$dynamic), logical(1)))) next
     if (z$n_elem != cm$ir$decls[[k]]$n_rows) next
-    power <- if (b$children[[1]]$type == "ald" || isTRUE(b$sd)) 1 else 2
+    power <- if (b$children[[1]]$type == "ald" || isTRUE(b$sd) || b$update == "mh") 1 else 2
     out <- c(out, list(list(scale = b$var, latent = z$var, decl = k, elem = b$children[[1]]$elem, power = power, block = b,
-      children = vapply(z$children, `[[`, integer(1), "decl"), name = sprintf("(rescale %s, %s)", b$var, z$var))))
+      children = vapply(z$children, `[[`, integer(1), "decl"), always = b$update == "scale", name = sprintf("(rescale %s, %s)", b$var, z$var))))
   }
   out
 }
+
+# 隨機漫步的標準差：資料對 z 的資訊多時（20 題的能力）不需要這一步，它要好幾次求值。燒入期看四次
+# 「概似的精確度 / 先驗的精確度」的中位數，最後三次都在 2 以上就不做，之後固定
+rescale_learn <- function(cm, plan, state, it, n_burn) {
+  if (is.null(state$moves) || n_burn < 40 || !it %in% ((1:4 * n_burn) %/% 4)) return(state)
+  for (r in Filter(\(r) !r$always, state$rescale)) {
+    z <- plan[[r$latent]]
+    sd <- eval_decl(cm, r$decl, cm$families[[r$decl]]$scale, state$values)
+    s <- tryCatch(elem_size(cm, z, state$values, stats::median(sd), target = block_likelihood), error = function(e) NA_real_)
+    ratio <- stats::median(sd)^2 / stats::median(s, na.rm = TRUE)^2
+    seen <- utils::tail(c(state$informed[[r$name]], if (is.finite(ratio)) ratio else 0), 3)
+    state$informed[[r$name]] <- seen
+  }
+  state
+}
+
+rescale_skip <- function(state, r) !r$always && length(state$informed[[r$name]]) > 0 && min(state$informed[[r$name]]) > 2
 
 rescale_draw <- function(cm, r, values) {
   fam <- cm$families[[r$decl]]

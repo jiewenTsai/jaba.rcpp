@@ -32,7 +32,9 @@ the step.
 \description{
 \code{cond_step_mala()} makes a step for \code{\link[=set_step]{set_step()}}: the Metropolis-adjusted
 Langevin algorithm on the unconstrained scale (log or logit of a bounded
-variable). The proposal is \code{u + step^2 / 2 * g(u) + step * z} with \code{g} the
+variable). Each element is divided by its conditional standard deviation,
+which comes from the curvature during burn-in, so the unit of the data does
+not matter. The proposal is \code{u + step^2 / 2 * g(u) + step * z} with \code{g} the
 gradient of the log conditional, and it is accepted with the
 Metropolis-Hastings probability. During burn-in the step size is tuned
 toward an acceptance rate of 0.574 (Roberts & Rosenthal, 1998); after it, it

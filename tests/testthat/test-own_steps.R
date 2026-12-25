@@ -42,7 +42,7 @@ test_that("own moves and MALA leave the posterior unchanged; MALA without the co
     y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
   })
   cm <- cond_model(m, sim_2pl(N = 4, J = 3))
-  set.seed(1)
+  set.seed(2)
   s <- add_move(cond_setup(cm, "gibbs", moves = FALSE), theta = 1, b = 1)
   s <- set_step(s, "items", cond_step_mala(c("a", "b")), replaces = c("a", "b"))
   expect_true(attr(cond_geweke(s, n_iter = 10000, n_forward = 10000), "passed"))

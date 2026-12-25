@@ -49,9 +49,15 @@
 #' nodes are more than 2 posterior standard deviations apart
 #' (`fit$grid_check$spacing`), the curvature comes from the grid and not from
 #' the data: all standard errors are `NA`, with a warning. The same holds for a
-#' model with `asymmetric_laplace()` data: its log-likelihood has kinks and no
-#' usable second derivative. Use the posterior standard deviations of
-#' [cond_gibbs()] there; Gibbs output needs none of this.
+#' model with `asymmetric_laplace()` data, and for a likelihood with a kink in an
+#' integrated variable (`min(theta - b, 1.5)`, `max()`, `abs()`): the log-likelihood has no
+#' usable second derivative. Only `"xpd"` gives numbers for the second kind. Use the
+#' posterior standard deviations of [cond_gibbs()] there; Gibbs output needs none of this.
+#'
+#' The differences are taken in units of each parameter that come from the data and the
+#' model, so the unit of a response or a covariate does not matter. Covariates that are far
+#' from 0 (a calendar year) make the intercept and the slope almost perfectly correlated;
+#' the differences are then taken along the eigenvectors of the information.
 #'
 #' @param fit Output of [cond_ecm()].
 #' @param method `"auto"`, `"louis"`, `"hessian"`, `"xpd"` or `"sandwich"`; see
@@ -81,12 +87,16 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
   p <- fr$p
   # 節點太疏時目標函數的曲率是格點造成的，不是資料的資訊
   coarse <- coarse_grid(fit)
-  kinks <- data_kinks(fit)
+  # 折點對曲率的貢獻落在節點之間，差分看不到。min(theta - b, 1.5) 這種折點，"xpd" 只用分數，還可以
+  kinks <- data_kinks(fit) || (method != "xpd" && fit_has_kinks(fit))
   if (coarse) {
     warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
       "Fit again with more `n_nodes`", call. = FALSE)
   } else if (kinks && p > 0) {
-    warning("jaba: standard errors are NA, because the log-likelihood of asymmetric_laplace() data has kinks and no second ",
+    how <- if (data_kinks(fit)) "asymmetric_laplace() data" else
+      paste0(paste0(utils::head(kink_names(cm, fr$setup$weighted_decls, setdiff(fr$setup$latent, cm$latent$sum)), 3), "()", collapse = " and "),
+        " of an integrated variable")
+    warning("jaba: standard errors are NA, because the log-likelihood with ", how, " has kinks and no second ",
       "derivative. Use the posterior standard deviations of cond_gibbs()", call. = FALSE)
   }
   nm <- fr$elements
@@ -130,25 +140,24 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
   }
   flat <- flat | bad
   vcov_free <- matrix(NA_real_, p, p)
-  # 各元素的單位可以差很多：先把對角化成 1 再求反矩陣
-  unit <- 1 / sqrt(abs(diag(info)[!flat]))
-  sub_info <- info[!flat, !flat, drop = FALSE] * outer(unit, unit)
-  inv <- tryCatch(solve(sub_info), error = function(e) NULL)
-  if (is.null(inv) && !all(flat)) {
-    warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
-  } else if (!all(flat)) {
-    if (any(eigen((sub_info + t(sub_info)) / 2, symmetric = TRUE, only.values = TRUE)$values <= 0)) {
-      warning("jaba: the information matrix is not positive definite (the fit may not be at a mode); non-positive variances get NA",
-        call. = FALSE)
+  keep <- which(!flat)
+  if (length(keep) > 0) {
+    inv <- invert_info(info[keep, keep, drop = FALSE], if (method != "xpd") \(t, h) fr$gradient(replace(v0, keep, v0[keep] + t), h)[keep])
+    if (is.null(inv$V)) {
+      warning("jaba: the information matrix is singular; standard errors are NA", call. = FALSE)
+    } else {
+      if (!inv$positive) {
+        warning("jaba: the information matrix is not positive definite (the fit may not be at a mode); non-positive variances get NA",
+          call. = FALSE)
+      }
+      vcov_free[keep, keep] <- inv$V
     }
-    inv <- inv * outer(unit, unit)
-    if (method == "sandwich") {
-      scores <- unit_scores(fr$unit_loglik, v0, curves$size / 10)[, !flat, drop = FALSE]
+    if (method == "sandwich" && !is.null(inv$V)) {
+      scores <- unit_scores(fr$unit_loglik, v0, curves$size / 10)[, keep, drop = FALSE]
       n_eval <- n_eval + 2 * p + 1
       # map 的分數加起來不是 0（和先驗的斜率相抵），外積要對平均算
-      inv <- inv %*% crossprod(sweep(scores, 2, colMeans(scores))) %*% inv
+      vcov_free[keep, keep] <- inv$V %*% crossprod(sweep(scores, 2, colMeans(scores))) %*% inv$V
     }
-    vcov_free[!flat, !flat] <- inv
   }
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
   x0 <- fr$x(v0)
@@ -177,6 +186,7 @@ warn_grid_se <- function(fit, method, h, se) {
   other <- tryCatch({
     s <- keep_seed(ecm_setup(fit$cm, fit$plan, fit$prior, n, fit$adaptive))
     s$adaptive <- isTRUE(fit$adaptive)
+    s$unit <- fit$setup$unit
     finer$setup <- place_nodes(fit$cm, s, fit$values)
     finer$grid_gap <- 0
     suppressWarnings(cond_se(finer, method = method, h = h))$se_vector
@@ -208,28 +218,35 @@ shape_elements <- function(blocks, values, x) {
 
 # 資料（或潛在變數）的 asymmetric_laplace 有尖點。參數的先驗（lasso）只在 mu 有，另外處理
 data_kinks <- function(fit) {
-  target <- vapply(fit$cm$ir$decls, `[[`, "", "target")
-  has_kinks(fit$cm, which(!target %in% fit$setup$params))
+  reads_ald(fit$cm, setdiff(fit$setup$active_decls, which(vapply(fit$cm$ir$decls, \(d) d$target %in% fit$setup$params, logical(1)))))
 }
+
+# 再加上積分變數上的折點：min(theta - b, 1.5)、max()、abs()
+fit_has_kinks <- function(fit) isTRUE(fit$setup$kinks) || data_kinks(fit)
 
 coarse_grid <- function(fit) isTRUE(fit$grid_check$collapsed) || any(!(fit$grid_check$spacing %||% 0 <= 2))
 
-# 每個自由座標在 v0 附近的步長與曲率（curve_step()）。eval_at(v) 回傳目標函數，或每個單位的值。skip 的座標不算
+# 每個自由座標在 v0 附近的步長與曲率（curve_step()）。eval_at(v) 回傳目標函數，或每個單位的值。skip 的座標不算。
+# 步長從 h 個參數自己的單位（fr$unit）開始找，回傳的都在 v 的尺度上
 frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE, fr$p)) {
   p <- fr$p
   v0 <- fr$v0
+  unit <- fr$unit
   n_eval <- 1
   freq <- fr$setup$freq
   total <- \(x) if (length(x) > 1 && !is.null(freq)) sum(x * freq) else sum(x)
   at0 <- eval_at(v0)
   linear <- unlist(lapply(fr$blocks, free_is_linear))[fr$free]
   steps <- lapply(seq_len(p), \(i) {
-    if (skip[i]) return(list(up = at0, down = at0, step = h, curv = 0, flat = TRUE, open = FALSE))
-    curve_step(\(t) {
+    if (skip[i]) return(list(up = at0, down = at0, step = h * unit[i], curv = 0, flat = TRUE, open = FALSE))
+    s <- curve_step(\(t) {
       n_eval <<- n_eval + 2
-      e <- replace(numeric(p), i, t)
+      e <- replace(numeric(p), i, t * unit[i])
       list(up = eval_at(v0 + e), down = eval_at(v0 - e))
-    }, total(at0), total, h, linear[i], abs(v0[i]))
+    }, total(at0), total, h, linear[i], abs(v0[i] / unit[i]))
+    s$step <- s$step * unit[i]
+    s$curv <- s$curv / unit[i]^2
+    s
   })
   curv <- vapply(steps, `[[`, numeric(1), "curv")
   # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
@@ -247,7 +264,7 @@ frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr)) {
     all(is.finite(H[use, use])) && all(abs(diag(H)[use] + curves$curv[use]) <= 0.01 * abs(curves$curv[use]))
   }
   if (method != "hessian") {
-    H <- marginal_hessian_louis(fr$marginal(), fr$v0, central = TRUE)
+    H <- fr$louis()
     if (is.null(H) && method == "louis") {
       stop("jaba: method = \"louis\" does not cover this model (a bifactor reduction, a covariance matrix, class probabilities, ",
         "or no integrated variable). Use method = \"auto\"", call. = FALSE)
@@ -257,7 +274,7 @@ frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr)) {
       stop("jaba: method = \"louis\" does not agree with a direct difference of the objective at this fit. Use method = \"auto\"",
         call. = FALSE)
     }
-    H <- marginal_hessian_dense(fr$marginal(), fr$v0)
+    H <- fr$dense()
     if (agrees(H)) return(list(hessian = H, method = "gradient", n_eval = 2 * p))
   }
   v0 <- fr$v0
@@ -272,6 +289,21 @@ frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr)) {
     H[i, j] <- H[j, i] <- (f(v0 + ei + ej) - f(v0 + ei - ej) - f(v0 - ei + ej) + f(v0 - ei - ej)) / (4 * size[i] * size[j])
   }
   list(hessian = H, method = "hessian", n_eval = 2 * length(use) * max(length(use) - 1, 0))
+}
+
+# 資訊矩陣的反矩陣。先把對角化成 1。沒有中心化的共變數（年份、離 0 很遠的 x）讓截距與斜率的相關很接近 1，
+# 差分的誤差就會蓋過最小的特徵值：沿特徵方向再差分一次梯度，那些方向上的曲率才準（whiten()）
+invert_info <- function(info, grad = NULL) {
+  s <- 1 / sqrt(abs(diag(info)))
+  R <- info * outer(s, s)
+  ev <- eigen((R + t(R)) / 2, symmetric = TRUE)
+  low <- min(ev$values)
+  if (!is.null(grad) && low < 1e-4 && low > -1e-3) {
+    basis <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
+    w <- tryCatch(whiten(grad, numeric(length(s)), basis), error = function(e) NULL)
+    if (!is.null(w) && all(w$sign > 0)) return(list(V = tcrossprod(w$basis), positive = TRUE))
+  }
+  list(V = tryCatch(solve(R), error = function(e) NULL) |> (\(V) if (!is.null(V)) V * outer(s, s))(), positive = low > 0)
 }
 
 warn_infinite <- function(who) {
@@ -328,7 +360,7 @@ free_is_linear <- function(b) {
     at <- which(lower.tri(diag(b$dim), diag = TRUE), arr.ind = TRUE)
     return(at[, 1] != at[, 2])
   }
-  rep(all(is.infinite(b$support)), n)
+  rep_len(sup_open(b$support), n)
 }
 
 # 每個單位的對數邊際概似（積分變數的每個單位一個值），給 xpd 用

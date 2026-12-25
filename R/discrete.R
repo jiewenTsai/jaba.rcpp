@@ -245,6 +245,8 @@ simplex_ids <- function(cm, child, values) {
 is_prob_identity <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
   if (fam$type != "prob") return(FALSE)
+  # 乘上 min(1, a) 這種有轉折的量時，代幾個點可能剛好相等
+  if (!affine_in(fam$prob, v) || bends(fam$prob, moving_vars(cm, v))) return(FALSE)
   if (!isTRUE(child$dynamic) && all(expr_call_heads(fam$prob) %in% std_ast_funs) &&
       all(expr_call_heads(fam$size) %in% std_ast_funs)) {
     if (v %in% all.vars(fam$size)) return(FALSE)
@@ -435,13 +437,13 @@ block_to_free <- function(b, x, ordered_free = FALSE) {
       log(xc[-length(xc)] / xc[length(xc)])
     })))
   }
-  if (b$update %in% c("invwishart", "wishart")) return(chol_to_free(matrix(x, b$dim)))
-  to_free(x, b$support)
+  if (b$update %in% c("invwishart", "wishart")) return(chol_to_free(matrix(x, b$dim)) / (b$size %||% 1))
+  elem_to_free(b, x)
 }
 
 block_from_free <- function(b, u, ordered_free = FALSE) {
   if (ordered_free && !is.null(b$ordered_tr)) return(ordered_from_free(u, b$ordered_tr))
-  if (b$update %in% c("invwishart", "wishart")) return(as.numeric(chol_from_free(u, b$dim)))
+  if (b$update %in% c("invwishart", "wishart")) return(as.numeric(chol_from_free(u * (b$size %||% 1), b$dim)))
   if (b$update == "dirichlet") {
     out <- numeric(b$n_elem)
     pos <- 0
@@ -454,7 +456,7 @@ block_from_free <- function(b, u, ordered_free = FALSE) {
     }
     return(out)
   }
-  from_free(u, b$support)
+  elem_from_free(b, u)
 }
 
 block_n_free <- function(b) {
