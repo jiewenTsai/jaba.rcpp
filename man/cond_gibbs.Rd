@@ -47,7 +47,8 @@ of other data or another model is refused. The default is \code{"random"} with
 more than one chain, and the starting values of the model with one chain
 or \code{collapse = TRUE}.}
 
-\item{monitor}{Variables to store.}
+\item{monitor}{Variables to store. The default is all of them. A variable
+held completely by \code{fix()} has constant columns.}
 
 \item{rng}{\code{"stream"} (default) draws the augmentation variables
 (Polya-Gamma, probit) on several threads (see \code{\link[=cond_threads]{cond_threads()}}): the rows

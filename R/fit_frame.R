@@ -40,7 +40,7 @@ coordinate_names <- function(blocks) {
 
 # ECM 的結果在自由座標上的樣子，給標準誤、分數、檢定用。節點固定在擬合結束時的位置。
 #
-#   cm, setup, blocks  目標函數用的模型、求積設定與參數區塊。collapse = TRUE 時是合併過的人
+#   cm, setup, blocks  目標函數用的模型、求積設定與參數區塊。shown 再加整個固定的變數。collapse = TRUE 時是合併過的人
 #                      （值相同，快很多）
 #   values             估計值
 #   v0, p              估計值的自由座標與它的長度
@@ -78,17 +78,19 @@ fit_frame <- function(fit, collapse = TRUE) {
   # 最後一個階段還在動：曲率要在放好的節點上算
   if (lagging(setup, fit)) setup <- place_nodes(cm, setup, fit$values)
   blocks <- (if (small) fit$collapse$plan else fit$plan)[setup$params]
+  # 整個固定的變數沒有座標，只出現在 elements 與 x()
+  shown <- c(blocks, held_blocks(cm))
   s <- free_space(blocks, fit$values)
   v0 <- s$u[s$free]
   names <- coordinate_names(fit$plan[setup$params])[s$free]
-  elements <- as.character(unlist(lapply(fit$plan[setup$params], \(b) block_names(b, length(fit$values[[b$var]])))))
+  elements <- as.character(unlist(lapply(c(fit$plan[setup$params], held_blocks(cm)), \(b) block_names(b, length(fit$values[[b$var]])))))
   if (!is.null(setup$laplace)) {
     setup$laplace$tol <- 1e-16
     setup$laplace$now <- new.env(parent = emptyenv())
   }
   x <- function(v) {
     vals <- s$values_at(v)
-    as.numeric(unlist(lapply(blocks, \(b) vals[[b$var]]), use.names = FALSE))
+    as.numeric(unlist(lapply(shown, \(b) vals[[b$var]]), use.names = FALSE))
   }
   # 標準差幾乎是 0 的積分變數：節點跟著參數重放，差分才量得到（tiny_prior()）
   small_sd <- is.null(setup$laplace) && tiny_prior(cm, setup, fit$values)
@@ -147,7 +149,7 @@ fit_frame <- function(fit, collapse = TRUE) {
     louis <- function(v = v0) raw(marginal_hessian_louis(still(), v / unit, central = TRUE))
     dense <- function(v = v0) raw(marginal_hessian_dense(marginal(), v / unit))
   }
-  list(cm = cm, setup = setup, blocks = blocks, values = fit$values, v0 = v0, p = s$p, free = s$free, names = names,
+  list(cm = cm, setup = setup, blocks = blocks, shown = shown, values = fit$values, v0 = v0, p = s$p, free = s$free, names = names,
     elements = elements, index = s$index, unit = unit, at = s$values_at, back = s$free_of, x = x,
     jacobian = function(v = v0, h = 1e-6) {
       J <- vapply(seq_len(s$p), \(i) {
@@ -190,11 +192,16 @@ tiny_prior <- function(cm, setup, values, by = 1e-2) {
 }
 
 # 每個單位的對數概似，用 setup 現在的節點（離擬合點遠時先 place_nodes()）。沒有積分變數時一列觀測值是一個單位（和 nobs() 相同）
-unit_loglik_at <- function(cm, setup, values) {
-  if (!is.null(setup$latent) || isTRUE(setup$joint)) return(as.numeric(unit_log_marginal(cm, setup, values)))
-  k <- which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && !d$target %in% cm$est_vars, logical(1)))
-  as.numeric(unlist(lapply(k, \(i) decl_loglik(cm, i, values))))
+# fix(as_data = TRUE)：每個固定的元素另算一個單位，排在最後（held = FALSE 時不要）。分數加起來才是整個概似的分數
+unit_loglik_at <- function(cm, setup, values, held = TRUE) {
+  rows <- \(ks) as.numeric(unlist(lapply(ks, \(i) decl_loglik(cm, i, values))))
+  latent <- !is.null(setup$latent) || isTRUE(setup$joint)
+  own <- if (latent) as.numeric(unit_log_marginal(cm, setup, values)) else rows(user_data_decls(cm))
+  c(own, if (held) rows(held_copies(cm)))
 }
+
+# 壓縮過的模型：unit_loglik_at() 每個值代表幾個單位
+unit_freq <- function(setup, n) if (!is.null(setup$freq)) c(setup$freq, rep(1, n - length(setup$freq)))
 
 # 在離擬合點很遠的 values 上算之前：適應式的節點重新放在 values 的位置（從 values 裡的潛在變數出發找眾數），
 # 並丟掉 setup 裡跟著舊的值存下來的中間結果。固定格點只做後者

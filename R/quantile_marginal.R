@@ -20,7 +20,7 @@ quantile_frame <- function(cm) {
   if (length(latent) > 2) fail("it has more than two integrated variables")
   if (length(cm$latent$sum) > 0) fail("it has classes")
   # 折點全部要在同一個變數上，而且它在資料裡只出現在 ALD 的列（先驗自己是 ALD 時只看先驗）
-  data_decls <- which(dist != "" & !target %in% cm$est_vars)
+  data_decls <- user_data_decls(cm)
   z <- intersect(latent, target[ald])
   if (length(z) == 0) {
     z <- Filter(\(v) all(vapply(ald, \(k) v %in% reads[[k]], TRUE)) && all(dist[Filter(\(k) v %in% reads[[k]], data_decls)] == "dald"), latent)

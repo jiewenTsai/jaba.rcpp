@@ -65,7 +65,8 @@ support_modifiers <- local({
   row <- function(name, gibbs, ecm, note = "") data.frame(name = name, gibbs = gibbs, ecm = ecm, note = note)
   other <- "use jaba.torch or jaba.rtmb"
   rbind(
-    row("fix()", "yes", "yes", "univariate priors only"),
+    row("fix()", "yes", "yes", paste("the fixed values are not data for the unknowns of the prior, unless you write as_data = TRUE;",
+      "not with quadrature(), enumerate() or laplace(). A simplex or a matrix is fixed as a whole")),
     row("ordered()", "yes", "yes", "the density is not divided by the probability of the order; see `?cond_model`"),
     row("lower =, upper = (numbers or data)", "yes", "yes"),
     row("lower =, upper = (with unknowns)", "yes", "no", "write the unknown bound as a difference, or use cond_gibbs()"),
@@ -437,7 +438,8 @@ stop_partly <- function(v, row, n_na, n) {
 
 # 式子裡每個 x[...] 在每一列讀到哪裡：索引要是 1..維度的整數，讀到的資料不能是 NA。
 # partial：有自己的敘述的缺失變數（缺的元素是未知數，可以讀）
-check_reads <- function(code, ir_data, partial = character()) {
+# fixed：fix() 固定了一部分的變數，自己的敘述只有自由的元素，維度照固定值的形狀
+check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
   parts <- lapply(as.list(code)[-1], unloop)
   env <- list2env(ir_data, parent = jaba.ir::ir_fun_env())
   grids <- lapply(parts, loop_values, env = env)
@@ -455,6 +457,7 @@ check_reads <- function(code, ir_data, partial = character()) {
     dims[[v]] <- if (is.null(dims[[v]])) top else pmax(dims[[v]], top)
   }
   for (v in names(ir_data)) dims[[v]] <- dim(ir_data[[v]]) %||% length(ir_data[[v]])
+  for (v in names(fixed)) dims[[v]] <- dim(fixed[[v]]) %||% length(fixed[[v]])
   unknown <- setdiff(target, names(ir_data))
   for (k in seq_along(parts)) {
     idx <- grids[[k]]

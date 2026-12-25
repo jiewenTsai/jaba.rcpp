@@ -48,6 +48,8 @@ fit hold no persons (they are integrated out), so a \code{quadrature()} or
 \code{enumerate()} variable that still has its starting values is drawn from its prior,
 with a message.
 
+Elements held by \code{fix()} keep their values, also those of \code{fix(as_data = TRUE)}.
+
 With a \code{\link[=cond_ecm]{cond_ecm()}} fit, \code{cond_simulate(fit)} returns data of new persons at the
 estimates. \code{at} replaces some of them.
 }

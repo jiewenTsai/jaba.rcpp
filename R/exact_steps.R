@@ -61,7 +61,8 @@ prior_ald_part <- function(cm, b, values, aug) {
   a <- ald_terms(cm, k, values)
   e <- cm$elem_of_row[[k]]
   w <- 1 / (a$k2 * a$sigma * v)
-  prec <- num <- numeric(b$n_elem)
+  prec <- rep(1, b$n_elem)
+  num <- numeric(b$n_elem)
   prec[e] <- w
   num[e] <- w * (eval_decl(cm, k, cm$families[[k]]$eta, values) + a$shift * v)
   list(prec = prec, num = num)
@@ -217,7 +218,7 @@ scale_prior <- function(cm, b, values, s) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  shape <- rate <- numeric(b$n_elem)
+  shape <- rate <- rep(1, b$n_elem)
   if (cm$ir$decls[[k]]$dist == "dinvgamma") {
     shape[e] <- a$shape
     rate[e] <- 1 / a$rate

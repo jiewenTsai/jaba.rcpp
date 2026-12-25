@@ -132,6 +132,7 @@ grid_init <- function(cm, init) {
   }
   values <- cm$values
   for (v in names(init)) {
+    if (v %in% names(held_whole(cm))) next
     if (!v %in% cm$est_vars) {
       if (!identical(init[[v]], values[[v]])) {
         stop(sprintf("jaba: `init$%s` cannot change a data variable", v), call. = FALSE)
@@ -601,7 +602,10 @@ cond_check_grid.jaba_cond_gibbs <- function(fit, n_nodes = NULL) {
   w <- numeric(length(r))
   w[ok] <- exp(r[ok] - max(r[ok]))
   x <- fit$draws[g$index, , drop = FALSE]
-  shift <- (colSums(w * x) / sum(w) - colMeans(x)) / pmax(apply(fit$draws, 2, stats::sd), 1e-12)
+  sd <- apply(fit$draws, 2, stats::sd)
+  # 固定的元素不動：抽樣的標準差只有捨入誤差
+  still <- sd <= 1e-12 * (1 + abs(fit$draws[1, ]))
+  shift <- ifelse(still, 0, (colSums(w * x) / sum(w) - colMeans(x)) / pmax(sd, 1e-12))
   # 每個變數的節點數相同時各寫一個數
   one <- \(n) if (length(unique(n)) == 1) unname(n[1]) else n
   coarse <- one(coarse %||% round(fit$n_nodes^(1 / g$dims)))

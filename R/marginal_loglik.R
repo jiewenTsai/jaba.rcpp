@@ -131,12 +131,12 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
     s$adaptive <- adaptive
     s
   }
-  others <- if (length(node_vars(setup)) > 0) setup$other_decls
+  others <- if (length(node_vars(setup)) > 0) setdiff(setup$other_decls, held_copies(cm))
   # 一組參數值：每個單位的對數概似，連同這次的眾數（下一次抽樣從這裡找）
   one <- function(setup, values, from = NULL) {
     if (!is.null(from)) values <- set_joint(setup, values, from)
     s <- place_nodes(cm, setup, values)
-    ll <- c(unit_loglik_at(cm, s, values), unlist(lapply(others, \(k) decl_loglik(cm, k, values))))
+    ll <- c(unit_loglik_at(cm, s, values, held = FALSE), unlist(lapply(others, \(k) decl_loglik(cm, k, values))))
     list(loglik = as.numeric(ll), mode = if (adaptive) node_centres(s))
   }
   rows <- spaced_draws(nrow(fit$draws), n_draws)

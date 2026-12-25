@@ -110,8 +110,11 @@ log-likelihood there, without the priors of the estimated variables. It
 is below the maximum, so \code{AIC()} and \code{BIC()} are a little larger than
 with \code{prior = "ml"}, and with strong priors \code{df} overstates how flexible
 the model is.
+Values held by \code{fix(as_data = TRUE)} are data: \code{logLik()} includes the
+log density of their prior, and the parameters of that prior count.
 \item \code{nobs()} gives the number of units of the integrated variable (persons),
-or the number of observed rows when the model has none.
+or the number of observed rows when the model has none. Fixed values do
+not count.
 \item \code{summary()} gives a data frame with the estimates, the standard errors,
 the Wald test of 0 (\code{z}, \code{p}) and the intervals of \code{confint()}. \code{z} and \code{p}
 are empty when 0 is not inside the allowed range, for example for a

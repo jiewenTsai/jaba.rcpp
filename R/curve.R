@@ -129,7 +129,8 @@ curve_parts <- function(cm, b, values, aug) {
 curve_prior <- function(cm, b, values) {
   a <- decl_args(cm, b$prior_decl, values)
   e <- cm$elem_of_row[[b$prior_decl]]
-  mean <- sd <- numeric(b$n_elem)
+  mean <- numeric(b$n_elem)
+  sd <- rep(1, b$n_elem)
   mean[e] <- a$mean
   sd[e] <- a$sd
   list(mean = mean, sd = sd)
