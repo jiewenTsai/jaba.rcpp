@@ -91,3 +91,22 @@ test_that("a quantile outside 0 and 1 is refused, and cond_fit_set() samples qua
     n_iter = 20, n_burn = 20), "uses cond_gibbs\\(\\)")
   expect_s3_class(s$fits[[2]], "jaba_cond_gibbs")
 })
+
+test_that("shapes that only look like a quantile model of rt_model() are refused", {
+  d <- birt_small("cross")
+  d$other <- 8:1
+  one <- function(zeta, theta = quote(theta ~ normal(0, 1, dim = N) |> quadrature())) {
+    m <- eval(bquote(jaba.ir::jaba_model({
+      lam ~ normal(0, 10, dim = J)
+      .(theta)
+      .(zeta)
+      y ~ bernoulli(logit = theta[person], observed = TRUE)
+      lt ~ asymmetric_laplace(lam[item] - zeta[person], 0.3, 0.5, observed = TRUE)
+    })))
+    cond_marginal_loglik(draws_of_values(cond_model(m, d), list(lam = 1:3)))
+  }
+  expect_true(all(is.finite(one(quote(zeta ~ normal(0.5 * theta, 1, dim = N) |> quadrature())))))
+  expect_error(one(quote(zeta ~ normal(0.5 * theta[other], 1, dim = N) |> quadrature())), "`theta` of the same person")
+  expect_error(one(quote(zeta ~ normal(0.5 * theta^2, 1, dim = N) |> quadrature())), "not linear")
+  expect_error(one(quote(zeta ~ normal(0, 1, dim = N, lower = 0) |> quadrature())), "truncated")
+})
