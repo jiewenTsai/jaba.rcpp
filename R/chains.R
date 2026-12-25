@@ -118,7 +118,7 @@ fit_starts <- function(cm, fit, chains) {
     if (is.null(last[[1]])) stop("jaba: this result holds no state to start from; give a named list of starting values in `init`", call. = FALSE)
     return(\(k) last[[(k - 1L) %% length(last) + 1L]][cm$est_vars])
   }
-  if (length(fit$collapse$cm$cml) > 0 || inherits(fit, "jaba_cond_cml")) {
+  if (length(fit[["collapse"]]$cm$cml) > 0 || inherits(fit, "jaba_cond_cml")) {
     stop("jaba: a conditional likelihood fit cannot start the sampler; give a named list of starting values in `init`", call. = FALSE)
   }
   at <- fit$values[cm$est_vars]
@@ -135,7 +135,7 @@ fit_starts <- function(cm, fit, chains) {
   }
   at <- enforce_fixed(cm, replace(cm$values, names(at), at))
   if (chains == 1L) return(\(k) at[cm$est_vars])
-  se <- if (inherits(fit, "jaba_cond_vi")) lapply(fit$q, `[[`, "sd") else tryCatch(suppressWarnings(cond_se(fit)$se), error = function(e) NULL)
+  se <- if (inherits(fit, "jaba_cond_cavi")) lapply(fit$q, `[[`, "sd") else tryCatch(suppressWarnings(cond_se(fit)$se), error = function(e) NULL)
   for (v in names(se)) if (length(se[[v]]) == length(spread[[v]])) spread[[v]] <- as.vector(se[[v]])
   \(k) {
     for (v in cm$est_vars) {
@@ -157,9 +157,9 @@ fit_starts <- function(cm, fit, chains) {
 }
 
 # `init = ` 收的擬合
-fit_classes <- c("jaba_cond_ecm", "jaba_cond_gibbs", "jaba_cond_vi")
+fit_classes <- c("jaba_cond_ecm", "jaba_cond_gibbs", "jaba_cond_cavi")
 
-# init 是擬合時取出它的估計值（cond_ecm()、cond_newton()、cond_vi()），其他原樣傳回
+# init 是擬合時取出它的估計值（cond_ecm()、cond_newton()、cond_cavi()），其他原樣傳回
 fit_values <- function(cm, init) {
   if (!inherits(init, fit_classes)) return(init)
   check_same_model(cm, init$cm)

@@ -1,953 +1,637 @@
-# CAVI / CVB：全貝氏座標上升變分推論（不消去 = CAVI，消去 quadrature/enumerate 潛在層 = CVB）
+# 變分推論（CAVI）：和 cond_gibbs()、cond_ecm() 同一個計畫，第三種用法 --------------------------
 #
-# 與 cond_gibbs()、cond_ecm() 共用同一套 cond_plan() 共軛區塊拆解：
-#   - normal：q(x) = N(mu, v)，logit 用 Jaakkola–Jordan / Pólya–Gamma 變分下界（c = sqrt(E[eta^2])），
-#     probit 用 Albert–Chib 截斷常態下界（log Phi((2y-1) mu_eta) - Var(eta)/2），gauss 用精確期望。
-#   - gamma / invgamma：q(tau) = Gamma(a, r) / q(s2) = InvGamma(a, r)，殘差平方含 E[(y - eta)^2] = (E[y]-E[eta])^2 + Var(y) + Var(eta)。
-#   - beta：q(p) = Beta(a, b)，dirichlet：q(pi) = Dir(alpha)。
-#   - discrete（未消去時）：q(z_i = c) 精確類別分布。
-#   - collapse = TRUE（CVB）：當模式標註 |> quadrature() 或 |> enumerate() 時，以格點做精確變分 E 步
-#     q*(theta_i)（logsumexp 下界），再對剩餘全部參數塊做座標上升變分 M 步，ELBO 嚴格緊於純平均場 CAVI。
-#   - lr_se = TRUE：以 Giordano–Broderick–Jordan (2018) 線性回應變分共變數 V_LR = (I - J)^{-1} V_MF 修正平均場低估的標準差。
+# Gibbs 從條件分配抽樣，ECM 取它的眾數，CAVI 把 q(x) 設成 exp E_q[log p(x | 其餘)]：
+# 形式同條件分配，自然參數換成 q 下的期望。q 假設各區塊獨立。
+#   常態區塊      q = N(E[num] / E[prec], 1 / E[prec])，先驗截斷時 q 也截斷
+#   logit 列      omega ~ PG(size, c)，c^2 = E[eta^2]；probit 列的 z 是截斷常態
+#   變異數區塊    q 是反 Gamma；half-t 先驗用 Huang 與 Wand（2013）的輔助變數
+#   機率          beta() 的 q 是 Beta，dirichlet() 的 q 是 Dirichlet
+#   節點變數      quadrature()、enumerate() 與其他離散變數：q 沒有形式的限制，是節點上的權重。
+#                 積掉的變數給定其餘參數是精確的（collapsed VB），所以下界比每個變數各自一個 q 高
+# 模型的整理、動差與每個區塊的更新在 R/cavi_frame.R，線性回應的共變異數在 R/cavi_lr.R。
 
-#' Coordinate Ascent Variational Inference (CAVI) and Collapsed Variational Bayes (CVB)
+#' Variational inference
 #'
-#' Full-Bayes variational inference using the conjugate block plan from
-#' [cond_plan()]. Every parameter block receives a variational distribution
-#' (Gaussian, Gamma, Inverse-Gamma, Beta, Dirichlet, or Categorical), maximizing
-#' the Evidence Lower Bound (ELBO) by coordinate ascent.
+#' `cond_cavi()` approximates the posterior by a product of independent parts
+#' and finds the closest such product by coordinate ascent (CAVI). It uses the
+#' same model and the same plan as [cond_gibbs()] and [cond_ecm()], and takes
+#' about as long as ECM.
 #'
-#' When the model marks a latent variable with `|> quadrature()` or
-#' `|> enumerate()` and `collapse = TRUE` (the default when present), that
-#' variable is collapsed out on its quadrature/enumeration grid (Collapsed
-#' Variational Bayes, CVB), yielding a strictly tighter ELBO than mean-field
-#' CAVI while still giving full-Bayes variational posteriors for all other
-#' blocks.
+#' The means are usually close to those of [cond_gibbs()]. **The standard
+#' deviations of the product (`method = "mf"`, mean-field) are too small**,
+#' because it leaves out the posterior correlations. `method = "lr"` gives the
+#' linear response covariance matrix of Giordano, Broderick and Jordan (2018)
+#' for all parameters: the derivative of the means of `q` when a small multiple
+#' of a parameter is added to the log posterior. It is exact when the posterior
+#' is normal and usually much closer to the posterior otherwise.
+#'
+#' Each block gets the form of its full conditional:
+#'
+#' * a normal block gets a normal distribution, truncated when the prior is;
+#' * a variance with an `inv_gamma()` or `half_t_var()` prior gets an inverse
+#'   gamma distribution. So does the square of a standard deviation with a
+#'   `half_t()` prior. A precision with a `gamma()` prior gets a gamma
+#'   distribution;
+#' * a probability with a `beta()` prior gets a beta distribution, a
+#'   `dirichlet()` vector a Dirichlet distribution;
+#' * a variable marked `quadrature()` or `enumerate()` gets a distribution of
+#'   any form, on moving nodes or on its classes. Several such variables of a
+#'   person keep their dependence. This is collapsed variational Bayes: nothing
+#'   is lost for these variables when the parameters are given. With
+#'   `collapse = FALSE` a `quadrature()` variable gets a normal distribution
+#'   and every discrete variable its own class probabilities, and the lower bound
+#'   is lower or the same;
+#' * a discrete variable without a mark gets its own class probabilities.
+#'
+#' Rows can be normal, lognormal, Bernoulli with a logit or probit link, or binomial with a
+#' logit link. Every predictor must be a sum of products of parameters and data;
+#' the part that reads `quadrature()` variables and classes can be any function of them.
+#' Bernoulli and binomial rows can also read a `beta()` probability (`p = p[item, z[person]]`),
+#' and categorical rows a `dirichlet()` vector. Other blocks and rows stop with a
+#' message that names them.
+#'
+#' @section Models with classes:
+#' When all classes start with the same values, they stay the same. `cond_cavi()`
+#' then tries several starting values, which do not depend on the random seed, and keeps the
+#' solution with the highest lower bound. Without `init` the classes of one
+#' `categorical()` variable are ordered by size, the largest first. With `init`
+#' they keep the order of the starting values, as in [cond_ecm()].
+#'
+#' @section Intervals:
+#' With `method = "mf"` the limits are quantiles of `q`. With `method = "lr"` they are
+#' quantiles of a distribution of the same form as `q`, with the mean of `q` and the linear
+#' response standard deviation. So the limits of a variance are positive, those
+#' of a probability are between 0 and 1, and those of a truncated normal
+#' parameter are inside its bounds.
 #'
 #' @param cm A `jaba_cond` object from [cond_model()].
 #' @param plan A plan from [cond_plan()].
-#' @param collapse Logical or `NULL` (default): `TRUE` collapses the
-#'   `quadrature()` / `enumerate()` variable (CVB); `FALSE` gives every block
-#'   its own mean-field variational distribution (CAVI); `NULL` defaults to
-#'   `TRUE` when a `quadrature()` or `enumerate()` variable is declared.
-#' @param n_nodes Number of Gauss–Hermite nodes per dimension when `collapse = TRUE`.
-#' @param max_iter Maximum number of CAVI/CVB sweeps (default 500).
-#' @param tol Stop when the ELBO change is smaller than `tol` (default `1e-6`).
-#' @param init Starting values (a named list like `cm$values`).
-#' @param lr_se Logical: compute Linear-Response Variational Bayes covariance
-#'   (Giordano, Broderick and Jordan, 2018) on normal blocks when total normal
-#'   dimension is `<= lr_max_dim` (default `FALSE` for speed; `vcov(fit, method = "lr")`
-#'   can also compute it on demand).
-#' @param lr_max_dim Maximum normal-block dimension for automatic `lr_se` (default 150).
-#' @param x,object A `jaba_cond_cavi` fit returned by `cond_cavi()`.
-#' @param digits Significant digits printed by `print()`.
-#' @param method Covariance / standard error method for `vcov()`, `confint()`,
-#'   and `summary()`: `"mf"` (mean-field diagonal variational variance, fast) or
-#'   `"lr"` (Giordano–Broderick–Jordan Linear-Response Variational Bayes
-#'   covariance, capturing posterior correlation across normal blocks).
-#' @param parm Optional character or integer subset of parameter names for `confint()`.
-#' @param level Credible interval level (default `0.95`).
-#' @param ... Unused.
-#' @return A `jaba_cond_cavi` object with `means`, `sds`, `q` (per-block
-#'   variational parameters), `elbo` (trace), `value` (final ELBO), `converged`,
-#'   `iterations`, `collapsed` (`TRUE` for CVB, `FALSE` for CAVI),
-#'   `eap`/`psd`/`weights` (when collapsed), and optional `vcov_lr`.
-#' @references
-#' Giordano, R., Broderick, T., and Jordan, M. I. (2018). Covariances,
-#' robustness, and variational Bayes. *Journal of Machine Learning Research*,
-#' 19(51), 1–49.
+#' @param collapse `TRUE` keeps the variables marked `quadrature()` or `enumerate()` together, on their nodes.
+#'   `FALSE` gives every variable its own distribution (plain mean-field). `NULL`, the default, means `TRUE`
+#'   when the model marks such a variable.
+#' @param n_nodes Number of quadrature nodes, as in [cond_ecm()]. The nodes move with every person.
+#' @param max_iter Largest number of sweeps.
+#' @param tol Stop when the relative change of the lower bound is below `tol`.
+#' @param init Starting values, as in [cond_ecm()]: a named list of some or all variables, or a fit.
+#' @param lr_se `TRUE` also computes the linear response covariance matrix and keeps it in `vcov_lr`. Without it
+#'   `vcov(fit, method = "lr")` and `summary(fit, method = "lr")` compute it when they are called.
+#' @param lr_max_dim With more free parameters than this, `lr_se = TRUE` does not compute the matrix and says so.
+#' @return An object of class `jaba_cond_cavi`, a list with
+#' * `q`: for every block of parameters a list with `form` (`"normal"`, `"variance"`,
+#'   `"sd"`, `"precision"`, `"beta"`, `"dirichlet"`), `mean` and `sd`, and the parameters: `mu`,
+#'   `sigma`, `lower`, `upper` of the normal, `shape` and `scale` of the
+#'   inverse gamma distribution of the variance, `shape1` and `shape2` of the beta or `alpha` of the
+#'   Dirichlet distribution;
+#' * `means`, `sds`: the means and standard deviations of `q`, by variable;
+#' * `elbo`: the lower bound of the log evidence after every sweep, and `value`, the last one;
+#' * `converged`, `iterations`, `values` (the means, with the most probable class for discrete variables), `start` (the starting values
+#'   that were used), `cm` and `plan`;
+#' * `collapsed`, and `method`: `"cvb"` (collapsed) or `"cavi"`;
+#' * `eap` and `psd` (means and standard deviations of the `quadrature()` variables), `weights`
+#'   (person by node, for collapsed variables) and `posterior` (class probabilities of every discrete variable);
+#' * `vcov_lr`: the linear response covariance matrix, or `NULL`;
+#' * `monotone`: the largest relative drop of the bound between two sweeps, `same_classes`: groups of classes with the
+#'   same parameters, and `frame`: the nodes and the rows as the algorithm uses them.
 #'
-#' Teh, Y. W., Newman, D., and Welling, M. (2006). A collapsed variational
+#' `coef()` gives the means, `vcov()` the covariance matrix, `confint()` intervals, and
+#' `summary()` the means, standard deviations and intervals.
+#' @references
+#' Blei, D. M., Kucukelbir, A., and McAuliffe, J. D. (2017). Variational
+#' inference: A review for statisticians. *Journal of the American Statistical
+#' Association, 112*(518), 859-877.
+#'
+#' Durante, D., and Rigon, T. (2019). Conditionally conjugate mean-field
+#' variational Bayes for logistic models. *Statistical Science, 34*(3),
+#' 472-485.
+#'
+#' Giordano, R., Broderick, T., and Jordan, M. I. (2018). Covariances,
+#' robustness, and variational Bayes. *Journal of Machine Learning Research,
+#' 19*(51), 1-49.
+#'
+#' Teh, Y. W., Newman, D., and Welling, M. (2007). A collapsed variational
 #' Bayesian inference algorithm for latent Dirichlet allocation. *Advances in
-#' Neural Information Processing Systems*, 19.
+#' Neural Information Processing Systems, 19*, 1353-1360.
+#' @seealso [cond_check_cavi()]
 #' @examples
 #' set.seed(1)
-#' N <- 60
-#' J <- 5
-#' person <- rep(seq_len(N), each = J)
-#' item <- rep(seq_len(J), times = N)
-#' y <- rbinom(N * J, 1, plogis(rnorm(N)[person] - seq(-1, 1, length.out = J)[item]))
+#' d <- list(person = rep(1:200, 5), item = rep(1:5, each = 200), N = 200, J = 5)
+#' d$y <- rbinom(1000, 1, plogis(rnorm(200)[d$person] - c(-1, -0.5, 0, 0.5, 1)[d$item]))
 #' m <- jaba.ir::jaba_model({
-#'   b ~ normal(0, 2, dim = J)
-#'   theta ~ normal(0, 1, dim = N) |> quadrature(points = 11)
-#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+#'   a ~ normal(1, 1, dim = J, lower = 0)
+#'   b ~ normal(0, 3, dim = J)
+#'   theta ~ normal(0, 1, dim = N) |> quadrature()
+#'   y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
 #' })
-#' cm <- cond_model(m, list(y = y, person = person, item = item, N = N, J = J))
-#' fit_cvb <- cond_cavi(cm, collapse = TRUE, lr_se = TRUE)
-#' fit_cvb
-#' summary(fit_cvb, method = "lr")
+#' fit <- cond_cavi(cond_model(m, d))
+#' fit
+#' summary(fit, method = "lr")
+#' head(cond_scores(fit))
 #' @export
-cond_cavi <- function(cm, plan = cond_plan(cm), collapse = NULL, n_nodes = NULL,
-                      max_iter = 500L, tol = 1e-6, init = cm$values,
+cond_cavi <- function(cm, plan = cond_plan(cm), collapse = NULL, n_nodes = NULL, max_iter = 1000L, tol = 1e-10, init = NULL,
                       lr_se = FALSE, lr_max_dim = 150L) {
   if (!inherits(cm, "jaba_cond")) stop("jaba: `cm` must come from cond_model()", call. = FALSE)
   if (!inherits(plan, "jaba_cond_plan")) stop("jaba: `plan` must come from cond_plan()", call. = FALSE)
-  if (!is.null(cm$cml)) stop("jaba: cond_cavi() does not support conditional ML (cml) models", call. = FALSE)
-
-  lat_vars <- c(cm$latent$quadrature %||% character(), cm$latent$sum %||% character())
-  if (is.null(collapse)) collapse <- length(lat_vars) > 0L
-  collapse <- isTRUE(collapse)
-  if (collapse && length(lat_vars) == 0L) {
-    stop("jaba: collapse = TRUE in cond_cavi() requires a quadrature() or enumerate() variable", call. = FALSE)
+  if (!is.null(collapse) && !isTRUE(collapse) && !isFALSE(collapse)) stop("jaba: `collapse` must be TRUE, FALSE or NULL", call. = FALSE)
+  if (!is.numeric(tol) || length(tol) != 1 || !isTRUE(tol > 0)) stop("jaba: `tol` must be one positive number", call. = FALSE)
+  if (!is.numeric(max_iter) || length(max_iter) != 1 || !isTRUE(max_iter >= 1)) {
+    stop("jaba: `max_iter` must be one whole number, 1 or more", call. = FALSE)
   }
-
-  # 建立消去層設定（複用 ecm_setup，prior 一律為 "map" 因為 CAVI/CVB 為全貝氏）
-  setup <- if (collapse) {
-    ecm_setup(cm, plan, prior = "map", n_nodes = n_nodes)
-  } else {
-    list(latent = NULL, weighted_decls = integer(), other_decls = which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1))),
-      use_prior = TRUE, params = names(plan), discrete = FALSE, joint = FALSE)
-  }
-  active_vars <- setup$params
-
-  # 檢查所有非消去區塊皆為 CAVI 支援的共軛族
-  supported <- c("normal", "gamma", "invgamma", "beta", "dirichlet", "discrete")
-  for (v in active_vars) {
-    b <- plan[[v]]
-    if (!b$update %in% supported) {
-      stop(sprintf("jaba: cond_cavi() currently supports conjugate blocks (%s); `%s` is `%s`",
-        paste(supported, collapse = ", "), v, b$update), call. = FALSE)
-    }
-    if (b$update == "normal" && any(is.finite(b$support))) {
-      stop(sprintf("jaba: cond_cavi() does not yet support truncated normal block `%s`", v), call. = FALSE)
-    }
-    if (b$update == "normal" && length(b$mvn_children %||% list()) > 0L) {
-      stop(sprintf("jaba: cond_cavi() does not yet support multi_normal() children of `%s`", v), call. = FALSE)
-    }
-    if (b$update == "normal") {
-      bad_ch <- Filter(\(ch) !ch$type %in% c("gauss", "logit", "probit"), b$children)
-      if (length(bad_ch) > 0L) {
-        stop(sprintf("jaba: cond_cavi() supports gauss/logit/probit children for normal block `%s` (got `%s`)",
-          v, bad_ch[[1L]]$type), call. = FALSE)
-      }
-    }
-  }
-
-  # 起始值
-  values <- cm$values
-  for (nm in intersect(names(init), names(values))) {
-    values[[nm]][] <- init[[nm]]
-  }
-  values <- enforce_fixed(cm, values)
-
-  # 初始化每個區塊的變分分布 q
-  q <- cavi_init_q(cm, plan, active_vars, values)
-  # 預先解析每個宣告中出現的常態區塊與雙線性交互係數 gamma_{pq}（精確計算 E_q[eta^2] 與 E_q[c1^2]）
-  meta <- cavi_build_meta(cm, plan, active_vars, setup, values)
-
-  weights <- if (collapse) {
-    n_u <- if (isTRUE(setup$joint)) setup$n_units else length(values[[setup$latent]])
-    matrix(1 / nrow(setup$nodes), n_u, nrow(setup$nodes))
-  } else {
-    NULL
-  }
-
-  elbo_trace <- numeric(0)
-  converged <- FALSE
-  # 離散區塊先做一次 E 步 / 權重初始化
-  if (collapse) {
-    es <- cavi_e_step(cm, plan, setup, q, meta, values)
-    weights <- es$weights
-  }
-
-  for (it in seq_len(max_iter)) {
-    # 1. 依區塊順序做座標上升更新
-    for (v in active_vars) {
-      b <- plan[[v]]
-      q <- switch(b$update,
-        normal = cavi_update_normal(cm, plan, setup, b, q, meta, values, weights),
-        gamma = cavi_update_gamma(cm, plan, setup, b, q, meta, values, weights),
-        invgamma = cavi_update_gamma(cm, plan, setup, b, q, meta, values, weights),
-        beta = cavi_update_beta(cm, plan, setup, b, q, meta, values, weights),
-        dirichlet = cavi_update_dirichlet(cm, plan, setup, b, q, meta, values, weights),
-        discrete = cavi_update_discrete(cm, plan, setup, b, q, meta, values, weights)
-      )
-    }
-    # 2. 若 collapse = TRUE，更新消去層的精確變分權重 q*(theta_i)
-    e_ll <- NULL
-    if (collapse) {
-      es <- cavi_e_step(cm, plan, setup, q, meta, values)
-      weights <- es$weights
-      e_ll <- es$elbo_units
-    }
-    # 3. 計算完整 ELBO（嚴格單調不減）
-    el <- cavi_elbo(cm, plan, setup, active_vars, q, meta, values, weights, e_ll = e_ll)
-    elbo_trace <- c(elbo_trace, el)
-    if (it > 1L && is.finite(el) && abs(el - elbo_trace[it - 1L]) < tol) {
-      converged <- TRUE
-      break
-    }
-  }
-
-  # 整理回傳均值、標準差與最後 values
-  res_vals <- cavi_values_mean(cm, plan, active_vars, q, values)
-  means <- list()
-  sds <- list()
-  for (v in active_vars) {
-    st <- cavi_block_summary(plan[[v]], q[[v]])
-    means[[v]] <- st$mean
-    sds[[v]] <- st$sd
-  }
-  eap <- psd <- NULL
-  if (collapse && !is.null(weights)) {
-    nd <- setup$nodes
-    if (ncol(nd) == 1L) {
-      eap <- as.vector(weights %*% nd[, 1L])
-      psd <- sqrt(pmax(as.vector(weights %*% (nd[, 1L]^2)) - eap^2, 0))
-    } else {
-      eap <- weights %*% nd
-      psd <- sqrt(pmax(weights %*% (nd^2) - eap^2, 0))
-    }
-    if (!isTRUE(setup$joint) && !is.null(setup$latent)) {
-      res_vals[[setup$latent]][] <- eap
-    }
-  }
-
-  out <- structure(list(
-    cm = cm,
-    plan = plan,
-    setup = setup,
-    active_vars = active_vars,
-    collapsed = collapse,
-    method = if (collapse) "cvb" else "cavi",
-    q = q,
-    means = means,
-    sds = sds,
-    values = res_vals,
-    elbo = elbo_trace,
-    value = utils::tail(elbo_trace, 1L),
-    iterations = length(elbo_trace),
-    converged = converged,
-    weights = weights,
-    eap = eap,
-    psd = psd,
-    meta = meta,
-    vcov_lr = NULL
-  ), class = "jaba_cond_cavi")
-
-  if (isTRUE(lr_se)) {
-    n_norm <- sum(vapply(active_vars, \(v) if (plan[[v]]$update == "normal") sum(cavi_free_mask(plan[[v]])) else 0L, integer(1)))
-    if (n_norm > 0L && n_norm <= lr_max_dim) {
-      out$vcov_lr <- cavi_lr_vcov(out)
-    }
-  }
-  out
-}
-
-# ---- 內部狀態與工具函數 ------------------------------------------------------------
-
-cavi_free_mask <- function(b) {
-  if (is.null(b$free)) rep(TRUE, b$n_elem) else as.logical(b$free)
-}
-
-cavi_init_q <- function(cm, plan, active_vars, values) {
-  q <- list()
-  for (v in active_vars) {
-    b <- plan[[v]]
-    fm <- cavi_free_mask(b)
-    if (b$update == "normal") {
-      mu <- as.numeric(values[[v]])
-      va <- ifelse(fm, 0.25, 0)
-      q[[v]] <- list(kind = "normal", mean = mu, var = va, prec = ifelse(fm, 4, Inf))
-    } else if (b$update %in% c("gamma", "invgamma")) {
-      pr <- prior_gamma_part(cm, b, values)
-      x0 <- pmax(as.numeric(values[[v]]), 1e-3)
-      a <- pmax(pr$shape, 1.5)
-      # gamma: E[tau] = a / r = x0 -> r = a / x0; invgamma: E[1/s2] = a / r = 1 / x0 -> r = a * x0
-      r <- if (b$update == "gamma") a / x0 else a * x0
-      q[[v]] <- list(kind = b$update, shape = a, rate = pmax(r, 1e-6))
-    } else if (b$update == "beta") {
-      pr <- prior_beta_part(cm, b, values)
-      q[[v]] <- list(kind = "beta", a = pmax(pr$a, 0.5), b = pmax(pr$b, 0.5))
-    } else if (b$update == "dirichlet") {
-      al <- ddirch_alpha(cm, b$prior_decl, values)
-      q[[v]] <- list(kind = "dirichlet", alpha = pmax(al, 0.5))
-    } else if (b$update == "discrete") {
-      K <- length(b$levels)
-      q[[v]] <- list(kind = "discrete", prob = matrix(1 / K, b$n_elem, K), levels = b$levels)
-    }
-  }
-  q
-}
-
-cavi_block_summary <- function(b, qb) {
-  if (qb$kind == "normal") {
-    return(list(mean = qb$mean, sd = sqrt(pmax(qb$var, 0))))
-  }
-  if (qb$kind == "gamma") {
-    m <- qb$shape / qb$rate
-    s <- sqrt(qb$shape) / qb$rate
-    return(list(mean = m, sd = s))
-  }
-  if (qb$kind == "invgamma") {
-    m <- ifelse(qb$shape > 1, qb$rate / (qb$shape - 1), qb$rate / qb$shape)
-    s <- ifelse(qb$shape > 2, qb$rate / ((qb$shape - 1) * sqrt(qb$shape - 2)), NA_real_)
-    return(list(mean = m, sd = s))
-  }
-  if (qb$kind == "beta") {
-    ab <- qb$a + qb$b
-    m <- qb$a / ab
-    s <- sqrt(qb$a * qb$b / (ab^2 * (ab + 1)))
-    return(list(mean = m, sd = s))
-  }
-  if (qb$kind == "dirichlet") {
-    s0 <- sum(qb$alpha)
-    m <- qb$alpha / s0
-    s <- sqrt(m * (1 - m) / (s0 + 1))
-    return(list(mean = m, sd = s))
-  }
-  if (qb$kind == "discrete") {
-    m <- as.vector(qb$prob %*% qb$levels)
-    s <- sqrt(pmax(as.vector(qb$prob %*% (qb$levels^2)) - m^2, 0))
-    return(list(mean = m, sd = s))
-  }
-  list(mean = numeric(), sd = numeric())
-}
-
-# 把目前變分均值寫入 values（用於線性預測子求值）；gamma 放 E[tau]=a/r，invgamma 放 r/a 使 1/sd^2 = E[1/s2]
-cavi_values_eval <- function(cm, plan, active_vars, q, values) {
-  out <- values
-  for (v in active_vars) {
-    qb <- q[[v]]
-    if (qb$kind == "normal") {
-      out[[v]][] <- qb$mean
-    } else if (qb$kind == "gamma") {
-      out[[v]][] <- qb$shape / qb$rate
-    } else if (qb$kind == "invgamma") {
-      out[[v]][] <- qb$rate / qb$shape
-    } else if (qb$kind == "beta") {
-      out[[v]][] <- qb$a / (qb$a + qb$b)
-    } else if (qb$kind == "dirichlet") {
-      out[[v]][] <- qb$alpha / sum(qb$alpha)
-    } else if (qb$kind == "discrete") {
-      out[[v]][] <- qb$levels[max.col(qb$prob, ties.method = "first")]
-    }
-  }
-  enforce_fixed(cm, out)
-}
-
-# 給使用者回傳的後驗均值 values（invgamma 回報 E[s2] = rate/(shape-1) 而非 1/E[1/s2]）
-cavi_values_mean <- function(cm, plan, active_vars, q, values) {
-  out <- cavi_values_eval(cm, plan, active_vars, q, values)
-  for (v in active_vars) {
-    if (q[[v]]$kind == "invgamma") {
-      out[[v]][] <- cavi_block_summary(plan[[v]], q[[v]])$mean
-    }
-  }
-  enforce_fixed(cm, out)
-}
-
-# ---- 預先解析各宣告的常態變數與雙線性交互係數（一次計算，零重複） --------------------
-
-cavi_build_meta <- function(cm, plan, active_vars, setup, values) {
-  norm_vars <- active_vars[vapply(active_vars, \(v) plan[[v]]$update == "normal", logical(1))]
-  scale_vars <- active_vars[vapply(active_vars, \(v) plan[[v]]$update %in% c("gamma", "invgamma"), logical(1))]
-  stoch_ks <- which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1)))
-
-  # 為每個常態區塊記住它在每個子宣告的 child 對應
-  child_of <- list()
-  for (v in active_vars) {
-    for (ch in plan[[v]]$children) {
-      key <- paste0(ch$decl, ":", v)
-      child_of[[key]] <- ch
-    }
-  }
-
-  decl_meta <- list()
-  vj <- keep_seed({
-    set.seed(20261225L)
-    jitter_values(cm, values)
+  say_held(cm)
+  fit <- keep_seed({
+    E <- cavi_setup(cm, plan, collapse, n_nodes)
+    cavi_solve(E, cavi_start(E, init), tol, max_iter, sorted = is.null(init))
   })
-  for (k in stoch_ks) {
-    fam <- cm$families[[k]]
-    if (!fam$type %in% c("gauss", "logit", "probit")) next
-    n_rows <- cm$ir$decls[[k]]$n_rows
-    # 找出出現在此宣告線性預測子 fam$eta 的常態區塊
-    eta_vars <- intersect(norm_vars, all.vars(fam$eta))
-    # 驗證每個變數的每列元素對應
-    elem_map <- list()
-    for (v in eta_vars) {
-      ch <- child_of[[paste0(k, ":", v)]]
-      if (!is.null(ch) && !isTRUE(ch$dynamic) && !is.null(ch$elem)) {
-        elem_map[[v]] <- ch$elem
-      }
-    }
-    eta_vars <- names(elem_map)
-    # 偵測兩兩雙線性交叉項 gamma_{p,q} = eta(1,1) - eta(1,0) - eta(0,1) + eta(0,0)（例如 2PL 的 a * theta 或 a * (theta - b)）
-    pairs <- list()
-    if (length(eta_vars) >= 2L) {
-      for (i in seq_len(length(eta_vars) - 1L)) {
-        for (j in seq.int(i + 1L, length(eta_vars))) {
-          v1 <- eta_vars[i]; v2 <- eta_vars[j]
-          eval_pair <- function(a1, a2) {
-            vv <- vj
-            vv[[v1]][] <- a1
-            vv[[v2]][] <- a2
-            rep_len(eval_decl(cm, k, fam$eta, vv), n_rows)
-          }
-          g12 <- eval_pair(1, 1) - eval_pair(1, 0) - eval_pair(0, 1) + eval_pair(0, 0)
-          if (max(abs(g12)) > 1e-10) {
-            pairs[[length(pairs) + 1L]] <- list(v1 = v1, v2 = v2, gamma = g12,
-              e1 = elem_map[[v1]], e2 = elem_map[[v2]])
-          }
-        }
-      }
-    }
-    # 找出進入 fam$scale 的 gamma/invgamma 精確度／變異數區塊（算 E[log(1/sd^2)] 用）
-    sc_var <- NULL
-    sc_child <- NULL
-    if (fam$type == "gauss" && !is.null(fam$scale)) {
-      hit_sc <- intersect(scale_vars, all.vars(fam$scale))
-      if (length(hit_sc) == 1L) {
-        sc_var <- hit_sc[1L]
-        sc_child <- child_of[[paste0(k, ":", sc_var)]]
-      }
-    }
-    decl_meta[[as.character(k)]] <- list(
-      k = k, type = fam$type, n_rows = n_rows,
-      eta_vars = eta_vars, elem_map = elem_map, pairs = pairs,
-      scale_var = sc_var, scale_child = sc_child
-    )
+  if (fit$drop < -1e-7) warning("jaba: the lower bound of cond_cavi() went down between two sweeps. Please report this model", call. = FALSE)
+  if (!fit$converged) {
+    warn_as("jaba_not_converged", sprintf("cond_cavi() did not converge in %d sweeps (converged = FALSE). Use a larger `max_iter`", length(fit$elbo)))
   }
-  list(decls = decl_meta, child_of = child_of, norm_vars = norm_vars, scale_vars = scale_vars)
-}
-
-# 取得變數 v 的變異數向量對映到宣告 k 的每列（缺值補 0）
-cavi_row_var <- function(q, v, elem, n_rows) {
-  out <- numeric(n_rows)
-  ok <- !is.na(elem)
-  if (any(ok)) out[ok] <- q[[v]]$var[elem[ok]]
+  out <- cavi_result(fit)
+  if (length(out$same_classes) > 0) warning("jaba: ", cavi_same_text(out), call. = FALSE)
+  if (isTRUE(lr_se)) {
+    n <- sum(unlist(lapply(E$blocks, `[[`, "free")))
+    if (n > lr_max_dim) {
+      message(sprintf(paste0("jaba: lr_se = TRUE computed nothing: the model has %d free parameters, more than lr_max_dim = %d. ",
+        "vcov(fit, method = \"lr\") computes the matrix"), n, as.integer(lr_max_dim)))
+    } else out$vcov_lr <- cavi_lr_vcov(out)
+  }
   out
 }
 
-# 精確計算宣告 k 線性預測子 eta 的 E_q[eta] 與 Var_q(eta)（對所有仿射與雙線性模型完全精確）
-cavi_eta_moments <- function(cm, k, q, meta, vals_eval) {
-  fam <- cm$families[[k]]
-  dm <- meta$decls[[as.character(k)]]
-  n_rows <- cm$ir$decls[[k]]$n_rows
-  mu <- rep_len(eval_decl(cm, k, fam$eta, vals_eval), n_rows)
-  var_eta <- numeric(n_rows)
-  if (!is.null(dm) && length(dm$eta_vars) > 0L) {
-    for (v in dm$eta_vars) {
-      vr <- cavi_row_var(q, v, dm$elem_map[[v]], n_rows)
-      if (!any(vr > 0)) next
-      v0 <- vals_eval; v0[[v]][] <- 0
-      v1 <- vals_eval; v1[[v]][] <- 1
-      c1 <- rep_len(eval_decl(cm, k, fam$eta, v1), n_rows) - rep_len(eval_decl(cm, k, fam$eta, v0), n_rows)
-      var_eta <- var_eta + (c1^2) * vr
-    }
-    for (pr in dm$pairs) {
-      vr1 <- cavi_row_var(q, pr$v1, pr$e1, n_rows)
-      vr2 <- cavi_row_var(q, pr$v2, pr$e2, n_rows)
-      var_eta <- var_eta + (pr$gamma^2) * vr1 * vr2
-    }
+# ---- 起點 ---------------------------------------------------------------------------
+
+# 起點：q 的平均是起始值，標準差 0.1；變異數的 E[v] 是起始值；機率的 q 像 20 筆資料。
+# init 直接給了類別（z = ...）而沒有給全部參數時，參數先從那個分類更新一次
+cavi_start <- function(E, init = NULL) {
+  cm <- E$cm
+  values <- if (is.null(init)) start_scale(cm, E$plan) else grid_init(cm, init)
+  S <- cavi_from(E, values)
+  given <- if (is.list(init) && !inherits(init, fit_classes)) names(init)
+  if (all(E$params %in% given)) return(S)
+  for (g in seq_along(E$groups)) {
+    G <- E$groups[[g]]
+    if (length(G$cont) > 0 || !all(G$vars %in% given)) next
+    x <- get_joint(G$setup, values)
+    if (nrow(unique(x)) == 1) next
+    hit <- Reduce(`&`, lapply(seq_len(G$dims), \(j) E$X[[g]][, , j] == x[, j]))
+    S$W[[g]] <- (0.9 * matrix(hit, G$n) + 0.1 / ncol(hit)) * is.finite(E$log_nodes[[g]])
+    S$W[[g]] <- S$W[[g]] / rowSums(S$W[[g]])
+    S$first <- TRUE
   }
-  list(mean = mu, var = var_eta, e2 = mu^2 + var_eta)
+  S
 }
 
-# 計算更新常態區塊 b 時，子宣告 k 的精確 E_{q_{-b}}[c1^2] 與 E_{q_{-b}}[c0 * c1]
-cavi_normal_child_moments <- function(cm, b, child, q, meta, vals_eval) {
-  k <- child$decl
-  fam <- cm$families[[k]]
-  n_rows <- cm$ir$decls[[k]]$n_rows
-  v0 <- vals_eval; v0[[b$var]][] <- 0
-  v1 <- vals_eval; v1[[b$var]][] <- 1
-  c0 <- rep_len(eval_decl(cm, k, fam$eta, v0), n_rows)
-  c1 <- rep_len(eval_decl(cm, k, fam$eta, v1), n_rows) - c0
-  e_c1_sq <- c1^2
-  e_c0_c1 <- c0 * c1
-  dm <- meta$decls[[as.character(k)]]
-  if (!is.null(dm) && length(dm$pairs) > 0L) {
-    for (pr in dm$pairs) {
-      if (identical(pr$v1, b$var) || identical(pr$v2, b$var)) {
-        other <- if (identical(pr$v1, b$var)) pr$v2 else pr$v1
-        e_other <- if (identical(pr$v1, b$var)) pr$e2 else pr$e1
-        vr_o <- cavi_row_var(q, other, e_other, n_rows)
-        if (!any(vr_o > 0)) next
-        e_c1_sq <- e_c1_sq + (pr$gamma^2) * vr_o
-        # 交叉項 Cov(c0, c1) = gamma * (dc0 / d_other) * var(other)
-        u0 <- v0; u0[[other]][] <- 0
-        u1 <- v0; u1[[other]][] <- 1
-        dc0 <- rep_len(eval_decl(cm, k, fam$eta, u1), n_rows) - rep_len(eval_decl(cm, k, fam$eta, u0), n_rows)
-        e_c0_c1 <- e_c0_c1 + pr$gamma * dc0 * vr_o
+cavi_from <- function(E, values) {
+  Q <- lapply(E$blocks, \(b) {
+    x <- as.numeric(values[[b$var]])
+    if (b$form == "normal") return(cavi_q_normal(x, 0 * x + 0.1, b))
+    if (b$form == "beta") return(cavi_q_beta(b, 20 * x, 20 * (1 - x)))
+    if (b$form == "dirichlet") return(cavi_q_dirichlet(b, 20 * pmax(x, 1e-3)))
+    v <- switch(b$form, variance = x, sd = x^2, precision = 1 / x)
+    if (b$prior == "inv_gamma") return(cavi_q_scale(b, 3 + 0 * v, 2 * v))
+    cavi_q_scale(b, 3 + 0 * v, 2 * v, 1 + 0 * v, 1 + 0 * v)
+  })
+  # 其他組的權重：先當成一樣
+  W <- lapply(seq_along(E$groups), \(g) {
+    on <- if (is.null(E$log_nodes[[g]])) NULL else is.finite(E$log_nodes[[g]]) + 0
+    if (!is.null(on)) on / rowSums(on)
+  })
+  list(Q = Q, W = W, values = values)
+}
+
+# 有類別的模型：類別相同的起點走不開。換 10 組打散的起始值（固定的亂數種子），
+# 各走 5 輪，最好的 4 組再走 15 輪，最好的 2 組走到底
+cavi_solve <- function(E, S, tol, max_iter, sorted, n_start = 10L) {
+  classes <- which(vapply(E$groups, \(G) nrow(G$states) > 1, logical(1)))
+  run <- function(S, n = max_iter) cavi_fit(S$E %||% E, S, tol, n)
+  if (length(classes) == 0) return(run(S))
+  set.seed(1)
+  spread <- lapply(tryCatch(start_spread(E$cm, E$plan, S$values), error = \(e) list()), \(s) s / 2)
+  for (b in E$blocks) if (b$form == "beta") spread[[b$var]] <- 1
+  jitter <- \() cavi_from(E, jitter_values(E$cm, S$values, spread = spread))
+  # 模式本來就分不出的類別（例如 DINA 的兩種組型），和參數的值無關
+  away <- run(jitter(), 1)
+  design <- lapply(classes, \(g) class_pairs(same_class_groups(cavi_classes(away$E, away$W, g))))
+  same <- function(fit) {
+    unlist(lapply(seq_along(classes), \(i) {
+      Filter(\(p) !all(class_pairs(list(p)) %in% design[[i]]), same_class_groups(cavi_classes(fit$E, fit$W, classes[i])))
+    }), recursive = FALSE)
+  }
+  first <- run(S, 1)
+  best <- if (length(same(first)) == 0) run(S)
+  if (is.null(best) || length(same(best)) > 0) {
+    tries <- c(list(best %||% run(S, 5)), lapply(seq_len(n_start), \(i) run(jitter(), 5)))
+    for (step in list(c(4, 15), c(2, max_iter))) {
+      top <- order(-vapply(tries, `[[`, 0, "value"))[seq_len(step[1])]
+      tries <- lapply(tries[top], \(f) if (f$converged) f else run(f, step[2]))
+    }
+    best <- tries[[which.max(vapply(tries, `[[`, 0, "value"))]]
+    if (sorted) best <- cavi_sort_classes(best, tol, max_iter)
+  }
+  best$same <- same(best)
+  best
+}
+
+# 第 g 組每個單位每種類別（各種值的組合）的機率
+cavi_classes <- function(E, W, g) {
+  G <- E$groups[[g]]
+  if (length(G$cont) == 0) return(W[[g]])
+  at <- cavi_state_of(E, g)
+  vapply(seq_len(nrow(G$states)), \(c) rowSums(W[[g]][, at == c, drop = FALSE]), numeric(G$n))
+}
+
+# 每個節點是第幾種類別
+cavi_state_of <- function(E, g) {
+  G <- E$groups[[g]]
+  if (length(G$disc) == 0) return(rep(1L, dim(E$X[[g]])[2]))
+  key <- \(x) apply(x, 1, paste, collapse = " ")
+  match(key(matrix(E$X[[g]][1, , G$disc], ncol = length(G$disc))), key(G$states))
+}
+
+# 類別照人數排，最多的在前。把節點的權重換位置再走到底；下界不同（類別不能互換）就維持原樣
+cavi_sort_classes <- function(fit, tol, max_iter) {
+  E <- fit$E
+  g <- which(vapply(E$groups, \(G) length(G$disc) > 0, logical(1)))
+  if (length(g) != 1 || length(E$groups[[g]]$disc) != 1 || !is.null(E$cm$fixed[[names(Filter(\(p) p$discrete, E$groups[[g]]$setup$parts))]])) return(fit)
+  size <- colSums(cavi_classes(E, fit$W, g))
+  o <- order(-size)
+  if (!is.unsorted(-size)) return(fit)
+  at <- cavi_state_of(E, g)
+  from <- integer(length(at))
+  for (c in seq_along(o)) from[at == c] <- which(at == o[c])
+  S <- fit
+  S$W[[g]] <- fit$W[[g]][, from]
+  G <- E$groups[[g]]
+  if (length(G$cont) > 0) {
+    E$X[[g]][, , G$cont] <- E$X[[g]][, from, G$cont]
+    E$log_nodes[[g]] <- E$log_nodes[[g]][, from]
+    for (i in G$from) E$decls[[i]] <- cavi_bind(E, E$shape[[i]], E$X)
+  }
+  for (i in 1:5) for (v in names(S$Q)) S$Q[[v]] <- cavi_update(E, S$Q, S$W, v)
+  S$elbo <- numeric()
+  new <- cavi_fit(E, S, tol, max_iter)
+  new$elbo <- c(fit$elbo[-length(fit$elbo)], new$value)
+  swapped <- new$converged && abs(new$value - fit$value) < 1e-6 * max(1, abs(fit$value)) && !is.unsorted(-colSums(cavi_classes(new$E, new$W, g)))
+  if (swapped) new else fit
+}
+
+# ---- 走到收斂 -------------------------------------------------------------------------
+
+# S 是起點：Q、每組節點的權重 W，first 是 TRUE 時先從 W 更新參數
+cavi_fit <- function(E, S, tol, max_iter) {
+  Q <- S$Q
+  W <- S$W
+  if (isTRUE(S$first)) for (v in names(Q)) Q[[v]] <- cavi_update(E, Q, W, v)
+  elbo <- as.numeric(S$elbo)
+  start <- length(elbo)
+  drop <- S$drop %||% 0
+  converged <- FALSE
+  last <- -Inf
+  moves <- length(E$groups) > 0 && length(E$groups[[length(E$groups)]]$cont) > 0
+  cap <- if (moves) 5 else Inf
+  repeat {
+    # 每一回合格點固定，下界不會下降；回合之間格點重新放好
+    E <- cavi_place(E, Q, W)
+    here <- numeric()
+    settled <- FALSE
+    now <- cavi_state(E, Q, W)
+    if (is.nan(now$value)) {
+      stop("jaba: the lower bound of cond_cavi() is not finite. Give other starting values in `init`, for example a cond_ecm() fit", call. = FALSE)
+    }
+    # 每個人的分配離開節點太遠時（R/ecm.R 的 grid_stale()），下界不可信：不採用那個外插，或提早重放格點
+    stale <- cavi_stale(E, now$W)
+    path <- list(Q)
+    repeat {
+      # 兩輪之後外插一次（SQUAREM，同 cond_ecm()），下界比較高才採用，所以下界還是不會下降
+      if (length(path) == 3) {
+        far <- cavi_extrapolate(E, path)
+        jump <- if (!is.null(far)) cavi_state(E, far, now$W)
+        if (!is.null(jump) && is.finite(jump$value) && jump$value > now$value && !stale(jump$W)) {
+          Q <- far
+          now <- jump
+        }
+        path <- list(Q)
       }
+      here <- c(here, now$value)
+      moved <- stale(now$W)
+      if (settled || moved || length(here) >= cap || length(elbo) + length(here) - start >= max_iter) break
+      before <- now$value
+      for (v in names(Q)) Q[[v]] <- cavi_update(E, Q, now$W, v)
+      now <- cavi_state(E, Q, now$W)
+      path <- c(path, list(Q))
+      size <- max(1, abs(now$value))
+      drop <- min(drop, (now$value - before) / size)
+      settled <- abs(now$value - before) < tol * size
     }
+    W <- now$W
+    value <- now$value
+    elbo <- c(elbo, here)
+    # 沒有連續的節點變數時沒有格點要重放
+    converged <- settled && !moved && (!moves || abs(value - last) < max(1e-9, 10 * tol) * max(1, abs(value)))
+    if (converged || length(elbo) - start >= max_iter) break
+    last <- value
+    cap <- cap * 2
   }
-  list(c0 = c0, c1 = c1, e_c1_sq = e_c1_sq, e_c0_c1 = e_c0_c1)
+  list(E = E, Q = Q, W = W, elbo = elbo, value = value, drop = drop, converged = converged, values = S$values)
 }
 
-# 穩定計算 -log(1 + exp(xi)) + xi/2 = -xi/2 - log1p(exp(-xi))（xi >= 0）
-cavi_jj_const <- function(xi) {
-  xi <- pmax(abs(xi), 0)
-  -0.5 * xi - log1p(exp(-xi))
+# 節點上的權重離開節點太遠：和放好節點那時比（R/ecm.R 的 grid_stale()）。每種類別的節點各看各的
+cavi_stale <- function(E, W) {
+  g <- length(E$groups)
+  G <- if (g > 0) E$groups[[g]]
+  if (length(G$cont) == 0 || G$kinks) return(\(W) FALSE)
+  at <- cavi_state_of(E, g)
+  given <- function(w) {
+    p <- rowSums(w)
+    w / ifelse(p > 1e-6, p, NA_real_)
+  }
+  each <- lapply(unique(at), \(c) {
+    on <- which(at == c)
+    f <- grid_stale(list(adaptive = TRUE, node_array = E$X[[g]][, on, G$cont, drop = FALSE]), given(W[[g]][, on, drop = FALSE]))
+    \(W) f(list(weights = given(W[[g]][, on, drop = FALSE])))
+  })
+  \(W) any(vapply(each, \(f) f(W), logical(1)))
 }
 
-# 宣告 k 的變分期望對數密度（每個列回傳一個數；用於 E 步與 ELBO）
-cavi_decl_expected_ll <- function(cm, k, q, meta, vals_eval) {
-  d <- cm$ir$decls[[k]]
-  fam <- cm$families[[k]]
-  n_rows <- d$n_rows
-  y <- decl_target(cm, k, vals_eval)
-  if (fam$type == "logit") {
-    em <- cavi_eta_moments(cm, k, q, meta, vals_eval)
-    size <- rep_len(eval_decl(cm, k, fam$size, vals_eval), n_rows)
-    xi <- sqrt(pmax(em$e2, 0))
-    return((y - 0.5 * size) * em$mean + size * cavi_jj_const(xi))
+# 連續三個 q 的外插。參數是常態的 mu 與 log(sigma)、反 Gamma 的 log(scale)、Beta 與 Dirichlet 的 log 參數
+cavi_extrapolate <- function(E, path) {
+  pack <- function(Q) {
+    unlist(lapply(Q, \(q) switch(q$form, normal = c(q$mu, log(q$sigma)), beta = log(c(q$shape1, q$shape2)), dirichlet = log(q$alpha),
+      log(c(q$scale, q$aux_scale)))), use.names = FALSE)
   }
-  if (fam$type == "probit") {
-    em <- cavi_eta_moments(cm, k, q, meta, vals_eval)
-    sgn <- ifelse(y > 0.5, 1, -1)
-    return(stats::pnorm(sgn * em$mean, log.p = TRUE) - 0.5 * em$var)
+  u <- lapply(path, pack)
+  r <- u[[2]] - u[[1]]
+  d <- u[[3]] - 2 * u[[2]] + u[[1]]
+  ok <- is.finite(r) & is.finite(d)
+  if (!any(ok) || sum(d[ok]^2) == 0) return(NULL)
+  alpha <- -sqrt(sum(r[ok]^2) / sum(d[ok]^2))
+  if (!is.finite(alpha) || alpha > -1.01) return(NULL)
+  x <- u[[3]]
+  x[ok] <- u[[1]][ok] - 2 * alpha * r[ok] + alpha^2 * d[ok]
+  Q <- path[[3]]
+  at <- 0
+  take <- function(n) {
+    at <<- at + n
+    x[at - n + seq_len(n)]
   }
-  if (fam$type == "gauss") {
-    em <- cavi_eta_moments(cm, k, q, meta, vals_eval)
-    resp <- if (fam$log_response) log(y) else y
-    var_y <- if (!is.null(q[[d$target]]) && identical(q[[d$target]]$kind, "normal")) {
-      q[[d$target]]$var[cm$elem_of_row[[k]]]
-    } else {
-      0
-    }
-    e_r2 <- (resp - em$mean)^2 + var_y + em$var
-    sd_eval <- rep_len(eval_decl(cm, k, fam$scale, vals_eval), n_rows)
-    e_prec <- 1 / (sd_eval^2)
-    dm <- meta$decls[[as.character(k)]]
-    if (!is.null(dm) && !is.null(dm$scale_var) && !is.null(dm$scale_child)) {
-      sv <- dm$scale_var
-      qs <- q[[sv]]
-      c1 <- precision_coef(cm, sv, dm$scale_child, vals_eval)
-      el <- dm$scale_child$elem
-      e_log_prec <- log(pmax(c1, 1e-300)) + digamma(qs$shape[el]) - log(pmax(qs$rate[el], 1e-300))
-    } else {
-      e_log_prec <- log(pmax(e_prec, 1e-300))
-    }
-    ll <- 0.5 * e_log_prec - 0.5 * log(2 * pi) - 0.5 * e_prec * e_r2
-    if (fam$log_response) ll <- ll - resp
-    return(ll)
+  for (v in names(Q)) {
+    q <- Q[[v]]
+    b <- E$blocks[[v]]
+    n <- length(q$mean)
+    Q[[v]] <- switch(q$form,
+      normal = cavi_q_normal(take(n), exp(take(n)), b, q),
+      beta = cavi_q_beta(b, exp(take(n)), exp(take(n))),
+      dirichlet = cavi_q_dirichlet(b, exp(take(n))),
+      cavi_q_scale(b, q$shape, exp(take(n)), q$aux_shape, if (!is.null(q$aux_scale)) exp(take(n))))
   }
-  if (fam$type == "prob") {
-    # Beta 區塊子宣告：prob 直接對應某個 beta 區塊元素
-    size <- rep_len(eval_decl(cm, k, fam$size, vals_eval), n_rows)
-    pvars <- intersect(names(q), all.vars(fam$prob))
-    bv <- Filter(\(v) identical(q[[v]]$kind, "beta"), pvars)
-    if (length(bv) == 1L) {
-      v <- bv[1L]
-      ch <- meta$child_of[[paste0(k, ":", v)]]
-      if (!is.null(ch)) {
-        ch_now <- child_at(cm, ch, vals_eval)
-        el <- ch_now$elem
-        qb <- q[[v]]
-        elogp <- digamma(qb$a[el]) - digamma(qb$a[el] + qb$b[el])
-        elog1mp <- digamma(qb$b[el]) - digamma(qb$a[el] + qb$b[el])
-        lc <- if (d$dist == "dbin") lchoose(size, y) else 0
-        return(lc + y * elogp + (size - y) * elog1mp)
-      }
-    }
-  }
-  if (d$dist == "dcat") {
-    # Dirichlet 區塊子宣告：z ~ dcat(prob = pi)
-    pvars <- intersect(names(q), all.vars(jaba.ir::ir_dist_args(d)$prob))
-    dv <- Filter(\(v) identical(q[[v]]$kind, "dirichlet"), pvars)
-    if (length(dv) == 1L) {
-      al <- q[[dv[1L]]]$alpha
-      elogpi <- digamma(al) - digamma(sum(al))
-      return(elogpi[as.integer(y)])
-    }
-  }
-  decl_loglik(cm, k, vals_eval)
+  if (all(vapply(Q, \(q) all(is.finite(c(q$mean, q$scale))), logical(1)))) Q
 }
 
-# ---- 各區塊的座標上升更新 ----------------------------------------------------------
+# ---- 結果 ---------------------------------------------------------------------------
 
-cavi_update_normal <- function(cm, plan, setup, b, q, meta, values, weights) {
-  vals_eval <- cavi_values_eval(cm, plan, setup$params, q, values)
-  # 1. 先驗部分（支援常數先驗、常態階層先驗、以及 gamma/invgamma 尺度先驗）
-  part <- if (b$prior_decl %in% setup$weighted_decls) {
-    expected_prior_normal_part(cm, setup, b, vals_eval, weights)
-  } else {
-    prior_normal_part(cm, b, vals_eval)
+cavi_result <- function(fit) {
+  E <- fit$E
+  Q <- fit$Q
+  W <- fit$W
+  cm <- E$cm
+  values <- cm$values
+  shaped <- function(v, x) replace(values[[v]], TRUE, x)
+  means <- lapply(stats::setNames(nm = names(Q)), \(v) shaped(v, Q[[v]]$mean))
+  sds <- lapply(stats::setNames(nm = names(Q)), \(v) shaped(v, Q[[v]]$sd))
+  values[names(Q)] <- means
+  eap <- psd <- NULL
+  posterior <- list()
+  for (g in seq_along(E$groups)) {
+    G <- E$groups[[g]]
+    X <- E$X[[g]]
+    m <- matrix(vapply(seq_len(G$dims), \(j) rowSums(W[[g]] * X[, , j]), numeric(G$n)), G$n)
+    for (p in G$setup$parts) if (p$discrete) {
+      prob <- lapply(seq_along(p$cols), \(j) vapply(p$levels, \(l) rowSums(W[[g]] * (X[, , p$cols[j]] == l)), numeric(G$n)))
+      prob <- matrix(do.call(rbind, lapply(prob, matrix, nrow = G$n)), ncol = length(p$levels), dimnames = list(NULL, p$levels))
+      prob[as.vector(p$unit_elems), ] <- prob
+      posterior[[p$var]] <- prob
+      values[[p$var]][] <- p$levels[max.col(prob, ties.method = "first")]
+    } else values[[p$var]][as.vector(p$unit_elems)] <- m[, p$cols]
+    if (length(G$cont) == 0) next
+    s <- vapply(G$cont, \(j) sqrt(pmax(rowSums(W[[g]] * (X[, , j] - m[, j])^2), 0)), numeric(G$n))
+    eap <- m[, G$cont, drop = FALSE]
+    psd <- matrix(s, G$n)
+    parts <- Filter(\(p) !p$discrete, G$setup$parts)
+    names <- unlist(lapply(parts, \(p) if (length(p$cols) == 1) p$var else sprintf("%s_%d", p$var, seq_along(p$cols))))
+    colnames(eap) <- colnames(psd) <- names
   }
-  # 2. 每個子宣告的期望二次貢獻
-  for (child in b$children) {
-    k <- child$decl
-    on_latent <- k %in% setup$weighted_decls
-    n_q <- if (on_latent) nrow(setup$nodes) else 1L
-    fam <- cm$families[[k]]
-    n_rows <- cm$ir$decls[[k]]$n_rows
-    for (qi in seq_len(n_q)) {
-      vq <- if (on_latent) set_node(setup, vals_eval, qi) else vals_eval
-      w <- if (on_latent) node_weight(setup, weights, k, qi) else rep(1, n_rows)
-      ch <- child_at(cm, child, vq)
-      rows <- which(!is.na(ch$elem))
-      if (length(rows) == 0L) next
-      e <- ch$elem[rows]
-      wr <- rep_len(w, n_rows)[rows]
-      y <- decl_target(cm, k, vq)[rows]
-      mom <- cavi_normal_child_moments(cm, b, ch, q, meta, vq)
-      c1 <- mom$c1[rows]
-      e_c1_sq <- mom$e_c1_sq[rows]
-      e_c0_c1 <- mom$e_c0_c1[rows]
-      if (fam$type == "logit") {
-        em <- cavi_eta_moments(cm, k, q, meta, vq)
-        size <- rep_len(eval_decl(cm, k, fam$size, vq), n_rows)[rows]
-        xi <- sqrt(pmax(em$e2[rows], 0))
-        om <- pg_mean(size, xi)
-        part$prec <- part$prec + sum_by(wr * om * e_c1_sq, e, b$n_elem)
-        part$num <- part$num + sum_by(wr * ((y - 0.5 * size) * c1 - om * e_c0_c1), e, b$n_elem)
-      } else if (fam$type == "probit") {
-        em <- cavi_eta_moments(cm, k, q, meta, vq)
-        z_bar <- probit_latent_mean(y, em$mean[rows])
-        part$prec <- part$prec + sum_by(wr * e_c1_sq, e, b$n_elem)
-        part$num <- part$num + sum_by(wr * (z_bar * c1 - e_c0_c1), e, b$n_elem)
-      } else if (fam$type == "gauss") {
-        resp <- if (fam$log_response) log(y) else y
-        sd_v <- rep_len(eval_decl(cm, k, fam$scale, vq), n_rows)[rows]
-        pr_r <- 1 / (sd_v^2)
-        part$prec <- part$prec + sum_by(wr * pr_r * e_c1_sq, e, b$n_elem)
-        part$num <- part$num + sum_by(wr * pr_r * (resp * c1 - e_c0_c1), e, b$n_elem)
-      }
+  # 平均場：quadrature() 變數的平均在 q 裡
+  if (is.null(eap)) {
+    latent <- intersect(cm$latent$quadrature, names(Q))
+    if (length(latent) > 0 && length(unique(lengths(means[latent]))) == 1) {
+      eap <- vapply(means[latent], as.numeric, numeric(length(means[[latent[1]]])))
+      psd <- vapply(sds[latent], as.numeric, numeric(length(means[[latent[1]]])))
     }
   }
-  fm <- cavi_free_mask(b)
-  prec <- pmax(part$prec, 1e-12)
-  mu_new <- ifelse(fm & is.finite(part$num / prec), part$num / prec, q[[b$var]]$mean)
-  var_new <- ifelse(fm, 1 / prec, 0)
-  q[[b$var]]$mean <- mu_new
-  q[[b$var]]$var <- var_new
-  q[[b$var]]$prec <- ifelse(fm, prec, Inf)
-  q
+  if (is.matrix(eap) && ncol(eap) == 1) {
+    eap <- as.vector(eap)
+    psd <- as.vector(psd)
+  }
+  last <- length(E$groups)
+  structure(list(cm = cm, plan = E$plan, collapsed = E$collapsed, method = if (E$collapsed) "cvb" else "cavi", q = Q, means = means, sds = sds,
+    values = values, elbo = fit$elbo, value = fit$value, iterations = length(fit$elbo), converged = fit$converged,
+    weights = if (E$collapsed) W[[last]], eap = eap, psd = psd, posterior = if (length(posterior) > 0) posterior, vcov_lr = NULL,
+    start = fit$values[E$params], monotone = fit$drop, same_classes = fit$same, frame = c(E, list(W = W))), class = "jaba_cond_cavi")
 }
 
-cavi_update_gamma <- function(cm, plan, setup, b, q, meta, values, weights) {
-  vals_eval <- cavi_values_eval(cm, plan, setup$params, q, values)
-  part <- prior_gamma_part(cm, b, vals_eval)
-  for (child in b$children) {
-    k <- child$decl
-    on_latent <- k %in% setup$weighted_decls
-    n_q <- if (on_latent) nrow(setup$nodes) else 1L
-    fam <- cm$families[[k]]
-    d <- cm$ir$decls[[k]]
-    n_rows <- d$n_rows
-    for (qi in seq_len(n_q)) {
-      vq <- if (on_latent) set_node(setup, vals_eval, qi) else vals_eval
-      w <- if (on_latent) node_weight(setup, weights, k, qi) else rep(1, n_rows)
-      ch <- child_at(cm, child, vq)
-      rows <- which(!is.na(ch$elem))
-      if (length(rows) == 0L) next
-      e <- ch$elem[rows]
-      wr <- rep_len(w, n_rows)[rows]
-      resp <- decl_target(cm, k, vq)[rows]
-      if (fam$log_response) resp <- log(resp)
-      em <- cavi_eta_moments(cm, k, q, meta, vq)
-      var_y <- if (!is.null(q[[d$target]]) && identical(q[[d$target]]$kind, "normal")) {
-        q[[d$target]]$var[cm$elem_of_row[[k]][rows]]
-      } else {
-        0
-      }
-      e_r2 <- (resp - em$mean[rows])^2 + var_y + em$var[rows]
-      c1 <- precision_coef(cm, b$var, ch, vq)
-      part$shape <- part$shape + sum_by(0.5 * wr, e, b$n_elem)
-      part$rate <- part$rate + sum_by(0.5 * wr * c1 * e_r2, e, b$n_elem)
-    }
-  }
-  fm <- cavi_free_mask(b)
-  q[[b$var]]$shape <- ifelse(fm, pmax(part$shape, 1e-6), q[[b$var]]$shape)
-  q[[b$var]]$rate <- ifelse(fm, pmax(part$rate, 1e-12), q[[b$var]]$rate)
-  q
+cavi_same_text <- function(fit) {
+  sprintf("classes %s have the same parameters in the best solution of several starting values. The data may support fewer classes",
+    show_class_groups(fit$same_classes))
 }
 
-cavi_update_beta <- function(cm, plan, setup, b, q, meta, values, weights) {
-  vals_eval <- cavi_values_eval(cm, plan, setup$params, q, values)
-  part <- prior_beta_part(cm, b, vals_eval)
-  for (child in b$children) {
-    k <- child$decl
-    on_latent <- k %in% setup$weighted_decls
-    n_q <- if (on_latent) nrow(setup$nodes) else 1L
-    for (qi in seq_len(n_q)) {
-      vq <- if (on_latent) set_node(setup, vals_eval, qi) else vals_eval
-      w <- if (on_latent) node_weight(setup, weights, k, qi) else 1
-      p <- child_beta_part(cm, b, child, vq, weight = w)
-      part$a <- part$a + p$a
-      part$b <- part$b + p$b
-    }
-  }
-  fm <- cavi_free_mask(b)
-  q[[b$var]]$a <- ifelse(fm, pmax(part$a, 1e-6), q[[b$var]]$a)
-  q[[b$var]]$b <- ifelse(fm, pmax(part$b, 1e-6), q[[b$var]]$b)
-  q
+# ---- 方法 --------------------------------------------------------------------------
+
+# 全部參數（固定的也列出來）的 q，整個固定的變數標準差是 0
+cavi_all_q <- function(fit) {
+  c(fit$q, lapply(held_whole(fit$cm), \(x) {
+    x <- as.numeric(x)
+    list(form = "normal", mean = x, sd = 0 * x, mu = x, sigma = 0 * x, lower = -Inf + 0 * x, upper = Inf + 0 * x)
+  }))
 }
 
-cavi_update_dirichlet <- function(cm, plan, setup, b, q, meta, values, weights) {
-  vals_eval <- cavi_values_eval(cm, plan, setup$params, q, values)
-  al <- ddirch_alpha(cm, b$prior_decl, vals_eval)
-  for (child in b$children) {
-    k <- child$decl
-    on_latent <- k %in% setup$weighted_decls
-    if (on_latent) {
-      for (qi in seq_len(nrow(setup$nodes))) {
-        vq <- set_node(setup, vals_eval, qi)
-        w <- node_weight(setup, weights, k, qi)
-        al <- al + child_dirichlet_part(cm, b, child, vq, weight = w)
-      }
-    } else if (!is.null(q[[child$target]]) && identical(q[[child$target]]$kind, "discrete")) {
-      al <- al + colSums(q[[child$target]]$prob)
-    } else {
-      al <- al + child_dirichlet_part(cm, b, child, vals_eval, weight = 1)
-    }
-  }
-  q[[b$var]]$alpha <- pmax(al, 1e-6)
-  q
-}
-
-cavi_update_discrete <- function(cm, plan, setup, b, q, meta, values, weights) {
-  vals_eval <- cavi_values_eval(cm, plan, setup$params, q, values)
-  K <- length(b$levels)
-  lw <- matrix(0, b$n_elem, K)
-  e_pr <- cm$elem_of_row[[b$prior_decl]]
-  for (ci in seq_len(K)) {
-    vc <- vals_eval
-    vc[[b$var]][] <- b$levels[ci]
-    lp <- sum_by(cavi_decl_expected_ll(cm, b$prior_decl, q, meta, vc), e_pr, b$n_elem)
-    for (ch in b$children) {
-      ll <- cavi_decl_expected_ll(cm, ch$decl, q, meta, vc)
-      ch_c <- child_at(cm, ch, vc)
-      rows <- which(!is.na(ch_c$elem))
-      if (length(rows) > 0L) lp <- lp + sum_by(ll[rows], ch_c$elem[rows], b$n_elem)
-    }
-    lw[, ci] <- lp
-  }
-  top <- apply(lw, 1L, max)
-  p <- exp(lw - top)
-  q[[b$var]]$prob <- p / rowSums(p)
-  q
-}
-
-# ---- 消去層的變分 E 步（CVB：精確格點 q*(theta_i) / q*(z_i)） -----------------------
-
-cavi_e_step <- function(cm, plan, setup, q, meta, values) {
-  vals_eval <- cavi_values_eval(cm, plan, setup$params, q, values)
-  Q <- nrow(setup$nodes)
-  n_u <- if (isTRUE(setup$joint)) setup$n_units else length(values[[setup$latent]])
-  lw <- matrix(0, n_u, Q)
-  if (!is.null(setup$log_prior_nodes)) {
-    lw <- lw + matrix(setup$log_prior_nodes, n_u, Q, byrow = TRUE)
-  }
-  for (qi in seq_len(Q)) {
-    vq <- set_node(setup, vals_eval, qi)
-    col_lp <- numeric(n_u)
-    if (isTRUE(setup$prior_varies) && !is.null(setup$latent_prior)) {
-      ll_p <- cavi_decl_expected_ll(cm, setup$latent_prior, q, meta, vq)
-      col_lp <- col_lp + sum_by(ll_p, setup$latent_prior_elem, n_u)
-    }
-    for (k in setup$latent_decls) {
-      ll <- cavi_decl_expected_ll(cm, k, q, meta, vq)
-      el <- latent_elem(setup, k)
-      rows <- which(!is.na(el))
-      if (length(rows) > 0L) col_lp <- col_lp + sum_by(ll[rows], el[rows], n_u)
-    }
-    lw[, qi] <- lw[, qi] + col_lp
-  }
-  top <- apply(lw, 1L, max)
-  lse <- top + log(rowSums(exp(lw - top)))
-  W <- exp(lw - lse)
-  list(weights = W, elbo_units = sum(lse))
-}
-
-# ---- 完整 ELBO 計算（精確下界：期望對數聯合密度 + 熵） -------------------------------
-
-cavi_elbo <- function(cm, plan, setup, active_vars, q, meta, values, weights, e_ll = NULL) {
-  vals_eval <- cavi_values_eval(cm, plan, active_vars, q, values)
-  elbo <- 0
-
-  # 1. 觀測與中間隨機宣告的期望對數概似（排除活躍參數區塊自身的先驗宣告，先驗併入 -KL）
-  prior_decls <- vapply(active_vars, \(v) plan[[v]]$prior_decl, integer(1))
-  if (!is.null(setup$latent)) {
-    # 消去層的所有子宣告與先驗已經精確包進 e_ll = sum_i logsumexp_q(lw_iq)
-    if (is.null(e_ll)) e_ll <- cavi_e_step(cm, plan, setup, q, meta, values)$elbo_units
-    elbo <- elbo + e_ll
-    rem_obs <- setdiff(setup$other_decls, prior_decls)
-    for (k in rem_obs) {
-      elbo <- elbo + sum(cavi_decl_expected_ll(cm, k, q, meta, vals_eval))
-    }
-  } else {
-    obs_decls <- setdiff(setup$other_decls, prior_decls)
-    for (k in obs_decls) {
-      elbo <- elbo + sum(cavi_decl_expected_ll(cm, k, q, meta, vals_eval))
-    }
-  }
-
-  # 2. 每個活躍參數區塊的 E_q[log p(x_b)] + H(q_b) = -KL(q_b || p_b)
-  for (v in active_vars) {
-    b <- plan[[v]]
-    qb <- q[[v]]
-    fm <- cavi_free_mask(b)
-    if (!any(fm)) next
-    if (qb$kind == "normal") {
-      # 支援階層先驗：用 cavi_decl_expected_ll 算 E_q[log p(x_b)]，再加上常態熵
-      e_logp <- sum(cavi_decl_expected_ll(cm, b$prior_decl, q, meta, vals_eval)[fm])
-      ent <- sum(0.5 * log(2 * pi * exp(1) * pmax(qb$var[fm], 1e-300)))
-      elbo <- elbo + e_logp + ent
-    } else if (qb$kind %in% c("gamma", "invgamma")) {
-      pr <- prior_gamma_part(cm, b, vals_eval)
-      a0 <- pr$shape[fm]; r0 <- pr$rate[fm]
-      a <- qb$shape[fm]; r <- qb$rate[fm]
-      neg_kl <- (a0 - a) * digamma(a) - lgamma(a0) + lgamma(a) +
-        a0 * log(r0) - a * log(r) + a - r0 * (a / r)
-      elbo <- elbo + sum(neg_kl)
-    } else if (qb$kind == "beta") {
-      pr <- prior_beta_part(cm, b, vals_eval)
-      a0 <- pr$a[fm]; b0 <- pr$b[fm]
-      a <- qb$a[fm]; bb <- qb$b[fm]
-      neg_kl <- lbeta(a, bb) - lbeta(a0, b0) + (a0 - a) * digamma(a) +
-        (b0 - bb) * digamma(bb) + (a + bb - a0 - b0) * digamma(a + bb)
-      elbo <- elbo + sum(neg_kl)
-    } else if (qb$kind == "dirichlet") {
-      a0 <- ddirch_alpha(cm, b$prior_decl, vals_eval)
-      a <- qb$alpha
-      neg_kl <- sum(lgamma(a)) - lgamma(sum(a)) - sum(lgamma(a0)) + lgamma(sum(a0)) +
-        sum((a0 - a) * (digamma(a) - digamma(sum(a))))
-      elbo <- elbo + neg_kl
-    } else if (qb$kind == "discrete") {
-      # E_q[log p(z)] + H(q(z))
-      P_m <- qb$prob
-      ent <- -sum(ifelse(P_m > 0, P_m * log(P_m), 0))
-      # 先驗期望對數機率
-      e_logp <- 0
-      for (ci in seq_along(qb$levels)) {
-        vc <- vals_eval; vc[[v]][] <- qb$levels[ci]
-        e_logp <- e_logp + sum(P_m[, ci] * cavi_decl_expected_ll(cm, b$prior_decl, q, meta, vc))
-      }
-      elbo <- elbo + e_logp + ent
-    }
-  }
-  elbo
-}
-
-# ---- Giordano–Broderick–Jordan (2018) 線性回應變分共變數 V_LR = (I - J)^{-1} V_MF -----
-
-cavi_lr_vcov <- function(fit, eps = 1e-4) {
-  cm <- fit$cm; plan <- fit$plan; setup <- fit$setup; meta <- fit$meta
-  active <- fit$active_vars
-  norm_v <- active[vapply(active, \(v) plan[[v]]$update == "normal" && any(cavi_free_mask(plan[[v]])), logical(1))]
-  if (length(norm_v) == 0L) return(matrix(numeric(0), 0L, 0L))
-
-  idx_list <- lapply(norm_v, \(v) which(cavi_free_mask(plan[[v]])))
-  names(idx_list) <- norm_v
-  lens <- lengths(idx_list)
-  P <- sum(lens)
-  nm <- unlist(lapply(norm_v, \(v) {
-    all_nm <- element_names(v, fit$values[[v]])
-    all_nm[idx_list[[v]]]
-  }), use.names = FALSE)
-
-  pack_mu <- function(q_obj) unlist(lapply(norm_v, \(v) q_obj[[v]]$mean[idx_list[[v]]]), use.names = FALSE)
-  unpack_mu <- function(vec, q_base) {
-    q2 <- q_base
-    off <- 0L
-    for (v in norm_v) {
-      k <- lens[[v]]
-      q2[[v]]$mean[idx_list[[v]]] <- vec[off + seq_len(k)]
-      off <- off + k
-    }
-    q2
-  }
-  v_mf <- unlist(lapply(norm_v, \(v) fit$q[[v]]$var[idx_list[[v]]]), use.names = FALSE)
-
-  # 一次平行（Jacobi）固定點平均數映射 M(mu)：對每個常態區塊在給定其他區塊 mu 下重算新均值
-  jacobi_map <- function(mu_vec) {
-    q_in <- unpack_mu(mu_vec, fit$q)
-    w_now <- if (isTRUE(fit$collapsed)) cavi_e_step(cm, plan, setup, q_in, meta, fit$values)$weights else NULL
-    q_out <- q_in
-    for (v in norm_v) {
-      q_tmp <- cavi_update_normal(cm, plan, setup, plan[[v]], q_in, meta, fit$values, w_now)
-      q_out[[v]]$mean <- q_tmp[[v]]$mean
-    }
-    pack_mu(q_out)
-  }
-
-  mu0 <- pack_mu(fit$q)
-  m0 <- jacobi_map(mu0)
-  J <- matrix(0, P, P)
-  for (j in seq_len(P)) {
-    h <- eps * max(1, abs(mu0[j]))
-    mp <- mu0; mp[j] <- mp[j] + h
-    J[, j] <- (jacobi_map(mp) - m0) / h
-  }
-  V_lr <- tryCatch(solve(diag(P) - J, diag(v_mf, P)), error = \(e) diag(v_mf, P))
-  V_lr <- 0.5 * (V_lr + t(V_lr))
-  dimnames(V_lr) <- list(nm, nm)
-  V_lr
-}
-
-# ---- 標準 S3 方法：print / coef / vcov / confint / summary --------------------------
-
-cavi_flat_summary <- function(object, method = c("mf", "lr")) {
-  method <- match.arg(method)
-  nm <- unlist(lapply(object$active_vars, \(v) element_names(v, object$values[[v]])), use.names = FALSE)
-  est <- unlist(lapply(object$active_vars, \(v) object$means[[v]]), use.names = FALSE)
-  sd_mf <- unlist(lapply(object$active_vars, \(v) object$sds[[v]]), use.names = FALSE)
-  sd_out <- sd_mf
-  if (method == "lr") {
-    V_lr <- object$vcov_lr %||% cavi_lr_vcov(object)
-    if (nrow(V_lr) > 0L) {
-      hit <- match(rownames(V_lr), nm)
-      ok <- !is.na(hit)
-      sd_out[hit[ok]] <- sqrt(pmax(diag(V_lr)[ok], 0))
-    }
-  }
-  data.frame(parameter = nm, mean = est, sd = sd_out, stringsAsFactors = FALSE)
+cavi_elements <- function(fit, what) {
+  q <- cavi_all_q(fit)
+  unlist(lapply(names(q), \(v) stats::setNames(q[[v]][[what]], elem_names(v, length(q[[v]]$mean), fit$cm))))
 }
 
 #' @rdname cond_cavi
+#' @param x,object A fit from `cond_cavi()`.
+#' @param ... Not used.
 #' @export
-print.jaba_cond_cavi <- function(x, digits = 4L, ...) {
-  cat(sprintf("jaba %s fit (%s): ELBO = %.4f, %d iterations, converged = %s\n",
-    toupper(x$method),
-    if (isTRUE(x$collapsed)) sprintf("collapsed `%s`", paste(x$setup$latent, collapse = ", ")) else "mean-field",
-    x$value, x$iterations, if (isTRUE(x$converged)) "TRUE" else "FALSE"))
-  tab <- summary(x)
-  print(utils::head(tab, 20L), digits = digits, row.names = FALSE)
-  if (nrow(tab) > 20L) cat(sprintf("... (%d more elements; use summary())\n", nrow(tab) - 20L))
-  invisible(x)
-}
+coef.jaba_cond_cavi <- function(object, ...) cavi_elements(object, "mean")
 
 #' @rdname cond_cavi
-#' @export
-coef.jaba_cond_cavi <- function(object, ...) {
-  tab <- cavi_flat_summary(object, method = "mf")
-  stats::setNames(tab$mean, tab$parameter)
-}
-
-#' @rdname cond_cavi
+#' @param method Which standard deviations: `"mf"`, those of `q`, which are too small, or `"lr"`, linear response.
 #' @export
 vcov.jaba_cond_cavi <- function(object, method = c("mf", "lr"), ...) {
   method <- match.arg(method)
   if (method == "lr") return(object$vcov_lr %||% cavi_lr_vcov(object))
-  tab <- cavi_flat_summary(object, method = "mf")
-  V <- diag(tab$sd^2, nrow(tab))
-  dimnames(V) <- list(tab$parameter, tab$parameter)
-  V
+  s <- cavi_elements(object, "sd")
+  # 固定的元素沒有變異，同 cond_ecm() 給 NA
+  s[s == 0] <- NA
+  out <- structure(diag(s^2, length(s)), dimnames = list(names(s), names(s)))
+  # 一個機率向量的元素在 q 裡相關
+  at <- 0
+  for (v in names(object$q)) {
+    q <- object$q[[v]]
+    if (q$form == "dirichlet") {
+      e <- which(q$sd > 0)
+      row <- object$frame$blocks[[v]]$row[e]
+      V <- (diag(q$mean[e], length(e)) - outer(q$mean[e], q$mean[e])) * outer(row, row, "==") / (q$total[e] + 1)
+      out[at + e, at + e] <- V
+    }
+    at <- at + length(q$mean)
+  }
+  out
 }
 
 #' @rdname cond_cavi
+#' @param parm Variables (`"b"`), elements (`"b[2]"`) or positions; all by default.
+#' @param level Probability of the central interval.
 #' @export
-confint.jaba_cond_cavi <- function(object, parm, level = 0.95, method = c("mf", "lr"), ...) {
-  method <- match.arg(method)
-  tab <- cavi_flat_summary(object, method = method)
-  z <- stats::qnorm(0.5 + level / 2)
-  ci <- cbind(tab$mean - z * tab$sd, tab$mean + z * tab$sd)
-  rownames(ci) <- tab$parameter
-  colnames(ci) <- sprintf("%.1f %%", 100 * c((1 - level) / 2, 1 - (1 - level) / 2))
-  if (!missing(parm)) ci <- ci[parm, , drop = FALSE]
-  ci
+confint.jaba_cond_cavi <- function(object, parm = NULL, level = 0.95, method = c("mf", "lr"), ...) {
+  check_level(level)
+  tab <- cavi_table(object, level, match.arg(method))
+  out <- as.matrix(tab[c("lower", "upper")])
+  dimnames(out) <- list(tab$par, sprintf("%g %%", 100 * c(0.5 - level / 2, 0.5 + level / 2)))
+  out[chosen_elements(parm, rownames(out)), , drop = FALSE]
 }
 
 #' @rdname cond_cavi
 #' @export
 summary.jaba_cond_cavi <- function(object, level = 0.95, method = c("mf", "lr"), ...) {
   method <- match.arg(method)
-  tab <- cavi_flat_summary(object, method = method)
-  z <- stats::qnorm(0.5 + level / 2)
-  tab$lower <- tab$mean - z * tab$sd
-  tab$upper <- tab$mean + z * tab$sd
-  tab
+  check_level(level)
+  as_cond_table(cavi_table(object, level, method), note = if (method == "mf") {
+    "sd is the mean-field standard deviation, which is too small. summary(fit, method = \"lr\") gives the linear response ones"
+  } else "sd is the linear response standard deviation. The mean-field ones of method = \"mf\" are too small")
+}
+
+cavi_table <- function(fit, level, method) {
+  Q <- cavi_all_q(fit)
+  m <- cavi_elements(fit, "mean")
+  sd <- unname(cavi_elements(fit, "sd"))
+  if (method == "lr") {
+    held <- sd == 0
+    sd <- unname(sqrt(diag(vcov(fit, method = "lr"))))
+    sd[held] <- 0
+    at <- 0
+    for (v in names(Q)) {
+      n <- length(Q[[v]]$mean)
+      Q[[v]] <- cavi_widen(Q[[v]], sd[at + seq_len(n)])
+      at <- at + n
+    }
+  }
+  bound <- \(p) unlist(lapply(Q, \(q) ifelse(is.na(q$sd), NA, ifelse(q$sd == 0, q$mean, cavi_quantile(q, p)))), use.names = FALSE)
+  data.frame(par = names(m), mean = unname(m), sd = sd, lower = bound(0.5 - level / 2), upper = bound(0.5 + level / 2))
+}
+
+cavi_quantile <- function(q, p) {
+  if (q$form == "normal") {
+    lo <- stats::pnorm((q$lower - q$mu) / q$sigma)
+    hi <- stats::pnorm((q$upper - q$mu) / q$sigma)
+    out <- q$mu + q$sigma * stats::qnorm(lo + p * (hi - lo))
+    # 離下界很遠的尾端：用上尾算才不會是 Inf
+    up <- which(lo > 0.5)
+    lo2 <- stats::pnorm((q$lower - q$mu) / q$sigma, lower.tail = FALSE)
+    hi2 <- stats::pnorm((q$upper - q$mu) / q$sigma, lower.tail = FALSE)
+    out[up] <- (q$mu + q$sigma * stats::qnorm(lo2 + p * (hi2 - lo2), lower.tail = FALSE))[up]
+    # 線性回應的區間：兩邊都有界的是拉長的 Beta（cavi_widen()）
+    if (!is.null(q$shape1)) out <- ifelse(is.na(q$shape1), out, q$lower + (q$upper - q$lower) * stats::qbeta(p, q$shape1, q$shape2))
+    return(pmin(pmax(out, q$lower), q$upper))
+  }
+  if (q$form == "beta") return(stats::qbeta(p, q$shape1, q$shape2))
+  if (q$form == "dirichlet") return(stats::qbeta(p, q$alpha, q$total - q$alpha))
+  if (q$form == "precision") return(stats::qgamma(p, q$shape, q$scale))
+  v <- 1 / stats::qgamma(1 - p, q$shape, q$scale)
+  if (q$form == "sd") sqrt(v) else v
+}
+
+#' @rdname cond_cavi
+#' @export
+print.jaba_cond_cavi <- function(x, ...) {
+  cat(sprintf("jaba variational fit%s: lower bound %.4f, %d sweeps, converged = %s\n",
+    if (x$collapsed) sprintf(" (collapsed over %s)", paste(x$frame$groups[[length(x$frame$groups)]]$vars, collapse = ", ")) else "",
+    x$value, x$iterations, x$converged))
+  if (length(x$same_classes) > 0) cat("note: ", cavi_same_text(x), "\n", sep = "")
+  print(summary(x))
+  print_held(x$cm)
+  invisible(x)
+}
+
+# cond_scores() 用：每個人的平均與標準差
+cavi_scores <- function(fit) {
+  if (is.null(fit$eap)) stop("jaba: the model has no quadrature() variable, so there are no scores", call. = FALSE)
+  latent <- intersect(fit$cm$latent$quadrature, names(fit$values))
+  one <- !is.matrix(fit$eap)
+  mean <- if (one) matrix(fit$eap, ncol = 1, dimnames = list(NULL, latent[1])) else fit$eap
+  eap_table(list(mean = mean, sd = as.matrix(fit$psd), unit = unit_column(fit$cm, latent[1], nrow(mean))))
+}
+
+# ---- 檢查 --------------------------------------------------------------------------
+
+#' Check a variational fit
+#'
+#' * `monotone`: the largest relative drop of the lower bound between two
+#'   sweeps, in the fit and in runs from random starting values. Coordinate
+#'   ascent cannot lower the bound, so a drop is an error in an update;
+#' * `mean +/- .05 sd` and `scale x .99, 1.01`: the largest rise of the bound
+#'   when one block of `q` is moved a little away from the solution: the mean of a normal block, the scale of
+#'   a variance, the parameters of a beta or Dirichlet distribution. At a maximum nothing rises;
+#' * `starts`: how much higher the bound gets from the random starting values,
+#'   when the fit is run to the end from them. A positive number means that
+#'   the fit is a local maximum.
+#'
+#' @param fit A fit from [cond_cavi()].
+#' @param n_start Number of random starts.
+#' @param sweeps Largest number of sweeps in every random start.
+#' @param seed Random seed for the starts.
+#' @return A data frame of class `jaba_cond_check`; `attr(x, "passed")` tells
+#'   whether all checks passed.
+#' @export
+cond_check_cavi <- function(fit, n_start = 2, sweeps = 1000, seed = NULL) {
+  if (!inherits(fit, "jaba_cond_cavi")) stop("jaba: `fit` must come from cond_cavi()", call. = FALSE)
+  E <- fit$frame
+  size <- max(1, abs(fit$value))
+  bound <- \(Q) cavi_state(E, Q, E$W)$value
+  best <- bound(fit$q)
+  shift <- scale <- -Inf
+  for (v in names(fit$q)) {
+    b <- E$blocks[[v]]
+    q <- fit$q[[v]]
+    # 向量的每個元素往不同方向也看一次
+    sign <- cos(2.4 * seq_along(q$mean))
+    for (s in list(-1, 1, sign, -sign)) {
+      up <- 1 + 0.01 * s
+      new <- switch(b$form,
+        normal = cavi_q_normal(q$mu + 0.05 * s * q$sigma, q$sigma, b, q),
+        beta = cavi_q_beta(b, q$shape1 * up, q$shape2),
+        dirichlet = cavi_q_dirichlet(b, q$alpha * up),
+        cavi_q_scale(b, q$shape, q$scale * up, q$aux_shape, q$aux_scale))
+      rise <- (bound(replace(fit$q, v, list(new))) - best) / size
+      if (b$form == "normal") shift <- max(shift, rise) else scale <- max(scale, rise)
+    }
+  }
+  drop <- fit$monotone
+  higher <- if (n_start > 0) -Inf else NA_real_
+  starts <- function() {
+    if (!is.null(seed)) set.seed(seed)
+    lapply(seq_len(n_start), \(i) jitter_values(E$cm, fit$values))
+  }
+  for (values in if (is.null(seed)) starts() else keep_seed(starts())) {
+    one <- keep_seed(cavi_solve(E, cavi_from(E, values), 1e-10, sweeps, sorted = FALSE))
+    drop <- min(drop, one$drop)
+    higher <- max(higher, one$value - best)
+  }
+  out <- data.frame(check = c("monotone", "mean +/- .05 sd", "scale x .99, 1.01", "starts"),
+    worst = c(-drop, max(shift, -1), max(scale, -1), higher), limit = c(1e-8, 1e-8, 1e-8, 1e-3 + 1e-6 * size))
+  out$worst[!is.finite(c(-drop, shift, scale, higher))] <- NA
+  out$passed <- out$worst <= out$limit
+  out$detail <- c("largest relative drop of the bound", "largest relative rise of the bound", "largest relative rise of the bound",
+    sprintf("rise of the bound from %d random starts", n_start))
+  as_cond_check(out, title = "Checks of cond_cavi()")
 }

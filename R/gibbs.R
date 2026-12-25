@@ -56,7 +56,7 @@
 #' @param n_iter Number of kept sweeps.
 #' @param n_burn Number of burn-in sweeps.
 #' @param init Starting values: a named list with some or all variables; a fit
-#'   from [cond_ecm()], [cond_vi()] or [cond_gibbs()] of the same model and data; or
+#'   from [cond_ecm()], [cond_cavi()] or [cond_gibbs()] of the same model and data; or
 #'   `"random"`, the starting values of the model moved at random on the
 #'   unconstrained scale. From an ECM fit the chain starts at the estimates and,
 #'   for the integrated variables, at their posterior means; with more than one
