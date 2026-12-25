@@ -64,6 +64,85 @@ user_fun_bends <- function(fn, funs = bend_funs) {
   any(all.names(body(f)) %in% c(funs, "if", "ifelse", "switch"))
 }
 
+# ---- 係數與常數項讀到哪些變數 --------------------------------------------------------------
+#
+# 快取靠這幾個函數決定「換了哪個變數要重算」。不能代值去試：pmin(a, 1) 在 a = 3、tanh(a) 在 a = 25 附近動一動，
+# 值都不變。這裡只看式子，寧可多列，不會漏掉。
+
+# 式子對 vars 仿射（affine_in()）時，vars 的係數讀到的變數。不是仿射時是全部
+slope_reads <- function(e, vars) {
+  if (is.null(e) || !is.call(e) || !reads_any(e, vars)) return(character())
+  if (!affine_in(e, vars)) return(setdiff(all.vars(e), vars))
+  a <- call_args(e)
+  hit <- vapply(a, reads_any, logical(1), vars = vars)
+  inner <- unlist(lapply(a[hit], slope_reads, vars = vars))
+  # 相加的項與係數無關，其餘的（乘數、除數、索引、條件）都算
+  other <- if (!call_name(e) %in% c("(", "+", "-", "c", ".jc_cbind")) unlist(lapply(a[!hit], all.vars))
+  unique(as.character(c(inner, other)))
+}
+
+# vars 是 0 時式子一定是 0：a * theta、x[i] * (theta[i] / s)
+zero_with <- function(e, vars) {
+  if (is.name(e)) return(as.character(e) %in% vars)
+  if (!is.call(e) || !reads_any(e, vars)) return(FALSE)
+  fn <- call_name(e)
+  a <- call_args(e)
+  if (fn %in% c("(", "+", "-", "c", "sum", "mean")) return(all(vapply(a, zero_with, logical(1), vars = vars)))
+  if (fn %in% c("*", "%*%", "inprod")) return(any(vapply(a, zero_with, logical(1), vars = vars)))
+  if (fn == "ifelse") return(!reads_any(a[[1L]], vars) && all(vapply(a[-1L], zero_with, logical(1), vars = vars)))
+  if (fn %in% c("/", "[", ".jc_slice")) return(!any(vapply(a[-1L], reads_any, logical(1), vars = vars)) && zero_with(a[[1L]], vars))
+  FALSE
+}
+
+# vars 是 0 時式子的值讀到的變數
+offset_reads <- function(e, vars) {
+  if (is.null(e) || zero_with(e, vars)) return(character())
+  if (!reads_any(e, vars)) return(all.vars(e))
+  if (call_name(e) %in% c("(", "+", "-", "c")) return(unique(as.character(unlist(lapply(call_args(e), offset_reads, vars = vars)))))
+  setdiff(all.vars(e), vars)
+}
+
+# 式子的值直接是 v 的一個元素：v、v[i]、v[i, z[i]]、ifelse(條件, v[1], v[2])。索引與條件讀到什麼都可以
+only_reads <- function(e, v) {
+  if (is.name(e)) return(as.character(e) == v)
+  if (!is.call(e)) return(FALSE)
+  a <- call_args(e)
+  switch(call_name(e), "(" = , "[" = , .jc_slice = , .jc_rows = only_reads(a[[1L]], v),
+    ifelse = all(vapply(a[-1L], only_reads, logical(1), v = v)), FALSE)
+}
+
+# 式子裡當成數值用的變數（索引與 ifelse() 的條件不算）
+value_reads <- function(e) {
+  if (is.name(e)) return(as.character(e))
+  if (!is.call(e)) return(character())
+  a <- call_args(e)
+  if (length(a) == 0) return(character())
+  fn <- call_name(e)
+  unique(as.character(unlist(lapply(if (fn %in% c("[", ".jc_slice")) a[1L] else if (fn == "ifelse") a[-1L] else a, value_reads))))
+}
+
+# 會讓別的變數「看起來沒有作用」的函數：有轉折的，和走到底就平的
+flat_funs <- c(bend_funs, "ifelse", "tanh", "ilogit", "inv_logit", "expit", "plogis", "phi", "Phi", "iprobit", "pnorm", "icloglog", "inv_cloglog")
+
+# 使用者的函數裡有這些時，整欄一起算可能和逐列算不同：max(x, 1) 把整欄變成一個數
+column_funs <- c("sum", "prod", "mean", "max", "min", "range", "any", "all", "if", "while", "switch", "sd", "var", "median",
+  "cumsum", "cumprod", "rev", "sort", "order", "which", "which.max", "which.min", "&&", "||", "isTRUE", "isFALSE", "Reduce", "do.call")
+
+mixes_rows <- function(e) {
+  fns <- setdiff(expr_call_heads(e), c(smooth_funs, bend_funs, "", ":"))
+  own <- names(getOption("jaba.ir.custom_funs", list()))
+  any(vapply(intersect(fns, own), user_fun_mixes, logical(1)))
+}
+
+user_fun_mixes <- function(fn, seen = character()) {
+  f <- get0(fn, envir = cond_fun_env(), mode = "function")
+  if (is.null(f) || is.primitive(f)) return(FALSE)
+  used <- all.names(body(f))
+  if (any(used %in% column_funs)) return(TRUE)
+  own <- setdiff(intersect(used, names(getOption("jaba.ir.custom_funs", list()))), c(seen, fn))
+  any(vapply(own, user_fun_mixes, logical(1), seen = c(seen, fn)))
+}
+
 # 還有自由元素的連續估計變數（不含 except）
 moving_vars <- function(cm, except = character()) {
   Filter(\(w) !is_discrete_var(cm, w) && any(free_mask(cm, w, length(cm$values[[w]]))), setdiff(cm$est_vars, except))
@@ -93,6 +172,8 @@ kink_names <- function(cm, decls, latent) {
 # ifelse(theta > 1, 1, theta) 這種接得起來的只是折點，用代值二分法分辨
 check_jumps <- function(cm, decls, latent) {
   latent <- setdiff(latent, cm$latent$sum)
+  # ifelse(theta > 0.5, a, 1) 在 a = 1 的時候剛好接得起來，所以不能只看起始值：另外看兩組離得遠的參數值
+  states <- NULL
   for (k in decls) {
     d <- cm$ir$decls[[k]]
     rhs <- as.list(d$rhs)
@@ -108,7 +189,9 @@ check_jumps <- function(cm, decls, latent) {
       # 多變量的積分變數一次動一個維度（theta[i, 1] > theta[i, 2] 一起動時看不出跳躍）
       n <- length(cm$values[[v]])
       D <- if (cm$ir$decls[[defining_decl(cm, v)]]$dist == "dmnorm") utils::tail(dim(cm$values[[v]]) %||% n, 1) else 1
-      if (!any(vapply(split(seq_len(n), (seq_len(n) - 1) %/% (n / D)), \(el) jumps_at(cm, k, e, v, el), logical(1)))) next
+      states <- states %||% Filter(Negate(is.null), c(list(cm$values), lapply(c(0.7, -0.7), far_values, cm = cm, values = cm$values, moved = latent)))
+      dims <- split(seq_len(n), (seq_len(n) - 1) %/% (n / D))
+      if (!any(vapply(states, \(x) any(vapply(dims, \(el) jumps_at(cm, k, e, v, el, x), logical(1))), logical(1)))) next
       shown <- sprintf(if (grepl("^[A-Za-z]", how[1])) "%s()" else "a comparison (%s)", how[1])
       stop(sprintf(paste0("jaba: the model of `%s` jumps at some value of `%s`, through %s. ",
         "Gauss-Hermite quadrature is not reliable for a function with a jump. Use cond_gibbs(), or write a smooth function of `%s`, ",
@@ -120,13 +203,12 @@ check_jumps <- function(cm, decls, latent) {
 
 # 式子 e 對 v 有沒有跳躍：v 的元素 el 一起走過 [-6, 6]（先驗標準差的單位），找相鄰的差最突出的區間，
 # 每次切一半、留下差比較大的那一半。連續的函數差會趨近 0，跳躍的不會
-jumps_at <- function(cm, k, e, v, el = seq_along(cm$values[[v]])) {
+jumps_at <- function(cm, k, e, v, el = seq_along(cm$values[[v]]), values = cm$values) {
   prior <- defining_decl(cm, v)
-  a <- if (cm$ir$decls[[prior]]$dist == "dnorm") decl_args(cm, prior, cm$values) else list(mean = 0, sd = 1)
+  a <- if (cm$ir$decls[[prior]]$dist == "dnorm") decl_args(cm, prior, values) else list(mean = 0, sd = 1)
   m <- mean(a$mean)
   s <- max(a$sd)
   if (!is.finite(m) || !is.finite(s) || s <= 0) return(TRUE)
-  values <- cm$values
   at <- function(t) {
     values[[v]][el] <- m + s * t
     as.vector(suppressWarnings(eval_decl_mat(cm, k, e, values)))

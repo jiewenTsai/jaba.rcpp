@@ -609,15 +609,34 @@ trial_sizes <- function(cm, plan) {
 is_invariant <- function(cm, move, n_state = 3) {
   # 動到的變數進了 max()、ifelse() 的條件或範圍時，在幾個狀態下不變不代表處處不變
   moved <- c(move$t, names(move$coef))
+  # 沒有動的變數也會藏住不變：max(k - 5, 0) * theta 在 k 小的時候和 theta 無關。所以把外面的倍數拿掉，看裡面剩下的
+  # 那一段（moved_core()）變不變；裡面還有轉折就不收。有序類別的位置和門檻一起動、在似然裡才抵銷，每個引數自己都會變：
+  # 這時整個引數裡不能有會變平的函數讀到沒有動的變數，下面在離得很遠的幾組值上比似然就夠
+  others <- setdiff(moving_vars(cm), moved)
+  cores <- list()
   for (k in move$decls) {
     d <- cm$ir$decls[[k]]
     rhs <- as.list(d$rhs)
     if (any(vapply(rhs[-1L], bends, logical(1), vars = moved))) return(FALSE)
+    inner <- Filter(\(e) reads_any(e, moved), rhs[-1L])
+    if (!d$target %in% moved) inner <- lapply(inner, moved_core, moved = moved)
+    if (any(vapply(inner, bends, logical(1), vars = others))) return(FALSE)
+    if (!d$target %in% moved) {
+      whole <- Filter(\(e) reads_any(e, moved), rhs[-1L])
+      flat <- any(vapply(whole, \(e) length(bend_heads(e, others, c(flat_funs, "exp"))) > 0, logical(1)))
+      if (flat) cores[[length(cores) + 1L]] <- list(decl = k, args = inner)
+    }
     if (reads_any(rhs$lower_, moved) || reads_any(rhs$upper_, moved)) return(FALSE)
     if (d$dist == "dunif" && reads_any(d$rhs, moved)) return(FALSE)
   }
-  for (s in seq_len(n_state)) {
+  # 最後三組離起始值遠：exp(k) * theta 的 k 從 -40 出發時，起始值附近看不出這一項
+  far <- c(1, 6, -6)
+  for (s in seq_len(n_state + length(far))) {
     values <- sorted_jitter(cm, move$sizes)
+    if (s > n_state) {
+      values <- far_values(cm, values, moved, far[s - n_state])
+      if (is.null(values)) next
+    }
     new <- apply_move(move, values, move_step(move) * c(0.37, -0.23, 0.11)[(s - 1) %% 3 + 1])
     fixed <- enforce_fixed(cm, new)
     for (v in names(cm$fixed)) if (!isTRUE(all.equal(fixed[[v]], new[[v]], tolerance = 1e-12))) return(FALSE)
@@ -626,8 +645,37 @@ is_invariant <- function(cm, move, n_state = 3) {
       b <- decl_loglik(cm, k, new)
       if (!all(is.finite(a)) || !all(is.finite(b)) || max(abs(a - b)) > 1e-8 * (1 + max(abs(a)))) return(FALSE)
     }
+    for (x in cores) for (e in x$args) {
+      a <- tryCatch(eval_decl_mat(cm, x$decl, e, values), error = function(err) NaN)
+      b <- tryCatch(eval_decl_mat(cm, x$decl, e, new), error = function(err) NaN)
+      if (!all(is.finite(a)) || !all(is.finite(b)) || max(abs(a - b)) > 1e-8 * max(abs(a), abs(b))) return(FALSE)
+    }
   }
   TRUE
+}
+
+# 式子裡讀到 moved 的最裡面一段：只有一個引數讀到它時往裡走。這一段不變，整個式子就不變
+moved_core <- function(e, moved) {
+  repeat {
+    if (!is.call(e) || call_name(e) %in% c("[", ".jc_slice")) return(e)
+    a <- call_args(e)
+    hit <- vapply(a, reads_any, logical(1), vars = moved)
+    if (sum(hit) != 1L) return(e)
+    e <- a[[which(hit)]]
+  }
+}
+
+# 沒有動的參數在無界尺度上換到 to 附近。算不出有限的對數密度時是 NULL
+far_values <- function(cm, values, moved, to) {
+  for (v in setdiff(moving_vars(cm), moved)) {
+    k <- defining_decl(cm, v)
+    if (cm$ir$decls[[k]]$dist %in% c("ddirch", mat_dists) || v %in% names(cm$ordered)) next
+    s <- block_support(cm, k)
+    values[[v]][] <- from_free(to * (0.8 + 0.3 * sin(1.3 * seq_along(values[[v]]) + 2.1 * match(v, cm$est_vars))), s)
+  }
+  values <- enforce_fixed(cm, values)
+  ll <- tryCatch(unlist(lapply(seq_along(cm$ir$decls), \(k) if (cm$ir$decls[[k]]$type == "stoch") decl_loglik(cm, k, values))), error = function(e) NaN)
+  if (all(is.finite(ll))) values
 }
 
 # 平移的單位（縮放是比例，沒有單位）
@@ -690,7 +738,10 @@ is_quadratic <- function(cm, plan, move) {
   normal <- vapply(move$priors, \(k) cm$ir$decls[[k]]$dist == "dnorm" && !cm$ir$decls[[k]]$truncated, logical(1))
   if (!all(normal)) return(FALSE)
   moved <- c(move$t, names(move$coef))
-  if (!all(vapply(move$priors, \(k) affine_in(jaba.ir::ir_dist_args(cm$ir$decls[[k]])$mean, moved), logical(1)))) return(FALSE)
+  if (!all(vapply(move$priors, \(k) {
+    a <- jaba.ir::ir_dist_args(cm$ir$decls[[k]])
+    affine_in(a$mean, moved) && !reads_any(a$sd, moved)
+  }, logical(1)))) return(FALSE)
   step <- move_step(move)
   for (s in 1:2) {
     values <- sorted_jitter(cm, move$sizes)

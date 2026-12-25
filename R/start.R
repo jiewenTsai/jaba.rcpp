@@ -262,6 +262,20 @@ location_relax_impl <- function(cm, plan) {
     set.seed(20261222)
     jitter_values(cm, cm$values)
   })
+  # 式子裡有會變平的函數時，在一組值上總和不變說明不了別處：max(k - 5, 0) * theta 在 k 小的時候看不出來。拿掉外面的倍數，看裡面剩下的
+  # 那一段（moved_core()）變不變，裡面有會變平的函數就不用這一招
+  core_same <- function(values, moved_to, vars) {
+    for (k in check) for (e in jaba.ir::ir_dist_args(decls[[k]])) {
+      if (is.null(e) || !reads_any(e, vars) || length(bend_heads(e, cm$est_vars, flat_funs)) == 0) next
+      if (k == lb$prior_decl) return(FALSE)
+      e <- moved_core(e, vars)
+      if (length(bend_heads(e, cm$est_vars, flat_funs)) > 0) return(FALSE)
+      x <- eval_decl_mat(cm, k, e, values)
+      y <- eval_decl_mat(cm, k, e, moved_to)
+      if (!isTRUE(max(abs(x - y)) <= 1e-9 * (1 + max(abs(x))))) return(FALSE)
+    }
+    TRUE
+  }
   ll <- total(base)
   # 步長要大到看得出能力動了（資料的單位很大時 0.731 動了也看不出來）
   by <- 0.731
@@ -269,7 +283,8 @@ location_relax_impl <- function(cm, plan) {
   for (v in item_vars) {
     if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !all(sup_open(plan[[v]]$support))) next
     for (sign in c(1, -1)) {
-      if (!isTRUE(all.equal(total(move(base, v, sign, by)), ll, tolerance = 1e-10))) next
+      to <- move(base, v, sign, by)
+      if (!isTRUE(all.equal(total(to), ll, tolerance = 1e-10)) || !core_same(base, to, c(latent, mu, v))) next
       cm2 <- cm
       cm2$fixed[[mu]] <- NULL
       target <- cm$values[[mu]][at]
