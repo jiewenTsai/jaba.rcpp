@@ -69,6 +69,86 @@
     .Call(`_jaba_item_terms`, link, y, size, e0, t, s, a, d, elem)
 }
 
+.used_dims <- function(G) {
+    .Call(`_jaba_used_dims`, G)
+}
+
+.fold_nodes <- function(T, dims) {
+    .Call(`_jaba_fold_nodes`, T, dims)
+}
+
+.fold_weights <- function(W, map, n_node) {
+    .Call(`_jaba_fold_weights`, W, map, n_node)
+}
+
+.node_moments <- function(X, W) {
+    .Call(`_jaba_node_moments`, X, W)
+}
+
+.gauss_rows <- function(y, g0, G, unit, M, sd, add, ss) {
+    .Call(`_jaba_gauss_rows`, y, g0, G, unit, M, sd, add, ss)
+}
+
+.gauss_block <- function(y, A, B, C, Dm, unit, M, sd) {
+    .Call(`_jaba_gauss_block`, y, A, B, C, Dm, unit, M, sd)
+}
+
+.gauss_units <- function(y, g0, G, unit, X, sd, add, n_units, freq) {
+    .Call(`_jaba_gauss_units`, y, g0, G, unit, X, sd, add, n_units, freq)
+}
+
+.logit_units <- function(y, size, g0, G, unit, X, n_units, map, freq) {
+    .Call(`_jaba_logit_units`, y, size, g0, G, unit, X, n_units, map, freq)
+}
+
+.cum_split <- function(y, cut) {
+    .Call(`_jaba_cum_split`, y, cut)
+}
+
+.logit_score <- function(base, dir, group, n_group, freq, hess) {
+    .Call(`_jaba_logit_score`, base, dir, group, n_group, freq, hess)
+}
+
+.louis_cross <- function(S, W, size) {
+    .Call(`_jaba_louis_cross`, S, W, size)
+}
+
+.louis_scores <- function(tasks, X, W, size, p) {
+    .Call(`_jaba_louis_scores`, tasks, X, W, size, p)
+}
+
+.unfold <- function(L, map) {
+    .Call(`_jaba_unfold`, L, map)
+}
+
+.logit_base <- function(y, size, g0, G, unit, X, W, pg_only) {
+    .Call(`_jaba_logit_base`, y, size, g0, G, unit, X, W, pg_only)
+}
+
+.all_finite <- function(x) {
+    .Call(`_jaba_all_finite`, x)
+}
+
+.logit_near <- function(B, b0, bG, g0, G, top, far) {
+    .Call(`_jaba_logit_near`, B, b0, bG, g0, G, top, far)
+}
+
+.logit_block <- function(base, y, size, A, B, C, Dm, unit, M) {
+    .Call(`_jaba_logit_block`, base, y, size, A, B, C, Dm, unit, M)
+}
+
+.changed_rows <- function(old, now, n, most) {
+    .Call(`_jaba_changed_rows`, old, now, n, most)
+}
+
+.node_posterior <- function(J, want_weights) {
+    .Call(`_jaba_node_posterior`, J, want_weights)
+}
+
+.place_concave <- function(parts, start, Z, order, max_iter) {
+    .Call(`_jaba_place_concave`, parts, start, Z, order, max_iter)
+}
+
 .mvn_draw_prec <- function(Q, num) {
     .Call(`_jaba_mvn_draw_prec`, Q, num)
 }

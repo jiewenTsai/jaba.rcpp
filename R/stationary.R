@@ -115,10 +115,11 @@ ecm_downhill <- function(fit) {
 
 # u 的梯度、Hessian、牛頓步與它的增加量。negative curvature 看相關尺度：S H S，S 讓對角變成 1。
 # 沒有中心化的共變數讓截距與斜率幾乎完全相關，差分的 Hessian 在那個方向上只剩誤差：
-# 換到特徵方向上再差分一次梯度（whitened），那裡的曲率都在 1 附近，準確得多
-marginal_curve <- function(m, u, max_eval = 3000) {
+# 換到特徵方向上再差分一次梯度（whitened），那裡的曲率都在 1 附近，準確得多。
+# hessian：換掉 Hessian 的算法
+marginal_curve <- function(m, u, max_eval = 3000, hessian = NULL) {
   g <- m$grad(u)
-  H <- if (is.null(m$n_row) || as.numeric(m$n_row) * m$p < 6e7) marginal_hessian_louis(m, u)
+  H <- if (!is.null(hessian)) hessian(u) else if (is.null(m$n_row) || as.numeric(m$n_row) * m$p < 6e7) marginal_hessian_louis(m, u)
   if (is.null(H)) {
     if (m$p * m$grad_cost > max_eval) return(NULL)
     H <- marginal_hessian_dense(m, u, 1e-4)
@@ -143,7 +144,7 @@ marginal_curve <- function(m, u, max_eval = 3000) {
     dir <- dir / sqrt(sum(dir^2))
     own <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
     if (min(abs(ev$values)) < 1e-4 && low > -1e-3 && length(live) * m$grad_cost <= max_eval) {
-      w <- whiten(\(t, h) m$grad(replace(u, live, t), h)[live], u[live], own)
+      w <- whiten(\(t, h) m$grad(replace(u, live, t), h)[live], u[live], own, flat = which(abs(ev$values) < 1e-2))
       if (is.null(w)) return(NULL)
       own <- w$basis
     }
@@ -154,29 +155,42 @@ marginal_curve <- function(m, u, max_eval = 3000) {
 }
 
 # 負 Hessian 在 basis 各方向上的值，用梯度的差分算，再換成讓它變成單位矩陣的 basis。最多四次：
-# 第一次的 basis 來自不夠準的 Hessian，最平的方向的尺度可能差很多。sign 是每個方向曲率的正負（0 是沒有曲率）
-whiten <- function(grad, u, basis, rounds = 4) {
-  p <- ncol(basis)
+# 第一次的 basis 來自不夠準的 Hessian，最平的方向的尺度可能差很多。sign 是每個方向曲率的正負（0 是沒有曲率）。
+# flat：只有這幾個方向不準，其他方向在 basis 裡已經是單位矩陣。只差分這幾個，減掉它們與其他方向的交叉項
+whiten <- function(grad, u, basis, rounds = 4, flat = seq_len(ncol(basis))) {
+  rest <- setdiff(seq_len(ncol(basis)), flat)
+  B <- basis[, flat, drop = FALSE]
+  K <- basis[, rest, drop = FALSE]
+  p <- length(flat)
   good <- FALSE
   for (round in seq_len(rounds)) {
     # 方向的尺度確定之後走遠一點：截距與斜率互相抵消時，走太近只看到捨入誤差
     h <- if (good) 0.03 else 1e-3
-    R <- -vapply(seq_len(p), \(j) {
-      e <- h * basis[, j]
-      drop(crossprod(basis, grad(u + e, 1e-3) - grad(u - e, 1e-3))) / (2 * h)
-    }, numeric(p))
-    R <- matrix((R + t(R)) / 2, p)
+    D <- matrix(vapply(seq_len(p), \(j) {
+      e <- h * B[, j]
+      (grad(u - e, 1e-3) - grad(u + e, 1e-3)) / (2 * h)
+    }, numeric(length(u))), ncol = p)
+    R <- crossprod(B, D)
+    R <- (R + t(R)) / 2
+    if (length(rest) > 0) {
+      C <- crossprod(K, D)
+      R <- R - crossprod(C)
+      B <- B - K %*% C
+    }
     if (!all(is.finite(R))) return(NULL)
     ev <- eigen(R, symmetric = TRUE)
-    basis <- sweep(basis %*% ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-6)), "/")
+    B <- sweep(B %*% ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-6)), "/")
     if (good) break
     good <- max(abs(ev$values)) < 10 * min(abs(ev$values))
   }
-  list(basis = basis, sign = ifelse(abs(ev$values) > 1e-6, sign(ev$values), 0))
+  sign <- rep(1, ncol(basis))
+  sign[flat] <- ifelse(abs(ev$values) > 1e-6, sign(ev$values), 0)
+  basis[, flat] <- B
+  list(basis = basis, sign = sign)
 }
 
 # 從停下來的點走牛頓步，只接受上升的。回傳參數值，沒有更高的點就是 NULL
-newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, tol = 1e-7, keep = FALSE) {
+newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, tol = 1e-7, keep = FALSE, hessian = NULL) {
   value <- function(u) {
     f <- m$lp(u)$value
     if (is.finite(f)) f else -Inf
@@ -191,7 +205,7 @@ newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, 
       curve$step <- drop(curve$basis %*% gb)
       curve$gain <- sum(gb^2) / 2
     }
-    if (is.null(curve)) curve <- marginal_curve(m, u, max_eval)
+    if (is.null(curve)) curve <- marginal_curve(m, u, max_eval, hessian)
     if (is.null(curve) || curve$gain < tol) break
     # 牛頓步走不動時（有一個方向的曲率只剩誤差），改走照對角曲率縮放的梯度
     d <- abs(diag(curve$H))
