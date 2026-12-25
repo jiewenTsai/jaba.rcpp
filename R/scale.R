@@ -96,6 +96,12 @@ param_sizes_impl <- function(cm) {
     if (fn == "*") return(times(typical(k, a[[1]]), typical(k, a[[2]])))
     if (fn == "/") return(times(typical(k, a[[1]]), 1 / typical(k, a[[2]])))
     if (fn == "sqrt") return(sqrt(typical(k, a[[1]])))
+    if (fn %in% c("^", "pow") && length(a) == 2 && !has_est(a[[2]])) {
+      x <- typical(k, a[[1]])
+      p <- value_of(k, a[[2]])
+      one <- 0 * times(x, p) + 1
+      return(times(one, x)^times(one, p))
+    }
     out <- abs(value_of(k, e) %||% NA_real_)
     ifelse(is.finite(out) & out > 0, out, NA_real_)
   }
@@ -115,18 +121,45 @@ param_sizes_impl <- function(cm) {
   notes <- list()
   bare <- function(e) if (is.call(e) && identical(e[[1]], as.name("("))) bare(e[[2]]) else e
   factors <- list()
-  walk <- function(k, e, S, load = FALSE, plain = TRUE, zero = TRUE) {
+  # 相乘的每一項都假設別的項不動，一起換就會換過頭：a * b * d 和 a^3 每一輪離得更遠。
+  # with 是和這個葉子相乘的那些項的總次數（自己是 1 次），在 log 尺度上只走 1 / (1 + with) 步，一輪就到。
+  # 兩個不同的變數相乘（a * b）不會離得更遠，照原來的走；by 是相乘的那些項讀到的變數
+  degree <- function(k, e) {
+    if (!has_est(e)) return(0)
+    if (is_leaf(e)) return(if (as.character(if (is.name(e)) e else e[[2]]) %in% fixed_size) 0 else 1)
+    a <- as.list(e)[-1]
+    switch(if (is.name(e[[1]])) as.character(e[[1]]) else "", "(" = , "+" = , "-" = , sum = max(vapply(a, \(x) degree(k, x), numeric(1))),
+      "*" = , "/" = , inprod = sum(vapply(a, \(x) degree(k, x), numeric(1))), sqrt = degree(k, a[[1]]) / 2,
+      "^" = , pow = if (has_est(a[[2]])) 0 else degree(k, a[[1]]) * power_of(k, a[[2]]), 0)
+  }
+  power_of <- function(k, e) {
+    p <- mean(abs(value_of(k, e) %||% 1))
+    if (is.finite(p)) p else 1
+  }
+  damp <- function(S, old, with) {
+    if (with == 0) return(S)
+    ok <- is.finite(old) & old > 0
+    S[ok] <- (S^(1 / (1 + with)) * old^(with / (1 + with)))[ok]
+    S
+  }
+  own_size <- function(v) {
+    x <- abs(as.numeric(values[[v]]))
+    ifelse(is.na(size[[v]]) & x > 0, x, size[[v]])
+  }
+  walk <- function(k, e, S, load = FALSE, plain = TRUE, zero = TRUE, with = 0, by = character()) {
     if (!has_est(e)) return(invisible())
     if (is_leaf(e)) {
       l <- leaf_ids(k, e)
+      if (with <= 1 && !l$var %in% by) with <- 0
       n <- length_of[[l$var]]
       if (is.null(l$ids)) {
-        w <- 1 / as.numeric(S)^2
+        w <- 1 / damp(as.numeric(S), rep_len(stats::median(own_size(l$var)), length(S)), with)^2
         w <- w[is.finite(w) & w >= 0]
         note <- list(var = l$var, sum = rep(mean(w), n), n = rep(1, n))
       } else {
-        w <- as.numeric(times(l$ids * 0 + 1, 1 / S^2))
+        w <- as.numeric(times(l$ids * 0 + 1, S))
         ids <- rep_len(as.numeric(l$ids), length(w))
+        w <- 1 / damp(w, own_size(l$var)[ids], with)^2
         ok <- is.finite(w) & !is.na(ids)
         note <- list(var = l$var, sum = sum_by(w[ok], ids[ok], n), n = tabulate(ids[ok], n))
       }
@@ -137,8 +170,8 @@ param_sizes_impl <- function(cm) {
     a <- as.list(e)[-1]
     # 索引裡的變數沒有單位
     if (fn == "[") return(invisible())
-    if (fn == "(") return(walk(k, a[[1]], S, load, plain, zero))
-    if (fn %in% c("+", "-", "sum")) return(for (x in a) walk(k, x, S, load, plain && fn != "sum", zero))
+    if (fn == "(") return(walk(k, a[[1]], S, load, plain, zero, with, by))
+    if (fn %in% c("+", "-", "sum")) return(for (x in a) walk(k, x, S, load, plain && fn != "sum", zero, with, by))
     if (fn == "inprod" && length(a) == 2) {
       fn <- "*"
       plain <- FALSE
@@ -152,19 +185,22 @@ param_sizes_impl <- function(cm) {
         if (now && any(all.vars(other) %in% latent) && !is_leaf(bare(a[[i]])) && NCOL(to) == 1) {
           factors[[paste(k, paste(deparse(a[[i]]), collapse = ""))]] <<- list(decl = k, arg = a[[i]], latent = TRUE, factor = TRUE, to = as.numeric(to))
         }
-        walk(k, a[[i]], to, load || now, FALSE, zero)
+        walk(k, a[[i]], to, load || now, FALSE, zero, with + degree(k, other), c(by, all.vars(other)))
       }
       return(invisible())
     }
     if (fn == "/") {
-      b <- typical(k, a[[2]])
-      walk(k, a[[1]], times(S, b), load, FALSE, zero)
-      return(walk(k, a[[2]], times(S, times(times(b, b), 1 / typical(k, a[[1]]))), load, FALSE, FALSE))
+      # 分母的大小是「分子 / 這一段的大小」
+      walk(k, a[[1]], times(S, typical(k, a[[2]])), load, FALSE, zero, with + degree(k, a[[2]]), c(by, all.vars(a[[2]])))
+      return(walk(k, a[[2]], times(typical(k, a[[1]]), 1 / S), load, FALSE, FALSE, with + degree(k, a[[1]]), c(by, all.vars(a[[1]]))))
     }
-    if (fn == "sqrt") return(walk(k, a[[1]], times(2 * S, typical(k, e)), load, FALSE, zero))
+    if (fn == "sqrt") return(walk(k, a[[1]], times(2 * S, typical(k, e)), load, FALSE, zero, with, by))
     if (fn %in% c("^", "pow") && length(a) == 2 && !has_est(a[[2]])) {
+      # x^p 的大小是 S：x 是 S^(1 / p)
       p <- value_of(k, a[[2]])
-      return(walk(k, a[[1]], times(S, times(1 / abs(p), typical(k, a[[1]])^(1 - p))), load, FALSE, zero))
+      if (is.null(p) || !all(is.finite(p) & p != 0)) return(invisible())
+      base <- times(0 * S + 1, 0 * p + 1)
+      return(walk(k, a[[1]], times(base, S)^times(base, 1 / p), load, FALSE, zero && all(p > 0), with / power_of(k, a[[2]]), by))
     }
     if (fn == "log") return(walk(k, a[[1]], typical(k, a[[1]]), load, FALSE, FALSE))
     if (fn %in% unit_free_funs) return(walk(k, a[[1]], 1, load, plain, zero && fn %in% zero_at_zero))
