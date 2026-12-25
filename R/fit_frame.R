@@ -47,6 +47,7 @@ coordinate_names <- function(blocks) {
 #   free               每個座標（含固定的、在界上的）是不是在 v 裡
 #   names              v 的名稱；elements 是 x(v) 的名稱，和 coef() 相同
 #   index              list，每個變數的座標在 v 裡的位置
+#   unit               每個座標自己的單位（有範圍的是 1）
 #   at(v)              v 變成 values；back(values) 反過來
 #   x(v)               原尺度的估計值接成一條向量
 #   jacobian(v)        dx/dv，elements × names
@@ -79,25 +80,28 @@ fit_frame <- function(fit, collapse = TRUE) {
     if (is.null(m)) {
       fixed_nodes <- setup
       fixed_nodes$adaptive <- FALSE
-      m <<- marginal_frame(cm, fixed_nodes, blocks, fit$values, with_jacobian = FALSE, free = s$free)
+      m <<- marginal_frame(cm, fixed_nodes, with_units(blocks, setup$unit), fit$values, with_jacobian = FALSE, free = s$free)
     }
     m
   }
+  # 沒有範圍的參數，差分在自己的單位上做（R/scale.R）
+  unit <- as.numeric(unlist(lapply(blocks, \(b) rep_len(setup$unit[[b$var]] %||% 1, block_n_free(b)))))[s$free]
   list(cm = cm, setup = setup, blocks = blocks, values = fit$values, v0 = v0, p = s$p, free = s$free, names = names,
-    elements = elements, index = s$index, at = s$values_at, back = s$free_of, x = x,
+    elements = elements, index = s$index, unit = unit, at = s$values_at, back = s$free_of, x = x,
     jacobian = function(v = v0, h = 1e-6) {
       J <- vapply(seq_len(s$p), \(i) {
-        d <- h * max(1, abs(v[i]))
+        d <- h * max(unit[i], abs(v[i]))
         e <- replace(numeric(s$p), i, d)
         (x(v + e) - x(v - e)) / (2 * d)
       }, numeric(length(elements)))
       matrix(J, length(elements), s$p, dimnames = list(elements, names))
     },
     objective = objective, unit_loglik = unit_loglik, rest = function(v) objective(v) - sum(unit_loglik(v)),
-    gradient = function(v = v0) if (s$p == 0) numeric(0) else stats::setNames(marginal()$grad(v), names),
+    gradient = function(v = v0, h = 1e-4) if (s$p == 0) numeric(0) else stats::setNames(marginal()$grad(v / unit, h) / unit, names),
     hessian = function(v = v0) {
       if (s$p == 0) return(matrix(numeric(0), 0, 0))
-      H <- marginal_hessian_louis(marginal(), v) %||% marginal_hessian_dense(marginal(), v)
+      H <- marginal_hessian_louis(marginal(), v / unit) %||% marginal_hessian_dense(marginal(), v / unit)
+      H <- H / outer(unit, unit)
       dimnames(H) <- list(names, names)
       H
     })

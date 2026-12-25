@@ -135,10 +135,12 @@ test_that("some classes that coincide are named, except when they are equal by d
   cm <- cond_model(lca, list(y = y, person = person, item = item, N = N, J = J))
   init <- cm$values
   init$p <- rbind(rep(0.3, J), rep(0.3, J), rep(0.7, J))
-  expect_warning(fit <- cond_ecm(cm, prior = "ml", init = init), "classes 1 and 2 have the same parameters")
+  expect_warning(fit <- cond_ecm(cm, prior = "ml", init = init, saddle = FALSE), "classes 1 and 2 have the same parameters")
   expect_equal(fit$same_classes, list(1:2))
   expect_false(fit$identical_classes)
   expect_output(print(fit), "Classes 1 and 2 have the same parameters")
+  # 有檢查時會離開兩類相同的點
+  expect_gt(utils::tail(cond_ecm(cm, prior = "ml", init = init)$objective, 1), utils::tail(fit$objective, 1) + 10)
   init$p <- rbind(rep(0.2, J), rep(c(0.7, 0.3), each = 3), rep(0.8, J))
   expect_no_warning(fit3 <- cond_ecm(cm, prior = "ml", init = init))
   expect_length(fit3$same_classes, 0)

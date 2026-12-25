@@ -96,9 +96,11 @@ test_that("a random intercept whose sd goes to 0: no gain from a node at the mea
   f <- cond_ecm(cm, prior = "ml")
   expect_true(f$converged)
   expect_equal(last(f), flat, tolerance = 0.01)
-  expect_warning(f <- cond_ecm(cm, prior = "ml", adaptive = FALSE), "smaller than the distance between the nodes")
-  expect_false(f$converged)
-  expect_equal(suppressWarnings(cond_check_ecm(f))$node_spacing, Inf)
+  # 固定的格點跟著變小的標準差搬，結果一樣
+  f <- cond_ecm(cm, prior = "ml", adaptive = FALSE)
+  expect_true(f$converged)
+  expect_equal(last(f), flat, tolerance = 1e-5)
+  expect_lt(f$values$tau, 0.05)
 })
 
 test_that("a mixture class that shrinks to one person is reported", {

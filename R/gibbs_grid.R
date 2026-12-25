@@ -697,7 +697,10 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, values_at = values_at, free_of = space$free_of, index = space$index,
     pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
     free = free, freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
-    n_far = sum(far), slice = which(soft[free]))
+    n_far = sum(far), slice = which(soft[free]),
+    # 算一次梯度要求值幾次、權重有幾個數（marginal_curve() 用來估計成本）
+    grad_cost = 2 * length(groups) + 2 * sum(free & rep(!easy, n)),
+    n_row = if (is.null(setup$latent)) NULL else as.numeric(latent_n(setup, values)) * nrow(setup$nodes))
 }
 
 # 期望完整資料對數概似（權重固定）的 Hessian 哪些位置可能不是 0：兩個元素出現在同一個宣告的同一列。

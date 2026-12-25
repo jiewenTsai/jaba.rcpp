@@ -477,6 +477,17 @@ decl_family <- function(d) {
 
 # ---- 對數密度與抽樣（向量化）----------------------------------------------------
 
+# |u|。with_soft_kinks() 裡面改成 sqrt(u^2 + w^2)：尖點磨圓，可以走牛頓步（見 kink_climb()）
+kink_env <- new.env(parent = emptyenv())
+kink_env$width <- 0
+soft_abs <- function(u) if (kink_env$width > 0) sqrt(u * u + kink_env$width^2) else abs(u)
+with_soft_kinks <- function(width, expr) {
+  old <- kink_env$width
+  on.exit(kink_env$width <- old)
+  kink_env$width <- width
+  force(expr)
+}
+
 dist_table <- list(
   dnorm = list(
     logd = \(x, a) stats::dnorm(x, a$mean, a$sd, log = TRUE),
@@ -528,7 +539,7 @@ dist_table <- list(
   dald = list(
     logd = \(x, a) {
       u <- (x - a$mu) / a$sigma
-      log(a$tau) + log1p(-a$tau) - log(a$sigma) - 0.5 * (abs(u) + (2 * a$tau - 1) * u)
+      log(a$tau) + log1p(-a$tau) - log(a$sigma) - 0.5 * (soft_abs(u) + (2 * a$tau - 1) * u)
     },
     cdf = \(x, a) {
       u <- (x - a$mu) / a$sigma
@@ -612,7 +623,11 @@ dist_table <- list(
     support = c(0, Inf)
   ),
   dweib = list(
-    logd = \(x, a) stats::dweibull(x, a$shape, a$scale, log = TRUE),
+    # stats::dweibull(log = TRUE) 在形狀很大時是 -Inf + Inf，直接在 log 尺度上算
+    logd = \(x, a) {
+      z <- a$shape * (log(ifelse(x > 0, x, 1)) - log(a$scale))
+      ifelse(x > 0, log(a$shape) - log(ifelse(x > 0, x, 1)) + z - exp(z), stats::dweibull(x, a$shape, a$scale, log = TRUE))
+    },
     cdf = \(x, a) stats::pweibull(x, a$shape, a$scale),
     cdf_log = \(x, a, lower) stats::pweibull(x, a$shape, a$scale, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rweibull(n, a$shape, a$scale),

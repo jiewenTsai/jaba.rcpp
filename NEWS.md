@@ -31,18 +31,35 @@
 - `cond_ecm()` stops less often at points that are not a maximum. The Newton steps use the absolute curvature with a
   limit on the step, and a gradient step when that fails. `converged = TRUE` also needs a slope of 0, or on a bound no
   gain from moving back into the range; otherwise the fit is `converged = FALSE` with a warning that names the elements.
-  Of 30 random starts of one simulated 3PL, 7 used to stop too early; now all 30 reach the same maximum. Other data can
-  still have several maxima, and `converged = TRUE` does not say that the highest one was found.
+  Data can still have several maxima, and `converged = TRUE` does not say that the highest one was found.
+- `cond_ecm()` measures every parameter without bounds in a unit that comes from the data and the model. Steps, limits and
+  stopping rules use it. Fits with `exp(ls)` as a standard deviation, a non-centred random effect (`mu + su * z`),
+  flat priors, or a mean of 1000 standard deviations could stop far below the maximum with `converged = TRUE`. In the
+  random intercept, factor, Poisson, gamma, Weibull and log-sd models tried, with units from 1e-6 to 1e6,
+  the fit now agrees with lme4, lavaan and glm.
+- The default start of `cond_ecm()` is no longer a saddle point: loadings and standard deviations of random effects do not start at 0. Poisson, gamma,
+  Weibull and negative binomial regressions start from the data too.
+- `converged = TRUE` in `cond_ecm()` also needs a check of the marginal objective: no direction that curves upward, and
+  almost nothing to gain from a Newton step. When the check fails, the fit goes on from a better point. Slow fits (a
+  calendar year as a covariate) take some Newton steps on that objective. The check is skipped for the bifactor reduction.
+- `cond_se()` is right for covariates far from 0 (checked against glm and lme4 with x moved by up to 10000 standard
+  deviations). It uses Louis' formula where that agrees with the differences, so it took 0.4 seconds and not 12
+  for a 2PL with 15 items and 500 persons. Models with `asymmetric_laplace()` get `NA` with a message: the density has a kink.
+- `cond_ecm()` finds a scale that goes to 0 for `beta()` and `beta_proportion()` too. A small
+  residual standard deviation (1e-9 of the spread of the data) is no longer taken for one.
+- The fixed grid of a variable whose prior is estimated moves to the estimate. An `asymmetric_laplace()` random intercept with a
+  response in units of 1e4 used to lose its random effect.
+- `weibull()` gave `-Inf` for a very large shape. Fixed.
 - `cond_ecm()` leaves `a = 0` in `a * (theta - b)` with `a >= 0`. There the likelihood does not depend on `b`, so random
   starts stopped 20 to 308 below the maximum with `converged = TRUE`. The slope and the location now move together. All
   12 random starts of a 2PL with 10 items reach the maximum. An item with a negative discrimination has no finite
   maximum with `a >= 0`: `a` goes to 0 and `b` to infinity.
 - `cond_ecm()` warns when it reaches `max_iter`, and names the elements that still move. Before, only
   `converged = FALSE` told it. `max_iter` now counts the iterations over all placements of an adaptive grid.
-- **Wrong estimates and standard errors fixed**: the results no longer depend on the unit of the data. A random
+- **Wrong estimates and standard errors fixed**: the results depend less on the unit of the data. A random
   intercept model with a response in units of 1e5 (or 1e-5) could stop at a wrong standard deviation with
   `converged = TRUE`, and `cond_se()` gave wrong values or `NA` for small units. The adaptive grid, the Newton steps and
-  the differences of `cond_se()` now use steps relative to the curvature. Estimates agree with lme4 from 1e-6 to 1e6.
+  the differences of `cond_se()` now use steps relative to the curvature.
 - `cond_gibbs()` returned the prior of a coefficient near 1e16 (a response in units of 1e8, a covariate in units of
   1e-8), because the design was lost to rounding. Fixed; `cond_ecm()` had the same error.
 - Quadrature with more than 726 nodes gave `NaN` weights. Fixed.
