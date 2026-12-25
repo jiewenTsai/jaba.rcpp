@@ -370,12 +370,12 @@ start_scale <- function(cm, plan, values = cm$values) {
   if (all(is.finite(unlist(values[cm$est_vars])))) values else cm$values
 }
 
-# 變數乘上或除以 2（沒有範圍的是加減自己的大小），式子的值都不變
+# 起始值在平的一段上：變數動一點點（1%），式子的值都不變
 flat_at <- function(cm, k, arg, b, now, values) {
   if (is.null(b)) return(FALSE)
   x <- values[[b$var]]
   move <- function(sign) {
-    values[[b$var]][] <- if (all(sup_open(b$support))) x + sign * pmax(1, abs(x)) else from_free(to_free(x, b$support) + sign * log(2), b$support)
+    values[[b$var]][] <- if (all(sup_open(b$support))) x + sign * 0.01 * pmax(1, abs(x)) else from_free(to_free(x, b$support) + sign * 0.01, b$support)
     enforce_fixed(cm, values)
   }
   all(vapply(c(-1, 1), \(s) isTRUE(all.equal(tryCatch(eval_decl(cm, k, arg, move(s)), error = function(e) NULL), now, tolerance = 1e-12)), logical(1)))

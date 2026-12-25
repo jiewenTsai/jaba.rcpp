@@ -93,11 +93,22 @@ Fit these models again.
   that there is no maximum.
 - `cond_se()`, `summary()` and `confint()` gave a wrong standard error when the estimate lies on a bend of a parameter
   (a slope `pmin(a, 1)` with `a` at exactly 1). There is no second derivative, so the element gets `NA` with a warning,
-  and the other standard errors take it as known. `cond_gibbs()` gives the posterior standard deviation.
+  and the other standard errors take it as known. `cond_gibbs()` gives the posterior standard deviation. The bend can also
+  be in a function that your own function calls, or in `approx()`, `sort()` or `sqrt((a - 1)^2)`.
+- `cond_score_test()`, `cond_lm_test()`, `estfun()` and `bread()` gave wrong results without a message when an estimate
+  lies on such a bend: the scores of the parameter do not add up to 0. They leave the parameter out, with a warning.
+  `cond_score_test()` stops when `pars` asks for it, and `cond_lm_test()` stops when the null value of a new parameter lies
+  on a bend.
+- The standard error of a small SD of a random effect with a normal response, written as `u1 ~ normal(0, s1, dim = N)`,
+  was `NA` with the message that the estimate goes to infinity, or several percent off. It now agrees with the exact
+  normal likelihood. When the objective is almost flat down to 0 the message says that.
 - `cond_ecm(prior = "ml")` no longer warns about hyperparameters that the likelihood does not read (`vb` in
-  `b ~ normal(mb, sqrt(vb))`). `print()` lists them; they stay at their starting values.
+  `b ~ normal(mb, sqrt(vb))`). `print()` lists them; they stay at their starting values. The same holds for elements whose
+  factor in the data is 0 in every row: loadings switched off by a Q-matrix of 0 and 1 (`q1[item] * a1[item] * theta1[person]`),
+  or a coefficient of a covariate that is always 0. They were counted in `df`, so `AIC()` and `BIC()` were too high.
 - A scale that starts on the flat side of `pmax(s, 20)` starts from the size of the data. When a parameter ends where it
-  has no effect, the fit says so; it used to say that there is no maximum.
+  has no effect, the fit says so; it used to say that there is no maximum. `cond_ecm()` first looks for a higher point on the
+  other side of the bend, one element at a time.
 - `anova()` stops when the values held by `fix(as_data = TRUE)` are not the same in all fits.
 - `confint()` of a `cond_vi()` fit gives the quantiles of `q`, as `summary()` does. The lower limit of a variance could be
   negative.

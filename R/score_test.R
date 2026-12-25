@@ -43,6 +43,10 @@
 #' weak evidence. Fit the model with the effect as well and compare the two with [anova()][anova.jaba_cond_ecm], or
 #' use [cond_lm_test()].
 #'
+#' **Bends.** A parameter whose estimate lies on a bend of the model (`pmin(a, 1)` with `a` at 1, `abs(a - 1)`)
+#' has no score, because the likelihood has a different slope on each side. It is left out with a warning, and the other
+#' parameters are tested as if it were known.
+#'
 #' **Fixed elements.** The test needs scores that belong to persons. A model
 #' with `fix(as_data = TRUE)` has data without a person, so the function stops.
 #'
@@ -110,6 +114,9 @@ cond_score_test <- function(fit, moderator, pars = NULL, by = NULL, test = c("au
       call. = FALSE)
   }
   S <- estfun.jaba_cond_ecm(fit)
+  if (ncol(S) == 0) stop("jaba: no parameter of this fit has scores, so there is nothing to test", call. = FALSE)
+  no_bent_pars(fit, pars, colnames(S))
+  check_score_sums(S)
   tested <- chosen_elements(pars, colnames(S))
   groups <- if (!is.null(by)) elements_by(fit$cm, by, colnames(S)[tested])
   impact_message(fit, moderator, colnames(S)[tested])
@@ -141,6 +148,25 @@ cond_score_test <- function(fit, moderator, pars = NULL, by = NULL, test = c("au
   attr(out, "decorrelate") <- decorrelate
   if (!is.null(cluster)) attr(out, "clusters") <- nrow(S)
   out
+}
+
+# 使用者點名要檢定的參數在折點上，沒有分數
+no_bent_pars <- function(fit, pars, names) {
+  if (!is.character(pars)) return(invisible())
+  all <- unlist(lapply(fit$plan[fit$setup$params], \(b) coordinate_names(list(b))), use.names = FALSE)
+  lost <- setdiff(pars[pars %in% c(all, coordinate_vars(all))], c(names, coordinate_vars(names)))
+  if (length(lost) == 0) return(invisible())
+  stop(sprintf(paste0("jaba: `%s` has no scores in this fit and cannot be tested: it is fixed, on a bound or on a bend of the model, or the ",
+    "likelihood does not read it. The parameters with scores are %s"), lost[1], paste(utils::head(unique(coordinate_vars(names)), 10), collapse = ", ")), call. = FALSE)
+}
+
+# 每個參數的分數加起來要是 0，累加才會像 Brownian bridge。不是 0 時解不在極大點上
+check_score_sums <- function(S) {
+  total <- colSums(S)
+  gain <- tryCatch(sum(total * qr.solve(crossprod(S), total)), error = function(e) 0)
+  if (!isTRUE(gain > 0.1)) return(invisible())
+  warn_as("jaba_scores", "the scores do not add up to 0 (a score statistic of ", signif(gain, 2), " for the fit itself), so the estimates are not at ",
+    "the maximum of a smooth likelihood, and the p-values can be too small")
 }
 
 # 檢定的結果表
