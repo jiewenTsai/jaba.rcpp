@@ -155,6 +155,13 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   if (length(cm$latent$laplace) > 0) {
     stop(sprintf("jaba: collapse = TRUE does not integrate `%s`, which is marked laplace(). Use collapse = FALSE", cm$latent$laplace[1]), call. = FALSE)
   }
+  # 分位數模型的概似對能力有折點，格點上的積分隨參數上下跳（一次抽樣差到兩個 log 單位），鏈會被拉到格點的假高點
+  bent <- vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && d$dist == "dald" && any(c(d$target, all.vars(d$rhs)) %in% cm$latent$quadrature), TRUE)
+  if (any(bent)) {
+    stop(sprintf(paste0("jaba: collapse = TRUE does not cover this quantile model: the asymmetric_laplace() rows of `%s` have kinks in `%s`, ",
+      "and an integral on a grid is too coarse for them. Use collapse = FALSE, which samples from the exact posterior"), cm$ir$decls[[which(bent)[1]]]$target,
+      intersect(c(all.vars(cm$ir$decls[[which(bent)[1]]]$rhs), cm$ir$decls[[which(bent)[1]]]$target), cm$latent$quadrature)[1]), call. = FALSE)
+  }
   # 掃描裡的擴充變數用平行亂數流（種子來自 R 的亂數，set.seed() 照樣重現），不看使用者的設定
   old <- options(jaba.rng = "stream")
   on.exit(options(old), add = TRUE)
@@ -165,6 +172,11 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   m <- st$m
   lap <- st$lap
   t1 <- st$t1
+  gap <- start$grid_check$change
+  if (isTRUE(abs(gap) > 0.1)) {
+    warn_as("jaba_coarse_grid", sprintf(paste0("the grid of collapse = TRUE is too coarse: at the starting point the log posterior moves by %.2g on a finer grid, ",
+      "so the draws can be wrong. Use more `n_nodes`, or collapse = FALSE"), gap))
+  }
   monitor <- monitor %||% setup$params
   if (!all(monitor %in% setup$params)) {
     stop("jaba: with collapse = TRUE only the parameters can be monitored; the quadrature variable is summarized in `eap` and `psd`", call. = FALSE)
@@ -204,8 +216,10 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   path <- matrix(NA_real_, half, m$p)
   tune <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, hmc_tries = 0)
   count <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, da_tries = 0, slice_tries = 0, hmc_tries = 0, hmc_hits = 0)
-  # 每個人各自放格點的模型沒有掃描，參數一多，獨立提議與隨機漫步都走不動：六成改用哈密頓動作
-  p_hmc <- if (is.null(da) && m$adaptive && m$p > 5 && m$grad_cost <= 4 * m$p) 0.6 else 0
+  # 每個人各自放格點的模型沒有掃描，參數一多，獨立提議與隨機漫步都走不動：六成改用哈密頓動作。
+  # 划不划算看求值次數（不看時間，同一個種子才有同樣的結果），一開始就決定，抽樣中不改。
+  # 隨機漫步每次求值大約得到 0.33 / p 個有效樣本，哈密頓動作要四個梯度，得到一個
+  p_hmc <- if (is.null(da) && m$adaptive && m$p > 5 && 1 / (4 * m$grad_evals) > 0.33 / m$p) 0.6 else 0
   eps <- 0.6
   # 座標切片只在沒有掃描的模型做（測試用的開關把掃描關掉時不算）
   p_slice <- if (is.null(da) && length(m$slice) > 0 && !isTRUE(getOption("jaba.collapse_da") == 0)) 0.1 else 0
@@ -752,6 +766,9 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     n_far = sum(far), slice = which(soft[free]),
     # 算一次梯度要求值幾次、權重有幾個數（marginal_curve() 用來估計成本）
     grad_cost = 2 * length(groups) + 2 * sum(free & rep(!easy, n)),
+    # 一次梯度等於算幾次邊際後驗：權重一次，沒有恆等式可用的元素（共變異數矩陣、multi_normal() 的平均）各兩次，
+    # 其餘一組兩次，節點不必重放，兩次加起來大約是七分之一
+    grad_evals = 1 + 2 * sum(free & rep(!easy, n)) + length(groups) / 7,
     n_row = if (is.null(setup$latent)) NULL else as.numeric(latent_n(setup, values)) * nrow(setup$nodes))
 }
 
