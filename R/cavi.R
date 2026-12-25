@@ -809,6 +809,8 @@ confint.jaba_cond_cavi <- function(object, parm = NULL, level = 0.95, method = c
   check_level(level)
   tab <- cavi_table(object, level, match.arg(method))
   out <- as.matrix(tab[c("lower", "upper")])
+  # 固定的元素沒有區間，同其他擬合
+  out[cavi_elements(object, "sd") == 0, ] <- NA
   dimnames(out) <- list(tab$par, sprintf("%g %%", 100 * c(0.5 - level / 2, 0.5 + level / 2)))
   out[chosen_elements(parm, rownames(out)), , drop = FALSE]
 }

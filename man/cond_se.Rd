@@ -24,7 +24,8 @@ the element's conditional standard error, so the unit of the data does not matte
 A list with \code{se} (a list shaped like the estimated values),
 \code{vcov} (natural scale, rows and columns named like \code{a[3]}), \code{vcov_free}
 (unconstrained scale), \code{estimate}, \code{method} (what was used, with
-\code{"gradient"} for the differences of the EM gradient), and \code{n_eval}.
+\code{"gradient"} for the differences of the EM gradient), \code{n_eval}, and \code{on_bend} (the names
+of the elements left out because they lie on a bend or a flat piece).
 }
 \description{
 Observed information at the ECM solution: the negative Hessian of the
@@ -58,6 +59,18 @@ estimate runs to infinity (complete separation, an item that everyone
 passes): the objective has no curvature there that a standard error could be
 computed from, and a warning names them. Elements tied to such an element (\code{a} and \code{b} in
 \code{a * (theta - b)}) also get \code{NA} and a warning.
+
+An estimate can lie exactly on a bend of a parameter: with a slope \code{pmin(a, 1)} the data ask for
+\code{a > 1} and the prior pulls \code{a} back to 1. The objective has a different slope on each side and no
+second derivative, so the element gets \code{NA} with a warning, and the other standard errors take it
+as known. The posterior standard deviation of \code{\link[=cond_gibbs]{cond_gibbs()}} has no such problem. This is tested with
+values of the objective, for every parameter inside a function that can bend: \code{pmin()}, \code{ifelse()},
+\code{sqrt((a - 1)^2)}, or a function of your own, with the functions that it calls. An element that ends on a flat
+piece (\code{pmax(s, 20)} with \code{s} at 15) has no effect on the likelihood: with \code{prior = "ml"} it gets \code{NA}, and
+under \code{"map"} the standard error is that of its prior.
+
+The standard deviation of a random effect can end so close to 0 that the objective is almost flat from the
+estimate down to 0. It then gets \code{NA}, and the warning says so.
 
 Elements that the data (and, under \code{prior = "map"}, the priors) do not identify get \code{NA}:
 collinear covariates, a Rasch model where the mean of \code{theta} and all difficulties are free,

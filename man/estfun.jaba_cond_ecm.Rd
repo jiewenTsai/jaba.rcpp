@@ -33,7 +33,9 @@ positive parameter, the logit of a parameter between two limits, log ratios
 of probabilities (\code{alr(p)[1]}) and the log-Cholesky factor of a covariance
 matrix (\code{chol(S)[1]}). The columns are named like \code{coef()}. Fixed elements,
 elements on a bound and parameters that the likelihood does not read have no
-column.
+column. Neither has a parameter whose estimate lies on a bend of the model (\code{pmin(a, 1)} with \code{a}
+at 1): the likelihood has a different slope on each side, so there is no score. A warning names it, and
+the other columns take it as known.
 
 The scores add up to 0 only at the maximum of the likelihood, so the fit
 must have \code{prior = "ml"} and must have converged.

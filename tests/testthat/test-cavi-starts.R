@@ -302,7 +302,7 @@ test_that("arguments, values that cannot happen, and methods that do not exist a
     y ~ normal(b + th, 1, observed = TRUE)
   }), list(y = c(1, 2, 3)))))
   expect_true(all(is.na(vcov(held, method = "lr"))))
-  expect_equal(unname(confint(held, method = "lr")), matrix(0.5, 1, 2))
+  expect_true(all(is.na(confint(held, method = "lr"))) && all(is.na(confint(held))))
 
   p <- jm({
     p ~ beta(1, 1, dim = 2) |> fix(f)

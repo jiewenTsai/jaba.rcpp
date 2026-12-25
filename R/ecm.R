@@ -526,6 +526,10 @@ ecm_report <- function(fit) {
       "slowly, as the value moves to its limit or to infinity. The value depends on `tol`, and its standard error means nothing. ",
       if (map) tighter(fit, away) else "Use prior = \"map\"")
   }
+  if (length(fit$no_effect) > 0) {
+    warn_as("jaba_no_effect", some(fit$no_effect), if (length(fit$no_effect) > 1) " have" else " has", " no effect on the likelihood at the ",
+      "last value: a function such as pmax() or ifelse() is flat there. Another starting value can give a higher maximum: use `init`")
+  }
   if (is.null(chk)) return(invisible())
   asked <- model_points(fit$cm, names(chk$n_nodes)[!fit$setup$n_nodes_user])
   more <- names(asked)[chk$n_nodes[names(asked)] > asked]
@@ -3046,6 +3050,10 @@ print.jaba_cond_ecm <- function(x, ...) {
   tb <- setdiff(x$toward_boundary, x$at_bounds)
   if (length(tb) > 0) {
     cat(sprintf("Moved toward the boundary by line search (ML at infinity): %s\n", paste(utils::head(tb, 8), collapse = ", ")))
+  }
+  idle <- not_read(x)
+  if (length(idle) > 0) {
+    cat(sprintf("Not read by the likelihood, left at the starting value: %s\n", paste(c(utils::head(idle, 8), if (length(idle) > 8) "..."), collapse = ", ")))
   }
   print_held(x$cm)
   invisible(x)

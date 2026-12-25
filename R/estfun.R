@@ -81,7 +81,9 @@ read_coordinates <- function(fit, fr) {
 #' of probabilities (`alr(p)[1]`) and the log-Cholesky factor of a covariance
 #' matrix (`chol(S)[1]`). The columns are named like `coef()`. Fixed elements,
 #' elements on a bound and parameters that the likelihood does not read have no
-#' column.
+#' column. Neither has a parameter whose estimate lies on a bend of the model (`pmin(a, 1)` with `a`
+#' at 1): the likelihood has a different slope on each side, so there is no score. A warning names it, and
+#' the other columns take it as known.
 #'
 #' The scores add up to 0 only at the maximum of the likelihood, so the fit
 #' must have `prior = "ml"` and must have converged.
@@ -119,9 +121,14 @@ NULL
 estfun.jaba_cond_ecm <- function(x, ...) {
   need_ml(x, "estfun()")
   fr <- fit_frame(x, collapse = FALSE)
-  S <- unit_scores(fr$unit_loglik, fr$v0, frame_curves(fr)$size / 10)
+  at <- settled_curves(x, fr, "xpd", collapse = FALSE)
+  read <- read_coordinates(x, fr)
+  # 停在折點上的參數沒有分數：兩邊的斜率不同，平均起來加總也不是 0
+  bent <- frame_creases(x, at$fr, at$curves)
+  warn_crease(fr$names[read], bent[read], "no scores for ", "It has no column, and the other parameters are tested as if it were known")
+  S <- unit_scores(at$fr$unit_loglik, fr$v0, at$curves$size / 10)
   colnames(S) <- fr$names
-  S[, read_coordinates(x, fr), drop = FALSE]
+  S[, read & !nzchar(bent), drop = FALSE]
 }
 
 #' @rdname estfun.jaba_cond_ecm
@@ -130,8 +137,9 @@ bread.jaba_cond_ecm <- function(x, ...) {
   need_ml(x, "bread()")
   fr <- fit_frame(x)
   # 單位的數目要和 estfun() 的列數相同（nobs() 還算進不屬於任何人的列）
-  V <- cond_se(x)$vcov_free * length(fit_frame(x, collapse = FALSE)$unit_loglik(fit_frame(x, collapse = FALSE)$v0))
+  s <- cond_se(x)
+  V <- s$vcov_free * length(fit_frame(x, collapse = FALSE)$unit_loglik(fit_frame(x, collapse = FALSE)$v0))
   dimnames(V) <- list(fr$names, fr$names)
-  read <- read_coordinates(x, fr)
+  read <- read_coordinates(x, fr) & !fr$names %in% s$on_bend
   V[read, read, drop = FALSE]
 }

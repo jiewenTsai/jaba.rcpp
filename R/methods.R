@@ -21,9 +21,65 @@ ecm_elements <- function(fit) {
 likelihood_reads <- function(cm, setup, b) {
   n <- block_n_free(b)
   reads <- var_reads(cm, b$var)
-  elem <- unique(reads$elem[cm$ir$row_decl[reads$row] %in% setup$active_decls])
+  decl <- cm$ir$row_decl[reads$row]
+  on <- decl %in% setup$active_decls
+  # 前面的因子是 0 的列（q[item] * a[item] * theta[person] 的 q 是 0）沒有讀到它
+  for (k in unique(decl[on])) {
+    here <- on & decl == k
+    on[here] <- counted_rows(cm, k, b$var)[match(reads$row[here], which(cm$ir$row_decl == k))]
+  }
+  elem <- unique(reads$elem[on])
   if (n != length(cm$values[[b$var]])) return(rep(length(elem) > 0, n))
   seq_len(n) %in% elem
+}
+
+# 宣告 k 的哪些列真的用到變數 v。只看式子和資料：乘上 0、除 0、ifelse() 沒選到的那一邊都不算用到。
+# 平的一段（pmax(s, 20)）算用到，因為換一個值就有作用
+counted_rows <- function(cm, k, v) {
+  d <- cm$ir$decls[[k]]
+  n <- d$n_rows
+  if (identical(d$target, v)) return(rep(TRUE, n))
+  # 只讀資料（或固定的元素）的式子每一列的值；其他的是 NA
+  known <- function(e) {
+    est <- intersect(all.vars(e), cm$est_vars)
+    fixed <- rep(TRUE, n)
+    for (w in est) {
+      r <- var_reads(cm, w)
+      r <- r[cm$ir$row_decl[r$row] == k, ]
+      open <- is.na((cm$fixed[[w]] %||% rep(NA_real_, length(cm$values[[w]])))[r$elem])
+      fixed[match(r$row[open], which(cm$ir$row_decl == k))] <- FALSE
+    }
+    if (!any(fixed)) return(rep(NA_real_, n))
+    x <- tryCatch(suppressWarnings(eval_decl(cm, k, e, cm$values)), error = function(e) NA_real_)
+    if (length(x) != n) return(rep(NA_real_, n))
+    ifelse(fixed, x, NA_real_)
+  }
+  zero <- \(e) known(e) %in% 0
+  used <- function(e) {
+    if (!reads_any(e, v)) return(logical(n))
+    if (!is.call(e)) return(rep(TRUE, n))
+    a <- call_args(e)
+    fn <- call_name(e)
+    if (fn == "*" && length(a) == 2) return((used(a[[1]]) & !zero(a[[2]])) | (used(a[[2]]) & !zero(a[[1]])))
+    if (fn == "/") return(used(a[[1]]) | (used(a[[2]]) & !zero(a[[1]])))
+    if (fn == "ifelse" && length(a) == 3 && !reads_any(a[[1]], v)) {
+      yes <- known(a[[1]])
+      return((used(a[[2]]) & !yes %in% 0) | (used(a[[3]]) & (is.na(yes) | yes == 0)))
+    }
+    if (fn == "[") return(rep(TRUE, n))
+    Reduce(`|`, lapply(a, used), logical(n))
+  }
+  # 一列是一個向量的式子（X %*% b、每一類一欄）算不出一列一個數，known() 是 NA，就當成用到
+  Reduce(`|`, lapply(decl_exprs(cm, k), used), logical(n))
+}
+
+# prior = "ml" 時留在起始值的元素（整個變數都沒讀到時只寫變數的名稱）
+not_read <- function(fit) {
+  if (!identical(fit$prior, "ml") || is.null(fit$setup$active_decls)) return(character())
+  unlist(lapply(fit$plan[fit$setup$params], \(b) {
+    off <- which(!likelihood_reads(fit$cm, fit$setup, b) & rep_len(b$free %||% TRUE, block_n_free(b)))
+    if (length(off) == block_n_free(b)) b$var else if (length(off) > 0) block_names(b, length(fit$values[[b$var]]))[off]
+  }), use.names = FALSE)
 }
 
 # 估計變數的先驗在目標函數裡的那一部分。prior = "ml" 時這些宣告本來就不在目標函數裡，回 0
@@ -59,7 +115,8 @@ ecm_prior_part <- function(fit) {
 #'   out, and `df` is the number of free parameters: the SD of a smooth curve
 #'   counts, its weights do not. `AIC()` and `BIC()` use both.
 #'   With `prior = "ml"` a parameter that the likelihood does not read (a
-#'   hyperparameter of a prior, an item without data) does not count.
+#'   hyperparameter of a prior, an item without data, a loading that is multiplied
+#'   by 0 in every row) does not count.
 #'   With `prior = "map"` the estimate is a posterior mode: the value is the
 #'   log-likelihood there, without the priors of the estimated variables. It
 #'   is below the maximum, so `AIC()` and `BIC()` are a little larger than

@@ -92,6 +92,10 @@ parameters do the same job as the new ones carries no information; it is left
 out, and \code{df} is smaller. An element without information (for example an item
 for which the covariate is always 0) has an empty row.
 
+A parameter of the fit whose estimate lies on a bend of the model (\code{pmin(a, 1)} with \code{a} at 1) has no
+score there. The test takes it as known, with a warning. When the null value of a new parameter lies on a
+bend (\code{pmax(delta, 0) * z[person]}) the function stops.
+
 With several new parameters the first row tests all of them. The other rows
 test one element each, as if only this element were added; new parameters with
 the same index are tested together. \code{estimate} is the value after one

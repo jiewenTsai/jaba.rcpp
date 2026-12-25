@@ -18,6 +18,7 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
   repeat {
     down <- tryCatch(ecm_downhill(fit), error = function(e) NULL)
     fit$running_away <- down$away
+    fit$no_effect <- down$idle
     if (kinks || !really_rises(down)) down$downhill <- NULL
     if (is.null(down) || !isTRUE(fit$converged)) break
     top <- utils::tail(fit$objective, 1)
@@ -42,6 +43,14 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
     }
     more <- more + 1
     if (more > max_more) break
+    # 停在平的一段上：折點的另一邊可能更高，那裡的梯度看不出來
+    over <- idle_better(down)
+    new <- if (!is.null(over)) go(over)
+    if (!is.null(new) && better(new)) {
+      new$left_saddle <- fit$left_saddle
+      fit <- new
+      next
+    }
     from <- if (kinks) kink_climb(down$m, down$curve, latent = isTRUE(fit$setup$kinks)) else edge_better(fit) %||% edge_reached(down) %||% if (isTRUE(down$gain > small)) newton_climb(down$m, down$curve)
     new <- if (!is.null(from)) go(from)
     if (!is.null(new) && better(new)) {
@@ -73,7 +82,7 @@ really_rises <- function(down) {
 cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
 
 # 停下來的那一點的梯度與曲率。downhill 是往上彎的方向（鞍點才有），gain 是一步牛頓的增加量，names 是增加量主要來自
-# 哪些元素，away 是還在往無限遠或範圍的邊上跑的元素：沿著無限遠的方向，梯度和曲率一起變成 0，牛頓步卻一直是同樣大小。
+# 哪些元素，idle 是在平的一段上、對目標函數沒有作用的元素（R/crease.R），away 是還在往無限遠或範圍的邊上跑的元素：沿著無限遠的方向，梯度和曲率一起變成 0，牛頓步卻一直是同樣大小。
 # 檢查不了的模型回 NULL
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
@@ -99,7 +108,33 @@ ecm_downhill <- function(fit) {
     any(vapply(child_decls(b), \(k) !cm_is_gauss(ccm, k), logical(1))), block_n_free(b))))
   used <- !is.na(unlist(m$index))
   names <- coordinate_names(blocks)[used]
-  away <- names[(h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & can_run[used]]
+  running <- which((h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & can_run[used])
+  # ML 的概似沒讀到的參數（只出現在先驗裡的超參數、沒有資料的題目）留在起始值，沒有在跑。
+  # 看合併之前的模型：依總分合併的人不是每一題都有列
+  if (!isTRUE(setup$use_prior)) {
+    running <- intersect(running, which(unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b)))[used]))
+  }
+  # 停在折點上的已經到頂了；在平的那一段上的（pmax(s, 0.6) 的 s 比 0.6 小很多）也沒有在跑
+  linear <- unlist(lapply(blocks, free_is_linear))[used]
+  still <- setup
+  still$adaptive <- FALSE
+  # 對概似沒有作用的元素，先驗有曲率時（MAP）也要說。先只看式子，沒有一列會變的才用目標函數確認
+  bendy <- if (!fit_has_kinks(fit)) bend_params(fit$cm, setup$params) else character()
+  idle <- which(names %in% unlist(lapply(bendy, \(v) flat_elements(fit, v))))
+  bent <- running[coordinate_vars(names[running]) %in% bendy]
+  # 不算 v 自己的先驗的目標函數
+  bare <- function(v, u) {
+    own <- vapply(ccm$ir$decls[still$other_decls], \(d) identical(d$target, v), logical(1))
+    still$other_decls <- still$other_decls[!own]
+    ecm_objective(ccm, still, m$values_at(u))$value
+  }
+  if (length(c(bent, idle)) > 0) {
+    one <- rep(1, m$p)
+    idle <- no_effect_here(bare, m$u0, coordinate_vars(names), union(bent, idle))
+    creased <- which(crease_coords(\(u) ecm_objective(ccm, still, m$values_at(u))$value, m$u0, one, linear, setdiff(bent, idle)))
+    running <- setdiff(running, c(idle, creased))
+  }
+  away <- names[running]
   part <- abs(curve$step * g)
   # 往範圍的邊上走的元素：牛頓步的方向上有一個有限的界
   side <- do.call(cbind, lapply(blocks, \(b) {
@@ -111,7 +146,7 @@ ecm_downhill <- function(fit) {
   # 節點停住時的目標函數，給 edge_reached() 用：標準差是 0 的地方放不了節點
   setup$adaptive <- FALSE
   at_rest <- \(u) ecm_objective(ccm, setup, m$values_at(u))$value
-  out <- list(away = away, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
+  out <- list(away = away, idle = names[idle], idle_at = idle, idle_vars = coordinate_vars(names)[idle], bare = bare, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
   if (curve$low < -1e-3) {
     out$downhill <- list(at = m$u0, dir = curve$dir, curv = curve$dir_curv)
     out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
@@ -272,6 +307,50 @@ edge_reached <- function(down) {
     if (isTRUE(suppressWarnings(down$at_rest(at(j))) > top + 1e-7)) return(m$values_at(at(j)))
   }
   NULL
+}
+
+# 對概似沒有作用的元素（pmax(s, 20) 的 s 比 20 小）一次動一個，走到折點的另一邊，看目標函數有沒有變高。
+# 離折點多遠不知道，另一邊的山也可能很窄（exp(pmax(ls, 1)) 的 ls 差一點就差很多）：先找到開始有變化的地方，從那裡由近到遠試
+idle_better <- function(down, max_alone = 12) {
+  best <- NULL
+  if (length(down$idle_at) == 0) return(NULL)
+  u <- down$m$u0
+  safe <- function(expr) {
+    f <- tryCatch(suppressWarnings(expr), error = function(e) NA_real_)
+    if (is.finite(f)) f else -Inf
+  }
+  value <- \(x) safe(down$at_rest(x))
+  start <- value(u)
+  if (!is.finite(start)) return(NULL)
+  slack <- max(1e-6, 1e-12 * abs(start))
+  top <- start + slack
+  for (k in utils::head(seq_along(down$idle_at), max_alone)) for (side in c(1, -1)) {
+    j <- down$idle_at[k]
+    move <- \(t) replace(u, j, u[j] + side * t)
+    tried <- far <- c(0.1, 0.3, 1, 2, 3, 5, 10, 30)
+    at <- vapply(far, \(t) value(move(t)), numeric(1))
+    # 哪裡開始有變化：不算自己的先驗（MAP 時先驗在平的一段上也有斜率）
+    like <- \(t) safe(down$bare(down$idle_vars[k], move(t)))
+    flat <- like(0)
+    other <- \(t) abs(like(t) - flat) > slack
+    hit <- if (!any(at > top)) Position(other, far)
+    if (length(hit) == 1 && !is.na(hit)) {
+      lo <- c(0, far)[hit]
+      hi <- far[hit]
+      for (i in 1:30) {
+        mid <- (lo + hi) / 2
+        if (other(mid)) hi <- mid else lo <- mid
+      }
+      near <- lo + (far[hit] - lo) * 2^-(1:14)
+      tried <- c(far, near)
+      at <- c(at, vapply(near, \(t) value(move(t)), numeric(1)))
+    }
+    if (max(at) > top) {
+      top <- max(at)
+      best <- move(tried[which.max(at)])
+    }
+  }
+  if (!is.null(best)) down$m$values_at(best)
 }
 
 # 停在 0 附近的隨機效應標準差與斜率：往裡面走一點，重放格點，看目標函數有沒有變高

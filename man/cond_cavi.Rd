@@ -142,6 +142,8 @@ several starting values, continues with the best ones, and keeps the solution wi
 of a random unit;
 \item a model with loadings times person parameters that have their own \code{q} has 3 more, with random person
 parameters. At loadings of 0 the algorithm could not move.
+\item when the prior of a coefficient depends on its own unknown class (spike and slab), the other class is tried for every
+coefficient at the end.
 }
 
 The starts do not depend on the random seed, and the seed is not changed. \strong{Classes that differ little can still
