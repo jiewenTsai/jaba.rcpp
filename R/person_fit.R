@@ -64,44 +64,64 @@ cond_person_fit <- function(fit, time = "lt", person = "person", flag = 0.95, n_
     stop("jaba: `flag` must be one number between 0 and 1, for example 0.95", call. = FALSE)
   }
   cm <- fit$cm
-  ks <- normal_decls(cm, time, "cond_person_fit()", "time")
-  rows <- lapply(ks, \(k) row_index(cm, k, person, "person"))
-  unit <- rows[[1]]$unit
-  code <- unlist(lapply(rows, `[[`, "code"))
-  n <- length(unit)
-  df <- tabulate(code, n)
-  statistic <- function(values) {
-    z2 <- unlist(lapply(ks, \(k) normal_residual(cm, k, values)^2))
-    sum_by(z2, code, n)
-  }
-  out <- data.frame(unit = unit, lt = NA_real_, df = df)
-  seen <- df > 0
-  title <- sprintf("Person fit of `%s`: sum of squared standardized residuals by `%s`", time, rows[[1]]$name)
+  parts <- person_fit_parts(cm, time, person, "cond_person_fit()")
+  statistic <- parts$statistic
+  df <- parts$df
   if (!gibbs) {
+    out <- data.frame(unit = parts$unit, lt = NA_real_, df = df)
+    seen <- df > 0
     out$lt[seen] <- statistic(eap_values(fit))[seen]
     out$p.value <- stats::pchisq(out$lt, df, lower.tail = FALSE)
-    return(as_cond_table(out, title, "At the estimates and the posterior means of the persons"))
+    return(as_cond_table(out, parts$title, "At the estimates and the posterior means of the persons"))
   }
   index <- draw_index(cm, colnames(fit$draws))
-  check_monitored(cm, index, variables_read(cm, ks))
+  check_monitored(cm, index, variables_read(cm, parts$decls))
   limit <- stats::qchisq(0.95, df)
   use <- spaced_draws(nrow(fit$draws), n_draws)
-  total <- above <- numeric(n)
+  total <- above <- numeric(length(df))
   for (i in use) {
     s <- statistic(values_from_draw(cm, fit, i, index))
     total <- total + s
     above <- above + (s > limit)
   }
-  out$lt[seen] <- (total / length(use))[seen]
-  out$p_flag <- ifelse(seen, above / length(use), NA_real_)
+  person_fit_table(parts, total, above, length(use), flag)
+}
+
+# 哪些列屬於誰，以及一組值的統計量
+person_fit_parts <- function(cm, time, person, what) {
+  ks <- normal_decls(cm, time, what, "time")
+  rows <- lapply(ks, \(k) row_index(cm, k, person, "person"))
+  unit <- rows[[1]]$unit
+  code <- unlist(lapply(rows, `[[`, "code"))
+  n <- length(unit)
+  list(decls = ks, unit = unit, df = tabulate(code, n),
+    title = sprintf("Person fit of `%s`: sum of squared standardized residuals by `%s`", time, rows[[1]]$name),
+    statistic = function(values) sum_by(unlist(lapply(ks, \(k) normal_residual(cm, k, values)^2)), code, n))
+}
+
+# n 次抽樣的總和與超過界限的次數
+person_fit_table <- function(parts, total, above, n, flag) {
+  df <- parts$df
+  limit <- stats::qchisq(0.95, df)
+  seen <- df > 0
+  out <- data.frame(unit = parts$unit, lt = ifelse(seen, total / n, NA_real_), df = df, p_flag = ifelse(seen, above / n, NA_real_))
   out$flagged <- out$p_flag >= flag
   share <- mean(out$flagged, na.rm = TRUE)
   share_mean <- mean((out$lt > limit)[seen])
-  out <- as_cond_table(out, title, sprintf("%d of %d persons flagged (%.1f%%), p_flag >= %g", sum(out$flagged, na.rm = TRUE), sum(seen),
+  out <- as_cond_table(out, parts$title, sprintf("%d of %d persons flagged (%.1f%%), p_flag >= %g", sum(out$flagged, na.rm = TRUE), sum(seen),
     100 * share, flag))
   attr(out, "share") <- share
   attr(out, "share_mean") <- share_mean
+  attr(out, "n_draws") <- n
+  attr(out, "flag") <- flag
   out
+}
+
+# cond_continue()：前後兩段的表合起來
+person_fit_pool <- function(a, b, title = attr(a, "title")) {
+  n <- c(attr(a, "n_draws"), attr(b, "n_draws"))
+  person_fit_table(list(unit = a$unit, df = a$df, title = title), a$lt * n[1] + b$lt * n[2], a$p_flag * n[1] + b$p_flag * n[2], sum(n),
+    attr(a, "flag"))
 }
 
 need_fit <- function(fit, what) {

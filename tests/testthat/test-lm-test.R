@@ -30,7 +30,7 @@ test_that("the DIF tests of birtRcpp are reproduced, with and without impact", {
   check <- function(model, r, d) {
     fit <- cond_ecm(cond_model(model, d), prior = "ml", n_nodes = 61, tol = 1e-10)
     expect_equal(as.numeric(logLik(fit)), r$logLik, tolerance = 1e-6)
-    x <- cond_lm_test(fit, add = y ~ delta[item] * z[person], data = if (is.null(d$z)) list(z = ref$z))
+    x <- cond_lm_test(fit, add = y ~ delta[item] * z[person], data = if (is.null(d$z)) list(z = ref$z), information = "observed")
     expect_equal(x$test, r$test$test)
     expect_equal(x$df, r$test$df)
     expect_equal(x$statistic, r$test$statistic, tolerance = 1e-3)
@@ -53,7 +53,7 @@ test_that("conditional independence of responses and times equals birtRcpp", {
     v <- birt_values(birt_ref("ecm")[[paste0(w, "_2pl_free")]], cm)
     init[names(v)] <- v
     fit <- cond_ecm(cm, prior = "ml", n_nodes = c(theta = 21, zeta = 3), tol = 1e-10, init = init)
-    x <- cond_lm_test(fit, add = lt ~ delta[item] * y)
+    x <- cond_lm_test(fit, add = lt ~ delta[item] * y, information = "observed")
     expect_lt(max(abs(x$statistic[-1] - ref[[w]]$items$statistic)), 1e-3, label = w)
     expect_lt(max(abs(x$estimate[-1] - ref[[w]]$items$delta)), 1e-4, label = w)
     expect_equal(x$statistic[1], ref[[w]]$overall[["statistic"]], tolerance = 1e-3, label = w)
@@ -166,4 +166,40 @@ test_that("without latent variables: the score test of glm()", {
   # logit 的觀察資訊等於期望資訊，所以就是 Rao 的分數檢定
   rao <- anova(glm(y ~ x, binomial), glm(y ~ x + z, binomial), test = "Rao")$Rao[2]
   expect_equal(r$statistic, rao, tolerance = 1e-5)
+})
+
+test_that("draws and fits with multi_normal() latent variables: marginal indices and the LM test at the default nodes", {
+  set.seed(1)
+  N <- 150
+  J <- 4
+  person <- rep(1:N, J)
+  item <- rep(1:J, each = N)
+  E <- matrix(rnorm(2 * N), N) %*% chol(matrix(c(1, 0.5, 0.5, 1), 2))
+  fac <- c(1, 1, 2, 2)
+  d <- list(y = rbinom(N * J, 1, plogis(1.4 * E[cbind(person, fac[item])] - c(-1, 0, 0, 1)[item])), person = person, item = item, fac = fac,
+    N = N, J = J, zero = c(0, 0), I2 = diag(2), g = rep(0:1, N / 2))
+  cm <- cond_model(jaba.ir::jaba_model({
+    b ~ normal(0, 3, dim = J)
+    Phi ~ inv_wishart(nu = 4, Sigma = I2)
+    eta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
+    y ~ bernoulli(logit = eta[person, fac[item]] - b[item], observed = TRUE)
+  }), d)
+  set.seed(2)
+  g <- cond_gibbs(cm, n_iter = 40, n_burn = 40)
+  ll <- cond_marginal_loglik(g, n_draws = 2)
+  # 第一次抽樣、前三個人，用密的格點直接加總
+  v <- jaba:::values_from_draw(cm, g, attr(ll, "draw")[1], jaba:::draw_index(cm, colnames(g$draws)))
+  z <- seq(-7, 7, length.out = 141)
+  G <- as.matrix(expand.grid(z, z))
+  X <- G %*% chol(v$Phi)
+  hand <- vapply(1:3, \(i) {
+    l <- rowSums(dnorm(G, log = TRUE)) + 2 * log(z[2] - z[1])
+    for (r in which(person == i)) l <- l + dbinom(d$y[r], 1, plogis(X[, fac[item[r]]] - v$b[item[r]]), log = TRUE)
+    log(sum(exp(l)))
+  }, 1)
+  expect_equal(unname(ll[1, 1:3]), hand, tolerance = 1e-4)
+  fit <- cond_ecm(cm, prior = "ml")
+  test <- cond_lm_test(fit, add = y ~ d[item] * g[person])
+  expect_equal(test$df[1], 4)
+  expect_true(is.finite(test$statistic[1]) && test$statistic[1] > 0)
 })

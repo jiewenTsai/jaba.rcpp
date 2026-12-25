@@ -59,12 +59,16 @@ variance.
 priors on the variances the posterior can be improper in small samples; use
 them for ECM, not for \code{\link[=cond_gibbs]{cond_gibbs()}}.
 
-\code{rt_priors("julia")} gives the priors of ExtendedRtIrtModeling.jl: \code{b} normal(0,
-\enumerate{
-\item between -4 and 4, \code{lambda} positive and centred at the mean and standard
+\strong{Small samples.} The density of a half-t prior goes to infinity at variance 0.
+With few persons (below about 60 with 5 items) that differ little in speed, the
+posterior mode of \code{v} can then be 0, and \code{\link[=cond_ecm]{cond_ecm()}} ends with \code{converged = FALSE}. Two
+ways out: \code{\link[=cond_gibbs]{cond_gibbs()}}, whose posterior mean does not have this problem, or priors that are 0 at 0,
+\code{rt_priors(speed = c(shape = 2, scale = 0.1), sigma = c(shape = 2, scale = 0.1))}.
+
+\code{rt_priors("julia")} gives the priors of ExtendedRtIrtModeling.jl: \code{b} has a
+standard normal prior between -4 and 4, \code{lambda} positive and centred at the mean and standard
 deviation of the log times (\code{lt_mean} and \code{lt_sd} of \code{\link[=cond_data]{cond_data()}}), and
 inverse-gamma(0.001, 0.001) variances.
-}
 }
 \examples{
 rt_priors()

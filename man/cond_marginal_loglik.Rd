@@ -40,9 +40,14 @@ at four draws (the lowest and the highest likelihood, the first and the
 last), and raised until no person changes by
 more than 1e-6. A warning tells when a change is above 0.01.
 
-Models with an integrated variable in \code{asymmetric_laplace()} data are refused,
-because the kinks make the quadrature inaccurate. Use \code{type = "conditional"}
-in \code{\link[=cond_fit_indices]{cond_fit_indices()}} for them.
+\strong{Quantile models.} The density of \code{asymmetric_laplace()} has kinks, which nodes do
+not integrate well. The speed is therefore integrated in closed form, for the two shapes of
+\code{\link[=rt_model]{rt_model()}} (\code{"cross"} and \code{"latent"} with \verb{quantile =}) and models like them:
+\code{asymmetric_laplace()} times that are linear in a normal speed, or normal times with a
+speed from \code{asymmetric_laplace()}. The ability has equally spaced nodes, 81 or more.
+Other models with \code{asymmetric_laplace()} are refused with the reason; use
+\code{type = "conditional"} in \code{\link[=cond_fit_indices]{cond_fit_indices()}} for them. The values of two
+quantiles, or of a quantile model and a model for the mean, cannot be compared.
 }
 \examples{
 set.seed(1)

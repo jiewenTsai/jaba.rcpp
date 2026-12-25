@@ -599,10 +599,22 @@ gibbs_only_reasons <- function(cm, partial) {
 # 引擎開始之前問：這個模型它算得對嗎
 check_engine <- function(cm, engine = c("gibbs", "ecm")) {
   engine <- match.arg(engine)
+  if (!inherits(cm, "jaba_cond")) {
+    stop(sprintf("jaba: the first argument must be a model with its data, from cond_model()%s",
+      if (inherits(cm, "jaba_dsl")) sprintf(". Write cm <- cond_model(model, data), then cond_%s(cm)", engine) else ""), call. = FALSE)
+  }
   if (engine == "ecm" && length(cm$gibbs_only) > 0) {
     stop(sprintf("jaba: %s. Use cond_gibbs()", cm$gibbs_only[1]), call. = FALSE)
   }
   invisible(TRUE)
+}
+
+# 第二個位置給了別的東西，例如 cond_ecm(cm, "ml")
+check_plan <- function(plan, what) {
+  if (is.list(plan)) return(invisible())
+  stop(sprintf("jaba: the second argument of %s is the plan, from cond_plan(cm). Write the others with their names%s", what,
+    if (is.character(plan) && length(plan) == 1) sprintf(", for example prior = \"%s\"", if (plan %in% c("ml", "map")) plan else "ml") else ""),
+    call. = FALSE)
 }
 
 # 沒有任何資料列讀到的元素（N 或 J 比資料大）：只有先驗，結果是對的，但多半是打錯

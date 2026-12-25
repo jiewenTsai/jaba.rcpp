@@ -143,12 +143,18 @@ vcov.jaba_cond_ecm <- function(object, method = c("auto", "louis", "hessian", "x
 #' @rdname jaba-methods
 #' @export
 logLik.jaba_cond_ecm <- function(object, ...) {
-  if (!isTRUE(object$converged)) {
-    warning("jaba: the ECM fit did not converge, so logLik() is not at a maximum", call. = FALSE)
-  }
+  why <- loglik_doubt(object)
+  if (!is.null(why)) warning("jaba: ", why, call. = FALSE)
   val <- utils::tail(object$objective, 1) - ecm_prior_part(object)
   df <- ecm_elements(object)$n_free
   structure(val, df = df, nobs = stats::nobs(object), class = "logLik")
+}
+
+# 對數概似不能用、或不準的理由。沒有時是 NULL
+loglik_doubt <- function(fit) {
+  gap <- fit$grid_gap %||% 0
+  if (isTRUE(abs(gap) > 0.1)) return(sprintf("the log-likelihood is not accurate: it moves by %.2g on a finer grid", gap))
+  if (!isTRUE(fit$converged)) "the ECM fit did not converge, so logLik() is not at a maximum"
 }
 
 #' @rdname jaba-methods
@@ -156,10 +162,12 @@ logLik.jaba_cond_ecm <- function(object, ...) {
 nobs.jaba_cond_ecm <- function(object, ...) {
   # bifactor 的權重一列是一個人的一組，單位還是人
   if (!is.null(object$setup$bifactor)) return(object$setup$bifactor$n_person)
-  if (!is.null(object$weights)) return(nrow(object$weights))
-  # 沒有積分變數：觀測到的列數（缺失的列在建模型時已經拿掉）
+  # 不屬於任何人的資料列各算一個單位，沒有積分變數時就是全部的列（和 cond_gibbs() 的 nobs() 相同）。
+  # 缺失的列在建模型時已經拿掉
   cm <- object$cm
-  sum(vapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && !d$target %in% cm$est_vars) as.numeric(d$n_rows) else 0, numeric(1)))
+  alone <- if (is.null(object$weights)) cm$ir$decls else cm$ir$decls[object$setup$other_decls]
+  rows <- sum(vapply(alone, \(d) if (identical(d$type, "stoch") && !d$target %in% cm$est_vars) as.numeric(d$n_rows) else 0, numeric(1)))
+  rows + if (is.null(object$weights)) 0 else nrow(object$weights)
 }
 
 #' @rdname jaba-methods

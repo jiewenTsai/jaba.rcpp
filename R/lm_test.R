@@ -1,6 +1,6 @@
 # Lagrange 乘數檢定：模型多一項要不要，只用沒有那一項的擬合（虛無模型）。
 #   s   新參數的分數，在虛無模型的解、新參數等於虛無值的地方
-#   I   全部參數的觀察資訊
+#   I   全部參數的資訊：預設是期望資訊（從虛無模型模擬，見 expected_information()），也可以用觀察資訊
 #   W   I_dd - I_dn I_nn^{-1} I_nd：舊參數也要估，扣掉之後剩下的資訊
 #   LM = s' W^{-1} s，卡方，自由度是新參數的個數
 # 舊參數完全吸收的方向（例如每題都平移、而潛在變數的平均也自由）沒有資訊，不算自由度。
@@ -26,9 +26,16 @@
 #' * `y ~ delta[item] * z[person] * theta[person]`: a change of the
 #'   discrimination.
 #' * `lt ~ delta[item] * y`: the test of conditional independence between
-#'   responses and response times of van der Linden and Glas (2010), when `y` and
-#'   `lt` have the same rows. A positive `delta` means that correct responses take
-#'   longer.
+#'   responses and response times of van der Linden and Glas (2010). A positive
+#'   `delta` means that correct responses take longer. When a response or a time is
+#'   missing, the rows of `y` and `lt` are different cells. For the index names of
+#'   [cond_data()] (`person`, `item` and `person_t`, `item_t`) every time is then
+#'   paired with the response of the same person and item, with a message, and the
+#'   term is 0 for a time without a response. For other names the test stops.
+#'
+#' A covariate of the persons, `z[person]`, needs one value for each person of the
+#' model, in the order of the model. With names, it is put in the order of the
+#' labels. [cond_data()] leaves out persons without any data.
 #'
 #' **A model.** `model` is the larger model, written in full. `null` gives the
 #' values of its new parameters at which it is the same as the fitted model, for
@@ -36,11 +43,21 @@
 #' against a Rasch model. They must lie inside the allowed range; a variance at 0
 #' cannot be tested in this way.
 #'
-#' **The statistic** uses the observed information of all parameters, which
-#' keeps the size of the test better than the cross-product of the scores (Falk
-#' and Monroe, 2018). It is close to the likelihood ratio statistic when the
-#' larger model is not far away. The function checks that the larger model has
-#' the log-likelihood of the fit at the null values. A direction in which the old
+#' **The statistic** needs the information of all parameters at the null values.
+#' `information = "expected"` takes the expected information under the fitted model,
+#' computed from the scores of simulated persons (at least 5000, with a fixed seed,
+#' so the result is always the same; the simulation error of the statistic is about
+#' 2 percent). It is always positive definite, keeps the size of the test, and
+#' is close to the likelihood ratio statistic. `"observed"` uses the second
+#' derivatives at the null values for the observed data. It needs no simulation, but
+#' with a few hundred persons it rejects too often (0.10 instead of 0.05 in a
+#' simulation with 200 persons, where `"expected"` had 0.04 and the likelihood ratio test
+#' 0.03), and it can fail when the larger model is far away. Use `"observed"` when a covariate in
+#' `data` was computed from the responses or times themselves, because the simulation
+#' keeps the covariates as they are. Without an integrated
+#' variable the observed information is always used. The function checks that the larger model has
+#' the log-likelihood of the fit at the null values. Before you act on a result, fit
+#' the larger model and compare the two with [anova()][anova.jaba_cond_ecm]. A direction in which the old
 #' parameters do the same job as the new ones carries no information; it is left
 #' out, and `df` is smaller. An element without information (for example an item
 #' for which the covariate is always 0) has an empty row.
@@ -57,10 +74,11 @@
 #'   `add`.
 #' @param null For `model`: the values of its new parameters under the null
 #'   hypothesis, by name.
+#' @param information `"expected"` or `"observed"`, see above.
 #' @return A data frame of class `jaba_cond_test` with `test`, `statistic`,
 #'   `df`, `p.value`, `p.holm` (Holm, over the elements) and `estimate`. The
 #'   attributes `score` and `information` hold the score of the new parameters and
-#'   their information.
+#'   their information, `information_type` says which one it is.
 #' @references
 #' Falk, C. F., and Monroe, S. (2018). On Lagrange multiplier tests in
 #' multidimensional item response theory: Information matrices and model
@@ -91,7 +109,8 @@
 #' fit <- cond_ecm(cm, prior = "ml")
 #' cond_lm_test(fit, add = y ~ delta[item] * z[person], data = list(z = z))
 #' @export
-cond_lm_test <- function(fit, add = NULL, data = NULL, model = NULL, null = NULL) {
+cond_lm_test <- function(fit, add = NULL, data = NULL, model = NULL, null = NULL, information = c("expected", "observed")) {
+  information <- match.arg(information)
   need_ml(fit, "cond_lm_test()")
   if (is.null(add) == is.null(model)) {
     stop("jaba: give either the term to test, add = y ~ delta[item] * z[person], or a larger model, model = m1 and null = c(delta = 0)",
@@ -105,7 +124,7 @@ cond_lm_test <- function(fit, add = NULL, data = NULL, model = NULL, null = NULL
     alt <- added_term(fit, add, data)
   }
   fr <- alternative_frame(fit, alt)
-  lm_statistics(fr, alt)
+  lm_statistics(fr, alt, information)
 }
 
 observed_vars <- function(cm) {
@@ -133,12 +152,15 @@ added_term <- function(fit, add, data) {
     stop("jaba: `add` must be a formula with an observed variable on the left, for example add = y ~ delta[item] * z[person]", call. = FALSE)
   }
   y <- as.character(add[[2]])
-  term <- add[[3]]
+  term <- shown <- add[[3]]
   targets <- observed_vars(cm)
   if (!y %in% targets) {
     stop(sprintf("jaba: `%s` is not an observed variable of the model.%s The observed variables: %s", y, did_you_mean(y, targets),
       paste(targets, collapse = ", ")), call. = FALSE)
   }
+  paired <- pair_rows(cm, y, term, align_data(cm, term, data))
+  term <- paired$term
+  data <- paired$data
   all_data <- c(cm$source$data, data)
   known <- c(names(all_data), names(cm$values), "pi")
   new <- list()
@@ -183,7 +205,7 @@ added_term <- function(fit, add, data) {
   model <- add_term(cm$source$model, y, term, before = lapply(names(new), declare))
   same <- length(unique(new)) == 1 && length(new[[1]]) == 1
   list(cm = suppressMessages(rebuild_model(cm, data, model, values = fit$values)), new = names(new), null = lapply(new, \(x) 0),
-    by = if (same) new[[1]], title = sprintf("Lagrange multiplier test of %s in `%s`", deparse1(term), y))
+    by = if (same) new[[1]], title = sprintf("Lagrange multiplier test of %s in `%s`", deparse1(shown), y))
 }
 
 # 兩個新參數相乘：在 0 的地方兩個的分數都是 0，什麼都檢定不了。多半是忘了給資料
@@ -219,7 +241,8 @@ index_size <- function(cm, name, x) {
 # model = m1：新參數的虛無值要全部給
 larger_model <- function(fit, model, null, data) {
   if (!inherits(model, "jaba_dsl")) stop("jaba: `model` must come from jaba.ir::jaba_model()", call. = FALSE)
-  cm <- suppressMessages(rebuild_model(fit$cm, data, model, values = fit$values))
+  cm <- suppressMessages(rebuild_model(fit$cm, align_data(fit$cm, model$expr, data), model, values = fit$values))
+  check_pairs(cm, fit$cm)
   new <- setdiff(cm$est_vars, fit$cm$est_vars)
   lost <- setdiff(fit$cm$est_vars, cm$est_vars)
   if (length(lost) > 0) {
@@ -274,7 +297,33 @@ alternative_frame <- function(fit, alt) {
   fit_frame(structure(list(cm = cm, plan = plan, setup = setup, values = values, prior = "ml", converged = TRUE), class = "jaba_cond_ecm"))
 }
 
-lm_statistics <- function(fr, alt) {
+# 期望資訊：在虛無值上抽新的人與新的資料，單位的分數外積的平均。設計（哪些格子、共變數）不變。
+# 人數至少 5000，參數多的時候更多，外積的反矩陣才準。種子固定，使用者的亂數不動
+expected_information <- function(fr, size, n_least = 5000) {
+  cm <- fr$cm
+  v0 <- fr$v0
+  observed <- observed_targets(cm)
+  keep <- setdiff(cm$est_vars, unlist(cm$latent, use.names = FALSE))
+  units <- length(fr$unit_loglik(v0))
+  n_rep <- ceiling(max(n_least, 50 * fr$p) / units)
+  keep_seed({
+    set.seed(1)
+    I <- 0
+    for (b in seq_len(n_rep)) {
+      drawn <- simulate_values(cm, fr$values, keep)
+      setup <- place_nodes(cm, fr$setup, drawn)
+      S <- unit_scores(\(v) {
+        x <- fr$at(v)
+        x[observed] <- drawn[observed]
+        unit_loglik_at(cm, setup, x)
+      }, v0, size)
+      I <- I + crossprod(S)
+    }
+    I / n_rep
+  })
+}
+
+lm_statistics <- function(fr, alt, information) {
   cm <- alt$cm
   # 新參數的元素：名稱、在 v 裡的位置
   elements <- do.call(rbind, lapply(alt$new, \(v) {
@@ -295,7 +344,10 @@ lm_statistics <- function(fr, alt) {
   if (nrow(elements) == 0) stop("jaba: all new parameters are fixed, so there is nothing to test", call. = FALSE)
   d <- elements$at
   curves <- frame_curves(fr)
-  info <- -frame_hessian(fr, curves = curves)$hessian
+  latent <- length(node_vars(fr$setup)) > 0
+  info <- if (information == "expected" && latent) expected_information(fr, curves$size / 10)
+  type <- if (is.null(info)) "observed" else "expected"
+  if (is.null(info)) info <- -frame_hessian(fr, curves = curves)$hessian
   score <- unname(fr$gradient())
   S <- unit_scores(fr$unit_loglik, fr$v0, curves$size / 10)
   if (!all(is.finite(info)) || !all(is.finite(score)) || !all(is.finite(S))) {
@@ -354,8 +406,9 @@ lm_statistics <- function(fr, alt) {
   } else {
     joint <- statistic(basis)
     if (is.na(joint)) {
-      stop("jaba: the information of the new parameters is not positive definite, so the larger model is not identified at the null values",
-        call. = FALSE)
+      stop("jaba: the observed information of the new parameters is not positive definite at the null values. ",
+        "The larger model is far from the fitted one, or there are too few persons. ",
+        "Use information = \"expected\", or fit the larger model and compare the two with anova()", call. = FALSE)
     }
     groups <- element_groups(elements, alt)
     each <- do.call(rbind, lapply(names(groups), \(g) one(groups[[g]], g)))
@@ -369,6 +422,7 @@ lm_statistics <- function(fr, alt) {
   }
   out <- cond_test_table(out, alt$title, note)
   attr(out, "score") <- stats::setNames(s, elements$name)
+  attr(out, "information_type") <- type
   attr(out, "information") <- matrix(W, length(d), dimnames = list(elements$name, elements$name))
   out
 }

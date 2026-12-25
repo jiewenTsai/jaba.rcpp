@@ -22,7 +22,7 @@
 #' For `"null"` and `"latreg"` the speed of a person is `cc` times the ability
 #' residual plus a residual with variance `v`. So the variance of speed is `cc^2 +
 #' v`, and its correlation with ability is `cc / sqrt(cc^2 + v)`. These formulas are
-#' kept in `attr(model, "derived")`. With `speed_var = "fixed"` the variance of
+#' kept in `attr(model, "derived")`, and [cond_derived()] computes them. With `speed_var = "fixed"` the variance of
 #' speed is 1 and `cc` is the correlation.
 #'
 #' @section Quantile models:
@@ -140,6 +140,8 @@ rt_model <- function(model = c("cross", "irt", "null", "latreg", "latent"), item
   attr(out, "derived") <- if (uses("null", "latreg") && !fixed) {
     list(var_speed = quote(cc^2 + v), cor_ability_speed = quote(cc / sqrt(cc^2 + v)))
   } else if (uses("null", "latreg")) list(cor_ability_speed = quote(cc)) else list()
+  attr(out, "rt_model") <- model
+  attr(out, "derived_limits") <- list(var_speed = c(0, Inf), cor_ability_speed = c(-1, 1))[names(attr(out, "derived"))]
   out
 }
 
@@ -151,7 +153,9 @@ sum_terms <- function(terms) if (length(terms) == 0) NULL else Reduce(\(x, y) ca
 #'
 #' The index vectors of a test in which every person answers every item, for the
 #' models of [rt_model()] and for your own models. [cond_simulate()] adds the
-#' responses and times.
+#' responses and times. `rt_priors("julia")` also reads the mean and the standard
+#' deviation of the log times: write them into the design, `d$lt_mean <- 3` and
+#' `d$lt_sd <- 0.5`.
 #'
 #' @param N,J Number of persons and items.
 #' @param cov Covariates: a number (standard normal covariates `x1`, `x2`, ... are
@@ -162,6 +166,8 @@ sum_terms <- function(terms) if (length(terms) == 0) NULL else Reduce(\(x, y) ca
 #' rt_design(N = 100, J = 4, cov = 2)
 #' @export
 rt_design <- function(N, J, cov = NULL) {
+  N <- check_whole(N, "N", 1)
+  J <- check_whole(J, "J", 1)
   if (is.numeric(cov) && is.null(dim(cov)) && length(cov) == 1) {
     cov <- if (cov > 0) matrix(stats::rnorm(N * cov), N, dimnames = list(NULL, sprintf("x%d", seq_len(cov))))
   }

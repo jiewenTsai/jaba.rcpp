@@ -86,3 +86,32 @@ test_that("messages", {
   expect_error(cond_simulate(m, list(K = 2)), "cannot tell how many rows `y`")
   expect_length(cond_simulate(cond_model(m, list(y = rnorm(7))), at = list(m = 2))$y, 7)
 })
+
+test_that("data from a fit have persons that differ, and the item means of the estimates", {
+  cm <- cond_model(model_2pl, sim_2pl(N = 2000, J = 4))
+  fit <- cond_ecm(cm)
+  set.seed(1)
+  expect_message(s <- cond_simulate(fit$cm, fit$values, "data"), "only starting values of `theta`")
+  m <- \(y) rowSums(matrix(y, 2000))
+  expect_equal(var(m(s$y)), var(m(cm$source$data$y)), tolerance = 0.15)
+  d <- cond_simulate(fit)
+  expect_named(d, names(cm$source$data), ignore.order = TRUE)
+  expect_equal(var(m(d$y)), var(m(cm$source$data$y)), tolerance = 0.15)
+  expect_equal(mean(cond_simulate(fit, at = list(b = rep(9, 4)))$y), 0, tolerance = 0.01)
+  g <- suppressWarnings(cond_gibbs(cm, n_iter = 5, n_burn = 5))
+  expect_error(cond_simulate(g), "takes a cond_ecm\\(\\) fit")
+})
+
+test_that("priors that cannot be simulated from, the julia priors, and a design that is not whole", {
+  d <- rt_design(20, 3)
+  j <- rt_model("cross", priors = rt_priors("julia"))
+  expect_error(cond_simulate(j, d), "reads `lt_mean`.*design\\$lt_mean <- 3")
+  d$lt_mean <- 3
+  d$lt_sd <- 0.5
+  set.seed(1)
+  expect_error(cond_simulate(j, d), "not finite.*at = list\\(")
+  x <- cond_simulate(j, d, at = list(sigma2 = 0.3, v = 0.2))
+  expect_true(all(is.finite(x$lt)))
+  expect_error(rt_design(20.5, 3), "`N`")
+  expect_error(rt_design(20, "a"), "`J`")
+})

@@ -20,10 +20,11 @@
 #' `ctx$accept <- c(accepted, proposed)`; `fit$accept` then has the rates of the
 #' sweeps after burn-in.
 #'
-#' No model means that nothing can check whether the steps draw from the
-#' right distribution. When the model can be written with
+#' Without a model nothing checks whether the steps draw from the right
+#' distribution. Test them with [cond_geweke()]: it needs a function that draws the
+#' parameters from the prior and one that simulates data. When the model can be written with
 #' [jaba.ir::jaba_model()], use [cond_setup()] and [set_step()]: then
-#' `cond_geweke(setup)` tests the whole sweep.
+#' `cond_geweke(setup)` does this from the model.
 #'
 #' @param init Starting values: a named list with every variable that the
 #'   steps change, or a function of `chain` that returns such a list, or an
@@ -231,6 +232,9 @@ run_own_step <- function(ctx, own, name, run, values, hook) {
 #'   computes, and it differs from `loglik` at the values the iteration started
 #'   from. The two then belong to different values or to different models.
 #'
+#' [cond_check_ecm()] runs more checks on the result: every step on its own, from
+#' random values, and the whole algorithm from other starts.
+#'
 #' Give `log_prior` for posterior modes. `logLik()`, `AIC()` and `BIC()` use
 #' the log-likelihood without it.
 #'
@@ -346,6 +350,8 @@ cond_em <- function(init, steps, loglik, data = list(), log_prior = NULL, positi
   names <- unlist(lapply(own$est_vars, \(v) elem_names(v, length(values[[v]]))))
   out <- list(values = values, objective = run$trace, loglik = one(loglik, "loglik", values), converged = run$converged && found$moved,
     iterations = length(run$trace) - 1L, prior = if (is.null(log_prior)) "ml" else "map", positive = positive, nobs = nobs, names = names)
+  # cond_check_ecm() 要再跑步驟
+  out$algorithm <- list(steps = steps, loglik = loglik, log_prior = log_prior, data = data, tol = tol, max_iter = max_iter)
   out <- c(out, em_curvature(blocks, values, value_at, names, isTRUE(se)))
   if (length(ctx$records) > 0) out$records <- ctx_records(ctx)
   out <- structure(out, class = "jaba_cond_em")

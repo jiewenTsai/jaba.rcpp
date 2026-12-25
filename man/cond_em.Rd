@@ -118,6 +118,9 @@ computes, and it differs from \code{loglik} at the values the iteration started
 from. The two then belong to different values or to different models.
 }
 
+\code{\link[=cond_check_ecm]{cond_check_ecm()}} runs more checks on the result: every step on its own, from
+random values, and the whole algorithm from other starts.
+
 Give \code{log_prior} for posterior modes. \code{logLik()}, \code{AIC()} and \code{BIC()} use
 the log-likelihood without it.
 }

@@ -120,3 +120,63 @@ test_that("ECM leaves the saddle of a higher-order DINA model (higher-order slop
   expect_true(all(fit$values$lam > 0.5))
   expect_gt(tail(fit$objective, 1), tail(stuck$objective, 1) + 10)
 })
+
+test_that("a slope that runs away between two nodes is not a solution", {
+  set.seed(5042)
+  z <- rnorm(200)
+  th <- 0.5 * z + rnorm(200)
+  p1 <- expand.grid(person = 1:200, item = 1:4)
+  p2 <- expand.grid(person = 1:200, item = 1:3)
+  p1 <- p1[runif(nrow(p1)) > 0.15, ]
+  p2 <- p2[runif(nrow(p2)) > 0.15, ]
+  k <- rbind(c(-1, 0.5), c(-0.5, 1), c(0, 1.3))
+  y <- rbinom(nrow(p1), 1, plogis(c(1, 0.7, 1.4, 1.1)[p1$item] * (th[p1$person] - c(-1, 0, 0.5, 1)[p1$item])))
+  u <- rlogis(nrow(p2)) + c(1, 1.5, 0.8)[p2$item] * th[p2$person]
+  d <- list(N = 200, J = 4, G = 3, z = z, person = p1$person, item = p1$item, y = y, pg = p2$person, ig = p2$item,
+    w = 1 + (u > k[cbind(p2$item, 1)]) + (u > k[cbind(p2$item, 2)]))
+  m <- jaba.ir::jaba_model({
+    a ~ normal(1, 1, dim = J, lower = 0)
+    b ~ normal(0, 3, dim = J)
+    al ~ normal(1, 1, dim = G, lower = 0)
+    k ~ normal(0, 3, dim = c(G, 2)) |> ordered()
+    g ~ normal(0, 1)
+    theta ~ normal(g * z, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+    w ~ ordered_logistic(eta = al[ig] * theta[pg], cutpoints = k[ig, ], observed = TRUE)
+  })
+  fit <- NULL
+  w <- capture_warnings(fit <- cond_ecm(cond_model(m, d), prior = "ml"))
+  if (abs(fit$grid_gap) > 1) {
+    expect_false(fit$converged)
+    expect_match(w, "a\\[3\\] goes to infinity.*bounds = list\\(a = c\\(0, 20\\)\\)", all = FALSE)
+    expect_warning(logLik(fit), "log-likelihood is not accurate")
+    expect_output(print(suppressWarnings(cond_fit_indices(fit))), "Do not use these values")
+  } else expect_equal(as.numeric(logLik(fit)), -898.123, tolerance = 1e-4)
+  inside <- cond_ecm(cond_model(m, d), prior = "ml", bounds = list(a = c(0, 50)))
+  expect_equal(as.numeric(logLik(inside)), -898.123, tolerance = 1e-5)
+})
+
+test_that("few persons that differ little: no crash, and a message that names rt_priors()", {
+  set.seed(15003)
+  N <- 15
+  p <- expand.grid(person = 1:N, item = 1:5)
+  th <- rnorm(N)
+  ze <- 0.3 * th + rnorm(N, 0, 0.3)
+  y <- rbinom(nrow(p), 1, plogis(th[p$person] - seq(-1, 1, length.out = 5)[p$item]))
+  d <- list(N = N, J = 5, person = p$person, item = p$item, y = y, person_t = p$person, item_t = p$item,
+    lt = 3 - ze[p$person] + rnorm(nrow(p), 0, 0.4))
+  w <- capture_warnings(fit <- cond_ecm(cond_model(rt_model("cross"), d)))
+  expect_false(fit$converged)
+  expect_match(w, "rt_priors\\(s.* = c\\(shape = 2, scale = 0.1\\)", all = FALSE)
+  expect_false(any(grepl("prior = \"map\"", w)))
+  good <- cond_ecm(cond_model(rt_model("cross", priors = rt_priors(speed = c(shape = 2, scale = 0.1), sigma = c(shape = 2, scale = 0.1))), d))
+  expect_true(good$converged)
+  expect_gt(good$values$v, 0.01)
+})
+
+test_that("what is given in the wrong place stops with what to write", {
+  cm <- cond_model(model_2pl, sim_2pl())
+  expect_error(cond_ecm(model_2pl), "from cond_model\\(\\).*cm <- cond_model\\(model, data\\)")
+  expect_error(cond_ecm(cm, "ml"), "second argument.*prior = \"ml\"")
+  expect_error(cond_gibbs(cm, 100), "second argument.*n_iter = ")
+})

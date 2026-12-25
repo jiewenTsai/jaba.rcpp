@@ -142,3 +142,55 @@ test_that("the size of the tests is right (1000 data sets without DIF)", {
   # DM 用漸近分配，小樣本偏保守
   expect_lt(rate[["DM"]], 0.07)
 })
+
+# ---- 同分 ---------------------------------------------------------------------
+
+test_that("with ties the order of the persons makes no difference", {
+  skip_if_not_installed("strucchange")
+  set.seed(21)
+  S <- matrix(rnorm(900), 300, dimnames = list(NULL, c("a", "b", "c")))
+  S <- sweep(S, 2, colMeans(S))
+  z <- sample(1:6, 300, TRUE)
+  for (test in c("DM", "CvM", "maxLM")) {
+    x <- score_process_test(S, 1:3, z, test, "block")
+    for (i in 1:3) {
+      o <- sample(300)
+      expect_equal(score_process_test(S[o, ], 1:3, z[o], test, "block"), x)
+    }
+  }
+  # 手算：去相關後每個值結束處的累加
+  V <- crossprod(S) / 300
+  e <- eigen(V)
+  root <- e$vectors %*% diag(1 / sqrt(e$values)) %*% t(e$vectors)
+  B <- apply(rowsum(S, z), 2, cumsum)[1:5, ] %*% root / sqrt(300)
+  size <- as.numeric(table(z))
+  at <- cumsum(size)[1:5] / 300
+  expect_equal(score_process_test(S, 1:3, z, "DM", "block")[["statistic"]], max(abs(B)))
+  expect_equal(score_process_test(S, 1:3, z, "CvM", "block")[["statistic"]], sum(size[1:5] / 300 * rowSums(B^2)))
+  expect_equal(score_process_test(S, 1:3, z, "maxLM", "block")[["statistic"]], max(rowSums(B^2) / (at * (1 - at))))
+  # 只有兩個值時 maxLM 就是兩組的 LM
+  two <- ordered(z > 3)
+  expect_equal(score_process_test(S, 1:3, two, "maxLM", "block"), score_process_test(S, 1:3, factor(z > 3), "LM", "block"))
+  expect_error(score_process_test(S, 1:3, ordered(seq_len(300) < 10), "maxLM", "block"), "needs a cut point")
+})
+
+test_that("the p-values at tied points are those of a simulated Brownian bridge", {
+  set.seed(22)
+  at <- c(0.15, 0.2, 0.6, 0.9)
+  R <- 40000
+  bridge <- replicate(2, {
+    W <- matrix(rnorm(R * 5), R) * rep(sqrt(diff(c(0, at, 1))), each = R)
+    for (k in 2:5) W[, k] <- W[, k] + W[, k - 1]
+    W[, 1:4] - W[, 5] %o% at
+  })
+  squares <- bridge[, , 1]^2 + bridge[, , 2]^2
+  w <- diff(c(0, at))
+  V <- (outer(at, at, pmin) - at %o% at) * sqrt(w %o% w)
+  for (q in c(0.5, 0.05)) {
+    error <- 5 * sqrt(q * (1 - q) / R)
+    dm <- quantile(apply(abs(bridge), 1, max), 1 - q)
+    expect_lt(abs(1 - (1 - bridge_max_p(dm, at))^2 - q), error)
+    expect_lt(abs(lm_max_p(quantile(apply(squares / rep(at * (1 - at), each = R), 1, max), 1 - q), at, 2) - q), error)
+    expect_lt(abs(weighted_chisq_p(quantile(drop(squares %*% w), 1 - q), eigen(V)$values, 2) - q), error)
+  }
+})

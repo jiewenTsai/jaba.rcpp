@@ -21,6 +21,7 @@ cond_gibbs(
   chains = 1,
   thin = 1,
   keep_mean = NULL,
+  keep_burn = FALSE,
   progress = interactive()
 )
 
@@ -174,6 +175,9 @@ standard deviation are computed during the run, from every sweep after the
 burn-in, without storing the draws. They are in \code{fit$mean}. Leave the
 variable out of \code{monitor} to save memory.}
 
+\item{keep_burn}{\code{TRUE} also stores the draws of the burn-in, in \code{fit$burn}. They are only
+used by \code{plot(fit, "trace")}, which shows them on a grey background.}
+
 \item{progress}{Print the chain, the share done and the time left on the
 standard error, at most once per second.}
 
@@ -192,9 +196,11 @@ With \code{chains} above 1 also \code{chain} and \code{n_chains};
 except \code{eap} and \code{psd} (\code{collapse = TRUE}), which pool the chains.
 }
 \description{
-One sweep runs in this order:
+Draws from the posterior with the steps that \code{\link[=cond_plan]{cond_plan()}} chose for every
+variable.
 }
 \details{
+One sweep runs in this order:
 \enumerate{
 \item every \code{"discrete"} block (a categorical or Bernoulli variable), from its
 exact conditional over all its values; then every \code{"dirichlet"} and

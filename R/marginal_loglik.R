@@ -26,9 +26,14 @@
 #' last), and raised until no person changes by
 #' more than 1e-6. A warning tells when a change is above 0.01.
 #'
-#' Models with an integrated variable in `asymmetric_laplace()` data are refused,
-#' because the kinks make the quadrature inaccurate. Use `type = "conditional"`
-#' in [cond_fit_indices()] for them.
+#' **Quantile models.** The density of `asymmetric_laplace()` has kinks, which nodes do
+#' not integrate well. The speed is therefore integrated in closed form, for the two shapes of
+#' [rt_model()] (`"cross"` and `"latent"` with `quantile =`) and models like them:
+#' `asymmetric_laplace()` times that are linear in a normal speed, or normal times with a
+#' speed from `asymmetric_laplace()`. The ability has equally spaced nodes, 81 or more.
+#' Other models with `asymmetric_laplace()` are refused with the reason; use
+#' `type = "conditional"` in [cond_fit_indices()] for them. The values of two
+#' quantiles, or of a quantile model and a model for the mean, cannot be compared.
 #'
 #' @param fit The result of [cond_gibbs()]. All parameters must be monitored.
 #' @param n_draws Number of draws to use, evenly spaced. `Inf` uses all.
@@ -97,6 +102,8 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
     stop(sprintf("jaba: the marginal likelihood is not available: %s. cond_fit_indices(type = \"conditional\") works",
       gsub("cond_ecm()", "the quadrature", cm$gibbs_only[1], fixed = TRUE)), call. = FALSE)
   }
+  quantile <- quantile_frame(cm)
+  if (!is.null(quantile)) return(quantile_draws(fit, quantile, n_draws, n_nodes))
   index <- draw_index(cm, colnames(fit$draws))
   mean_row <- draw_mean(fit)
   centre <- values_from_draw(cm, mean_row, 1, index)
@@ -113,10 +120,6 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   make <- function(n, adaptive = NULL) ecm_setup(at, plan, "ml", n, adaptive)
   # 一維、先驗是常數的變數，格點也跟著每個人走
   setup <- make(n_nodes, if (moving_grid(cm, plan)) TRUE)
-  if (isTRUE(setup$kinks)) {
-    stop("jaba: the marginal likelihood is not available for asymmetric_laplace() data with an integrated variable: the kinks make the ",
-      "quadrature inaccurate. Use cond_fit_indices(type = \"conditional\")", call. = FALSE)
-  }
   check_monitored(cm, index, setup$params)
   note_not_integrated(cm, setup)
   adaptive <- !is.null(setup$grid_z) && length(setup$disc_cols) == 0 && is.null(setup$bifactor)
@@ -190,6 +193,8 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
 # 適應式格點的中心（單位 × 維度）。標準化的節點對稱，所以是節點的平均
 node_centres <- function(setup) {
   X <- setup$node_array
+  # 一個一維變數時沒有第三維
+  if (length(dim(X)) == 2) return(matrix(rowMeans(X)))
   matrix(vapply(seq_len(dim(X)[3]), \(j) rowMeans(X[, , j, drop = FALSE]), numeric(dim(X)[1])), dim(X)[1])
 }
 

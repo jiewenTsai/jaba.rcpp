@@ -117,7 +117,7 @@ unit_loglik_at <- function(cm, setup, values) {
 place_nodes <- function(cm, setup, values) {
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- values
-  if (!isTRUE(setup$adaptive) || is.null(setup$node_array)) return(setup)
+  if (!isTRUE(setup$adaptive) || is.null(setup$grid_z)) return(setup)
   adapt <- if (isTRUE(setup$joint) || isFALSE(setup$latent_block$conjugate)) adapt_setup_numeric else adapt_setup
   setup <- adapt(cm, setup, values)
   setup$stack_cache <- new.env(parent = emptyenv())

@@ -133,3 +133,39 @@ test_that("the prior of a lasso does not count as data with kinks", {
   # map 的檢查也不把它當成分位數模型
   expect_no_warning(cond_check_ecm(fit, n_start = 0))
 })
+
+test_that("the number of units, and a grid that is too coarse for the standard errors", {
+  # 有一列不屬於任何人：兩種引擎的 nobs() 相同
+  set.seed(1)
+  d <- c(unclass(sim_2pl(N = 40)), list(q = rbinom(15, 1, 0.6)))
+  m <- jaba.ir::jaba_model({
+    b ~ normal(0, 1.5, dim = J)
+    p ~ beta(2, 2)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    q ~ bernoulli(p, observed = TRUE)
+  })
+  cm <- cond_model(m, d)
+  fit <- cond_ecm(cm)
+  expect_equal(nobs(fit), 55)
+  expect_equal(nobs(cond_gibbs(cm, n_iter = 5, n_burn = 5)), 55)
+
+  # 兩個相關的向度、斜率大的 ML 解：9 x 9 個節點的標準誤小了三成多
+  set.seed(2)
+  N <- 200
+  S <- matrix(c(1, 0.5, 0.5, 1), 2)
+  T <- matrix(rnorm(2 * N), N) %*% chol(S)
+  p <- expand.grid(person = 1:N, item = 1:4)
+  dm <- c(1, 1, 2, 2)
+  d2 <- list(N = N, J = 4, person = p$person, item = p$item, dm = dm, y = rbinom(nrow(p), 1, plogis(c(4, 1, 1, 4)[p$item] * T[cbind(p$person, dm[p$item])])))
+  m2 <- jaba.ir::jaba_model({
+    a ~ normal(1, 1, dim = J, lower = 0)
+    d ~ normal(0, 3, dim = J)
+    r ~ uniform(-1, 1)
+    t1 ~ normal(0, 1, dim = N) |> quadrature()
+    t2 ~ normal(r * t1, sqrt(1 - r^2), dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * ((dm[item] == 1) * t1[person] + (dm[item] == 2) * t2[person]) - d[item], observed = TRUE)
+  })
+  f2 <- suppressWarnings(cond_ecm(cond_model(m2, d2), n_nodes = 5))
+  expect_warning(cond_se(f2), "too coarse for the standard errors of .*Fit again with n_nodes = c\\(t1 = ")
+})

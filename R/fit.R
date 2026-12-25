@@ -12,12 +12,15 @@
 #'
 #' [cond_gibbs()] and [cond_ecm()] run a fixed loop over steps that the plan
 #' decides. `cond_setup()` shows these steps and lets you change them, in the
-#' way `luz::setup()` and `luz::fit()` split a training loop:
+#' way `luz::setup()` and `luz::fit()` split a training loop.
+#'
+#' @details
+#' The parts are:
 #'
 #' * `print()` lists the steps of one Gibbs sweep, or of one ECM pass, in the
 #'   order they run, with the conditional each one draws from or maximizes;
-#' * [set_step()] replaces the step of a block with your own function, and
-#'   [add_step()] adds one;
+#' * [set_step()] replaces the step of a block with your own function,
+#'   [add_step()] adds one, and [order_steps()] changes the order;
 #' * [cond_fit()] runs the loop and calls your callbacks ([cond_callback()])
 #'   at fixed points.
 #'
@@ -29,7 +32,7 @@
 #' @param plan A plan from [cond_plan()].
 #' @param ... Settings of the method: any argument of [cond_gibbs()]
 #'   (`init`, `monitor`, `rng`, `mh`, `moves`, `collapse`, `chains`, `thin`,
-#'   `keep_mean`, `progress`) or of [cond_ecm()] (`prior`,
+#'   `keep_mean`, `keep_burn`, `progress`) or of [cond_ecm()] (`prior`,
 #'   `n_nodes`, `tol`, `init`, `accelerate`, `adaptive`, `max_phases`,
 #'   `bounds`, `newton`, `cm_steps`, `collapse`, `saddle`, `analytic`). The number of
 #'   iterations goes to [cond_fit()].
@@ -131,6 +134,78 @@ add_step <- function(object, name, run, about = "your own step") {
   set_step(object, name, run, replaces = character(), about = about)
 }
 
+#' Choose the order of the steps
+#'
+#' `order_steps()` changes the order in which the steps of a setup run. The steps
+#' you name share the places they have now, in the order you give; all others stay
+#' where they are.
+#'
+#' Some steps cannot move. The built-in Gibbs steps that read the augmentation
+#' variables have to run after `(augment)`, and the steps that do not read them
+#' cannot run in between, because the augmentation variables would then belong to
+#' other values. `(joint proposals)` runs before the Metropolis-Hastings steps. A
+#' plan with `cut` keeps its order. The function stops with a message in
+#' these cases.
+#'
+#' @param object A setup from [cond_setup()].
+#' @param steps Names of steps, from [cond_steps()], in the order you want.
+#' @return The changed setup.
+#' @examples
+#' cm <- cond_model(rt_model("irt", "1pl", intercept = TRUE), cond_simulate(rt_model("irt", "1pl", intercept = TRUE), rt_design(50, 4)))
+#' s <- cond_setup(cm, "gibbs")
+#' cond_steps(s)
+#' cond_steps(order_steps(s, c("b", "theta")))
+#' @export
+order_steps <- function(object, steps) {
+  check_setup(object)
+  now <- cond_steps(object)$step
+  now <- now[now != "(E)"]
+  if (!is.character(steps) || length(steps) < 2 || anyDuplicated(steps)) {
+    stop("jaba: `steps` must be two or more names of steps, each once", call. = FALSE)
+  }
+  bad <- setdiff(steps, now)
+  if (length(bad) > 0) {
+    stop(sprintf("jaba: no step is named `%s`.%s The steps are: %s", bad[1], did_you_mean(bad[1], now), paste(now, collapse = ", ")), call. = FALSE)
+  }
+  object$order <- steps
+  cond_steps(object)
+  object
+}
+
+# 使用者的步驟連同次序，交給 gibbs_steps() 與 ecm_steps()
+setup_steps <- function(object) if (is.null(object$order)) object$custom else structure(object$custom, order = object$order)
+
+put_in_order <- function(steps, order) {
+  if (is.null(order)) return(steps)
+  names <- vapply(steps, `[[`, "", "name")
+  at <- which(names %in% order)
+  # set_step() 之後步驟可能不見了
+  order <- order[order %in% names]
+  steps[at] <- steps[at][base::order(match(names[at], order))]
+  steps
+}
+
+# 擴充變數抽好之後，到最後一個用它的步驟為止，中間不能有不看它的步驟
+check_order <- function(before, after) {
+  name <- \(s) vapply(s, `[[`, "", "name")
+  a <- name(before)
+  b <- name(after)
+  fail <- \(x, why) stop(sprintf("jaba: this order is not possible: `%s` %s", x, why), call. = FALSE)
+  mh <- a[vapply(before, \(s) s$update %in% c("mh", "cml") , TRUE)]
+  if ("(joint proposals)" %in% b) {
+    early <- mh[match(mh, b) < match("(joint proposals)", b)]
+    if (length(early) > 0) fail(early[1], "must run after `(joint proposals)`")
+  }
+  if (!"(augment)" %in% b) return(invisible())
+  uses <- a[vapply(before, \(s) s$update %in% c("normal", "coef", "lasso", "mvnormal", "joint", "marginal"), TRUE)]
+  start <- match("(augment)", b)
+  early <- uses[match(uses, b) < start]
+  if (length(early) > 0) fail(early[1], "reads the augmentation variables, so it must run after `(augment)`")
+  last <- max(match(uses, b), start)
+  between <- setdiff(b[start:last], c("(augment)", uses))
+  if (length(between) > 0) fail(between[1], "cannot run between `(augment)` and the steps that read the augmentation variables")
+}
+
 check_setup <- function(object) {
   if (!inherits(object, "jaba_cond_setup")) stop("jaba: `object` must come from cond_setup()", call. = FALSE)
 }
@@ -192,21 +267,21 @@ cond_fit <- function(object, n_iter = NULL, n_burn = NULL, callbacks = list()) {
   o <- object$options
   if (object$method == "gibbs") {
     if (isTRUE(o$collapse)) {
-      if (length(object$custom) > 0 || length(callbacks) > 0) {
+      if (length(object$custom) > 0 || !is.null(object$order) || length(callbacks) > 0) {
         stop("jaba: steps and callbacks are not available with collapse = TRUE", call. = FALSE)
       }
       return(gibbs_collapsed(cm, object$plan, n_iter %||% 2000, n_burn %||% 1000, o$init, check_count(o$chains %||% 1), o))
     }
     o$progress <- o$progress %||% interactive()
-    return(gibbs_chains(cm, object$plan, gibbs_settings(cm, o, n_iter, n_burn), o$init, check_count(o$chains %||% 1), object$custom, callbacks))
+    return(gibbs_chains(cm, object$plan, gibbs_settings(cm, o, n_iter, n_burn), o$init, check_count(o$chains %||% 1), setup_steps(object), callbacks))
   }
   fit_from <- function(init) ecm_fit(cm, object$plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
     n_iter %||% 1000, o$tol %||% 1e-8, init, o$accelerate %||% TRUE, o$adaptive, o$max_phases %||% 6, o$bounds,
-    o$newton %||% TRUE, o$cm_steps %||% 1, o$collapse %||% TRUE, object$custom, callbacks,
+    o$newton %||% TRUE, o$cm_steps %||% 1, o$collapse %||% TRUE, setup_steps(object), callbacks,
     analytic = o$analytic %||% TRUE)
   fit <- fit_from(o$init)
   # 鞍點的檢查會重跑 ECM。有自己的步驟或回呼時不做：回呼會看到兩次擬合
-  if (length(object$custom) == 0 && length(callbacks) == 0 && !isFALSE(o$saddle)) fit <- ecm_leave_saddle(cm, fit, fit_from)
+  if (length(object$custom) == 0 && is.null(object$order) && length(callbacks) == 0 && !isFALSE(o$saddle)) fit <- ecm_leave_saddle(cm, fit, fit_from)
   fit
 }
 
@@ -270,6 +345,62 @@ cond_callback_history <- function(vars = NULL) {
   })
 }
 
+#' @rdname cond_callback
+#' @details
+#' `cond_callback_loglik()` stores the log-likelihood of every Gibbs sweep after the
+#' burn-in in `fit$records$loglik`: the sum of the log densities of the observed
+#' variables and of the latent ones (`quadrature()` and `enumerate()`), at the values of
+#' the sweep. The priors of the parameters are not in it. [cond_marginal_loglik()]
+#' gives the marginal one, without the latent variables.
+#' @export
+cond_callback_loglik <- function() {
+  ks <- NULL
+  cond_callback("loglik",
+    on_fit_begin = function(ctx) {
+      need_gibbs_model(ctx, "cond_callback_loglik()")
+      cm <- ctx$cm
+      latent <- unlist(cm$latent, use.names = FALSE)
+      ks <<- which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && (!d$target %in% cm$est_vars || d$target %in% latent), TRUE))
+    },
+    on_iter_end = function(ctx) {
+      if (!ctx$burn) ctx$log("loglik", sum(vapply(ks, \(k) sum(decl_loglik(ctx$cm, k, ctx$values)), numeric(1))))
+    })
+}
+
+#' @rdname cond_callback
+#' @param time,person,flag As in [cond_person_fit()].
+#' @details
+#' `cond_callback_person_fit()` computes [cond_person_fit()] while the sampler runs,
+#' from every sweep after the burn-in. The persons' speed then does not have to be
+#' stored (`monitor`). The table is in `fit$records$person_fit`, one per chain.
+#' @export
+cond_callback_person_fit <- function(time = "lt", person = "person", flag = 0.95) {
+  parts <- limit <- total <- above <- NULL
+  n <- 0
+  cond_callback("person_fit",
+    on_fit_begin = function(ctx) {
+      need_gibbs_model(ctx, "cond_callback_person_fit()")
+      parts <<- person_fit_parts(ctx$cm, time, person, "cond_callback_person_fit()")
+      limit <<- stats::qchisq(0.95, parts$df)
+      total <<- above <<- numeric(length(parts$unit))
+      n <<- 0
+    },
+    on_iter_end = function(ctx) {
+      if (ctx$burn) return(invisible())
+      s <- parts$statistic(ctx$values)
+      total <<- total + s
+      above <<- above + (s > limit)
+      n <<- n + 1
+    },
+    on_fit_end = function(ctx) if (n > 0) ctx$records$person_fit <- person_fit_table(parts, total, above, n, flag))
+}
+
+need_gibbs_model <- function(ctx, what) {
+  if (!inherits(ctx$cm, "jaba_cond") || ctx$method != "gibbs") {
+    stop(sprintf("jaba: %s needs draws of a declared model: cond_fit(cond_setup(cm, \"gibbs\"), callbacks = %s)", what, what), call. = FALSE)
+  }
+}
+
 # ---- ctx ----------------------------------------------------------------------
 
 new_ctx <- function(cm, plan, method, callbacks = list()) {
@@ -319,6 +450,7 @@ ctx_hook <- function(ctx, hook, values = NULL) {
 # ctx$log() 存下來的值：每次都是同樣長度的數值時疊成向量或矩陣（一列一次），否則保留成 list
 ctx_records <- function(ctx) {
   lapply(ctx$records, \(x) {
+    if (is.data.frame(x)) return(x)
     n <- lengths(x)
     if (!all(vapply(x, is.numeric, logical(1))) || length(unique(n)) != 1) return(x)
     if (n[1] == 1) unlist(x) else do.call(rbind, x)
@@ -384,7 +516,7 @@ cond_steps <- function(object) {
       vars = setdiff(cm$est_vars, cm$latent$quadrature),
       about = "marginal posterior sampler with quadrature() variables integrated out on a grid"))
   } else if (object$method == "gibbs") {
-    steps <- gibbs_steps(cm, gibbs_plan(object$plan, match.arg(object$options$mh %||% "newton", c("newton", "rw"))), object$custom)
+    steps <- gibbs_steps(cm, gibbs_plan(object$plan, match.arg(object$options$mh %||% "newton", c("newton", "rw"))), setup_steps(object))
   } else if (!is.null(cm$cml)) {
     steps <- list(list(name = "(conditional likelihood)", update = "cml_newton", vars = cm$cml$item_vars))
   } else {
@@ -392,7 +524,7 @@ cond_steps <- function(object) {
     plan <- ald_blocks_numeric(object$plan)
     setup <- keep_seed(ecm_setup(cm, plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
       o$adaptive %||% default_adaptive(cm, plan, o$n_nodes, object$custom), o$analytic %||% TRUE))
-    setup$custom <- object$custom
+    setup$custom <- setup_steps(object)
     blocks <- lapply(plan[setup$params], ecm_filter_block, setup = setup)
     e_step <- list(name = "(E)", update = "E", vars = setup$latent %||% character(),
       about = sprintf("%s (%d nodes)", step_about("ecm", "E"), NROW(setup$nodes)))

@@ -86,7 +86,9 @@ cond_fit_indices <- function(fit, type = c("marginal", "conditional", "complete"
   u <- unit_draws(fit, type, n_draws, n_nodes)
   ll <- u$loglik
   mean_dev <- -2 * mean(rowSums(ll))
-  pd <- mean_dev + 2 * sum(u$centre)
+  # 類別變數沒有平均，條件概似的 pD 就沒有意義。邊際概似已經把類別加總掉了
+  classes <- if (type != "marginal") class_vars(fit$cm)
+  pd <- if (length(classes) > 0) NA_real_ else mean_dev + 2 * sum(u$centre)
   out <- data.frame(Deviance = mean_dev, pD = pd, DIC = mean_dev + pd, WAIC = NA_real_, p_waic = NA_real_, LOOIC = NA_real_,
     SE_LOOIC = NA_real_)
   note <- character()
@@ -108,6 +110,13 @@ cond_fit_indices <- function(fit, type = c("marginal", "conditional", "complete"
       note <- "LOOIC needs the package loo: install.packages(\"loo\")"
     }
   }
+  if (length(classes) > 0) {
+    note <- c(note, sprintf("No pD and DIC: they need the posterior mean of `%s`, which is a class number and has no mean. Use type = \"marginal\"",
+      paste(classes, collapse = "`, `")))
+  }
+  if (any(vapply(fit$cm$ir$decls, \(d) identical(d$dist, "dald"), TRUE))) {
+    note <- c(note, "Do not compare the values of different quantiles, or with a model for the mean")
+  }
   if (type != "marginal") note <- c(note, "Compare only models with the same latent variables")
   out <- as_cond_table(out, title = sprintf("Fit indices, %s likelihood (%d units, %d of %d draws)", type, ncol(ll), nrow(ll), nrow(fit$draws)),
     note = if (length(note) > 0) note)
@@ -116,19 +125,28 @@ cond_fit_indices <- function(fit, type = c("marginal", "conditional", "complete"
   out
 }
 
+# 值是類別（列舉的或名目的）的未知數
+class_vars <- function(cm) {
+  dist <- vapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && d$target %in% cm$est_vars) d$dist else "", "")
+  target <- vapply(cm$ir$decls, `[[`, "", "target")
+  unique(target[is_cat_dist(dist) | dist %in% c("dbern", "dbin")])
+}
+
 ecm_indices <- function(fit) {
   if (inherits(fit, "jaba_cond_cml")) {
     stop("jaba: cond_fit_indices() needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
   }
   if (isTRUE(fit$setup$kinks)) {
     stop("jaba: cond_ecm() integrates asymmetric_laplace() data only roughly, so its log-likelihood cannot compare models. Use ",
-      "cond_gibbs() and cond_fit_indices(draws, type = \"conditional\")", call. = FALSE)
+      "cond_gibbs() and cond_fit_indices(draws)", call. = FALSE)
   }
-  ll <- stats::logLik(fit)
+  ll <- suppressWarnings(stats::logLik(fit))
   map <- identical(fit$prior, "map")
+  doubt <- loglik_doubt(fit)
   as_cond_table(data.frame(logLik = as.numeric(ll), npar = attr(ll, "df"), nobs = stats::nobs(fit), AIC = stats::AIC(ll), BIC = stats::BIC(ll)),
     title = sprintf("Fit indices, cond_ecm(prior = \"%s\")", fit$prior),
-    note = if (map) "logLik is the log-likelihood at the posterior mode, without the priors")
+    note = c(if (!is.null(doubt)) paste0("Do not use these values: ", doubt),
+      if (map) "logLik is the log-likelihood at the posterior mode, without the priors"))
 }
 
 # log(每欄 exp 的平均)

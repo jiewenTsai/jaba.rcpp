@@ -11,6 +11,22 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// ald_speed_loglik
+Rcpp::NumericMatrix ald_speed_loglik(const Rcpp::NumericMatrix& B, const Rcpp::NumericVector& g, const Rcpp::NumericVector& q, const Rcpp::IntegerVector& row, const Rcpp::IntegerVector& start, const Rcpp::NumericVector& v);
+RcppExport SEXP _jaba_ald_speed_loglik(SEXP BSEXP, SEXP gSEXP, SEXP qSEXP, SEXP rowSEXP, SEXP startSEXP, SEXP vSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type g(gSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type q(qSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type row(rowSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type start(startSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type v(vSEXP);
+    rcpp_result_gen = Rcpp::wrap(ald_speed_loglik(B, g, q, row, start, v));
+    return rcpp_result_gen;
+END_RCPP
+}
 // draw_gauss
 arma::vec draw_gauss(const arma::vec& prec, const arma::vec& num);
 RcppExport SEXP _jaba_draw_gauss(SEXP precSEXP, SEXP numSEXP) {
@@ -397,6 +413,7 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_jaba_ald_speed_loglik", (DL_FUNC) &_jaba_ald_speed_loglik, 6},
     {"_jaba_draw_gauss", (DL_FUNC) &_jaba_draw_gauss, 2},
     {"_jaba_draw_tgauss", (DL_FUNC) &_jaba_draw_tgauss, 4},
     {"_jaba_draw_tnorm", (DL_FUNC) &_jaba_draw_tnorm, 4},

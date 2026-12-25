@@ -16,6 +16,13 @@
 #' compares the groups of a factor. `"auto"` takes `"LM"` for a factor and
 #' `"DM"` for a number.
 #'
+#' **Ties.** When persons have the same value of the moderator (age in years, an
+#' ordered factor), their order is arbitrary. The sums are then read only where a
+#' value ends, so the order of the data makes no difference, and the p-value is
+#' that of a Brownian bridge at these points. `"CvM"` weights each value by its number
+#' of persons. With more than 200 different values (50 for `"maxLM"`) the
+#' p-value for a continuous moderator is used, which is slightly too large.
+#'
 #' **Decorrelation.** `"block"` uses the covariance matrix of the tested scores
 #' only, `"full"` that of all parameters. A moderator made from the response
 #' times needs `"block"`, and then only the parameters of the responses can be
@@ -28,6 +35,13 @@
 #' message when the moderator predicts the person estimates and is not in the
 #' mean of the latent variable. Put it there
 #' (`theta ~ normal(g * z, 1, dim = N)`), fit again and test that fit.
+#'
+#' With effects of covariates in the mean of the latent variable the test is
+#' conservative, because these effects take up a part of the difference. In a
+#' simulation with 200 persons, two groups and a difference of 0.8 in two of seven items it rejected
+#' in 12 to 17% of the samples, and in 1 to 3% without a difference. A result that is not significant is then
+#' weak evidence. Fit the model with the effect as well and compare the two with [anova()][anova.jaba_cond_ecm], or
+#' use [cond_lm_test()].
 #'
 #' **Clusters.** With `cluster` the scores are added within clusters, which is
 #' right for a moderator with one value per cluster. A moderator that changes
@@ -137,7 +151,8 @@ cond_test_table <- function(x, title, note = NULL) {
 unit_word <- function(fit) if (is.null(fit$setup$latent) && !isTRUE(fit$setup$joint)) "observed rows" else "persons"
 
 check_moderator <- function(fit, x) {
-  n <- as.integer(stats::nobs(fit))
+  n <- as.integer(if (!is.null(fit$setup$bifactor)) fit$setup$bifactor$n_person else NROW(fit$weights))
+  if (n == 0) n <- as.integer(stats::nobs(fit))
   if (is.logical(x) || is.character(x)) x <- stats::setNames(factor(x), names(x))
   if (!is.factor(x) && !is.numeric(x)) stop("jaba: the moderator must be a vector of numbers or a factor", call. = FALSE)
   if (length(x) != n) {
@@ -234,8 +249,10 @@ score_process_test <- function(S, j, moderator, test, decorrelate) {
   process <- tryCatch(
     strucchange::gefp(obj, fit = NULL, scores = function(x, ...) x$S, order.by = moderator, parm = if (block) seq_along(j) else j,
       sandwich = FALSE),
-    error = function(e) stop(sprintf("jaba: the scores of %s are linearly dependent and cannot be tested together. Choose fewer with `parm` (%s)",
+    error = function(e) stop(sprintf("jaba: the scores of %s are linearly dependent and cannot be tested together. Choose fewer with `pars` (%s)",
       paste(utils::head(colnames(S)[j], 4), collapse = ", "), conditionMessage(e)), call. = FALSE))
+  # 有同分的人時，同一個值裡的次序是任意的：只看每個值結束的地方
+  if (test != "LM" && anyDuplicated(moderator)) return(tied_process_test(process, moderator, test))
   functional <- switch(test,
     DM = strucchange::maxBB,
     CvM = strucchange::meanL2BB,
@@ -244,6 +261,101 @@ score_process_test <- function(S, j, moderator, test, decorrelate) {
   # p 值查表，超出表的範圍時 strucchange 給警告並回傳表的端點
   out <- suppressWarnings(strucchange::sctest(process, functional = functional))
   c(statistic = unname(out$statistic), p.value = unname(out$p.value))
+}
+
+# ---- 同分 ------------------------------------------------------------------------
+
+tied_process_test <- function(process, moderator, test) {
+  n <- length(moderator)
+  size <- as.numeric(table(moderator))
+  size <- size[size > 0]
+  # 最後一個值結束在 1，那裡的累加一定是 0
+  end <- cumsum(size)[-length(size)]
+  at <- end / n
+  B <- matrix(as.matrix(process$process), nrow = n + 1)[end + 1, , drop = FALSE]
+  m <- ncol(B)
+  if (test == "DM") {
+    x <- max(abs(B))
+    p <- if (length(at) > 200) as.numeric(strucchange::maxBB$computePval(x, m)) else -expm1(m * log1p(-bridge_max_p(x, at)))
+    return(c(statistic = x, p.value = min(max(p, 0), 1)))
+  }
+  if (test == "CvM") {
+    w <- size[-length(size)] / n
+    x <- sum(w * rowSums(B^2))
+    p <- if (length(at) > 200) as.numeric(strucchange::meanL2BB$computePval(x, m)) else {
+      V <- (outer(at, at, pmin) - at %o% at) * sqrt(w %o% w)
+      weighted_chisq_p(x, eigen(V, symmetric = TRUE, only.values = TRUE)$values, m)
+    }
+    return(c(statistic = x, p.value = p))
+  }
+  inside <- at >= 0.1 & at <= 0.9
+  if (!any(inside)) {
+    stop("jaba: test = \"maxLM\" needs a cut point with 10% to 90% of the persons below it, and the moderator has none. ",
+      "Use test = \"DM\", or factor() and test = \"LM\"", call. = FALSE)
+  }
+  at <- at[inside]
+  x <- max(rowSums(B[inside, , drop = FALSE]^2) / (at * (1 - at)))
+  p <- if (length(at) > 50) as.numeric(strucchange::supLM(0.1)$computePval(x, m)) else lm_max_p(x, at, m)
+  c(statistic = x, p.value = min(max(p, 0), 1))
+}
+
+# (0, x) 上的 Gauss-Legendre 節點
+legendre <- function(n, x) {
+  i <- seq_len(n - 1)
+  A <- matrix(0, n, n)
+  A[cbind(i, i + 1)] <- A[cbind(i + 1, i)] <- i / sqrt(4 * i^2 - 1)
+  e <- eigen(A, symmetric = TRUE)
+  list(x = x * (e$values + 1) / 2, w = x * e$vectors[1, ]^2)
+}
+
+# 馬可夫鏈一直留在 (0, x) 裡的機率：start 是第一點的密度，step(k, from, to) 是轉移密度，scale 是每一步的標準差。
+# 比節點間距還小的一步當成沒有動
+chain_inside <- function(x, start, step, scale) {
+  n <- min(400, max(80, ceiling(6 * x / min(scale, 1))))
+  g <- legendre(n, x)
+  f <- start(g$x)
+  for (k in which(scale > 2 * x / n)) f <- as.numeric(crossprod(outer(g$x, g$x, \(from, to) step(k, from, to)), f * g$w))
+  sum(f * g$w)
+}
+
+# P(max |B(t_k)| > x)，B 是 Brownian bridge。|B| 也是馬可夫鏈
+bridge_max_p <- function(x, at) {
+  s <- at[-length(at)]
+  shrink <- (1 - at[-1]) / (1 - s)
+  sd <- sqrt((at[-1] - s) * shrink)
+  start <- \(b) 2 * stats::dnorm(b, 0, sqrt(at[1] * (1 - at[1])))
+  step <- \(k, from, to) stats::dnorm(to, from * shrink[k], sd[k]) + stats::dnorm(-to, from * shrink[k], sd[k])
+  1 - chain_inside(x, start, step, sd)
+}
+
+# P(max |B(t_k)|^2 / (t (1 - t)) > x)，B 有 m 維：標準化之後的長度是馬可夫鏈，每一步是非中心卡方
+lm_max_p <- function(x, at, m) {
+  s <- at[-length(at)]
+  r2 <- s * (1 - at[-1]) / (at[-1] * (1 - s))
+  start <- \(r) 2 * r * stats::dchisq(r^2, m)
+  step <- \(k, from, to) 2 * to / (1 - r2[k]) * stats::dchisq(to^2 / (1 - r2[k]), m, ncp = r2[k] * from^2 / (1 - r2[k]))
+  1 - chain_inside(sqrt(x), start, step, sqrt(1 - r2))
+}
+
+# P(sum_l lambda_l chi2_m > x)（Imhof 1961）
+weighted_chisq_p <- function(x, lambda, m) {
+  lambda <- lambda[lambda > 1e-10 * max(lambda)]
+  if (length(lambda) == 1) return(stats::pchisq(x / lambda, m, lower.tail = FALSE))
+  x <- x / lambda[1]
+  lambda <- lambda / lambda[1]
+  f <- \(u) {
+    a <- outer(lambda, u)
+    sin(0.5 * (m * colSums(atan(a)) - x * u)) / (u * exp(m * colSums(log1p(a^2)) / 4))
+  }
+  # 分段積到包絡小於 1e-9 或 2000 個半週期
+  width <- 2 * pi / max(x, 1)
+  total <- 0
+  for (k in seq_len(2000)) {
+    total <- total + stats::integrate(f, (k - 1) * width, k * width, rel.tol = 1e-8, stop.on.error = FALSE)$value
+    u <- k * width
+    if (exp(-m * sum(log1p((lambda * u)^2)) / 4) < 1e-9) break
+  }
+  min(max(0.5 + total / pi, 0), 1)
 }
 
 # ---- 用索引分組 -------------------------------------------------------------------

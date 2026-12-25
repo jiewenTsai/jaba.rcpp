@@ -121,7 +121,8 @@ estfun.jaba_cond_ecm <- function(x, ...) {
 bread.jaba_cond_ecm <- function(x, ...) {
   need_ml(x, "bread()")
   fr <- fit_frame(x)
-  V <- cond_se(x)$vcov_free * stats::nobs(x)
+  # 單位的數目要和 estfun() 的列數相同（nobs() 還算進不屬於任何人的列）
+  V <- cond_se(x)$vcov_free * length(fit_frame(x, collapse = FALSE)$unit_loglik(fit_frame(x, collapse = FALSE)$v0))
   dimnames(V) <- list(fr$names, fr$names)
   read <- read_coordinates(x, fr)
   V[read, read, drop = FALSE]

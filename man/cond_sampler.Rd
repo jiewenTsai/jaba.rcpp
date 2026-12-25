@@ -59,10 +59,11 @@ sweep. A Metropolis-Hastings step can write
 \code{ctx$accept <- c(accepted, proposed)}; \code{fit$accept} then has the rates of the
 sweeps after burn-in.
 
-No model means that nothing can check whether the steps draw from the
-right distribution. When the model can be written with
+Without a model nothing checks whether the steps draw from the right
+distribution. Test them with \code{\link[=cond_geweke]{cond_geweke()}}: it needs a function that draws the
+parameters from the prior and one that simulates data. When the model can be written with
 \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}}, use \code{\link[=cond_setup]{cond_setup()}} and \code{\link[=set_step]{set_step()}}: then
-\code{cond_geweke(setup)} tests the whole sweep.
+\code{cond_geweke(setup)} does this from the model.
 }
 \examples{
 # y ~ normal(mu, 1 / sqrt(tau)), mu ~ normal(0, 10), tau ~ gamma(1, 1)

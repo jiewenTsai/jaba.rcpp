@@ -81,3 +81,14 @@ test_that("draws: the expression is computed for every draw", {
   expect_error(cond_derived(only, cor = b / sqrt(b^2 + v)), "`v` was not monitored.*monitor = c\\(\"b\", \"v\"\\)")
   expect_equal(cond_derived(only, twice = 2 * b)$mean, 2 * mean(only$draws[, "b"]))
 })
+
+test_that("the correlation of rt_model() stays inside -1 and 1, also with the fixed variance", {
+  set.seed(1)
+  d <- cond_simulate(rt_model("null", speed_var = "fixed"), rt_design(60, 5), at = list(a = 1.2, cc = 0.93, lambda = 3, sigma2 = 0.4, b = c(-1, -0.5, 0, 0.5, 1)))
+  fit <- cond_ecm(cond_model(rt_model("null", speed_var = "fixed"), d))
+  r <- cond_derived(fit)
+  k <- r$par == "cor_ability_speed"
+  expect_gt(r$estimate[k], 0.7)
+  expect_gt(r$estimate[k] + 1.96 * r$se[k], 1)
+  expect_lt(max(r[k, grepl("lower|upper|^q|%", names(r))]), 1)
+})

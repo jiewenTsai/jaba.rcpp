@@ -30,7 +30,8 @@ cond_vi(
 
 \item{plan}{A plan from \code{\link[=cond_plan]{cond_plan()}}.}
 
-\item{n_nodes}{Number of quadrature nodes, as in \code{\link[=cond_ecm]{cond_ecm()}}.}
+\item{n_nodes}{Number of quadrature nodes, as in \code{\link[=cond_ecm]{cond_ecm()}}. The nodes are always
+adaptive; the same nodes for everybody (\code{adaptive = FALSE} in \code{cond_ecm()}) would give the same result.}
 
 \item{tol}{Stop when the relative change of the lower bound is below \code{tol}.}
 
@@ -86,7 +87,8 @@ nodes of \code{\link[=cond_ecm]{cond_ecm()}}. Several such variables of a person
 dependence.
 }
 
-Rows can be normal, or Bernoulli and binomial with a logit or probit link.
+Rows can be normal, Bernoulli with a logit or probit link, or binomial with a
+logit link.
 Every predictor must be a sum of products of parameters and data. Other
 blocks and rows stop with a message that names them.
 }
