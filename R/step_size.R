@@ -1,0 +1,292 @@
+# MH 提議的大小與資料的單位 ----------------------------------------------------------------
+#
+# 沒有範圍的變數（迴歸係數、平均）在原尺度上提議，所以步長有單位：反應的單位是 1e8 時，0.5 等於不動；
+# 單位是 1e-8 時，0.5 等於每次都被拒絕。有範圍的變數在對數或 logit 尺度上提議，沒有單位。
+#
+#   curve_size()    對數條件密度的曲率換成條件標準差，差分的步長自己找
+#   first_steps()   燒入期開始時的步長
+#   steps_learn()   燒入期前半：接受率太高或太低時，在目前的狀態重算
+#   adapt_steps()   依接受率調整
+#   flat_start()    flat() 與 half_flat() 先驗沒有大小可看，起始值由資料決定
+#   slow_steps()    燒入期之後接受率仍然不合理的元素
+
+is_linear <- function(b) all(is.infinite(b$support))
+
+# 常態目標上一維隨機漫步的步長（標準差的倍數）與接受率：a = 2 / pi * atan(2 / s)。接受率 0.44 是 2.4
+rw_scale <- function(rate) 2 / tan(pi * rate / 2)
+rw_best <- rw_scale(0.44)
+
+# 差分的步長 t（每個元素一個）：讓二階差分落在 1e-4 與 0.25 之間，也就是走 0.01 到 0.5 個標準差。
+# second(t) 回傳每個元素的二階差分 d 與它的捨入誤差 noise。
+# 回傳標準差 t / sqrt(|d|)；怎麼走都不變的元素是 NA
+curve_size <- function(second, t, todo = rep(TRUE, length(t))) {
+  out <- rep(NA_real_, length(t))
+  lo <- numeric(length(t))
+  hi <- rep(Inf, length(t))
+  for (k in 1:60) {
+    if (!any(todo)) break
+    s <- second(ifelse(todo, t, 0))
+    d <- abs(s$d)
+    ok <- is.finite(d)
+    small <- ok & (d < 1e-4 | d <= 10 * s$noise)
+    big <- !ok | d > 0.25
+    hit <- todo & !small & !big
+    out[hit] <- t[hit] / sqrt(d[hit])
+    todo <- todo & !hit
+    lo[todo & small] <- t[todo & small]
+    hi[todo & big] <- t[todo & big]
+    new <- ifelse(ok & d > 10 * s$noise, t * sqrt(0.01 / d), ifelse(small, 30, 1 / 30) * t)
+    outside <- !(new > lo & new < hi)
+    new[outside] <- ifelse(lo > 0, sqrt(lo * hi), t / 30)[outside]
+    todo <- todo & is.finite(new) & new > 1e-150 & new < 1e150 & hi > 1.01 * lo
+    t[todo] <- new[todo]
+  }
+  out
+}
+
+# 區塊每個單位的對數條件密度
+block_target <- function(cm, b, values) if (is.null(b$unit)) block_logtarget(cm, b, values) else unit_logtarget(cm, b, values)
+
+# 只有讀到區塊的列，不含先驗
+block_likelihood <- function(cm, b, values) {
+  out <- numeric(b$n_unit %||% b$n_elem)
+  for (ch in b$children) {
+    ch <- child_at(cm, ch, values)
+    out <- out + loglik_by(cm, ch$decl, values, if (is.null(b$unit)) ch$elem else ch$unit_row %||% b$unit[ch$elem], length(out))
+  }
+  out
+}
+
+# 區塊每個元素的條件標準差，在 values 的位置（只給沒有範圍的區塊）。算不出來的是 NA。不用亂數
+elem_size <- function(cm, b, values, guess = 1, todo = NULL, target = block_target) {
+  n <- b$n_elem
+  todo <- (todo %||% rep(TRUE, n)) & rep_len(b$free %||% TRUE, n)
+  if (!any(todo)) return(rep(NA_real_, n))
+  unit <- b$unit %||% seq_len(n)
+  pos <- b$pos %||% rep(1L, n)
+  x <- as.vector(values[[b$var]])
+  at <- function(x) {
+    values[[b$var]][] <- x
+    suppressWarnings(target(cm, b, values))
+  }
+  f0 <- at(x)
+  second <- function(t) {
+    d <- rep(NaN, n)
+    for (p in unique(pos[t > 0])) {
+      on <- pos == p & t > 0
+      d[on] <- (2 * f0 - at(x + t * on) - at(x - t * on))[unit[on]]
+    }
+    list(d = d, noise = 100 * .Machine$double.eps * (1 + abs(f0[unit])))
+  }
+  curve_size(second, rep_len(guess, n) * 0.1, todo)
+}
+
+step_blocks <- function(plan) Filter(\(b) b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate)), plan)
+
+# 起始步長：有範圍的 0.5（對數尺度），沒有範圍的是條件標準差的 2.4 倍
+first_steps <- function(cm, plan, values) {
+  lapply(step_blocks(plan), \(b) {
+    out <- rep(0.5, b$n_elem)
+    if (!is_linear(b)) return(out)
+    s <- tryCatch(elem_size(cm, b, values), error = function(e) NA_real_)
+    ifelse(is.finite(s), rw_best * s, out)
+  })
+}
+
+# 燒入期前半，每 10 次掃描看一次：接受率在 0.15 以下或 0.8 以上的元素，在目前的狀態重算條件標準差。
+# 差兩倍以上才換。起點離後驗很遠時，殘差的標準差還在走，步長要跟著換好幾次
+steps_learn <- function(cm, plan, state, it, n_burn) {
+  if (it %% 10 != 0 || it > n_burn / 2) return(state)
+  for (b in Filter(is_linear, step_blocks(plan))) {
+    v <- b$var
+    rate <- state$batch_accepted[[v]] / state$batch_tries[[v]]
+    todo <- state$batch_tries[[v]] >= 5 & (rate < 0.15 | rate > 0.8)
+    if (!any(todo)) next
+    s <- rw_best * tryCatch(elem_size(cm, b, state$values, state$step[[v]] / rw_best, todo), error = function(e) NA_real_)
+    new <- is.finite(s) & abs(log(s / state$step[[v]])) > log(2)
+    state$step[[v]][new] <- s[new]
+    state$batch_accepted[[v]][new] <- 0
+    state$batch_tries[[v]][new] <- 0
+  }
+  # 群移動裡切片抽樣的寬度也有單位
+  if (it %% max(10, n_burn %/% 10) == 0) {
+    state$moves <- lapply(state$moves, \(m) {
+      if (!isTRUE(m$quadratic)) m$size <- move_size(cm, plan, m, state$values)
+      m
+    })
+  }
+  state
+}
+
+# 每 50 次掃描調一次步長。把接受率換成「步長是幾個標準差」，再換成 0.44 的步長，所以差很多倍時也只要一兩次。
+# 已經接近時只走一半（接受率本身有抽樣誤差）。提議不到 20 次的元素先累積（Newton 提議開始後，隨機漫步只佔五分之一）
+adapt_steps <- function(state) {
+  for (v in names(state$step)) {
+    ready <- state$batch_tries[[v]] >= 20
+    state$step[[v]][ready] <- tuned_step(state$step[[v]][ready], state$batch_accepted[[v]][ready], state$batch_tries[[v]][ready])
+    state$batch_accepted[[v]][ready] <- 0
+    state$batch_tries[[v]][ready] <- 0
+  }
+  state
+}
+
+tuned_step <- function(step, accepted, tries) {
+  rate <- (accepted + 0.5) / (tries + 1)
+  step * (rw_best / rw_scale(rate))^ifelse(abs(rate - 0.44) < 0.25, 0.5, 1)
+}
+
+# 燒入期結束：之後的接受率重新數
+steps_freeze <- function(state) {
+  state$batch_accepted <- lapply(state$batch_accepted, \(x) x * 0)
+  state$batch_tries <- lapply(state$batch_tries, \(x) x * 0)
+  state
+}
+
+# ---- 起始值 -----------------------------------------------------------------------------
+
+# 每個單位各自往上爬：兩邊各試一步，變好就把步長加倍，沒有變好就減半。f 回傳每個單位的值
+climb <- function(f, u, step, unit, pos, n_try = 60) {
+  for (p in unique(pos)) {
+    on <- pos == p
+    h <- step
+    best <- f(u)
+    for (k in seq_len(n_try)) {
+      todo <- on & h > 0.05 * step
+      if (!any(todo)) break
+      up <- f(u + h * todo)
+      down <- f(u - h * todo)
+      up[is.na(up)] <- -Inf
+      down[is.na(down)] <- -Inf
+      side <- ifelse(up >= down, 1, -1)
+      better <- pmax(up, down) > best
+      go <- todo & better[unit]
+      u[go] <- (u + side[unit] * h)[go]
+      best <- ifelse(better, pmax(up, down), best)
+      h <- ifelse(better[unit], 2 * h, h / 2)
+    }
+  }
+  u
+}
+
+# flat() 的中心是 0、half_flat() 的中心是 1，和資料的單位無關。所以有這種先驗的變數（given 裡的除外）
+# 先爬到條件密度的高處，兩輪之後才開始抽樣。先驗的大小由它們決定的潛在變數（theta ~ normal(mu, sd)）
+# 只看概似，否則 sd 的起始值會決定 theta，theta 又決定 sd。沒有這種先驗的模型不受影響
+flat_start <- function(cm, plan, given = character()) {
+  dist <- vapply(plan, \(b) if (is.null(b$prior_decl)) "" else cm$ir$decls[[b$prior_decl]]$dist, character(1))
+  flat <- setdiff(names(plan)[dist %in% c("dflat", "dhalfflat")], given)
+  if (length(flat) == 0 || !is.null(cm$cml)) return(cm$values)
+  usable <- \(b) b$update %in% c("mh", "normal", "coef") && length(b$children) > 0 && length(b$mvn_children) == 0
+  reads <- \(b) unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[b$prior_decl]]), all.vars))
+  latent <- Filter(\(b) usable(b) && is_linear(b) && !b$var %in% c(flat, given, names(cm$ordered)) && any(reads(b) %in% flat), plan)
+  flat <- Filter(usable, plan[flat])
+  observed <- \(b) any(vapply(b$children, \(ch) !ch$target %in% cm$est_vars, logical(1)))
+  scales <- Filter(Negate(is_linear), flat)
+  first <- vapply(scales, observed, logical(1))
+  values <- enforce_fixed(cm, cm$values)
+  settle <- function(b, target = block_target) {
+    unit <- b$unit %||% seq_len(b$n_elem)
+    pos <- b$pos %||% rep(1L, b$n_elem)
+    free <- rep_len(b$free %||% TRUE, b$n_elem)
+    set <- function(u) {
+      x <- as.vector(values[[b$var]])
+      x[free] <- from_free(u, b$support)[free]
+      replace(values, b$var, list(replace(values[[b$var]], seq_along(x), x)))
+    }
+    f <- \(u) suppressWarnings(target(cm, b, set(u))) + (if (is_linear(b)) 0 else sum_by(log_jacobian(u, b$support), unit, max(unit)))
+    u0 <- to_free(as.vector(values[[b$var]]), b$support)
+    size <- if (is_linear(b)) elem_size(cm, b, values, target = target) else rep(1, b$n_elem)
+    size[!is.finite(size)] <- 0
+    u <- climb(f, u0, size, unit, pos)
+    new <- set(u)
+    # 沒有最高點的方向（一題全對、變異趨近 0）曲率接近 0：留在原來的地方
+    end <- if (is_linear(b)) elem_size(cm, b, new, pmax(size, abs(u - u0) / 10), target = target) else ifelse(abs(u) < 100, 0, Inf)
+    ok <- is.finite(u) & is.finite(end) & abs(u - u0) > end
+    set(ifelse(ok, u, u0))
+  }
+  for (round in 1:2) {
+    for (b in scales[first]) values <- settle(b)
+    for (b in latent) values <- settle(b, block_likelihood)
+    for (b in Filter(is_linear, flat)) values <- settle(b)
+    for (b in scales) values <- settle(b)
+  }
+  values <- enforce_fixed(cm, values)
+  if (isTRUE(is.finite(suppressWarnings(full_logjoint(cm, values))))) values else cm$values
+}
+
+# 隨機起點的擾動有多大：4 個條件標準差，不超過先驗的標準差。算不出來的用 0.5。只有沒有範圍的變數
+start_spread <- function(cm, plan, values) {
+  linear <- Filter(\(b) b$update %in% c("mh", "normal", "lasso", "coef") && is_linear(b), plan)
+  lapply(linear, \(b) {
+    s <- 4 * tryCatch(elem_size(cm, b, values), error = function(e) rep(NA_real_, b$n_elem))
+    if (cm$ir$decls[[b$prior_decl]]$dist == "dnorm") {
+      prior <- rep(Inf, b$n_elem)
+      prior[cm$elem_of_row[[b$prior_decl]]] <- decl_args(cm, b$prior_decl, values)$sd
+      s <- pmin(s, prior, na.rm = TRUE)
+    }
+    ifelse(is.finite(s), s, 0.5)
+  })
+}
+
+# ---- 燒入期之後的檢查 ----------------------------------------------------------------------
+
+# 燒入期之後隨機漫步的接受率在 0.05 以下或 0.9 以上，而且沒有接受率 0.1 以上的 Newton 提議：
+# 步長沒有調好，或鏈還停在起點。回傳接受率，名稱是元素
+slow_steps <- function(cm, state, min_tries = 100) {
+  joint <- lapply(state$step, \(x) numeric(length(x)))
+  for (g in Filter(\(g) !is.null(g$L) && isTRUE(g$tries > 0), state$groups)) {
+    for (i in seq_along(g$vars)) {
+      r <- g$tab$var == i
+      joint[[g$vars[i]]][g$tab$elem[r]] <- (g$acc / g$tries)[g$tab$unit[r]]
+    }
+  }
+  unlist(lapply(unname(names(state$step)), \(v) {
+    tries <- state$batch_tries[[v]]
+    rate <- state$batch_accepted[[v]] / pmax(tries, 1)
+    bad <- tries >= min_tries & (rate < 0.05 | rate > 0.9) & joint[[v]] < 0.1
+    stats::setNames(rate[bad], elem_names(v, length(rate), cm)[bad])
+  }))
+}
+
+# moving：抽樣值還在往同一個方向走，最後四分之一離最初四分之一超過 5 個標準差（最後四分之一的）。
+# stuck：1000 次以上的抽樣，有效樣本數不到 10。先看四段的平均差很多的，才算有效樣本數
+drifting_draws <- function(cm, state, draws) {
+  n <- nrow(draws)
+  names <- unlist(lapply(names(state$step), \(v) elem_names(v, length(state$step[[v]]), cm)))
+  x <- draws[, intersect(colnames(draws), names), drop = FALSE]
+  if (n < 200 || ncol(x) == 0) return(list())
+  part <- lapply(1:4, \(k) x[(1 + (k - 1) * (n %/% 4)):(k * (n %/% 4)), , drop = FALSE])
+  m <- matrix(vapply(part, colMeans, numeric(ncol(x))), ncol(x))
+  s <- sqrt(colMeans(sweep(part[[4]], 2, m[, 4])^2))
+  d <- m[, -1, drop = FALSE] - m[, -4, drop = FALSE]
+  moving <- abs(rowSums(sign(d))) == 3 & abs(m[, 4] - m[, 1]) > 5 * s
+  inside <- rowMeans(matrix(vapply(1:4, \(k) colMeans(sweep(part[[k]], 2, m[, k])^2), numeric(ncol(x))), ncol(x)))
+  slow <- if (n < 1000) integer() else which(!moving & rowMeans((m - rowMeans(m))^2) > inside)
+  slow <- slow[vapply(slow, \(j) mcmc_ess(x[, j]) < 10, logical(1))]
+  list(moving = colnames(x)[moving], stuck = colnames(x)[slow])
+}
+
+some_names <- function(x) paste(c(sprintf("`%s`", utils::head(x, 5)), if (length(x) > 5) sprintf("%d more", length(x) - 5L)), collapse = ", ")
+
+# 幾條鏈合起來警告一次
+warn_slow <- function(fits) {
+  rate <- unlist(lapply(fits, `[[`, "slow"))
+  if (length(rate) > 0) {
+    warning(sprintf(paste0("jaba: the Metropolis steps of %s are not tuned: the acceptance rate is %s after the burn-in (it should be near 0.44). ",
+      "The draws may be far from the posterior. Use a larger `n_burn`, or give starting values in `init`"), some_names(unique(names(rate))),
+      paste(unique(sprintf("%.2f", range(rate))), collapse = " to ")), call. = FALSE)
+  }
+  moving <- unique(unlist(lapply(fits, `[[`, "moving")))
+  if (length(moving) > 0) {
+    warning(sprintf(paste0("jaba: the draws of %s still move in one direction after the burn-in. ",
+      "The chain has not reached the posterior. Use a larger `n_burn`, or give starting values in `init`"), some_names(moving)), call. = FALSE)
+  }
+  stuck <- setdiff(unlist(lapply(fits, `[[`, "stuck")), moving)
+  if (length(stuck) > 0) {
+    warning(sprintf(paste0("jaba: the draws of %s hardly move: the effective sample size is below 10. Do not use these draws. ",
+      "Center the covariates, use a narrower prior, or run more iterations"), some_names(stuck)), call. = FALSE)
+  }
+  lapply(fits, \(f) {
+    f$slow <- f$moving <- f$stuck <- NULL
+    f
+  })
+}

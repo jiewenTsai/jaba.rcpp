@@ -145,7 +145,9 @@ grid_init <- function(cm, init) {
     attributes(x) <- attributes(values[[v]])
     values[[v]] <- x
   }
-  enforce_fixed(cm, values)
+  values <- enforce_fixed(cm, values)
+  check_start(cm, values, names(init), "`init` value")
+  values
 }
 
 gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL, verbose = FALSE, n_weights = NULL, init = NULL) {
@@ -604,7 +606,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   # （資料的單位很大或很小），所以先照原值找眾數，找不到才用 clamp_far 把它們當成在界上（見 grid_start()）
   bounded <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
-    rep(b$update %in% grid_updates && length(b$mvn_children) == 0 && any(is.finite(b$support)), block_n_free(b))
+    rep(b$update %in% grid_updates && length(b$mvn_children) == 0 & !sup_open(b$support), length.out = block_n_free(b))
   }))
   kink <- unlist(lapply(blocks, \(b) {
     if (b$update == "lasso" && isTRUE(setup$use_prior)) {
@@ -627,7 +629,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   # 可以做座標切片的元素：有界的參數（含 ordered 的對數差座標）、共變異數矩陣、機率向量
   soft <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
-    rep(b$update %in% c("invwishart", "wishart", "dirichlet") || any(is.finite(b$support)), block_n_free(b))
+    rep(b$update %in% c("invwishart", "wishart", "dirichlet") | !sup_open(b$support), length.out = block_n_free(b))
   }))
   space <- free_space(blocks, values, u_hat, free)
   full <- space$full
@@ -698,7 +700,10 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, values_at = values_at, free_of = space$free_of, index = space$index,
     pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
     free = free, freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
-    n_far = sum(far), slice = which(soft[free]))
+    n_far = sum(far), slice = which(soft[free]),
+    # 算一次梯度要求值幾次、權重有幾個數（marginal_curve() 用來估計成本）
+    grad_cost = 2 * length(groups) + 2 * sum(free & rep(!easy, n)),
+    n_row = if (is.null(setup$latent)) NULL else as.numeric(latent_n(setup, values)) * nrow(setup$nodes))
 }
 
 # 期望完整資料對數概似（權重固定）的 Hessian 哪些位置可能不是 0：兩個元素出現在同一個宣告的同一列。

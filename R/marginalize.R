@@ -54,6 +54,54 @@ normal_group <- function(cm, blocks, vars, out = NULL) {
   g
 }
 
+# 自動找：沒有置中的共變數讓截距與斜率高度相關，逐一抽時鏈幾乎不動。一個係數（或一個係數向量）的欄位
+# 有一大半落在另一個區塊的欄位張成的空間裡時（長度的 0.8 倍以上），兩個區塊合成一次抽
+find_line_groups <- function(cm, blocks, max_elem = 50, max_dim = 100, limit = 0.8) {
+  ok <- Filter(\(b) (b$exact %||% b$update) %in% c("normal", "coef") && b$n_elem <= max_elem && length(b$children) > 0 &&
+    length(b$mvn_children) == 0 && is.null(b$cut) && !b$var %in% names(cm$ordered) &&
+    !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), blocks)
+  if (length(ok) < 2) return(list())
+  ok <- lapply(ok, \(b) {
+    b$update <- b$exact %||% b$update
+    b
+  })
+  whole <- \(b) b$n_elem == 1 || b$update == "coef" && identical(as.numeric(b$n_units), 1)
+  basis <- function(b, k) {
+    rows <- group_rows(cm, NULL, stats::setNames(list(b), b$var), k, cm$values, NULL)
+    X <- matrix(0, length(rows$c0), b$n_elem)
+    for (col in rows$cols) {
+      at <- which(!is.na(col$elem))
+      X[cbind(at, col$elem[at])] <- col$coef[at]
+    }
+    X <- X / rep(pmax(apply(abs(X), 2, max), 1e-300), each = nrow(X))
+    q <- qr(X)
+    qr.Q(q)[, seq_len(q$rank), drop = FALSE]
+  }
+  link <- diag(length(ok)) > 0
+  for (i in seq_along(ok)) for (j in seq_len(i - 1)) {
+    if (!whole(ok[[i]]) && !whole(ok[[j]])) next
+    for (k in intersect(vapply(ok[[i]]$children, `[[`, 1L, "decl"), vapply(ok[[j]]$children, `[[`, 1L, "decl"))) {
+      S <- tryCatch(crossprod(basis(ok[[i]], k), basis(ok[[j]], k)), error = function(e) matrix(0))
+      if (length(S) > 0 && all(is.finite(S)) && svd(S, 0, 0)$d[1] > limit) link[i, j] <- link[j, i] <- TRUE
+    }
+  }
+  # 連在一起的合成一組
+  for (i in seq_along(ok)) link <- link %*% link > 0
+  size <- vapply(ok, `[[`, numeric(1), "n_elem")
+  out <- list()
+  for (at in unique(lapply(seq_along(ok), \(i) which(link[i, ])))) {
+    if (length(at) < 2 || sum(size[at]) > max_dim) next
+    # 先驗的平均是另一個係數時（u ~ normal(mu, su)），那個係數也要一起動
+    prior <- vapply(ok[at], `[[`, integer(1), "prior_decl")
+    up <- which(vapply(ok, \(b) any(vapply(b$children, `[[`, 1L, "decl") %in% prior), logical(1)))
+    more <- union(at, up)
+    g <- if (sum(size[more]) <= max_dim) tryCatch(normal_group(cm, blocks, names(ok)[more]), error = function(e) NULL)
+    if (is.null(g)) g <- tryCatch(normal_group(cm, blocks, names(ok)[at]), error = function(e) NULL)
+    if (!is.null(g)) out <- c(out, list(c(g, auto = TRUE)))
+  }
+  out
+}
+
 # 預測式對這一組要是相加的：a * theta 的 a 與 theta 不能一起抽
 check_additive <- function(cm, g, members, fail) {
   vars <- names(members)
@@ -70,7 +118,7 @@ check_additive <- function(cm, g, members, fail) {
         x <- as.vector(values[[col$var]])[col$elem]
         pred <- pred + ifelse(is.na(col$elem), 0, col$coef * x)
       }
-      if (max(abs(eta - pred)) > 1e-8 * (1 + max(abs(eta)))) {
+      if (!same_eta(eta, pred, rows$c0)) {
         fail(sprintf("in `%s` they multiply each other", cm$ir$decls[[k]]$target))
       }
     }
@@ -98,17 +146,18 @@ group_rows <- function(cm, g, members, k, values, aug) {
   for (v in names(members)) {
     ch <- member_child(members[[v]], k)
     if (is.null(ch)) next
+    t <- affine_step(members[[v]], values)
     if (members[[v]]$update == "coef") {
       b <- coef_units(members[[v]])
       for (j in seq_len(b$dim)) {
         one <- zero
-        one[[v]][b$unit_elems[, j]] <- 1
-        put(v, b$unit_elems[, j][ch$unit_row], eta(one) - c0)
+        one[[v]][b$unit_elems[, j]] <- t
+        put(v, b$unit_elems[, j][ch$unit_row], (eta(one) - c0) / t)
       }
     } else {
       one <- zero
-      one[[v]][] <- 1
-      put(v, ch$elem, eta(one) - c0)
+      one[[v]][] <- t
+      put(v, ch$elem, (eta(one) - c0) / t)
     }
   }
   list(c0 = c0, cols = cols, own = own)

@@ -45,29 +45,39 @@ check_count <- function(chains) {
 }
 
 # 每條鏈跑一次 run(init, k)，再合起來
-run_chains <- function(cm, init, chains, run, random = TRUE) {
+run_chains <- function(cm, init, chains, run, random = TRUE, plan = NULL) {
   chains <- check_count(chains)
-  first <- chain_inits(cm, init, chains, random)
+  first <- chain_inits(cm, init, chains, random, plan)
   fits <- lapply(seq_len(chains), \(k) run(first(k), k))
+  fits <- warn_slow(fits)
   if (chains == 1L) fits[[1]] else gibbs_combine(fits)
 }
 
 gibbs_chains <- function(cm, plan, s, init, chains, custom = list(), callbacks = list()) {
-  run_chains(cm, init, chains, \(init, k) gibbs_run(cm, plan, s, init, custom, callbacks, c(k, chains)))
+  from <- cm
+  if (is.null(init) || is.list(init) && !is.null(names(init)) || identical(init, "random")) {
+    from$values <- flat_start(cm, plan, if (is.list(init)) names(init))
+  }
+  # flat() 先驗的起始值由資料決定。給了一部分起始值時，其他的也是
+  if (!identical(from$values, cm$values) && !inherits(init, c("jaba_cond_ecm", "jaba_cond_gibbs"))) {
+    if (is.list(init)) init <- utils::modifyList(from$values[cm$est_vars], init) else if (is.null(init) && chains == 1L) init <- from$values[cm$est_vars]
+  }
+  run_chains(from, init, chains, \(init, k) gibbs_run(cm, plan, s, init, custom, callbacks, c(k, chains)), plan = plan)
 }
 
 # ---- 起始值 -----------------------------------------------------------------------------
 
 # 回傳函數：第 k 條鏈的起始值（NULL 是模型自己的起始值）。
 # 亂數在每條鏈開始之前才用。random = FALSE：沒給 init 時每條鏈都從同一點出發（collapse = TRUE 從眾數出發）
-chain_inits <- function(cm, init, chains, random = TRUE) {
+chain_inits <- function(cm, init, chains, random = TRUE, plan = NULL) {
+  spread <- if (is.null(init) && chains > 1L && random || identical(init, "random")) start_spread(cm, plan %||% cond_plan(cm), cm$values)
   if (is.null(init)) {
     if (chains == 1L || !random) return(\(k) NULL)
-    return(\(k) random_start(cm))
+    return(\(k) random_start(cm, spread))
   }
   if (is.character(init)) {
     if (!identical(init, "random")) stop("jaba: `init` must be \"random\", a fit, or a list of starting values", call. = FALSE)
-    return(\(k) random_start(cm))
+    return(\(k) random_start(cm, spread))
   }
   if (inherits(init, fit_classes)) return(fit_starts(cm, init, chains))
   if (!is.list(init)) stop("jaba: `init` must be \"random\", a fit, or a list of starting values", call. = FALSE)
@@ -85,15 +95,15 @@ is_per_chain <- function(init) {
   is.list(init) && is.null(names(init)) && length(init) > 0L && all(vapply(init, is.list, logical(1)))
 }
 
-# 模型的起始值在無界尺度上加擾動。類別變數與機率向量在不讓密度變成 0 時也換掉
-random_start <- function(cm, sd = 0.5) {
+# 模型的起始值在無界尺度上加擾動。沒有範圍的變數擾動多少看 spread（start_spread()），和資料的單位無關。類別變數與機率向量在不讓密度變成 0 時也換掉
+random_start <- function(cm, spread = list(), sd = 0.5) {
   tidy <- function(values) {
     values <- enforce_fixed(cm, values)
     for (v in names(cm$ordered)) values[[v]][] <- sort_along(values[[v]], cm$ordered[[v]]$axis)
     values
   }
   for (discrete in c(TRUE, FALSE)) for (i in 1:10) {
-    values <- tidy(jitter_values(cm, cm$values, include_discrete = discrete, sd = sd))
+    values <- tidy(jitter_values(cm, cm$values, include_discrete = discrete, sd = sd, spread = spread))
     if (isTRUE(is.finite(suppressWarnings(full_logjoint(cm, values))))) return(values)
   }
   cm$values
@@ -131,7 +141,7 @@ fit_starts <- function(cm, fit, chains) {
     for (v in cm$est_vars) {
       d <- cm$ir$decls[[defining_decl(cm, v)]]
       if (d$dist %in% vec_dists || is_discrete_var(cm, v)) next
-      s <- block_support(cm, defining_decl(cm, v))
+      s <- elem_support(cm, defining_decl(cm, v))
       x <- as.vector(at[[v]])
       u <- to_free(x, s)
       # 無界尺度上的標準誤：dx/du 除掉
@@ -310,6 +320,7 @@ cond_continue <- function(fit, n_iter, progress = interactive()) {
     if (!is.null(fit$burn)) more$burn <- fit$burn[(fit$burn_chain %||% rep(1L, nrow(fit$burn))) == k, , drop = FALSE]
     more
   })
+  fits <- warn_slow(fits)
   if (n == 1) fits[[1]] else gibbs_combine(fits)
 }
 

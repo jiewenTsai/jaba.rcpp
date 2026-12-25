@@ -14,7 +14,7 @@ item_group <- function(cm, a, b) {
   if (is.null(item_key(a)) || !identical(item_key(a), item_key(b))) return(NULL)
   forms <- unique(unlist(lapply(1:2, \(i) {
     values <- jitter_values(cm, cm$values)
-    vapply(a$children, \(ch) item_form(item_parts(cm, a$var, b$var, ch, values)), character(1))
+    vapply(a$children, \(ch) item_form(item_parts(cm, a, b, ch, values)), character(1))
   })))
   if (length(forms) != 1 || forms == "none") return(NULL)
   vars <- c(a$var, b$var)
@@ -29,12 +29,14 @@ item_key <- function(b) {
   if (ok) c(list(b$n_elem), lapply(b$children, \(ch) list(ch$decl, ch$elem)))
 }
 
-# 一個子宣告的預測式拆成 e0、t、u、w（每列一個數）
+# 一個子宣告的預測式拆成 e0、t、u、w（每列一個數，乘上兩個變數的 affine_step()，只用來看哪一項是 0）
 item_parts <- function(cm, a, b, child, values) {
   fam <- cm$families[[child$decl]]
+  ta <- affine_step(a, values)
+  tb <- affine_step(b, values)
   eta <- function(x, y) {
-    values[[a]][] <- x
-    values[[b]][] <- y
+    values[[a$var]][] <- x * ta
+    values[[b$var]][] <- y * tb
     eval_decl(cm, child$decl, fam$eta, values)
   }
   e0 <- eta(0, 0)
@@ -44,7 +46,7 @@ item_parts <- function(cm, a, b, child, values) {
 }
 
 item_form <- function(p) {
-  zero <- \(x) max(abs(x[p$rows]), 0) < 1e-10 * (1 + max(abs(p$t[p$rows]), abs(p$u[p$rows]), abs(p$w[p$rows])))
+  zero <- \(x) max(abs(x[p$rows]), 0) <= 1e-10 * max(abs(p$e0[p$rows]), abs(p$t[p$rows]), abs(p$u[p$rows]), abs(p$w[p$rows]), 0)
   if (zero(p$w)) return("linear")
   if (zero(p$u)) return("first")
   if (zero(p$t)) return("second")
@@ -72,21 +74,23 @@ item_target <- function(cm, plan, g, values) {
   a <- plan[[g$vars[1]]]
   b <- plan[[g$vars[2]]]
   n <- a$n_elem
+  ta <- affine_step(a, values)
+  tb <- affine_step(b, values)
   rows <- lapply(a$children, \(ch) {
     k <- ch$decl
     fam <- cm$families[[k]]
     # w 與 u 有一個是 0，只要求三次值
     eta <- function(x, y) {
-      values[[a$var]][] <- x
-      values[[b$var]][] <- y
+      values[[a$var]][] <- x * ta
+      values[[b$var]][] <- y * tb
       eval_decl(cm, k, fam$eta, values)
     }
     e0 <- eta(0, 0)
     e1 <- eta(1, 0)
-    s <- if (g$form == "linear") eta(0, 1) - e0 else eta(1, 1) - e1
+    s <- if (g$form == "linear") (eta(0, 1) - e0) / tb else (eta(1, 1) - e1) / (ta * tb)
     list(link = as.integer(fam$type == "probit"), y = dbl(decl_target(cm, k, values)),
       size = if (fam$type == "logit") dbl(eval_decl_short(cm, k, fam$size, values)) else 1,
-      e0 = e0, t = e1 - e0, s = s, elem = as.integer(ch$elem))
+      e0 = e0, t = (e1 - e0) / ta, s = s, elem = as.integer(ch$elem))
   })
   prior <- lapply(list(a, b), \(x) {
     k <- x$prior_decl

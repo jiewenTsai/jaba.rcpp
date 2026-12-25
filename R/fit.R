@@ -275,10 +275,10 @@ cond_fit <- function(object, n_iter = NULL, n_burn = NULL, callbacks = list()) {
     o$progress <- o$progress %||% interactive()
     return(gibbs_chains(cm, object$plan, gibbs_settings(cm, o, n_iter, n_burn), o$init, check_count(o$chains %||% 1), setup_steps(object), callbacks))
   }
-  fit_from <- function(init) ecm_fit(cm, object$plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
+  fit_from <- function(init, like = NULL) ecm_fit(cm, object$plan, match.arg(o$prior %||% "map", c("map", "ml")), o$n_nodes,
     n_iter %||% 1000, o$tol %||% 1e-8, init, o$accelerate %||% TRUE, o$adaptive, o$max_phases %||% 6, o$bounds,
     o$newton %||% TRUE, o$cm_steps %||% 1, o$collapse %||% TRUE, setup_steps(object), callbacks,
-    analytic = o$analytic %||% TRUE)
+    analytic = o$analytic %||% TRUE, like = like)
   fit <- fit_from(o$init)
   # 鞍點的檢查會重跑 ECM。有自己的步驟或回呼時不做：回呼會看到兩次擬合
   if (length(object$custom) == 0 && is.null(object$order) && length(callbacks) == 0 && !isFALSE(o$saddle)) fit <- ecm_leave_saddle(cm, fit, fit_from)

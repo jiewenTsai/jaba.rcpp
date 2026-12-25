@@ -70,7 +70,7 @@ cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
     starts <- list(gain = NA_real_, detail = "not used for conditional ML")
   } else {
     n_unit <- max(1, stats::nobs(fit))
-    kinks <- data_kinks(fit)
+    kinks <- fit_has_kinks(fit)
     starts <- if (n_start == 0) list(gain = NA_real_, detail = "not run") else if (is.null(seed)) other_starts(fit, n_start) else
       keep_seed({
         set.seed(seed)
@@ -97,7 +97,7 @@ cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
     # 折點上的導數沒有意義
     at <- out$check %in% c("gradient", "optim_gain")
     out$passed[at] <- NA
-    out$detail[at] <- "not judged: the likelihood of asymmetric_laplace() has kinks"
+    out$detail[at] <- "not judged: the likelihood has kinks"
   }
   out$detail[is.na(out$worst) & out$detail %in% c("", "posterior sds")] <- "does not apply"
   out <- as_cond_check(out, title = sprintf("Checks of a cond_ecm() fit (converged = %s)", fit$converged %||% NA))
@@ -135,13 +135,13 @@ other_starts <- function(fit, n_start) {
 
 check_cml_values <- function(fit) {
   b <- fit$plan$.cml
-  pack <- \(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], b$support[[v]])))
+  pack <- \(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], sup_at(b$support[[v]], b$free[[v]]))))
   unpack <- function(u) {
     values <- fit$values
     at <- 0
     for (v in b$vars) {
       idx <- which(b$free[[v]])
-      values[[v]][idx] <- from_free(u[at + seq_along(idx)], b$support[[v]])
+      values[[v]][idx] <- from_free(u[at + seq_along(idx)], sup_at(b$support[[v]], idx))
       at <- at + length(idx)
     }
     values
@@ -160,7 +160,8 @@ check_cml_values <- function(fit) {
 check_ecm_values <- function(fit) {
   cm <- fit$collapse$cm %||% fit$cm
   setup <- fit$collapse$setup %||% fit$setup
-  blocks <- fit$plan[setup$params]
+  # 差分與 optim() 在每個參數自己的單位上做
+  blocks <- with_units(fit$plan[setup$params], setup$unit)
   # 停在範圍上的元素（bounds，無界尺度是 ±Inf）固定不動，只檢查其他元素
   space <- free_space(blocks, fit$values)
   u_hat <- space$u
@@ -211,7 +212,7 @@ check_ecm_values <- function(fit) {
       ev <- eigen(matrix(x, b$dim), symmetric = TRUE, only.values = TRUE)$values
       return(rep(min(ev) < 1e-8, block_n_free(b)))
     }
-    abs(x - b$support[1]) < 1e-8 | abs(x - b$support[2]) < 1e-8
+    abs(x - sup_side(b$support, 1)) < 1e-8 | abs(x - sup_side(b$support, 2)) < 1e-8
   }))
   opt <- tryCatch(stats::optim(u_hat[free], objective, method = "BFGS",
     control = list(fnscale = -1, reltol = 1e-14, maxit = 500)),
@@ -253,10 +254,12 @@ bound_gradient <- function(blocks, values, value_at) {
     }
     if (!b$update %in% grid_updates || !is.null(b$ordered_tr) || length(x) == 0) next
     free <- rep_len(b$free %||% TRUE, length(x))
-    for (side in which(is.finite(b$support))) {
-      h <- 1e-5 * (if (all(is.finite(b$support))) diff(b$support) else max(1, abs(b$support[side])))
-      for (e in which(free & abs(x - b$support[side]) < 1e-8 * max(1, abs(b$support[side])))) {
-        out <- c(out, slope(b$var, replace(x, e, b$support[side] + if (side == 1) h else -h), h))
+    for (side in 1:2) {
+      s <- rep_len(sup_side(b$support, side), length(x))
+      other <- rep_len(sup_side(b$support, 3 - side), length(x))
+      for (e in which(free & is.finite(s) & abs(x - s) < 1e-8 * pmax(1, abs(s)))) {
+        h <- 1e-5 * (if (is.finite(other[e])) abs(other[e] - s[e]) else max(1, abs(s[e])))
+        out <- c(out, slope(b$var, replace(x, e, s[e] + if (side == 1) h else -h), h))
       }
     }
   }

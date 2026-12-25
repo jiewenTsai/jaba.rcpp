@@ -169,16 +169,17 @@ mvn_children <- function(cm, v, prior_decl) {
   })
 }
 
-# 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1
+# 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1（單位很大時是 affine_step()）
 mvn_coef <- function(cm, b, child, values) {
   fam <- cm$families[[child$decl]]
   U <- b$unit_elems
+  t <- affine_step(b, values)
   values[[b$var]][] <- 0
   c0 <- eval_decl(cm, child$decl, fam$eta, values)
   C <- sapply(seq_len(ncol(U)), \(j) {
     vj <- values
-    vj[[b$var]][U[, j]] <- 1
-    eval_decl(cm, child$decl, fam$eta, vj) - c0
+    vj[[b$var]][U[, j]] <- t
+    (eval_decl(cm, child$decl, fam$eta, vj) - c0) / t
   })
   list(c0 = c0, C = matrix(C, nrow = length(c0)))
 }
@@ -188,10 +189,11 @@ is_mvn_affine <- function(cm, b, child) {
   if (!fam$type %in% c("logit", "probit", "gauss")) return(FALSE)
   scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
   scales_free <- is.null(scale_expr) || !(b$var %in% all.vars(scale_expr))
+  if (!scales_free || !affine_in(fam$eta, b$var)) return(FALSE)
   if (all(expr_call_heads(fam$eta) %in% std_ast_funs) &&
       (is.null(scale_expr) || all(expr_call_heads(scale_expr) %in% std_ast_funs))) {
     lf <- jaba.ir::ir_linear_form(fam$eta, b$var, env = cm$input_env)
-    if (!scales_free || !lf$ok) return(FALSE)
+    if (!lf$ok) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_coef(cm, b, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)
   }
@@ -204,7 +206,7 @@ is_mvn_affine <- function(cm, b, child) {
     values_u[[b$var]][as.vector(b$unit_elems)] <- as.vector(u)
     eta_u <- eval_decl(cm, child$decl, fam$eta, values_u)[rows]
     pred <- co$c0[rows] + rowSums(co$C[rows, , drop = FALSE] * u[child$unit[rows], , drop = FALSE])
-    if (!all(is.finite(eta_u)) || max(abs(eta_u - pred)) > 1e-8 * (1 + max(abs(eta_u)))) return(FALSE)
+    if (!all(is.finite(eta_u)) || !same_eta(eta_u, pred, co$c0[rows])) return(FALSE)
     scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
     if (!is.null(scale_expr) && !is.numeric(scale_expr)) {
       if (max(abs(eval_decl(cm, child$decl, scale_expr, values) - eval_decl(cm, child$decl, scale_expr, values_u))) > 0) {
@@ -491,7 +493,8 @@ is_mvn_mean_affine <- function(cm, v, child) {
   d_ch <- cm$ir$decls[[child$decl]]
   da <- jaba.ir::ir_dist_args(d_ch)
   cov_expr <- da$cov %||% da$prec
-  if (!(v %in% all.vars(cov_expr)) && all(expr_call_heads(da$mean) %in% std_ast_funs)) {
+  if (v %in% all.vars(cov_expr) || !affine_in(da$mean, v)) return(FALSE)
+  if (all(expr_call_heads(da$mean) %in% std_ast_funs)) {
     if (!is_vec_expr_linear(da$mean, v, cm$input_env)) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_mean_coef(cm, v, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)

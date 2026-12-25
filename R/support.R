@@ -589,6 +589,15 @@ gibbs_only_reasons <- function(cm, partial) {
       out <- c(out, sprintf("the bound of `%s` depends on an unknown", d$target))
     }
   }
+  # uniform() 的兩端是未知數：目標函數在參數上有跳躍，極大點在邊緣，或根本沒有上界
+  for (d in cm$ir$decls) {
+    if (d$type != "stoch" || d$dist != "dunif") next
+    args <- jaba.ir::ir_dist_args(d)
+    end <- intersect(c(all.vars(args$min), all.vars(args$max)), cm$est_vars)
+    if (length(end) > 0) {
+      out <- c(out, sprintf("the ends of the uniform() of `%s` depend on the unknown `%s`, so the objective jumps", d$target, end[1]))
+    }
+  }
   for (how in setdiff(names(cm$latent), c("quadrature", "sum"))) {
     v <- cm$latent[[how]]
     if (is.character(v)) out <- c(out, sprintf("cond_ecm() cannot integrate `%s` with %s(); write |> quadrature()", v, how))
