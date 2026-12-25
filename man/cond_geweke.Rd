@@ -14,18 +14,13 @@ cond_geweke(
   mh = c("newton", "rw"),
   moves = TRUE,
   simulate_from = NULL,
-  n_starts = 50,
-  prior = NULL,
-  simulate = NULL,
-  data = list()
+  n_starts = 50
 )
 }
 \arguments{
 \item{cm}{A \code{jaba_cond} object, or a setup from \code{\link[=cond_setup]{cond_setup()}} (method
 \code{"gibbs"}): then the sweep under test is the one of the setup, your own
-steps included, with its \code{mh} and \code{moves} settings. Or the \code{steps} of a
-\code{\link[=cond_sampler]{cond_sampler()}}, a named list of functions of \code{ctx}: then \code{prior} and \code{simulate}
-are needed.}
+steps included, with its \code{mh} and \code{moves} settings.}
 
 \item{plan}{A plan from \code{\link[=cond_plan]{cond_plan()}}.}
 
@@ -45,14 +40,6 @@ The prior draws and the data then come from it, and the sampler is still that of
 fail: a check of the check.}
 
 \item{n_starts}{Number of parts, each with its own start from the prior.}
-
-\item{prior, simulate}{For the steps of a \code{\link[=cond_sampler]{cond_sampler()}}: functions of \code{ctx}.
-\code{prior} returns a named list with all parameters, drawn from the prior;
-\code{simulate} returns a named list with new data, drawn given \code{ctx$values}. Both
-can read the constants from \code{ctx$data}.}
-
-\item{data}{For the steps of a \code{\link[=cond_sampler]{cond_sampler()}}: a named list with the constants
-that the steps, \code{prior} and \code{simulate} read.}
 }
 \value{
 A check (see \link{jaba-tables}) with one row per moment: \code{check},
@@ -85,14 +72,16 @@ stay near 0 for long periods, and then a correct sampler still fails a little to
 as \code{inv_gamma(3, 1)}, on the variances.
 }
 \examples{
-# the steps of your own sampler: y ~ normal(mu, 1), mu ~ normal(0, 1)
-set.seed(1)
-steps <- list(mu = function(ctx) {
-  y <- ctx$data$y
+# your own step for mu in a small normal model, tested with the rest of the sweep
+m <- jaba.ir::jaba_model({
+  mu ~ normal(0, 1)
+  y ~ normal(mu, 1, observed = TRUE)
+})
+cm <- cond_model(m, list(y = c(0.3, -0.5, 1.2, 0.8, 0.1)))
+s <- set_step(cond_setup(cm, "gibbs"), "mu", function(ctx) {
+  y <- ctx$values$y
   ctx$values$mu <- rnorm(1, sum(y) / (length(y) + 1), 1 / sqrt(length(y) + 1))
 })
-cond_geweke(steps, n_iter = 2000, n_forward = 2000, n_warmup = 0,
-  prior = function(ctx) list(mu = rnorm(1)),
-  simulate = function(ctx) list(y = rnorm(ctx$data$n, ctx$values$mu)),
-  data = list(n = 5))
+set.seed(1)
+cond_geweke(s, n_iter = 2000, n_forward = 2000, n_warmup = 0)
 }

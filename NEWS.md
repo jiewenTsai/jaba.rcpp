@@ -117,8 +117,8 @@ Fit these models again.
   `rt_priors()` avoid this.
 - `cond_person_fit()`: person fit of the response times, from draws or from a `cond_ecm()` fit.
 - `cond_preknowledge()`: is a person faster or better on a set of items that may have been known before the test?
-- A vignette, "Responses and response times", a tutorial in Traditional Chinese (`inst/tutorial/jaba_rt.qmd`) and six
-  examples (`inst/examples/rt_*.R`). Three of them are compared with published results on the data of LNIRT.
+- Six examples (`inst/examples/rt_*.R`). Three of them are compared with published results on the data of LNIRT. Tutorials,
+  in English and in Chinese, are in the package jw.tutor.
 
 ## Persons, model comparison and tests
 
@@ -171,7 +171,7 @@ Fit these models again.
   that the inclusion indicator rarely changes.
 - `cond_sbc()`: simulation-based calibration of any fit that returns draws, also of `collapse = TRUE`.
   `cond_geweke(simulate_from = )` takes the prior and the data from another model.
-  `cond_geweke()` runs 50 parts that start from the prior (`n_starts = `), and it also tests the steps of a `cond_sampler()`.
+  `cond_geweke()` runs 50 parts that start from the prior (`n_starts = `).
 - `order_steps()` changes the order of the steps of a setup. `cond_callback_loglik()` and `cond_callback_person_fit()` follow the
   log-likelihood and the person fit during a fit. `keep_burn = TRUE` keeps the first sweeps, and `plot()` shows them.
 - `cond_gibbs(collapse = TRUE)` warns when the draws hardly move, as they do for models of responses and times.
@@ -221,15 +221,12 @@ Fit these models again.
   `z`, `p`, `pars` and `method`. `logLik()` is the marginal log-likelihood at the estimate, without the priors, also at the
   posterior mode of `prior = "map"`.
 
-## Variational inference and your own algorithms
+## Variational inference and pieces for your own steps
 
 - `cond_vi()`: variational inference for models with normal, logit, probit, binomial and lognormal rows. A `quadrature()`
   variable keeps the shape of its distribution on the grid, all other blocks are normal or gamma-type factors. The
   lower bound rises in every sweep, and a fall is reported. `cond_check_vi()` runs other starts and compares the bound.
   The standard deviations are too small, and the print says so.
-- `cond_sampler()` and `cond_em()` run the steps of your own algorithm, without a model declaration. A step is a function
-  of `ctx`, as in `set_step()`. `cond_sampler()` returns the draws like `cond_gibbs()`. `cond_em()` accelerates the iterations,
-  checks that the log-likelihood does not fall, and gives standard errors, AIC and BIC. `cond_check_ecm()` checks such a fit.
 - Pieces for your own steps: `add_move()`, `cond_step_mala()`, `cond_gradient()`, `cond_draw_normal()`, `cond_draw_mvn()`,
   `cond_draw_invgamma()`, `cond_draw_invwishart()`, `cond_draw_probit()`,
   `cond_draw_ald()`, `cond_draw_mean_mvn()`, `cond_draw_cor()` and `cond_draw_items()` for sampling, `cond_nodes()`,

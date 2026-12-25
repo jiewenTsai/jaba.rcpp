@@ -66,7 +66,20 @@ With \code{quantile = 0.25} the model describes the 0.25 quantile in place of th
 mean, with an asymmetric Laplace working likelihood: of the log times
 (\code{"cross"}) or of speed (\code{"latent"}). Use \code{\link[=cond_gibbs]{cond_gibbs()}} for these models.
 \code{\link[=cond_ecm]{cond_ecm()}} runs on a dense grid and warns. \code{quantile = "q"} writes the name
-\code{q}, to be given in the data; \code{\link[=cond_fit_set]{cond_fit_set()}} then fits several quantiles.
+\code{q}, to be given in the data; \code{\link[=cond_fit_set]{cond_fit_set()}} then fits several quantiles, for
+example \code{cond_fit_set(rt_model("cross", quantile = "q"), d, over = list(q = c(0.25, 0.5, 0.75)))}. The working likelihood finds the quantile. Its standard
+errors, AIC and BIC are not those of a model for the whole distribution.
+}
+
+\section{Changing a model}{
+
+Copy the printed model into \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}} and change a line. For log times
+with heavier tails than a normal distribution write \code{lt ~ student_t(5, lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)};
+\code{shash()} in the same place is for skewed times.
+
+The scripts in \code{system.file("examples", package = "jaba")} fit published models with
+response times: testlets, two abilities, conditional dependence, the model of the
+package LNIRT, speed that changes during the test, and item preknowledge.
 }
 
 \section{Intercepts}{
@@ -84,7 +97,10 @@ set.seed(1)
 d <- cond_simulate(m, design, at = list(a = 1, b = c(-1, -0.5, 0, 0.5, 1), lambda = 3, sigma2 = 0.3,
   rho = c(-0.2, 0, 0.1, 0.2, 0.3), v = 0.3))
 fit <- cond_ecm(cond_model(m, d))
-coef(fit)
+as.data.frame(summary(fit), wide = TRUE)      # one row per item
+head(cond_scores(fit), 3)                     # ability and speed of the persons
+# does ability have its own effect on the times of some items?
+anova(cond_ecm(cond_model(rt_model("null"), d)), fit)
 
 rt_model("latreg", cov = "x1", speed_var = "fixed", priors = rt_priors(beta = "flat"))
 }
