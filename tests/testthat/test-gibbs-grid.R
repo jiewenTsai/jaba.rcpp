@@ -164,7 +164,7 @@ test_that("the marginal sampler mixes three moves and reports them", {
   cm <- cond_model(model_2pl, sim_2pl(N = 80, J = 4))
   set.seed(1)
   g <- cond_gibbs(cm, collapse = TRUE, n_iter = 400, n_burn = 400, n_weights = 0)
-  expect_named(g$moves, c("independent", "random_walk", "augmentation", "slice"))
+  expect_named(g$moves, c("independent", "random_walk", "augmentation", "slice", "hamiltonian"))
   expect_equal(g$moves[["slice"]], 0)
   expect_equal(sum(g$moves), 1)
   expect_true(all(g$moves[c("independent", "random_walk", "augmentation")] > 0))
@@ -589,4 +589,64 @@ test_that("the slice step is exact on a known target (log of an exponential vari
   expect_lt(abs(mean(draws < -3) - (1 - exp(-exp(-3)))), 0.008)
   expect_lt(abs(mean(draws < -5) - (1 - exp(-exp(-5)))), 0.003)
   expect_lt(abs(mean(draws > 1) - exp(-exp(1))), 0.008)
+})
+
+test_that("the Hamiltonian move keeps a known distribution, also with a wrong gradient", {
+  # 目標：相關的常態乘上一個歪的方向。梯度故意乘 0.9，接受率變低，分配不變
+  S <- matrix(c(1, 0.8, 0.8, 1), 2)
+  P <- solve(S)
+  lp <- function(u) list(value = -drop(u %*% P %*% u) / 2 - exp(u[1] / 2))
+  for (wrong in c(1, 0.9)) {
+    m <- list(p = 2, lp = lp, grad = \(u) wrong * (-drop(P %*% u) - c(exp(u[1] / 2) / 2, 0)))
+    set.seed(5)
+    u <- c(0, 0)
+    cur <- lp(u)
+    x <- matrix(0, 20000, 2)
+    hits <- 0
+    for (i in seq_len(nrow(x))) {
+      at <- jaba:::grid_hmc(m, u, cur, chol(S), 0.7)
+      if (at$ok) {
+        u <- at$u
+        cur <- at$state
+        hits <- hits + 1
+      }
+      x[i, ] <- u
+    }
+    expect_gt(hits / nrow(x), 0.6)
+    # 邊際 u1 的密度正比於 dnorm(u1) exp(-exp(u1 / 2))
+    f <- \(t) stats::dnorm(t) * exp(-exp(t / 2))
+    z <- stats::integrate(f, -10, 10, rel.tol = 1e-10)$value
+    m1 <- stats::integrate(\(t) t * f(t), -10, 10, rel.tol = 1e-10)$value / z
+    v1 <- stats::integrate(\(t) (t - m1)^2 * f(t), -10, 10, rel.tol = 1e-10)$value / z
+    expect_lt(abs(mean(x[, 1]) - m1), 0.04)
+    expect_lt(abs(mean(x[, 2]) - 0.8 * m1), 0.04)
+    expect_lt(abs(stats::var(x[, 1]) / v1 - 1), 0.05)
+  }
+  # 梯度算不出來：不接受，不停下來
+  bad <- list(p = 2, lp = lp, grad = \(u) stop("no"))
+  expect_false(jaba:::grid_hmc(bad, u, cur, chol(S), 0.7)$ok)
+})
+
+test_that("collapse = TRUE uses Hamiltonian moves when every person has their own grid, with the same posterior", {
+  testthat::skip_on_cran()
+  set.seed(8)
+  N <- 150
+  J <- 4
+  p <- rep(1:N, J)
+  i <- rep(1:J, each = N)
+  th <- rnorm(N)
+  ze <- 0.4 * th + rnorm(N, 0, 0.4)
+  d <- list(N = N, J = J, person = p, item = i, y = rbinom(N * J, 1, plogis(1.2 * th[p])), person_t = p, item_t = i,
+    lt = 2 - ze[p] + rnorm(N * J, 0, 0.5))
+  cm <- cond_model(rt_model("null"), d)
+  g <- cond_gibbs(cm, collapse = TRUE, n_iter = 500, n_burn = 200, n_weights = 0)
+  expect_gt(g$moves[["hamiltonian"]], 0.4)
+  expect_gt(g$accept_hmc, 0.6)
+  h <- cond_gibbs(cm, n_iter = 4000, n_burn = 500)
+  a <- summary(g)
+  b <- summary(h)
+  b <- b[match(a$par, b$par), ]
+  z <- (a$mean - b$mean) / sqrt(a$sd^2 / a$ess + b$sd^2 / b$ess)
+  expect_lt(max(abs(z)), 4.5)
+  expect_gt(min(a$ess), 50)
 })
