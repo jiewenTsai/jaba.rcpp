@@ -176,7 +176,8 @@ fast_unit_loglik <- function(cm, setup, k, values, unit, fa) {
   key <- paste0("units:", k)
   now <- fa[c("g0", "G", "a1", "cut", "disc")]
   old <- setup$stack_cache[[key]]
-  rows <- if (!is.null(old) && identical(old$y, fa$y)) .changed_rows(old$snap, now, length(unit), length(unit) %/% 3L)
+  # 舊的值很大時（斜率跑到 1e15）不能用減的：剩下的只有捨入誤差
+  rows <- if (!is.null(old) && old$exact && identical(old$y, fa$y)) .changed_rows(old$snap, now, length(unit), length(unit) %/% 3L)
   if (!is.null(rows)) {
     if (length(rows) == 0) return(old$val)
     before <- fa
@@ -185,7 +186,7 @@ fast_unit_loglik <- function(cm, setup, k, values, unit, fa) {
     if (all_finite(out)) return(out)
   }
   out <- affine_units(cm, setup, k, values, unit, fa)
-  assign(key, list(snap = now, y = fa$y, val = out), envir = setup$stack_cache)
+  assign(key, list(snap = now, y = fa$y, val = out, exact = isTRUE(max(abs(out)) < 1e5)), envir = setup$stack_cache)
   out
 }
 

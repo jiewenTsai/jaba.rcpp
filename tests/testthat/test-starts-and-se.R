@@ -201,6 +201,35 @@ test_that("an element that runs to infinity gets no standard error, and neither 
   expect_true(all(is.finite(se$d[1:4])))
 })
 
+test_that("a standard deviation near 0 has the objective of the model without the effect", {
+  set.seed(5)
+  g <- rep(1:20, each = 6)
+  x <- rnorm(120)
+  y <- 1 + 0.5 * x + rnorm(20)[g] + rnorm(120)
+  m <- jaba.ir::jaba_model({
+    mu ~ flat()
+    b ~ flat()
+    l0 ~ flat()
+    l1 ~ flat()
+    se ~ half_flat()
+    u ~ normal(0, exp(l0), dim = G) |> quadrature()
+    v ~ normal(0, exp(l1), dim = G) |> quadrature()
+    y ~ normal(mu + b * x + u[g] + v[g] * x, se, observed = TRUE)
+  })
+  cm <- cond_model(m, list(y = y, x = x, g = g, G = 20))
+  fit <- quietly(cond_ecm(cm, prior = "ml", max_iter = 1))
+  run <- fit$collapse %||% fit
+  run$setup$adaptive <- TRUE
+  value <- \(l1) {
+    v <- utils::modifyList(fit$values, list(mu = 1, b = 0.5, l0 = 0, l1 = l1, se = 1))
+    jaba:::ecm_objective(run$cm, jaba:::place_nodes(run$cm, run$setup, v), v)$value
+  }
+  exact <- ri_loglik(y, g, 1 + 0.5 * x, 1, 1)
+  for (l1 in c(-20, -300, -400, -600)) expect_equal(value(l1), exact, tolerance = 1e-6)
+  # 精度不夠的時候不能給一個比較高的值
+  expect_identical(value(-740), -Inf)
+})
+
 test_that("a slope variance with its maximum at 0 converges", {
   set.seed(9)
   g <- rep(1:30, each = 8)
