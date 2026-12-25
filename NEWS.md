@@ -12,7 +12,7 @@
 - `cond_se()` places the nodes again for every difference along directions in which parameters cancel. With
   `u ~ normal(mu, su)` and a covariate 1000 standard deviations from 0, the standard errors were some hundred times too small.
   They agreed with lme4 in the random intercept models tried. Collinear covariates, and elements
-  without a finite maximum, get `NA` with a warning.
+  without a finite maximum (and those tied to them, as `a` and `b` in `a * (theta - b)`), get `NA` with a warning.
 - `cond_gibbs()` warns when the effective sample size of a Metropolis parameter is below 40 in a chain of 1000 draws or more.
 - Wrong estimates fixed: a predictor that bends far from 0 (`min(theta - b, 1.5)`, `ifelse(theta > 1.2, 1.2, theta)`)
   was taken for a straight line, because it was tried at a few numbers only. `cond_ecm()` then put persons with different
