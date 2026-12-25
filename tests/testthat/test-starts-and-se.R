@@ -167,3 +167,36 @@ test_that("collinear covariates get no standard errors, the other elements keep 
   expect_true(all(is.na(se$se_vector[c("b1", "b2")])))
   expect_equal(unname(se$se_vector["s"]), fit$values$s / sqrt(400), tolerance = 0.02)
 })
+
+test_that("an element that runs to infinity gets no standard error, and neither does one that is tied to it", {
+  set.seed(1)
+  N <- 200
+  th <- rnorm(N)
+  a <- c(1, 1.3, 0.9, 1.1, -1)
+  Y <- matrix(rbinom(N * 5, 1, plogis(outer(th, a) + 0.3)), N)
+  d <- list(y = c(Y), item = rep(1:5, each = N), person = rep(1:N, 5), N = N, J = 5)
+  m <- jaba.ir::jaba_model({
+    a ~ normal(1, 1, dim = J, lower = 0)
+    b ~ normal(0, 2, dim = J)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  })
+  fit <- quietly(cond_ecm(cond_model(m, d), prior = "ml"))
+  expect_lt(fit$values$a[5], 0.05)
+  se <- quietly(cond_se(fit))$se
+  expect_true(all(is.na(c(se$a[5], se$b[5]))))
+  expect_true(all(se$a[1:4] > 0.1))
+  # 每個人都答錯的題目
+  Y[, 5] <- 0
+  d$y <- c(Y)
+  m <- jaba.ir::jaba_model({
+    a ~ normal(1, 1, dim = J, lower = 0)
+    d ~ normal(0, 2, dim = J)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+  })
+  fit <- quietly(cond_ecm(cond_model(m, d), prior = "ml"))
+  expect_warning(se <- cond_se(fit)$se, "goes to infinity")
+  expect_true(is.na(se$d[5]))
+  expect_true(all(is.finite(se$d[1:4])))
+})

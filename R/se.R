@@ -125,7 +125,8 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
   # 擬合時就知道沒有極大點的元素（每個人都答錯的題目）：那裡的曲率不是資訊
   # 次序變數的間距縮到 0 不算：切點本身是有限的
   gaps <- rep(vapply(blocks, \(b) !is.null(b$ordered_tr), logical(1)), vapply(blocks, block_n_free, numeric(1)))[fr$free]
-  open <- vapply(steps, `[[`, logical(1), "open") | (fr$names %in% fit$running_away & !gaps)
+  open <- vapply(steps, `[[`, logical(1), "open")
+  away <- fr$names %in% fit$running_away & !gaps & !flat & !open
   use <- which(!flat & !open)
   if (method == "hessian") {
     H <- diag(-curv, p)
@@ -150,6 +151,12 @@ cond_se <- function(fit, method = c("hessian", "xpd"), h = 1e-3) {
     S <- matrix(S, ncol = p)
     # 壓縮過：每列是一個組型，外積乘上人數
     info <- if (is.null(setup$freq)) crossprod(S) else crossprod(S, S * setup$freq)
+  }
+  # 和跑掉的元素綁在一起的（a * (theta - b) 的 a 與 b）也沒有標準誤：把跑掉的當成已知會太小
+  if (any(away)) {
+    s <- 1 / sqrt(abs(diag(info)))
+    R <- abs(info * outer(s, s))[, away, drop = FALSE]
+    open <- open | away | (!flat & apply(R > 0.9 & is.finite(R), 1, any))
   }
   if (any(open)) warn_infinite(fr$names[open])
   # 目標函數完全不依賴的元素（例如被 mk = 1 遮掉的負荷）：資訊為 0，不可識別，標準誤 NA
