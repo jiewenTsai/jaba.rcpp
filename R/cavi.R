@@ -84,8 +84,8 @@
 #'   Dirichlet distribution;
 #' * `means`, `sds`: the means and standard deviations of `q`, by variable;
 #' * `elbo`: the lower bound of the log evidence after every sweep, and `value`, the last one;
-#' * `converged`, `iterations`, `values` (the means, with the most probable class for discrete variables), `start` (the starting values
-#'   that were used), `cm` and `plan`;
+#' * `converged`, `iterations`, `values` (the means, with the most probable class for discrete variables), `start` (starting values
+#'   from which the parameters reach this solution, with the same order of the classes), `cm` and `plan`;
 #' * `collapsed`, and `method`: `"cvb"` (collapsed) or `"cavi"`;
 #' * `eap` and `psd` (means and standard deviations of the `quadrature()` variables), `weights`
 #'   (person by node, for collapsed variables) and `posterior` (class probabilities of every discrete variable);
@@ -271,7 +271,10 @@ cavi_sort_classes <- function(fit, tol, max_iter) {
   new <- cavi_fit(E, S, tol, max_iter)
   new$elbo <- c(fit$elbo[-length(fit$elbo)], new$value)
   swapped <- new$converged && abs(new$value - fit$value) < 1e-6 * max(1, abs(fit$value)) && !is.unsorted(-colSums(cavi_classes(new$E, new$W, g)))
-  if (swapped) new else fit
+  if (!swapped) return(fit)
+  # 換過順序之後，從這些值出發才走到同樣的順序
+  new$values <- cavi_put_means(new$values, new$Q)
+  new
 }
 
 # ---- 走到收斂 -------------------------------------------------------------------------
@@ -280,7 +283,10 @@ cavi_sort_classes <- function(fit, tol, max_iter) {
 cavi_fit <- function(E, S, tol, max_iter) {
   Q <- S$Q
   W <- S$W
-  if (isTRUE(S$first)) for (v in names(Q)) Q[[v]] <- cavi_update(E, Q, W, v)
+  if (isTRUE(S$first)) {
+    for (v in names(Q)) Q[[v]] <- cavi_update(E, Q, W, v)
+    S$values <- cavi_put_means(S$values, Q)
+  }
   elbo <- as.numeric(S$elbo)
   start <- length(elbo)
   drop <- S$drop %||% 0
@@ -332,6 +338,12 @@ cavi_fit <- function(E, S, tol, max_iter) {
     cap <- cap * 2
   }
   list(E = E, Q = Q, W = W, elbo = elbo, value = value, drop = drop, converged = converged, values = S$values)
+}
+
+# 參數的值換成 q 的平均（平均不是有限的照舊）
+cavi_put_means <- function(values, Q) {
+  for (v in names(Q)) values[[v]][] <- ifelse(is.finite(Q[[v]]$mean), Q[[v]]$mean, values[[v]])
+  values
 }
 
 # 節點上的權重離開節點太遠：和放好節點那時比（R/ecm.R 的 grid_stale()）。每種類別的節點各看各的

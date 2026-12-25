@@ -73,8 +73,8 @@ inverse gamma distribution of the variance, \code{shape1} and \code{shape2} of t
 Dirichlet distribution;
 \item \code{means}, \code{sds}: the means and standard deviations of \code{q}, by variable;
 \item \code{elbo}: the lower bound of the log evidence after every sweep, and \code{value}, the last one;
-\item \code{converged}, \code{iterations}, \code{values} (the means, with the most probable class for discrete variables), \code{start} (the starting values
-that were used), \code{cm} and \code{plan};
+\item \code{converged}, \code{iterations}, \code{values} (the means, with the most probable class for discrete variables), \code{start} (starting values
+from which the parameters reach this solution, with the same order of the classes), \code{cm} and \code{plan};
 \item \code{collapsed}, and \code{method}: \code{"cvb"} (collapsed) or \code{"cavi"};
 \item \code{eap} and \code{psd} (means and standard deviations of the \code{quadrature()} variables), \code{weights}
 (person by node, for collapsed variables) and \code{posterior} (class probabilities of every discrete variable);
