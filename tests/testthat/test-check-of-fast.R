@@ -273,7 +273,7 @@ test_that("a response stored as a factor is named as the problem", {
   expect_error(cond_model(m, d), "y == \"wrong\"", fixed = TRUE)
 })
 
-test_that("cond_vi() of a random intercept model prints no R warning about lengths", {
+test_that("cond_cavi() of a random intercept model prints no R warning about lengths", {
   set.seed(1)
   d <- list(g = rep(1:20, each = 5), G = 20)
   d$y <- rnorm(20)[d$g] + rnorm(100)
@@ -284,7 +284,7 @@ test_that("cond_vi() of a random intercept model prints no R warning about lengt
     u ~ normal(0, tau, dim = G)
     y ~ normal(mu + u[g], sqrt(s2), observed = TRUE)
   })
-  expect_no_warning(cond_vi(cond_model(m, d)))
+  expect_no_warning(cond_cavi(cond_model(m, d)))
 })
 
 test_that("a step that writes the weights stops with a message", {
