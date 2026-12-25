@@ -357,7 +357,7 @@ cond_callback_loglik <- function() {
   ks <- NULL
   cond_callback("loglik",
     on_fit_begin = function(ctx) {
-      need_gibbs_model(ctx, "cond_callback_loglik()")
+      need_gibbs(ctx, "cond_callback_loglik()")
       cm <- ctx$cm
       latent <- unlist(cm$latent, use.names = FALSE)
       ks <<- which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && (!d$target %in% cm$est_vars || d$target %in% latent), TRUE))
@@ -379,7 +379,7 @@ cond_callback_person_fit <- function(time = "lt", person = "person", flag = 0.95
   n <- 0
   cond_callback("person_fit",
     on_fit_begin = function(ctx) {
-      need_gibbs_model(ctx, "cond_callback_person_fit()")
+      need_gibbs(ctx, "cond_callback_person_fit()")
       parts <<- person_fit_parts(ctx$cm, time, person, "cond_callback_person_fit()")
       limit <<- stats::qchisq(0.95, parts$df)
       total <<- above <<- numeric(length(parts$unit))
@@ -395,9 +395,9 @@ cond_callback_person_fit <- function(time = "lt", person = "person", flag = 0.95
     on_fit_end = function(ctx) if (n > 0) ctx$records$person_fit <- person_fit_table(parts, total, above, n, flag))
 }
 
-need_gibbs_model <- function(ctx, what) {
-  if (!inherits(ctx$cm, "jaba_cond") || ctx$method != "gibbs") {
-    stop(sprintf("jaba: %s needs draws of a declared model: cond_fit(cond_setup(cm, \"gibbs\"), callbacks = %s)", what, what), call. = FALSE)
+need_gibbs <- function(ctx, what) {
+  if (ctx$method != "gibbs") {
+    stop(sprintf("jaba: %s needs the draws of a Gibbs sampler: cond_fit(cond_setup(cm, \"gibbs\"), callbacks = %s)", what, what), call. = FALSE)
   }
 }
 

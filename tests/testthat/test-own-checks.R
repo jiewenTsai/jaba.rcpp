@@ -1,47 +1,9 @@
-# 使用者自己寫的步驟：Geweke 檢定、EM 的檢查、抽樣函數、步驟的次序、回呼
+# 使用者自己寫的步驟：檢查的錯誤訊息、抽樣函數、步驟的次序、回呼
 
-normal_steps <- function(extra = 0) list(
-  mu = function(ctx) {
-    y <- ctx$data$y
-    t <- ctx$values$tau
-    p <- length(y) * t + 1
-    ctx$values$mu <- rnorm(1, t * sum(y) / p, 1 / sqrt(p))
-  },
-  tau = function(ctx) {
-    r <- ctx$data$y - ctx$values$mu
-    ctx$values$tau <- rgamma(1, 3 + length(r) / 2 + extra, 2 + sum(r^2) / 2)
-  })
-
-test_that("cond_geweke() takes the steps of a cond_sampler(): the right ones pass, a wrong shape fails", {
-  test <- function(steps, prior = \(ctx) list(mu = rnorm(1), tau = rgamma(1, 3, 2))) cond_geweke(steps, n_iter = 3000, n_forward = 3000, n_warmup = 0,
-    prior = prior, simulate = \(ctx) list(y = rnorm(ctx$data$n, ctx$values$mu, 1 / sqrt(ctx$values$tau))), data = list(n = 6))
-  set.seed(1)
-  expect_true(attr(test(normal_steps()), "passed"))
-  expect_false(attr(test(normal_steps(0.7)), "passed"))
-  expect_error(test(normal_steps(), prior = NULL), "`prior` must be a function of `ctx`")
-  expect_error(test(normal_steps(), prior = \(ctx) 3), "`prior` must return a named list")
+test_that("cond_geweke() and cond_check_ecm() refuse settings and objects they cannot use", {
   cm <- cond_model(model_2pl, sim_2pl(N = 10))
-  expect_error(cond_geweke(cm, prior = \(ctx) list(b = 1)), "a model already has both")
   expect_error(cond_geweke(cm, n_iter = 100, n_forward = 10), "`n_iter` must be at least 10 times `n_starts`")
-})
-
-test_that("cond_check_ecm() checks a cond_em() fit and finds a wrong M step", {
-  set.seed(1)
-  x <- c(rnorm(70), rnorm(60, 3))
-  em <- \(wrong = 1) suppressWarnings(cond_em(list(p = 0.5, m = 2), list(
-    E = function(ctx) {
-      d <- cbind((1 - ctx$values$p) * dnorm(ctx$data$x), ctx$values$p * dnorm(ctx$data$x, ctx$values$m))
-      ctx$w <- d[, 2] / rowSums(d)
-    },
-    p = \(ctx) ctx$values$p <- mean(ctx$w),
-    m = \(ctx) ctx$values$m <- wrong * sum(ctx$w * ctx$data$x) / sum(ctx$w)),
-    loglik = \(ctx) sum(log((1 - ctx$values$p) * dnorm(ctx$data$x) + ctx$values$p * dnorm(ctx$data$x, ctx$values$m))), data = list(x = x)))
-  good <- cond_check_ecm(em(), seed = 1)
-  expect_equal(good$check, c("steps", "gradient", "optim_gain", "starts"))
-  expect_true(attr(good, "passed"))
-  bad <- cond_check_ecm(em(0.9), seed = 1)
-  expect_false(any(bad$passed[2:3]))
-  expect_error(cond_check_ecm(3), "cond_ecm\\(\\) or cond_em\\(\\) fit")
+  expect_error(cond_check_ecm(3), "needs a cond_ecm\\(\\) fit")
 })
 
 test_that("the draws of a mean vector, a correlation and item parameters have the right means", {
@@ -118,6 +80,6 @@ test_that("callbacks: log-likelihood and person fit of every draw; keep_burn kee
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off())
   expect_no_error(plot(f, "trace", pars = "v"))
-  expect_error(cond_fit(cond_setup(cm, "ecm"), callbacks = list(cond_callback_person_fit())), "needs draws of a declared model")
+  expect_error(cond_fit(cond_setup(cm, "ecm"), callbacks = list(cond_callback_person_fit())), "needs the draws of a Gibbs sampler")
   expect_error(cond_gibbs(cm, n_iter = 10, collapse = TRUE, keep_burn = TRUE), "not available with collapse")
 })

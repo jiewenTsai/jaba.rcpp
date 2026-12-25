@@ -335,9 +335,7 @@ order_total_penalty <- function(cm, values) {
 #'
 #' @param cm A `jaba_cond` object, or a setup from [cond_setup()] (method
 #'   `"gibbs"`): then the sweep under test is the one of the setup, your own
-#'   steps included, with its `mh` and `moves` settings. Or the `steps` of a
-#'   [cond_sampler()], a named list of functions of `ctx`: then `prior` and `simulate`
-#'   are needed.
+#'   steps included, with its `mh` and `moves` settings.
 #' @param plan A plan from [cond_plan()].
 #' @param n_iter Length of the successive-conditional chain, all parts together.
 #' @param n_starts Number of parts, each with its own start from the prior.
@@ -349,37 +347,26 @@ order_total_penalty <- function(cm, values) {
 #'   The prior draws and the data then come from it, and the sampler is still that of
 #'   `cm`. When the two models differ (another prior, another link) the test must
 #'   fail: a check of the check.
-#' @param prior,simulate For the steps of a [cond_sampler()]: functions of `ctx`.
-#'   `prior` returns a named list with all parameters, drawn from the prior;
-#'   `simulate` returns a named list with new data, drawn given `ctx$values`. Both
-#'   can read the constants from `ctx$data`.
-#' @param data For the steps of a [cond_sampler()]: a named list with the constants
-#'   that the steps, `prior` and `simulate` read.
 #' @return A check (see [jaba-tables]) with one row per moment: `check`,
 #'   `forward`, `chain`, `ess`, `z`, `p.value`, `p.holm` and `passed`.
 #'   `attr(x, "passed")` is `TRUE` when all passed.
 #' @examples
-#' # the steps of your own sampler: y ~ normal(mu, 1), mu ~ normal(0, 1)
-#' set.seed(1)
-#' steps <- list(mu = function(ctx) {
-#'   y <- ctx$data$y
+#' # your own step for mu in a small normal model, tested with the rest of the sweep
+#' m <- jaba.ir::jaba_model({
+#'   mu ~ normal(0, 1)
+#'   y ~ normal(mu, 1, observed = TRUE)
+#' })
+#' cm <- cond_model(m, list(y = c(0.3, -0.5, 1.2, 0.8, 0.1)))
+#' s <- set_step(cond_setup(cm, "gibbs"), "mu", function(ctx) {
+#'   y <- ctx$values$y
 #'   ctx$values$mu <- rnorm(1, sum(y) / (length(y) + 1), 1 / sqrt(length(y) + 1))
 #' })
-#' cond_geweke(steps, n_iter = 2000, n_forward = 2000, n_warmup = 0,
-#'   prior = function(ctx) list(mu = rnorm(1)),
-#'   simulate = function(ctx) list(y = rnorm(ctx$data$n, ctx$values$mu)),
-#'   data = list(n = 5))
+#' set.seed(1)
+#' cond_geweke(s, n_iter = 2000, n_forward = 2000, n_warmup = 0)
 #' @export
 cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20000,
-                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL, n_starts = 50,
-                        prior = NULL, simulate = NULL, data = list()) {
+                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL, n_starts = 50) {
   check_whole(n_starts, "n_starts", 5)
-  if (!is.null(prior) || !is.null(simulate) || is.list(cm) && !inherits(cm, c("jaba_cond", "jaba_cond_setup")) && all(vapply(cm, is.function, TRUE))) {
-    if (inherits(cm, c("jaba_cond", "jaba_cond_setup"))) {
-      stop("jaba: `prior` and `simulate` are for your own steps; a model already has both. Leave them out", call. = FALSE)
-    }
-    return(geweke_own(cm, data, prior, simulate, n_iter, n_forward, n_warmup, max_elem, n_starts))
-  }
   custom <- list()
   if (inherits(cm, "jaba_cond_setup")) {
     if (cm$method != "gibbs") stop("jaba: cond_geweke() needs a setup with method \"gibbs\"", call. = FALSE)

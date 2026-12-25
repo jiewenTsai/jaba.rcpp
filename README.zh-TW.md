@@ -25,8 +25,7 @@ jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新�
 | 檢定與參數的函數 | `anova()`、`cond_score_test()`、`cond_lm_test()`、`cond_derived()` | 概似比檢定、參數沿著人的變數變不變、模型沒有的一項要不要加、參數的函數 |
 | 條件最大概似 | `cond_model(..., cml = "theta")` | Rasch 家族的 CML 與貝氏 CML |
 | 模擬 | `cond_simulate()`、`cond_recovery()`、`cond_simstudy()` | 給真值產生資料、和真值比較、重複很多次 |
-| 看步驟、換步驟 | `cond_setup()`、`set_step()`、`add_step()`、`add_move()`、`cond_fit()`、`cond_callback()` | 仿 luz：演算法是一串有名字的步驟，可以換掉一步或掛回呼 |
-| 自己的演算法 | `cond_sampler()`、`cond_em()`、`cond_steps()` | 跑自己寫的步驟，不必有模型宣告 |
+| 看步驟、換步驟 | `cond_setup()`、`cond_steps()`、`set_step()`、`add_step()`、`add_move()`、`cond_fit()`、`cond_callback()` | 仿 luz：演算法是一串有名字的步驟，可以換掉一步或掛回呼 |
 | 寫步驟的零件 | `cond_draw_*()`、`cond_step_mala()`、`cond_gradient()`、`cond_log_conditional()`、`cond_nodes()`、`cond_node_weights()`、`cond_expected_pg()`、`cond_artificial_data()`、`cond_item_step()` | 抽樣、梯度、試題反應模型的 E 步與 M 步 |
 | 檢查 | `cond_check_conditionals()`、`cond_geweke()`、`cond_sbc()`、`cond_check_ecm()`、`cond_check_mixing()`、`cond_check_grid()` | 任何規劃得出來的模型都能跑的通用檢查 |
 | 式子與圖 | `cond_equations()`、`cond_mermaid()`、`cond_dot()`、`plot()` | 模型的數學式（Unicode 或 LaTeX）；模型的 DAG、道德圖或更新計畫，輸出 Mermaid、Graphviz DOT 或 base R 圖 |
@@ -36,7 +35,7 @@ jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新�
 
 支援的模型：IRT（2PL、probit、PCM、GPCM、GRM、NRM、TPPCM）、多群組、bifactor、潛在類別與混合模型、認知診斷模型、CFA、成長曲線與 SEM、反應時間模型、平滑曲線、貝氏 lasso 與尖峰厚板。大部分見下面各節。多群組、bifactor、lasso 與尖峰厚板沒有專節，模型在 `tests/testthat/`（`test-start.R`、`test-bifactor.R`、`test-lasso.R`、`test-spikeslab.R`）。
 
-作答與作答時間的模型用 `rt_model()`。從資料到報告的教學在 `inst/tutorial/jaba_rt.qmd`，發表過的模型在 `inst/examples/rt_*.R`。
+作答與作答時間的模型用 `rt_model()`。發表過的模型在 `inst/examples/rt_*.R`。中文與英文的教學在套件 jw.tutor。
 
 ## 安裝
 
@@ -171,7 +170,6 @@ stop_early <- cond_callback(on_iter_end = function(ctx) if (ctx$iter >= 50) ctx$
 
 - **式子與連結函數**：模型裡可以寫任何 R 式子，或自己的函數（`options(jaba.ir.custom_funs = list(f = ...))`，或直接用呼叫環境裡的函數）。規劃器認不出的形式用 MH（Gibbs）與數值牛頓（ECM）。
 - **更新方式**：`set_step()`、`add_step()`、`add_move()`（幾個變數一起提議）。
-- **沒有模型宣告的演算法**：`cond_sampler()`、`cond_em()` 跑你自己寫的步驟，`ctx` 和回呼都一樣。
 - **過程中的觀察與控制**：`cond_callback()`。
 - **新的分配**：`cond_distribution()` 登記每列一個數、引數都是純量的對數密度。套件不知道它的形式，所以相關的參數在 Gibbs 用 MH，在 ECM 用數值牛頓。其他形式的分配要改 jaba.ir（`dsl_dists`）與 jaba（`dist_table`）的分配表才能加。
 
