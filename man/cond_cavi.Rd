@@ -40,7 +40,10 @@ cond_cavi(
 \code{FALSE} gives every variable its own distribution (plain mean-field). \code{NULL}, the default, means \code{TRUE}
 when the model marks such a variable.}
 
-\item{n_nodes}{Number of quadrature nodes, as in \code{\link[=cond_ecm]{cond_ecm()}}. The nodes move with every person.}
+\item{n_nodes}{Number of quadrature nodes, as in \code{\link[=cond_ecm]{cond_ecm()}}. The nodes move with every person. When the
+distribution of a person can have two peaks (a predictor with \code{theta^2}, Student t rows), one or two \code{quadrature()}
+variables get evenly spaced nodes over the whole distribution, at least as many as are needed. With three or more variables
+the nodes lie around one peak. Few nodes make the bound inexact, and it can then fall a little when the nodes move.}
 
 \item{max_iter}{Largest number of sweeps.}
 
@@ -74,7 +77,8 @@ Dirichlet distribution;
 \item \code{means}, \code{sds}: the means and standard deviations of \code{q}, by variable;
 \item \code{elbo}: the lower bound of the log evidence after every sweep, and \code{value}, the last one;
 \item \code{converged}, \code{iterations}, \code{values} (the means, with the most probable class for discrete variables), \code{start} (starting values
-from which the parameters reach this solution, with the same order of the classes), \code{cm} and \code{plan};
+from which the parameters reach this solution, with the same order of the classes) and \code{start_sd} (the standard deviations of the
+normal blocks there), \code{cm} and \code{plan};
 \item \code{collapsed}, and \code{method}: \code{"cvb"} (collapsed) or \code{"cavi"};
 \item \code{eap} and \code{psd} (means and standard deviations of the \code{quadrature()} variables), \code{weights}
 (person by node, for collapsed variables) and \code{posterior} (class probabilities of every discrete variable);
@@ -122,16 +126,29 @@ is lower or the same;
 
 Rows can be normal, lognormal, Bernoulli with a logit or probit link, or binomial with a
 logit link. Every predictor must be a sum of products of parameters and data;
-the part that reads \code{quadrature()} variables and classes can be any function of them.
+the part that reads \code{quadrature()} variables and classes can be any function of them, without jumps in a
+\code{quadrature()} variable. \code{ifelse(condition, a, b)} is a sum of products when no parameter is in the condition.
 Bernoulli and binomial rows can also read a \code{beta()} probability (\code{p = p[item, z[person]]}),
 and categorical rows a \code{dirichlet()} vector. Other blocks and rows stop with a
 message that names them.
 }
-\section{Models with classes}{
+\section{Starting values}{
 
-When all classes start with the same values, they stay the same. \code{cond_cavi()}
-then tries several starting values, which do not depend on the random seed, and keeps the
-solution with the highest lower bound. Without \code{init} the classes of one
+The lower bound can have several maxima. Without \code{init}, \code{cond_cavi()} runs a few sweeps from
+several starting values, continues with the best ones, and keeps the solution with the highest bound:
+\itemize{
+\item all models start from \code{cm$values} and from the values that \code{\link[=cond_start]{cond_start()}} would use for the coefficients and scales;
+\item a model with classes has 6 to 60 more starts, fewer when the model is large. Most of them give every class the data
+of a random unit;
+\item a model with loadings times person parameters that have their own \code{q} has 3 more, with random person
+parameters. At loadings of 0 the algorithm could not move.
+}
+
+The starts do not depend on the random seed, and the seed is not changed. \strong{Classes that differ little can still
+have a better solution.} \code{cond_check_cavi(fit, n_start = 50)} looks for one from other starts.
+
+With \code{init} there is one start. The several starts are used only when all classes are equal there, or when loadings
+and person parameters are all 0. Without \code{init} the classes of one
 \code{categorical()} variable are ordered by size, the largest first. With \code{init}
 they keep the order of the starting values, as in \code{\link[=cond_ecm]{cond_ecm()}}.
 }

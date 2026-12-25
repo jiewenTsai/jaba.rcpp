@@ -45,15 +45,29 @@
 #'
 #' Rows can be normal, lognormal, Bernoulli with a logit or probit link, or binomial with a
 #' logit link. Every predictor must be a sum of products of parameters and data;
-#' the part that reads `quadrature()` variables and classes can be any function of them.
+#' the part that reads `quadrature()` variables and classes can be any function of them, without jumps in a
+#' `quadrature()` variable. `ifelse(condition, a, b)` is a sum of products when no parameter is in the condition.
 #' Bernoulli and binomial rows can also read a `beta()` probability (`p = p[item, z[person]]`),
 #' and categorical rows a `dirichlet()` vector. Other blocks and rows stop with a
 #' message that names them.
 #'
-#' @section Models with classes:
-#' When all classes start with the same values, they stay the same. `cond_cavi()`
-#' then tries several starting values, which do not depend on the random seed, and keeps the
-#' solution with the highest lower bound. Without `init` the classes of one
+#' @section Starting values:
+#' The lower bound can have several maxima. Without `init`, `cond_cavi()` runs a few sweeps from
+#' several starting values, continues with the best ones, and keeps the solution with the highest bound:
+#'
+#' * all models start from `cm$values` and from the values that [cond_start()] would use for the coefficients and scales;
+#' * a model with classes has 6 to 60 more starts, fewer when the model is large. Most of them give every class the data
+#'   of a random unit;
+#' * a model with loadings times person parameters that have their own `q` has 3 more, with random person
+#'   parameters. At loadings of 0 the algorithm could not move.
+#' * when the prior of a coefficient depends on its own unknown class (spike and slab), the other class is tried for every
+#'   coefficient at the end.
+#'
+#' The starts do not depend on the random seed, and the seed is not changed. **Classes that differ little can still
+#' have a better solution.** `cond_check_cavi(fit, n_start = 50)` looks for one from other starts.
+#'
+#' With `init` there is one start. The several starts are used only when all classes are equal there, or when loadings
+#' and person parameters are all 0. Without `init` the classes of one
 #' `categorical()` variable are ordered by size, the largest first. With `init`
 #' they keep the order of the starting values, as in [cond_ecm()].
 #'
@@ -69,7 +83,10 @@
 #' @param collapse `TRUE` keeps the variables marked `quadrature()` or `enumerate()` together, on their nodes.
 #'   `FALSE` gives every variable its own distribution (plain mean-field). `NULL`, the default, means `TRUE`
 #'   when the model marks such a variable.
-#' @param n_nodes Number of quadrature nodes, as in [cond_ecm()]. The nodes move with every person.
+#' @param n_nodes Number of quadrature nodes, as in [cond_ecm()]. The nodes move with every person. When the
+#'   distribution of a person can have two peaks (a predictor with `theta^2`, Student t rows), one or two `quadrature()`
+#'   variables get evenly spaced nodes over the whole distribution, at least as many as are needed. With three or more variables
+#'   the nodes lie around one peak. Few nodes make the bound inexact, and it can then fall a little when the nodes move.
 #' @param max_iter Largest number of sweeps.
 #' @param tol Stop when the relative change of the lower bound is below `tol`.
 #' @param init Starting values, as in [cond_ecm()]: a named list of some or all variables, or a fit.
@@ -85,7 +102,8 @@
 #' * `means`, `sds`: the means and standard deviations of `q`, by variable;
 #' * `elbo`: the lower bound of the log evidence after every sweep, and `value`, the last one;
 #' * `converged`, `iterations`, `values` (the means, with the most probable class for discrete variables), `start` (starting values
-#'   from which the parameters reach this solution, with the same order of the classes), `cm` and `plan`;
+#'   from which the parameters reach this solution, with the same order of the classes) and `start_sd` (the standard deviations of the
+#'   normal blocks there), `cm` and `plan`;
 #' * `collapsed`, and `method`: `"cvb"` (collapsed) or `"cavi"`;
 #' * `eap` and `psd` (means and standard deviations of the `quadrature()` variables), `weights`
 #'   (person by node, for collapsed variables) and `posterior` (class probabilities of every discrete variable);
@@ -133,25 +151,33 @@ cond_cavi <- function(cm, plan = cond_plan(cm), collapse = NULL, n_nodes = NULL,
   if (!inherits(plan, "jaba_cond_plan")) stop("jaba: `plan` must come from cond_plan()", call. = FALSE)
   if (!is.null(collapse) && !isTRUE(collapse) && !isFALSE(collapse)) stop("jaba: `collapse` must be TRUE, FALSE or NULL", call. = FALSE)
   if (!is.numeric(tol) || length(tol) != 1 || !isTRUE(tol > 0)) stop("jaba: `tol` must be one positive number", call. = FALSE)
-  if (!is.numeric(max_iter) || length(max_iter) != 1 || !isTRUE(max_iter >= 1)) {
+  if (!is.numeric(max_iter) || length(max_iter) != 1 || !isTRUE(max_iter >= 1 && max_iter == round(max_iter))) {
     stop("jaba: `max_iter` must be one whole number, 1 or more", call. = FALSE)
+  }
+  if (!isTRUE(lr_se) && !isFALSE(lr_se)) stop("jaba: `lr_se` must be TRUE or FALSE", call. = FALSE)
+  if (!is.numeric(lr_max_dim) || length(lr_max_dim) != 1 || !isTRUE(lr_max_dim >= 0)) {
+    stop("jaba: `lr_max_dim` must be one number, 0 or more", call. = FALSE)
   }
   say_held(cm)
   fit <- keep_seed({
     E <- cavi_setup(cm, plan, collapse, n_nodes)
-    cavi_solve(E, cavi_start(E, init), tol, max_iter, sorted = is.null(init))
+    cavi_solve(E, init, tol, max_iter)
   })
-  if (fit$drop < -1e-7) warning("jaba: the lower bound of cond_cavi() went down between two sweeps. Please report this model", call. = FALSE)
-  if (!fit$converged) {
+  if (!is.null(fit$zero)) {
+    warn_as("jaba_not_converged", sprintf(paste0("cond_cavi() stopped because the variance that belongs to `%s` goes to 0 (converged = FALSE). ",
+      "The rows that read it may have no variation. Use an inv_gamma() prior, or leave these rows out"), fit$zero))
+  } else if (fit$drop < -1e-7) warning("jaba: the lower bound of cond_cavi() went down between two sweeps. Please report this model", call. = FALSE)
+  if (!fit$converged && is.null(fit$zero)) {
     warn_as("jaba_not_converged", sprintf("cond_cavi() did not converge in %d sweeps (converged = FALSE). Use a larger `max_iter`", length(fit$elbo)))
   }
+  cavi_check_possible(fit)
   out <- cavi_result(fit)
   if (length(out$same_classes) > 0) warning("jaba: ", cavi_same_text(out), call. = FALSE)
-  if (isTRUE(lr_se)) {
+  if (lr_se) {
     n <- sum(unlist(lapply(E$blocks, `[[`, "free")))
     if (n > lr_max_dim) {
       message(sprintf(paste0("jaba: lr_se = TRUE computed nothing: the model has %d free parameters, more than lr_max_dim = %d. ",
-        "vcov(fit, method = \"lr\") computes the matrix"), n, as.integer(lr_max_dim)))
+        "vcov(fit, method = \"lr\") computes the matrix"), n, as.integer(min(lr_max_dim, 1e9))))
     } else out$vcov_lr <- cavi_lr_vcov(out)
   }
   out
@@ -159,14 +185,14 @@ cond_cavi <- function(cm, plan = cond_plan(cm), collapse = NULL, n_nodes = NULL,
 
 # ---- 起點 ---------------------------------------------------------------------------
 
-# 起點：q 的平均是起始值，標準差 0.1；變異數的 E[v] 是起始值；機率的 q 像 20 筆資料。
+# 起點：q 的平均是起始值；變異數的 E[v] 是起始值；機率的 q 像 20 筆資料。
 # init 直接給了類別（z = ...）而沒有給全部參數時，參數先從那個分類更新一次
 cavi_start <- function(E, init = NULL) {
   cm <- E$cm
   values <- if (is.null(init)) start_scale(cm, E$plan) else grid_init(cm, init)
-  S <- cavi_from(E, values)
-  given <- if (is.list(init) && !inherits(init, fit_classes)) names(init)
-  if (all(E$params %in% given)) return(S)
+  given <- if (is.list(init) && !inherits(init, fit_classes)) names(init) else if (!is.null(init)) E$params
+  S <- cavi_from(E, values, given = given)
+  if (!is.list(init) || inherits(init, fit_classes) || all(E$params %in% given)) return(S)
   for (g in seq_along(E$groups)) {
     G <- E$groups[[g]]
     if (length(G$cont) > 0 || !all(G$vars %in% given)) next
@@ -180,11 +206,12 @@ cavi_start <- function(E, init = NULL) {
   S
 }
 
-cavi_from <- function(E, values) {
+# sd 是常態區塊的標準差（cavi_start_sd()），不給就算
+cavi_from <- function(E, values, sd = NULL, given = NULL) {
   Q <- lapply(E$blocks, \(b) {
     x <- as.numeric(values[[b$var]])
-    if (b$form == "normal") return(cavi_q_normal(x, 0 * x + 0.1, b))
-    if (b$form == "beta") return(cavi_q_beta(b, 20 * x, 20 * (1 - x)))
+    if (b$form == "normal") return(cavi_q_point(x, b))
+    if (b$form == "beta") return(cavi_q_beta(b, 20 * pmax(x, 1e-3), 20 * pmax(1 - x, 1e-3)))
     if (b$form == "dirichlet") return(cavi_q_dirichlet(b, 20 * pmax(x, 1e-3)))
     v <- switch(b$form, variance = x, sd = x^2, precision = 1 / x)
     if (b$prior == "inv_gamma") return(cavi_q_scale(b, 3 + 0 * v, 2 * v))
@@ -195,40 +222,277 @@ cavi_from <- function(E, values) {
     on <- if (is.null(E$log_nodes[[g]])) NULL else is.finite(E$log_nodes[[g]]) + 0
     if (!is.null(on)) on / rowSums(on)
   })
-  list(Q = Q, W = W, values = values)
+  sd <- sd %||% cavi_start_sd(E, Q, W, given)
+  for (v in names(sd)) Q[[v]] <- cavi_q_normal(Q[[v]]$mean, sd[[v]], E$blocks[[v]])
+  list(Q = Q, W = W, values = values, sd = sd, order = cavi_wake(E, Q))
 }
 
-# 有類別的模型：類別相同的起點走不開。換 10 組打散的起始值（固定的亂數種子），
-# 各走 5 輪，最好的 4 組再走 15 輪，最好的 2 組走到底
-cavi_solve <- function(E, S, tol, max_iter, sorted, n_start = 10L) {
-  classes <- which(vapply(E$groups, \(G) nrow(G$states) > 1, logical(1)))
-  run <- function(S, n = max_iter) cavi_fit(S$E %||% E, S, tol, n)
-  if (length(classes) == 0) return(run(S))
+# 常態區塊起始的標準差，跟著資料的單位：元素大小（param_sizes()）的十分之一，不超過其他參數在起始值時的條件標準差
+cavi_start_sd <- function(E, Q, W, given = NULL) {
+  size <- param_sizes(E$cm)$size
+  normal <- names(Filter(\(b) b$form == "normal", E$blocks))
+  if (length(normal) == 0) return(list())
+  E <- cavi_place(E, Q, W)
+  W <- cavi_state(E, Q, W)$W
+  # 先驗很窄的類別會把標準差壓到很小，元素就留在 0，類別也跟著留在那裡。使用者給的值照用
+  loose <- setdiff(cavi_prior_blocks(E, cavi_open_classes(E)), given)
+  lapply(stats::setNames(nm = normal), \(v) {
+    if (v %in% loose) return(size[[v]])
+    s <- cavi_update(E, Q, W, v)$sigma
+    pmin(ifelse(is.finite(s), s, Inf), 0.1 * size[[v]])
+  })
+}
+
+# 兩個相乘的常態區塊（負荷與沒有積掉的能力）：兩邊都是 0 時走不開，一邊是 0 時先更新這一邊，
+# 否則另一邊第一次更新就變成 0。其他不和它相乘的區塊（截距、變異數）在它之前更新
+cavi_wake <- function(E, Q) {
+  zero <- \(v) all(abs(Q[[v]]$mean[E$blocks[[v]]$free]) <= 1e-6 * Q[[v]]$sigma[E$blocks[[v]]$free])
+  asleep <- unique(unlist(lapply(E$pairs, \(p) if (sum(z <- vapply(p, zero, logical(1))) == 1) p[z])))
+  if (length(asleep) == 0) return(NULL)
+  partner <- unlist(Filter(\(p) any(p %in% asleep), E$pairs))
+  c(setdiff(names(Q), partner), asleep)
+}
+
+# 走到底。有類別的模型與有兩個常態區塊相乘的模型有好幾個局部最大：從好幾個起點各走 5 輪，最好的幾個再走 15 輪，
+# 最好的兩個走到底。沒有給 init 時，cm$values 也是一個起點（start_scale() 換掉的值不一定比較好）
+cavi_solve <- function(E, init, tol, max_iter, n_start = NULL) {
+  S <- cavi_start(E, init)
+  run <- function(S, n = max_iter) cavi_fit(S$E %||% E, S, tol, min(n, max_iter))
+  classes <- cavi_open_classes(E)
+  same <- \(fit) list()
+  if (length(classes) > 0) {
+    set.seed(1)
+    # 模式本來就分不出的類別（例如 DINA 的兩種組型），和參數的值無關
+    away <- run(cavi_jitter(E, S), 1)
+    design <- lapply(classes, \(g) class_pairs(same_class_groups(cavi_classes(away$E, away$W, g))))
+    same <- function(fit) {
+      unlist(lapply(seq_along(classes), \(i) {
+        Filter(\(p) !all(class_pairs(list(p)) %in% design[[i]]), same_class_groups(cavi_classes(fit$E, fit$W, classes[i])))
+      }), recursive = FALSE)
+    }
+  }
+  done <- function(fit) {
+    fit$same <- same(fit)
+    fit
+  }
+  starts <- list(S)
+  if (is.null(init)) {
+    plain <- enforce_fixed(E$cm, E$cm$values)
+    if (!identical(plain[E$params], S$values[E$params])) starts <- c(starts, list(cavi_from(E, plain)))
+  } else if (length(E$pairs) == 0 || !cavi_stuck(E, S$Q)) {
+    # 使用者的起點照走，除非類別相同
+    if (length(same(run(S, 1))) == 0) {
+      best <- run(S)
+      if (length(same(best)) == 0) return(done(best))
+    }
+  }
   set.seed(1)
+  more <- cavi_more_starts(E, S, classes, n_start)
+  if (length(starts) + length(more) == 1) return(done(run(S)))
+  best <- cavi_race(c(starts, more), run, max_iter)
+  if (is.null(init)) best <- cavi_flip(best, run, classes)
+  if (length(classes) > 0 && is.null(init)) best <- cavi_sort_classes(best, tol, max_iter)
+  done(best)
+}
+
+# 有不知道的類別的那幾組（fix() 可以固定全部的類別）
+cavi_open_classes <- function(E) {
+  which(vapply(E$groups, \(G) nrow(G$states) > 1 && (length(G$cont) > 0 || any(rowSums(is.finite(G$log_nodes)) > 1)), logical(1)))
+}
+
+# 相乘的兩個區塊都是 0
+cavi_stuck <- function(E, Q) {
+  any(vapply(E$pairs, \(p) all(vapply(p, \(v) all(abs(Q[[v]]$mean[E$blocks[[v]]$free]) <= 1e-6 * Q[[v]]$sigma[E$blocks[[v]]$free]), logical(1))), logical(1)))
+}
+
+# spike and slab：每個單位在兩個類別各有一個局部最大，起點再多也很難全部猜對。
+# 一次換一個單位的類別，走幾輪，下界比較高才留下
+cavi_flip <- function(best, run, classes) {
+  E <- best$E
+  for (g in classes) {
+    own <- cavi_prior_blocks(E, g)
+    W <- best$W[[g]]
+    if (length(own) == 0 || length(E$groups[[g]]$cont) > 0 || length(W) > 400) next
+    found <- FALSE
+    for (i in seq_len(nrow(W))) for (c in which(is.finite(E$log_nodes[[g]][i, ]))) {
+      S <- best[c("Q", "W", "values", "sd")]
+      if (S$W[[g]][i, c] > 0.5) next
+      S$E <- E
+      S$W[[g]][i, ] <- seq_len(ncol(W)) == c
+      for (v in own) S$Q[[v]] <- cavi_update(E, S$Q, S$W, v)
+      other <- run(S, 5)
+      if (isTRUE(other$value > best$value + 1e-7 * max(1, abs(best$value)))) {
+        best <- other
+        found <- TRUE
+      }
+    }
+    if (!found) next
+    S <- best[c("Q", "W", "E")]
+    S$values <- cavi_put_means(best$values, best$Q)
+    S$sd <- lapply(Filter(\(q) q$form == "normal", best$Q), `[[`, "sigma")
+    best <- run(S)
+  }
+  best
+}
+
+# 起點一起走，每一段留下最好的幾個。算不出來的起點不要
+cavi_race <- function(starts, run, max_iter) {
+  problem <- NULL
+  go <- function(fits, n) {
+    out <- lapply(fits, \(f) {
+      n <- min(n, max_iter - length(f$elbo))
+      if (isTRUE(f$converged) || n < 1) return(f)
+      tryCatch(run(f, n), error = function(e) {
+        problem <<- problem %||% e
+        NULL
+      })
+    })
+    out <- Filter(\(f) !is.null(f) && is.finite(f$value), out)
+    if (length(out) == 0) stop(problem %||% simpleError("jaba: the lower bound of cond_cavi() is not finite"))
+    out[order(-vapply(out, `[[`, 0, "value"))]
+  }
+  fits <- go(starts, 5)
+  # 從這裡的平均出發的程式會走到同一個解
+  fits <- lapply(fits, \(f) {
+    f$values <- cavi_put_means(f$values, f$Q)
+    f$sd <- lapply(Filter(\(q) q$form == "normal", f$Q), `[[`, "sigma")
+    f
+  })
+  fits <- go(utils::head(fits, max(4, length(fits) %/% 2)), 15)
+  # 只有 start_scale() 與 cm$values 兩個起點時，20 輪之後選一個就好
+  if (length(starts) == 2) return(go(fits[1], max_iter)[[1]])
+  # 分得不清楚的類別走得慢，太早選會選錯
+  fits <- go(utils::head(fits, max(3, length(fits) %/% 2)), 60)
+  # 走到底的是最好的，加上一個還可能超過它的：不在同一個地方，最近 20 輪升高的 5 倍夠它追上
+  best <- fits[[1]]
+  chance <- Filter(\(f) {
+    gap <- best$value - f$value
+    gap > 1e-7 * max(1, abs(best$value)) && 5 * (f$value - f$elbo[max(length(f$elbo) - 20, 1)]) > gap
+  }, fits[-1])
+  go(c(list(best), utils::head(chance, 1)), max_iter)[[1]]
+}
+
+# 其他的起點，個數看模型多大
+cavi_more_starts <- function(E, S, classes, n_start = NULL) {
+  if (length(classes) == 0 && length(E$pairs) == 0) return(list())
+  cells <- sum(vapply(E$shape, \(D) D$n * prod(vapply(E$groups[D$groups], \(G) nrow(G$setup$grid_z), numeric(1))), numeric(1)))
+  # 人的節點每一輪都要重算，同樣大小要多花好幾倍時間
+  if (any(vapply(E$groups, \(G) length(G$cont) > 0, logical(1)))) cells <- 20 * cells
+  n <- n_start %||% min(max(round(4e6 / cells), 6), 60)
+  # 沒有積掉的能力：從亂數出發，負荷先更新，和冪次法一樣走到資料最主要的方向
+  person <- lapply(seq_len(if (length(E$pairs) > 0) n_start %||% 3 else 0), \(i) {
+    size <- param_sizes(E$cm)$size
+    big <- unique(vapply(E$pairs, \(p) p[which.max(lengths(size[p]))], ""))
+    for (v in big) S$Q[[v]] <- cavi_q_normal(S$Q[[v]]$mean + size[[v]] * stats::rnorm(length(size[[v]])), S$Q[[v]]$sigma, E$blocks[[v]], S$Q[[v]])
+    S$order <- c(setdiff(names(S$Q), big), big)
+    S
+  })
+  if (length(classes) == 0) return(person)
+  E <- cavi_place(E, S$Q, S$W)
+  W <- cavi_state(E, S$Q, S$W)$W
+  # 只有類別的組：每個可以的類別都抽得到，也包括在起點時機率小到是 0 的類別
+  for (g in classes) if (length(E$groups[[g]]$cont) == 0) {
+    on <- is.finite(E$log_nodes[[g]]) + 0
+    W[[g]] <- on / rowSums(on)
+  }
+  own <- cavi_class_blocks(E, classes)
+  c(person, lapply(seq_len(n), \(i) {
+    how <- i %% 5
+    if (how == 0) cavi_jitter(E, S) else if (how == 4) cavi_wild_classes(E, S, W, classes, own) else cavi_seed_classes(E, S, W, classes, own, how)
+  }))
+}
+
+# 類別自己的參數各自抽亂數：平均是全部單位合起來的值，散布是元素的大小
+cavi_wild_classes <- function(E, S, W, classes, own) {
+  size <- param_sizes(E$cm)$size
+  Q <- S$Q
+  for (g in classes) {
+    mass <- cavi_classes(E, W, g)
+    W[[g]] <- W[[g]] * ifelse(mass > 0, 1 / (rowSums(mass > 0) * mass), 0)[, cavi_state_of(E, g)]
+  }
+  for (v in own) {
+    b <- E$blocks[[v]]
+    q <- Q[[v]] <- cavi_update(E, Q, W, v)
+    n <- length(b$free)
+    if (b$form == "normal") Q[[v]] <- cavi_q_normal(q$mu + size[[v]] * stats::rnorm(n), pmin(q$sigma, 0.1 * size[[v]]), b, q)
+    if (b$form == "beta") {
+      p <- stats::runif(n, 0.1, 0.9)
+      Q[[v]] <- cavi_q_beta(b, 20 * p, 20 * (1 - p))
+    }
+    if (b$form == "dirichlet") Q[[v]] <- cavi_q_dirichlet(b, pmax(q$alpha * stats::rexp(n), 1e-3))
+  }
+  S$Q <- Q
+  S$E <- E
+  S$values <- cavi_put_means(S$values, Q)
+  S$order <- NULL
+  S
+}
+
+# 起始值打散
+cavi_jitter <- function(E, S) {
   spread <- lapply(tryCatch(start_spread(E$cm, E$plan, S$values), error = \(e) list()), \(s) s / 2)
   for (b in E$blocks) if (b$form == "beta") spread[[b$var]] <- 1
-  jitter <- \() cavi_from(E, jitter_values(E$cm, S$values, spread = spread))
-  # 模式本來就分不出的類別（例如 DINA 的兩種組型），和參數的值無關
-  away <- run(jitter(), 1)
-  design <- lapply(classes, \(g) class_pairs(same_class_groups(cavi_classes(away$E, away$W, g))))
-  same <- function(fit) {
-    unlist(lapply(seq_along(classes), \(i) {
-      Filter(\(p) !all(class_pairs(list(p)) %in% design[[i]]), same_class_groups(cavi_classes(fit$E, fit$W, classes[i])))
-    }), recursive = FALSE)
-  }
-  first <- run(S, 1)
-  best <- if (length(same(first)) == 0) run(S)
-  if (is.null(best) || length(same(best)) > 0) {
-    tries <- c(list(best %||% run(S, 5)), lapply(seq_len(n_start), \(i) run(jitter(), 5)))
-    for (step in list(c(4, 15), c(2, max_iter))) {
-      top <- order(-vapply(tries, `[[`, 0, "value"))[seq_len(step[1])]
-      tries <- lapply(tries[top], \(f) if (f$converged) f else run(f, step[2]))
+  cavi_from(E, jitter_values(E$cm, S$values, spread = spread), S$sd)
+}
+
+# 每個類別抽一個單位當種子，類別自己的參數從那個單位的資料得到，再由第一次的節點權重把其他單位分給最像的種子。
+# 這樣的起點跟著資料的位置與單位走。how 是 2 時尺度參數從全部的單位得到（分得比較軟）；3 時每個單位隨機分到一個類別
+cavi_seed_classes <- function(E, S, W, classes, own, how) {
+  Q <- S$Q
+  wide <- W
+  for (g in classes) {
+    mass <- cavi_classes(E, W, g)
+    allow <- mass > 0
+    n <- nrow(mass)
+    P <- 0 * mass
+    if (how == 3 || length(classes) > 1) {
+      P[cbind(seq_len(n), apply(allow * stats::runif(length(allow)), 1, which.max))] <- 1
+    } else {
+      for (c in sample(ncol(mass))) {
+        free <- which(allow[, c])
+        fresh <- free[rowSums(P)[free] == 0]
+        if (length(fresh) > 0) free <- fresh
+        if (length(free) > 0) P[free[sample.int(length(free), 1)], c] <- 1
+      }
     }
-    best <- tries[[which.max(vapply(tries, `[[`, 0, "value"))]]
-    if (sorted) best <- cavi_sort_classes(best, tol, max_iter)
+    at <- cavi_state_of(E, g)
+    each <- \(P) W[[g]] * ifelse(allow, P / mass, 0)[, at]
+    W[[g]] <- each(P)
+    wide[[g]] <- wide[[g]] * ifelse(allow, 1 / (rowSums(allow) * mass), 0)[, at]
   }
-  best$same <- same(best)
-  best
+  for (v in own) {
+    scale <- !E$blocks[[v]]$form %in% c("normal", "beta", "dirichlet")
+    Q[[v]] <- cavi_update(E, Q, if (scale && how == 2) wide else W, v)
+  }
+  S$Q <- Q
+  S$E <- E
+  S$values <- cavi_put_means(S$values, Q)
+  S$order <- NULL
+  S
+}
+
+# 自己的先驗跟著類別變的區塊（spike and slab：lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))）
+cavi_prior_blocks <- function(E, classes) {
+  intersect(names(E$blocks), unlist(lapply(E$decls, \(D) if (any(D$groups %in% classes)) D$target)))
+}
+
+# 每個類別有自己的值的區塊：讀哪個元素或係數跟著類別變
+cavi_class_blocks <- function(E, classes) {
+  moves <- function(x, at) is.matrix(x) && any(vapply(unique(at), \(c) any(x[, match(c, at)] != x[, match(at[1], at)], na.rm = TRUE), logical(1)))
+  hit <- cavi_prior_blocks(E, classes)
+  for (D in E$decls) for (h in which(D$groups %in% classes)) {
+    at <- cavi_state_of(E, D$groups[h])[D$at[[h]]]
+    if (!is.null(D$prob)) {
+      if (moves(D$elem, at) || moves(D$y, at)) hit <- c(hit, D$prob)
+      next
+    }
+    for (s in D$scales) if (moves(s$elem, at)) hit <- c(hit, s$var)
+    for (j in which(D$vars %in% names(E$blocks))) {
+      terms <- vapply(D$terms, \(t) j %in% t, logical(1))
+      if (moves(D$elem[[j]], at) || any(vapply(D$coef[terms], moves, logical(1), at = at))) hit <- c(hit, D$vars[j])
+    }
+  }
+  intersect(names(E$blocks), hit)
 }
 
 # 第 g 組每個單位每種類別（各種值的組合）的機率
@@ -274,6 +538,7 @@ cavi_sort_classes <- function(fit, tol, max_iter) {
   if (!swapped) return(fit)
   # 換過順序之後，從這些值出發才走到同樣的順序
   new$values <- cavi_put_means(new$values, new$Q)
+  new$sd <- lapply(Filter(\(q) q$form == "normal", new$Q), `[[`, "sigma")
   new
 }
 
@@ -303,6 +568,12 @@ cavi_fit <- function(E, S, tol, max_iter) {
     if (is.nan(now$value)) {
       stop("jaba: the lower bound of cond_cavi() is not finite. Give other starting values in `init`, for example a cond_ecm() fit", call. = FALSE)
     }
+    # 相乘的區塊有一邊是 0 時先更新（cavi_wake()）
+    if (length(S$order) > 0) {
+      for (v in S$order) Q[[v]] <- cavi_update(E, Q, now$W, v)
+      S$order <- NULL
+      now <- cavi_state(E, Q, now$W)
+    }
     # 每個人的分配離開節點太遠時（R/ecm.R 的 grid_stale()），下界不可信：不採用那個外插，或提早重放格點
     stale <- cavi_stale(E, now$W)
     path <- list(Q)
@@ -331,13 +602,27 @@ cavi_fit <- function(E, S, tol, max_iter) {
     W <- now$W
     value <- now$value
     elbo <- c(elbo, here)
+    zero <- cavi_zero_scale(E, Q)
+    if (!is.null(zero)) break
     # 沒有連續的節點變數時沒有格點要重放
     converged <- settled && !moved && (!moves || abs(value - last) < max(1e-9, 10 * tol) * max(1, abs(value)))
     if (converged || length(elbo) - start >= max_iter) break
     last <- value
     cap <- cap * 2
   }
-  list(E = E, Q = Q, W = W, elbo = elbo, value = value, drop = drop, converged = converged, values = S$values)
+  list(E = E, Q = Q, W = W, elbo = elbo, value = value, drop = drop, converged = converged, values = S$values, sd = S$sd, zero = zero)
+}
+
+# 往 0 走的變異數（資料沒有變異時下界沒有最大值）：標準差不到元素大小的 1e-7 倍
+cavi_zero_scale <- function(E, Q) {
+  size <- param_sizes(E$cm)$size
+  for (v in names(Q)) {
+    b <- E$blocks[[v]]
+    if (is.null(Q[[v]]$e_inv)) next
+    s <- switch(b$form, variance = sqrt(size[[v]]), sd = size[[v]], precision = 1 / sqrt(size[[v]]))
+    e <- which(b$free & 1 / sqrt(Q[[v]]$e_inv) < 1e-7 * s)
+    if (length(e) > 0) return(elem_names(v, length(b$free), E$cm)[e[1]])
+  }
 }
 
 # 參數的值換成 q 的平均（平均不是有限的照舊）
@@ -447,12 +732,27 @@ cavi_result <- function(fit) {
   structure(list(cm = cm, plan = E$plan, collapsed = E$collapsed, method = if (E$collapsed) "cvb" else "cavi", q = Q, means = means, sds = sds,
     values = values, elbo = fit$elbo, value = fit$value, iterations = length(fit$elbo), converged = fit$converged,
     weights = if (E$collapsed) W[[last]], eap = eap, psd = psd, posterior = if (length(posterior) > 0) posterior, vcov_lr = NULL,
-    start = fit$values[E$params], monotone = fit$drop, same_classes = fit$same, frame = c(E, list(W = W))), class = "jaba_cond_cavi")
+    start = fit$values[E$params], start_sd = fit$sd, monotone = fit$drop, same_classes = fit$same, frame = c(E, list(W = W))), class = "jaba_cond_cavi")
 }
 
 cavi_same_text <- function(fit) {
   sprintf("classes %s have the same parameters in the best solution of several starting values. The data may support fewer classes",
     show_class_groups(fit$same_classes))
+}
+
+# fix() 把機率固定在 0 或 1，資料卻不是這樣：下界是負無限大
+cavi_check_possible <- function(fit) {
+  for (D in fit$E$decls) {
+    b <- if (!is.null(D$prob)) fit$E$blocks[[D$prob]]
+    if (is.null(b) || !any(!b$free & b$at %in% 0:1)) next
+    p <- cavi_pick(ifelse(b$free, 0.5, b$at), D$elem)
+    hit <- if (D$type == "dirichlet") p == 0 else (p == 0 & D$y > 0) | (p == 1 & D$y < D$size)
+    if (length(D$groups) > 0) hit <- cavi_weights(D, fit$W) * cavi_full(hit, D) > 1e-8
+    if (any(hit)) {
+      stop(sprintf("jaba: some rows of `%s` cannot happen with the values of `%s` that fix() holds at 0 or 1, so the lower bound is -Inf. Change these values",
+        D$target, D$prob), call. = FALSE)
+    }
+  }
 }
 
 # ---- 方法 --------------------------------------------------------------------------
@@ -575,6 +875,17 @@ print.jaba_cond_cavi <- function(x, ...) {
   invisible(x)
 }
 
+# 沒有意義或還沒有的方法：說可以用什麼
+cavi_no_method <- function(what, instead) stop(sprintf("jaba: a cond_cavi() fit has no %s. %s", what, instead), call. = FALSE)
+
+#' @export
+logLik.jaba_cond_cavi <- function(object, ...) {
+  cavi_no_method("log-likelihood, AIC or BIC", "fit$value is a lower bound of the log evidence. cond_ecm() gives a log-likelihood, AIC and BIC")
+}
+
+#' @export
+plot.jaba_cond_cavi <- function(x, ...) cavi_no_method("plot", "Use plot(fit$elbo) for the lower bound, or plot a cond_ecm() fit")
+
 # cond_scores() 用：每個人的平均與標準差
 cavi_scores <- function(fit) {
   if (is.null(fit$eap)) stop("jaba: the model has no quadrature() variable, so there are no scores", call. = FALSE)
@@ -596,7 +907,8 @@ cavi_scores <- function(fit) {
 #'   a variance, the parameters of a beta or Dirichlet distribution. At a maximum nothing rises;
 #' * `starts`: how much higher the bound gets from the random starting values,
 #'   when the fit is run to the end from them. A positive number means that
-#'   the fit is a local maximum.
+#'   the fit is a local maximum. In a model with classes each start gives every class the data
+#'   of one random unit. Use a larger `n_start` there, for example 20.
 #'
 #' @param fit A fit from [cond_cavi()].
 #' @param n_start Number of random starts.
@@ -632,10 +944,13 @@ cond_check_cavi <- function(fit, n_start = 2, sweeps = 1000, seed = NULL) {
   higher <- if (n_start > 0) -Inf else NA_real_
   starts <- function() {
     if (!is.null(seed)) set.seed(seed)
-    lapply(seq_len(n_start), \(i) jitter_values(E$cm, fit$values))
+    if (n_start == 0) return(list())
+    S <- cavi_from(E, fit$values)
+    out <- cavi_more_starts(E, S, cavi_open_classes(E), n_start)
+    if (length(out) > 0) out else lapply(seq_len(n_start), \(i) cavi_from(E, jitter_values(E$cm, fit$values), S$sd))
   }
-  for (values in if (is.null(seed)) starts() else keep_seed(starts())) {
-    one <- keep_seed(cavi_solve(E, cavi_from(E, values), 1e-10, sweeps, sorted = FALSE))
+  for (S in if (is.null(seed)) starts() else keep_seed(starts())) {
+    one <- cavi_fit(S$E %||% E, S, 1e-10, sweeps)
     drop <- min(drop, one$drop)
     higher <- max(higher, one$value - best)
   }

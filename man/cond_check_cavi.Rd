@@ -29,6 +29,7 @@ when one block of \code{q} is moved a little away from the solution: the mean of
 a variance, the parameters of a beta or Dirichlet distribution. At a maximum nothing rises;
 \item \code{starts}: how much higher the bound gets from the random starting values,
 when the fit is run to the end from them. A positive number means that
-the fit is a local maximum.
+the fit is a local maximum. In a model with classes each start gives every class the data
+of one random unit. Use a larger \code{n_start} there, for example 20.
 }
 }

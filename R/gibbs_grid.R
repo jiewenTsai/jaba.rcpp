@@ -141,7 +141,8 @@ grid_init <- function(cm, init) {
     }
     x <- init[[v]]
     if (!is.numeric(x) || length(x) != length(values[[v]]) || !all(is.finite(x))) {
-      stop(sprintf("jaba: `init$%s` must be %d finite numbers", v, length(values[[v]])), call. = FALSE)
+      stop(sprintf("jaba: `init$%s` must be %d finite numbers. It has %d%s", v, length(values[[v]]), length(x),
+        if (is.numeric(x) && all(is.finite(x))) "" else ", and not all are finite numbers"), call. = FALSE)
     }
     attributes(x) <- attributes(values[[v]])
     values[[v]] <- x

@@ -223,7 +223,7 @@ max(summary(two)$rhat)
 | Gibbs 抽樣 | `cond_gibbs()`、`cond_continue()`、`cond_convergence()` | logit 用 Pólya–Gamma 擴充，probit 用 Albert–Chib，共軛區塊精確抽，其餘用 MH。`collapse = TRUE` 先把能力積分掉再抽 |
 | ECM | `cond_ecm()` | 用 Gauss–Hermite 求積，求事後眾數或邊際最大概似。有 SQUAREM 加速，會離開鞍點 |
 | 直接最大化 | `cond_newton()` | 同一個目標函數，改用牛頓法。它不用 ECM 的步驟，可以拿來核對 |
-| 變分推論 | `cond_cavi()`、`cond_check_cavi()` | 快速的近似，下界每一輪都上升，有類別的模型也可以。`method = "lr"` 給線性回應的標準差 |
+| 變分推論 | `cond_cavi()`、`cond_check_cavi()` | 快速的近似，給對數證據的一個下界。有類別的模型也可以，會從好幾組起始值跑。`method = "lr"` 給線性回應的標準差 |
 | 同一個模型、幾個常數 | `cond_fit_set()` | 每個值估一次，例如每個分位數 |
 | 標準誤 | `cond_se()` | Louis 資訊、數值 Hessian、外積或 sandwich，加上 delta 法 |
 | 個人的結果 | `cond_scores()`、`cond_reliability()`、`cond_person_fit()`、`cond_preknowledge()` | 個人分數與標準誤、信度、作答時間的個人適配、題目是否事先外洩的檢定 |
