@@ -1,9 +1,10 @@
-# 自己寫 E 步與 M 步時用的零件（cond_em()、set_step()）---------------------------------------
+# 自己寫 E 步與 M 步時用的零件（set_step(method = "ecm")）---------------------------------------
 
 #' Pieces of an EM algorithm for item responses
 #'
-#' Small functions for the E step and the M step that you write yourself, for
-#' [cond_em()] or for [set_step()] with `method = "ecm"`.
+#' Small functions for the E step and the M step of an item response model. Use them
+#' in your own steps of an ECM fit: [set_step()] and [add_step()] on a
+#' `cond_setup(cm, "ecm")`.
 #'
 #' * `cond_nodes()` gives Gauss-Hermite nodes for standard normal latent
 #'   variables. For another mean and standard deviation use
@@ -34,8 +35,8 @@
 #' @param nodes The nodes (one latent variable), one number per column of
 #'   `weights`.
 #' @param prior_a,prior_b Mean and standard deviation of the normal priors of
-#'   `a` (above 0) and `b`. `NULL` for no prior. Give the same priors to
-#'   `cond_em(log_prior = )`.
+#'   `a` (above 0) and `b`. `NULL` for no prior. Give the priors of the model,
+#'   and `NULL` for a fit with `prior = "ml"`.
 #' @return
 #' * `cond_nodes()`: a list with `nodes` (a vector, or a matrix with one column
 #'   per dimension), `weights` and `log_weights`.
@@ -48,36 +49,32 @@
 #'   estimation of item parameters: Application of an EM algorithm.
 #'   *Psychometrika, 46*(4), 443-459.
 #' @examples
-#' # The 2PL model with priors, from the pieces
+#' # An M step for the items of a 2PL model, in place of the built-in ones
 #' set.seed(1)
 #' N <- 300
 #' J <- 5
-#' d <- list(person = rep(1:N, J), item = rep(1:J, each = N))
+#' d <- list(person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J)
 #' d$y <- rbinom(N * J, 1, plogis(rnorm(N)[d$person] - seq(-1, 1, length.out = J)[d$item]))
-#' grid <- cond_nodes(21)
-#' e_step <- function(ctx) {
-#'   d <- ctx$data
-#'   v <- ctx$values
-#'   eta <- outer(v$a, grid$nodes) - v$a * v$b             # items x nodes
-#'   ll <- rowsum(d$y * eta[d$item, ] - log1p(exp(eta[d$item, ])), d$person)
-#'   cond_node_weights(ll, grid$log_weights)
-#' }
-#' fit <- cond_em(
-#'   init = list(a = rep(1, J), b = rep(0, J)), data = d, positive = "a", nobs = N,
-#'   steps = list(
-#'     E = function(ctx) {
-#'       e <- e_step(ctx)
-#'       ctx$loglik <- e$loglik
-#'       ctx$sums <- cond_artificial_data(d$y, d$item, d$person, e$weights)
-#'     },
-#'     items = function(ctx) {
-#'       new <- cond_item_step(ctx$sums, ctx$values$a, ctx$values$b, grid$nodes)
-#'       ctx$values[c("a", "b")] <- new
-#'     }
-#'   ),
-#'   loglik = function(ctx) e_step(ctx)$loglik,
-#'   log_prior = function(ctx) sum(dnorm(ctx$values$a, 1, 1, log = TRUE)) + sum(dnorm(ctx$values$b, 0, 3, log = TRUE)))
+#' m <- jaba.ir::jaba_model({
+#'   a ~ normal(1, 1, dim = J, lower = 0)
+#'   b ~ normal(0, 3, dim = J)
+#'   theta ~ normal(0, 1, dim = N) |> quadrature()
+#'   y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+#' })
+#' s <- set_step(cond_setup(cond_model(m, d), "ecm"), "items", function(ctx) {
+#'   sums <- cond_artificial_data(ctx$data$y, ctx$data$item, ctx$data$person, ctx$weights)
+#'   ctx$values[c("a", "b")] <- cond_item_step(sums, ctx$values$a, ctx$values$b, ctx$nodes[, 1])
+#' }, replaces = c("a", "b"))
+#' fit <- cond_fit(s)
 #' fit
+#'
+#' # The E step at the solution: the marginal log-likelihood, as in logLik(fit)
+#' grid <- cond_nodes(41)
+#' v <- fit$values
+#' eta <- outer(v$a, grid$nodes) - v$a * v$b               # items x nodes
+#' ll <- rowsum(d$y * eta[d$item, ] - log1p(exp(eta[d$item, ])), d$person)
+#' cond_node_weights(ll, grid$log_weights)$loglik
+#' logLik(fit)
 #' @name em-blocks
 NULL
 

@@ -232,8 +232,7 @@ One chain looks fine. The two chains together show that they sit in different mo
 | Tests and derived quantities | `anova()`, `cond_score_test()`, `cond_lm_test()`, `cond_derived()` | Likelihood ratio tests, parameter invariance along a variable of the persons, a term that the model does not have, and functions of the parameters |
 | Conditional maximum likelihood | `cond_model(..., cml = "theta")` | CML and Bayesian CML for the Rasch family |
 | Simulation | `cond_simulate()`, `cond_recovery()`, `cond_simstudy()` | Data from a model with true values, a comparison of a fit with them, and repetitions of both |
-| Show and change the steps | `cond_setup()`, `set_step()`, `add_step()`, `order_steps()`, `add_move()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
-| Your own algorithm | `cond_sampler()`, `cond_em()`, `cond_steps()` | Runs steps that you write, without a model declaration |
+| Show and change the steps | `cond_setup()`, `cond_steps()`, `set_step()`, `add_step()`, `order_steps()`, `add_move()`, `cond_fit()`, `cond_callback()` | In the manner of luz: the algorithm is a list of named steps. You can replace one step or attach callbacks |
 | Pieces for steps | `cond_draw_*()`, `cond_step_mala()`, `cond_gradient()`, `cond_log_conditional()`, `cond_nodes()`, `cond_node_weights()`, `cond_expected_pg()`, `cond_artificial_data()`, `cond_item_step()` | Random draws, gradients and the E and M steps of item response models |
 | Checks | `cond_check_conditionals()`, `cond_geweke()`, `cond_sbc()`, `cond_check_ecm()`, `cond_check_mixing()`, `cond_check_grid()` | Generic checks that run on any model that can be planned |
 | Equations and graphs | `cond_equations()`, `cond_mermaid()`, `cond_dot()`, `plot()` | The model as equations (Unicode or LaTeX), and its DAG, moral graph or plan as Mermaid text, Graphviz DOT text or a base R plot |
@@ -264,7 +263,7 @@ cond_derived(fit_rt)
 #> cor_ability_speed     0.547  0.067  0.416  0.679
 ```
 
-`vignette("response-times")` goes through an analysis from the data frame to person scores. `inst/examples/` has scripts for a testlet model, ability and times with several dimensions, a speed that changes during the test, conditional dependence, person fit and item preknowledge.
+Tutorials, in English and in Chinese, are in the package jw.tutor. `inst/examples/` has scripts for a testlet model, ability and times with several dimensions, a speed that changes during the test, conditional dependence, person fit and item preknowledge.
 
 ## How the planner decides
 
@@ -631,23 +630,6 @@ c(all = fit$iterations, stopped = fit_50$iterations)
 ```
 
 Values stored with `ctx$log(name, value)` are returned in `fit$records`. The built-in callbacks are `cond_callback_progress()`, `cond_callback_history()`, `cond_callback_loglik()` (the log-likelihood of every sweep) and `cond_callback_person_fit()` (person fit of response times). With `accelerate = TRUE` SQUAREM also runs iterations from extrapolated values, so the objective that a callback sees can go down for a moment. Use `accelerate = FALSE` for teaching.
-
-### Your own algorithm
-
-`cond_sampler()` and `cond_em()` run steps that you write yourself, for a model that jaba does not know. The steps are functions of the same `ctx`, and callbacks work in the same way.
-
-```r
-set.seed(1)
-x <- rnorm(50, 2, 1)
-own <- cond_sampler(init = list(mu = 0, s2 = 1), data = list(x = x), n_iter = 1000, n_burn = 200, steps = list(
-  mu = function(ctx) ctx$values$mu <- cond_draw_normal(length(ctx$data$x) / ctx$values$s2, sum(ctx$data$x) / ctx$values$s2),
-  s2 = function(ctx) ctx$values$s2 <- cond_draw_invgamma(2 + length(ctx$data$x) / 2, 1 + sum((ctx$data$x - ctx$values$mu)^2) / 2)
-))
-summary(own)
-#> par   mean     sd   q2.5    q50  q97.5       ess   rhat
-#> mu   2.099  0.121  1.852  2.105  2.326  1005.960  1.000
-#> s2   0.716  0.149  0.483  0.700  1.075  1073.637  1.000
-```
 
 ### What you can customize
 

@@ -30,15 +30,7 @@
 #' * `unbounded`: the number of data variables whose standard deviation goes to 0
 #'   (`fit$unbounded` has their names), where the likelihood has no maximum.
 #'
-#' For an algorithm of your own ([cond_em()]) the rows are:
-#' * `steps`: from `n_start` random values near the solution the steps of one iteration
-#'   run one after another. After none of them the objective may be lower than at the
-#'   start of the iteration. `detail` names the step;
-#' * `gradient`: the largest gain in the objective that one Newton step in one parameter
-#'   still promises;
-#' * `optim_gain` and `starts`, as above.
-#'
-#' @param fit A result of [cond_ecm()] or [cond_em()].
+#' @param fit A result of [cond_ecm()].
 #' @param n_start Number of random starting values to fit again from; 0 skips this
 #'   check.
 #' @param seed Seed for the starting values. The random numbers of the session
@@ -50,18 +42,11 @@
 #'   so on for the others.
 #' @export
 cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
-  if (!inherits(fit, "jaba_cond_ecm") && !inherits(fit, "jaba_cond_cml") && !inherits(fit, "jaba_cond_em")) {
-    stop("jaba: cond_check_ecm() needs a cond_ecm() or cond_em() fit", call. = FALSE)
+  if (!inherits(fit, "jaba_cond_ecm") && !inherits(fit, "jaba_cond_cml")) {
+    stop("jaba: cond_check_ecm() needs a cond_ecm() fit", call. = FALSE)
   }
   if (!is.numeric(n_start) || length(n_start) != 1 || !isTRUE(n_start >= 0 && n_start == round(n_start))) {
     stop("jaba: `n_start` must be a whole number, 0 or more", call. = FALSE)
-  }
-  if (inherits(fit, "jaba_cond_em")) {
-    if (is.null(seed)) return(check_em(fit, n_start))
-    return(keep_seed({
-      set.seed(seed)
-      check_em(fit, n_start)
-    }))
   }
   k <- if (inherits(fit, "jaba_cond_cml")) check_cml_values(fit) else check_ecm_values(fit)
   if (inherits(fit, "jaba_cond_cml")) {

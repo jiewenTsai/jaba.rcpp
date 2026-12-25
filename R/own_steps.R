@@ -344,7 +344,7 @@ cond_gradient <- function(ctx, var) {
 #' Draws from common full conditionals
 #'
 #' The samplers the built-in Gibbs steps use, for your own steps
-#' ([set_step()]) and for samplers written from scratch.
+#' ([set_step()], [add_step()]).
 #'
 #' * `cond_draw_normal(prec, num)`: `N(num / prec, 1 / prec)` for every element.
 #'   `prec` is the sum of the precisions, `num` the sum of precision times value.
