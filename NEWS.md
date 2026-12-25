@@ -49,6 +49,10 @@
   residual standard deviation (1e-9 of the spread of the data) is no longer taken for one.
 - The fixed grid of a variable whose prior is estimated moves to the estimate. An `asymmetric_laplace()` random intercept with a
   response in units of 1e4 used to lose its random effect.
+- Models with `asymmetric_laplace()`: ECM could stop on the edge of a kink. It now goes on with Newton steps on a rounded
+  version of the density, and compares the end points on the exact one. In 100 simulated quantile regressions the log-likelihood was within
+  0.001 of quantreg (before, up to 0.7 below). A small regression takes longer, about 0.4 seconds.
+- The default start of a nominal response model with ML had all slopes at 0, and ECM could stay there. Fixed.
 - `weibull()` gave `-Inf` for a very large shape. Fixed.
 - `cond_ecm()` leaves `a = 0` in `a * (theta - b)` with `a >= 0`. There the likelihood does not depend on `b`, so random
   starts stopped 20 to 308 below the maximum with `converged = TRUE`. The slope and the location now move together. All

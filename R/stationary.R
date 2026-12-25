@@ -42,7 +42,7 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
     }
     more <- more + 1
     if (more > max_more) break
-    from <- if (kinks) kink_climb(down$m, latent = isTRUE(fit$setup$kinks)) else edge_better(fit) %||% edge_reached(down) %||% if (isTRUE(down$gain > small)) newton_climb(down$m, down$curve)
+    from <- if (kinks) kink_climb(down$m, down$curve, latent = isTRUE(fit$setup$kinks)) else edge_better(fit) %||% edge_reached(down) %||% if (isTRUE(down$gain > small)) newton_climb(down$m, down$curve)
     new <- if (!is.null(from)) go(from)
     if (!is.null(new) && better(new)) {
       new$left_saddle <- fit$left_saddle
@@ -177,7 +177,7 @@ whiten <- function(grad, u, basis, rounds = 4) {
 }
 
 # 從停下來的點走牛頓步，只接受上升的。回傳參數值，沒有更高的點就是 NULL
-newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, tol = 1e-7) {
+newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, tol = 1e-7, keep = FALSE) {
   value <- function(u) {
     f <- m$lp(u)$value
     if (is.finite(f)) f else -Inf
@@ -185,6 +185,13 @@ newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, 
   u <- start
   f <- first <- value(u)
   for (i in seq_len(n)) {
+    # keep：曲率沿用給的那一份，只重算梯度
+    if (keep && !is.null(curve)) {
+      curve$g <- m$grad(u)
+      gb <- drop(crossprod(curve$basis, curve$g))
+      curve$step <- drop(curve$basis %*% gb)
+      curve$gain <- sum(gb^2) / 2
+    }
     if (is.null(curve)) curve <- marginal_curve(m, u, max_eval)
     if (is.null(curve) || curve$gain < tol) break
     # 牛頓步走不動時（有一個方向的曲率只剩誤差），改走照對角曲率縮放的梯度
@@ -197,23 +204,23 @@ newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, 
       }
       if (f1 > f) break
     }
-    curve <- NULL
     if (f1 <= f) break
     u <- u + t * step
     f <- f1
+    if (!keep) curve <- NULL
   }
   if (f > first) structure(m$values_at(u), at = u)
 }
 # 有折點的概似：逐個座標（或單邊的梯度）會停在尖點的稜線上。把 |u| 磨圓再走牛頓步，磨圓的寬度逐次變小，
 # 終點用原來的目標函數比
-kink_climb <- function(m, latent) {
+kink_climb <- function(m, curve, latent) {
   # 有潛在變數時積分已經磨平一部分，格點的鋸齒也有 0.01 上下：寬度少走幾個，也不追更小的差
   small <- if (latent) 1e-2 else 1e-5
   u <- m$u0
   first <- m$lp(u)$value
   best <- list(value = first + small, u = NULL)
   for (width in if (latent) c(0.1, 0.01) else c(0.3, 0.03, 0.003, 5e-4)) {
-    u <- attr(with_soft_kinks(width, newton_climb(m, start = u, tol = small / 10)), "at") %||% u
+    u <- attr(with_soft_kinks(width, newton_climb(m, if (latent) curve, start = u, tol = small / 10, keep = latent)), "at") %||% u
     f <- m$lp(u)$value
     if (isTRUE(f > best$value)) best <- list(value = f, u = u)
   }
@@ -339,16 +346,19 @@ zero_scales <- function(cm, setup, values, weights = NULL) {
   size <- scale_sizes(cm, setup, values)
   out <- names(size)[size < 1e-12]
   # gamma 與 beta 的形狀參數大到 1e11 以上時，密度本身只剩捨入誤差
-  small <- 3e-6
+  tiny <- 3e-6
   for (k in setdiff(setup$active_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"))) {
     name <- cm$ir$decls[[k]]$target
+    on_nodes <- k %in% setup$weighted_decls && is.matrix(weights)
+    # ML 而且一類一個尺度：那一類的資料全在一點上時沒有上限，尺度不必小到 1e-6 才算
+    by_class <- on_nodes && isTRUE(setup$discrete) && !isTRUE(setup$use_prior)
+    small <- if (by_class) 1e-3 else tiny
     if (name %in% out || !isTRUE(size[name] < small)) next
     w <- decl_width(cm, setup, k)
     if (is.null(w)) next
     y <- decl_target(cm, k, values)
     if (w$log) y <- log(y)
-    on_nodes <- k %in% setup$weighted_decls && is.matrix(weights)
-    push <- total <- numeric(0)
+    push <- total <- width <- rel <- numeric(0)
     for (q in if (on_nodes) seq_len(nrow(setup$nodes)) else 1L) {
       v <- if (on_nodes) set_node(setup, values, q) else values
       s <- w$width(v)
@@ -356,8 +366,12 @@ zero_scales <- function(cm, setup, values, weights = NULL) {
       use <- which(s / y_spread(cm, setup, k, w$log) < small & is.finite(y) & p > 0)
       push <- c(push, sum(p[use] * (1 - pmin(((y[use] - w$center(v)[use]) / s[use])^2, 1e6))))
       total <- c(total, sum(p[use]))
+      width <- c(width, min(s))
+      rel <- c(rel, min(s / y_spread(cm, setup, k, w$log)))
     }
-    if (isTRUE(if (on_nodes && isTRUE(setup$discrete)) any(push > 0.5 * total & total > 0.5) else sum(push) > 0.5 * sum(total))) out <- c(out, name)
+    apart <- on_nodes && isTRUE(setup$discrete) && max(width) > min(width) * (1 + 1e-8)
+    need <- ifelse(rel < tiny, 0.5, 0.99)
+    if (isTRUE(if (apart) any(push > need * total & total > 0.5) else sum(push) > max(need) * sum(total))) out <- c(out, name)
   }
   out
 }

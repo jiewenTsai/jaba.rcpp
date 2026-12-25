@@ -97,22 +97,18 @@ is the same as without collapsing (up to rounding); \code{eap}, \code{psd} and t
 node weights are returned for every person. Models outside this scope,
 or with no two persons alike, run without collapsing.}
 
-\item{saddle}{Check the point where ECM stops. A fixed point of ECM
-need not be a mode: from a symmetric start (the slopes of a nominal
-response model all at 0) every step keeps the symmetry and ECM stops
-at a saddle point, where the gradient is 0 but the objective still
-rises in some direction. With \code{saddle = TRUE} the curvature of the
-objective is computed at the end; when it has such a direction, ECM
-is run again from a point along it, at most twice, and the new fit
-is kept when its objective is higher. When both sides give the same
-objective (mirror modes: all slopes and the latent variable change
-sign together) the fit with the larger parameter values is kept, so
-the direction does not depend on rounding. \code{left_saddle} in the
-result counts the restarts. The check needs a \code{quadrature()} variable
-(it is skipped for the bifactor reduction, and for an adaptive grid
-when the prior of the variable has estimated parameters), and is skipped when a parameter ends
-on a bound. The same curvature finds estimates that have no finite maximum. It took up to a third of the time of the fit in what was
-measured (2PL, 3000 persons, 20 items), usually much less.}
+\item{saddle}{Check the point where ECM stops on the observed-data objective
+(the integral over the latent variables), with its gradient and curvature. A
+fixed point of ECM need not be a mode: from a symmetric start (the slopes
+of a nominal response model all at 0) every step keeps the symmetry, and ECM
+stops at a saddle point. When the objective rises along some direction,
+ECM runs again from a point on each side of it, and the better fit is
+kept (at most twice; \code{left_saddle} in the result counts it). When both
+sides give the same objective (mirror modes: all slopes and the latent
+variable change sign together) the fit with the larger parameter values is
+kept. When a Newton step promises a higher objective, or a standard deviation or a
+slope at 0 does better inside its range, ECM goes on from there. The
+check is skipped for the bifactor reduction and for a model that is too large for it.}
 
 \item{analytic}{Find the integrated variable that is exactly normal given the other
 integrated variables and the data (speed given ability in a joint model of
@@ -207,16 +203,27 @@ maximum) and \code{jaba_coarse_grid} (more nodes are needed).
 
 \section{Convergence}{
 
-\code{converged} is \code{TRUE} only when the objective stopped changing and no element of a
-block with Newton steps can still raise it: a slope of 0 inside the range, or, on
-a bound, no gain by moving back into the range. Otherwise it is \code{FALSE}, with a
-warning that names the elements (\code{fit$not_stationary}). When an element on a bound
+\code{converged} is \code{TRUE} only when the objective stopped changing, no element of a
+block with Newton steps can still raise it, and the check of \code{saddle = TRUE} finds nothing better:
+no direction in which the objective curves upward, and less than 0.001 to gain from a Newton step.
+The check does not depend on the unit of the data. Otherwise \code{converged} is \code{FALSE}, with a
+warning that names the elements (\code{fit$not_stationary}). \code{TRUE} does not say that the highest
+of several maxima was found. When an element on a bound
 takes the slope away from another one (\code{b} in \code{a * (theta - b)} at \code{a = 0}), both
 are moved together, and ECM goes on from the better point. A fit that reaches \code{max_iter}
 has \code{converged = FALSE} and a warning. A row of data that reads
 more than one person's value of an integrated variable (\code{theta[p1] - theta[p2]})
 cannot be integrated one person at a time: the function stops before the fit.
 \code{fit$rows_used} shows that every row was used once.
+}
+
+\section{Units}{
+
+A parameter without bounds is measured in its own unit, a power of 2 near its
+typical size, which comes from the spread of the data and the expressions of the model. Steps, limits
+and stopping rules use that unit, so a response or a covariate in other units (with
+priors in the same units) takes nearly the same path. Parameters with bounds are
+on the log or logit scale. \code{history} in the result is on these scales.
 }
 
 \section{Graphs and rules}{

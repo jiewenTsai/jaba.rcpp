@@ -706,6 +706,7 @@ ald_blocks_numeric <- function(plan, cm = NULL) {
 # 每個階段內單調；參數不再變動（或到 max_phases）就停。不是適應式時只有一個階段
 ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, still = 1e-5) {
   phases <- list()
+  begins <- numeric()
   n_escape <- n_before <- 0
   if (!is.null(setup$ctx)) {
     setup$ctx$nodes <- setup$nodes
@@ -726,6 +727,7 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     if (!is.null(setup$ctx)) setup$ctx$phase <- length(phases) + 1L
     fit <- ecm_run(cm, plan, setup, init, left, tol, accelerate, newton, cm_steps)
     left <- left - fit$iterations
+    begins <- c(begins, fit$objective[1])
     phases[[length(phases) + 1]] <- list(objective = utils::tail(fit$objective, 1), iterations = fit$iterations,
       n_steps = fit$n_steps, n_accepted = fit$n_accepted, stale = fit$stale)
     if (!isTRUE(setup$adaptive) || isTRUE(setup$ctx$stop)) break
@@ -751,12 +753,20 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     # 格點一直過時（起始值很遠，每走幾步就要重放）：只要還在往上就繼續，最後由 max_iter 停
     np <- length(phases)
     stuck <- np >= 20 * max_phases && !isTRUE(phases[[np]]$objective - phases[[np - 20]]$objective > 1e-3)
-    if ((!fit$stale && settled) || n_full - n_before >= max_phases || stuck) break
+    # 重放格點之後一直比更早的階段低：斜率跑到幾億，15 個節點接不住，再重放也沒有用
+    # 比的是剛放好格點時的值；一個階段走到最後時格點可能已經不準
+    lost <- np > 6 && isTRUE(max(begins[seq(np - 2, np)]) < max(begins[seq_len(np - 3)]) - 1)
+    if (lost) fit$converged <- FALSE
+    if (lost || (!fit$stale && settled) || n_full - n_before >= max_phases || stuck) break
     if (left < 1) {
       fit$converged <- FALSE
       break
     }
     init <- fit$values
+    # 每個階段只走得了幾步、離最大值還遠：在觀察資料的目標函數上走幾步牛頓，每次求值都重放格點
+    if (np %in% (8 * 2^(0:6)) && newton && accelerate && fit$stale && isTRUE(begins[np] >= max(begins) - 1)) {
+      init <- tryCatch(climb_moving(cm, plan, setup, init), error = function(e) NULL) %||% init
+    }
   }
   fit$phases <- do.call(rbind, lapply(phases, as.data.frame))
   for (k in c("iterations", "n_steps", "n_accepted")) fit[[k]] <- sum(fit$phases[[k]])
@@ -874,6 +884,14 @@ class_pairs <- function(groups) unlist(lapply(groups, \(g) utils::combn(g, 2, pa
 
 show_class_groups <- function(groups) paste(vapply(groups, paste, "", collapse = " and "), collapse = "; ")
 
+climb_moving <- function(cm, plan, setup, values) {
+  if (isTRUE(setup$kinks) || !is.null(setup$ctx) || !is.null(setup$bifactor) || length(setup$custom) > 0) return(NULL)
+  setup$stack_cache <- new.env(parent = emptyenv())
+  setup$stack_init <- values
+  m <- marginal_frame(cm, setup, with_units(plan[setup$params], setup$unit), values, with_jacobian = FALSE)
+  if (m$p == 0 || m$p > 200) return(NULL)
+  newton_climb(m, n = 6, max_eval = 1000)
+}
 ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = TRUE, cm_steps = 1) {
   prior <- if (setup$use_prior) "map" else "ml"
   # 積分變數在所有節點上的值只由格點決定，整個 ECM 階段共用（一次求值所有節點）
