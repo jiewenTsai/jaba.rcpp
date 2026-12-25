@@ -123,7 +123,22 @@ test_that("steps that are not tuned and chains that still move give one warning 
   draws <- cbind(mu = seq(0, 100, length.out = 1000) + rnorm(1000), b = cumsum(rnorm(1000)) * 1e-3 + rep(c(0, 9, 1, 9), each = 250), se = rexp(1000))
   state <- list(step = list(mu = 1, b = 1, se = 1))
   out <- drifting_draws(cm, state, draws)
-  expect_equal(out, list(moving = "mu", stuck = "b"))
+  expect_equal(out, list(moving = "mu", stuck = "b", few = character()))
+})
+
+test_that("a chain with an effective sample size between 10 and 40 gives a warning", {
+  cm <- cond_model(m_flat, list(y = y0, x = x0))
+  ess <- 0
+  seed <- 0
+  while (ess < 15 || ess > 35) {
+    set.seed(seed <- seed + 1)
+    mu <- as.numeric(stats::arima.sim(list(ar = 0.95), 1000))
+    ess <- mcmc_ess(mu)
+  }
+  out <- drifting_draws(cm, list(step = list(mu = 1, b = 1, se = 1)), cbind(mu = mu, b = rnorm(1000), se = rexp(1000)))
+  expect_equal(out$few, "mu")
+  expect_warning(warn_slow(list(out)), "`mu`.* below 40")
+  expect_no_warning(warn_slow(list(drifting_draws(cm, list(step = list(mu = 1)), cbind(mu = rnorm(1000))))))
 })
 
 test_that("cond_gradient() and cond_step_mala() follow the units", {

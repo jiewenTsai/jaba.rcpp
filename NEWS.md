@@ -1,5 +1,19 @@
 # jaba 0.10.0
 
+- `cond_ecm()` with a random effect or loadings written as `exp(lu) * z` starts at the size that the data suggest. With a response
+  in small units (a proportion with a standard deviation of 0.05) or in units of 1e6, the random effect used to go to 0
+  with `converged = TRUE`. A fit that stops with such an effect near 0 is now compared with larger values.
+- The default start of `cond_ecm()` stays inside the range of every parameter. A correlation with a `uniform(-1, 1)` prior
+  started outside, and the fit stopped with an error. With `bounds`, starting values from the data are moved inside the bounds.
+- `student_t()`, `logistic()` and `asymmetric_laplace()` rows: the size of a parameter comes from the middle half of the data when outliers dominate the
+  standard deviation. A t regression with an outlier of 1e6 residual scales stopped below the maximum with `converged = TRUE`.
+- An adaptive grid that still moves a little after three placements gets Newton steps on the marginal objective. Random slopes with a small
+  standard deviation stopped early, and their standard errors were too small (0.11 instead of 0.38 in an example).
+- `cond_se()` places the nodes again for every difference along directions in which parameters cancel. With
+  `u ~ normal(mu, su)` and a covariate 1000 standard deviations from 0, the standard errors were some hundred times too small.
+  They agreed with lme4 in the random intercept models tried. Collinear covariates, and elements
+  without a finite maximum, get `NA` with a warning.
+- `cond_gibbs()` warns when the effective sample size of a Metropolis parameter is below 40 in a chain of 1000 draws or more.
 - Wrong estimates fixed: a predictor that bends far from 0 (`min(theta - b, 1.5)`, `ifelse(theta > 1.2, 1.2, theta)`)
   was taken for a straight line, because it was tried at a few numbers only. `cond_ecm()` then put persons with different
   answers in one group. The planner now reads the expression itself. A block inside `max()`, `abs()`, `ifelse()` or a
