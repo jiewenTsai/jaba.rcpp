@@ -30,7 +30,7 @@
 #' too low or too high, so the unit of the data does not matter. A warning
 #' names the elements whose acceptance rate after the burn-in is below 0.05 or
 #' above 0.9, those whose draws still move in one direction, and those with an
-#' effective sample size below 10 in 1000 draws or more. These checks look at
+#' effective sample size below 40 in 1000 draws or more. These checks look at
 #' the elements with Metropolis steps only.
 #'
 #' `flat()` and `half_flat()` say nothing about the size of a parameter. The
@@ -347,7 +347,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
     cm = cm), class = "jaba_cond_gibbs")
   if (!isTRUE(ctx$stop)) {
     out$slow <- slow_steps(cm, state)
-    out[c("moving", "stuck")] <- drifting_draws(cm, state, out$draws)[c("moving", "stuck")]
+    out[c("moving", "stuck", "few")] <- drifting_draws(cm, state, out$draws)[c("moving", "stuck", "few")]
   }
   if (length(s$keep_mean) > 0) out$mean <- mean_result(cm, mean_acc)
   memory <- ctx$memory
