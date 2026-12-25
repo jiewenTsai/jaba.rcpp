@@ -202,8 +202,11 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   rw <- 2.38 / sqrt(m$p)
   half <- floor(n_burn / 2)
   path <- matrix(NA_real_, half, m$p)
-  tune <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0)
-  count <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, da_tries = 0, slice_tries = 0)
+  tune <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, hmc_tries = 0)
+  count <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, da_tries = 0, slice_tries = 0, hmc_tries = 0, hmc_hits = 0)
+  # 每個人各自放格點的模型沒有掃描，參數一多，獨立提議與隨機漫步都走不動：六成改用哈密頓動作
+  p_hmc <- if (is.null(da) && m$adaptive && m$p > 5 && m$grad_cost <= 4 * m$p) 0.6 else 0
+  eps <- 0.6
   # 座標切片只在沒有掃描的模型做（測試用的開關把掃描關掉時不算）
   p_slice <- if (is.null(da) && length(m$slice) > 0 && !isTRUE(getOption("jaba.collapse_da") == 0)) 0.1 else 0
   # 留一部分自由尺度的抽樣值與它們的邊際後驗，給 cond_check_grid() 在較細的格點上重新加權
@@ -211,12 +214,21 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   free_u <- matrix(NA_real_, length(keep), m$p)
   free_lp <- numeric(length(keep))
   for (it in seq_len(n_burn + n_iter)) {
-    kind <- if (stats::runif(1) < p_da) "da" else if (p_slice > 0 && stats::runif(1) < p_slice) "slice" else if (stats::runif(1) < p_rw) "rw" else "indep"
+    kind <- if (stats::runif(1) < p_da) "da" else if (p_slice > 0 && stats::runif(1) < p_slice) "slice" else if (p_hmc > 0 && stats::runif(1) < p_hmc) "hmc" else if (stats::runif(1) < p_rw) "rw" else "indep"
     if (kind == "slice") {
       at <- grid_slice(m, u, cur, m$slice[ceiling(stats::runif(1) * length(m$slice))], sqrt(colSums(prop$R^2)))
       u <- at$u
       cur <- at$state
       ok <- TRUE
+    } else if (kind == "hmc") {
+      at <- grid_hmc(m, u, cur, prop$R, eps)
+      ok <- at$ok
+      # 步長在預燒期往接受率 0.8 調
+      if (it <= n_burn) eps <- min(1.5, eps * exp((at$accept - 0.8) / sqrt(1 + tune[["hmc_tries"]])))
+      if (ok) {
+        u <- at$u
+        cur <- at$state
+      }
     } else if (kind == "da") {
       da$state$it <- it
       da$state <- da$sweep(da$state, values, cur$weights)
@@ -246,8 +258,9 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
     }
     if (it > n_burn) {
       count[[paste0(kind, "_tries")]] <- count[[paste0(kind, "_tries")]] + 1
-      if (kind %in% c("rw", "indep")) count[[paste0(kind, "_hits")]] <- count[[paste0(kind, "_hits")]] + ok
+      if (kind %in% c("rw", "indep", "hmc")) count[[paste0(kind, "_hits")]] <- count[[paste0(kind, "_hits")]] + ok
     } else {
+      if (kind == "hmc") tune[["hmc_tries"]] <- tune[["hmc_tries"]] + 1
       if (kind == "rw" || (kind == "indep" && it > half)) {
         tune[[paste0(kind, "_tries")]] <- tune[[paste0(kind, "_tries")]] + 1
         tune[[paste0(kind, "_hits")]] <- tune[[paste0(kind, "_hits")]] + ok
@@ -296,7 +309,8 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   structure(list(draws = draws, accept = count[["indep_hits"]] / max(count[["indep_tries"]], 1),
     accept_rw = count[["rw_hits"]] / max(count[["rw_tries"]], 1), step_rw = rw,
     moves = c(independent = count[["indep_tries"]], random_walk = count[["rw_tries"]], augmentation = count[["da_tries"]],
-      slice = count[["slice_tries"]]) / n_moves,
+      slice = count[["slice_tries"]], hamiltonian = count[["hmc_tries"]]) / n_moves,
+    accept_hmc = if (p_hmc > 0) count[["hmc_hits"]] / max(count[["hmc_tries"]], 1),
     accept_da = if (!is.null(da)) da$accept(da$state), adapted = prop$adapted,
     values = values, plan = plan, cm = cm,
     eap = eap, psd = psd, n_patterns = if (!is.null(start$collapse)) setup$n_units,
@@ -398,6 +412,28 @@ grid_slice <- function(m, u, cur, j, sd) {
   }
   u[j] <- x
   list(u = u, state = new)
+}
+
+# 哈密頓動作：在 u = u0 + R'x 的座標上走蛙跳法，總長大約是常態分配的四分之一圈，走完再用邊際後驗決定接不接受。
+# 蛙跳法可逆、保持體積，所以梯度的誤差只影響接受率，不影響平穩分配
+grid_hmc <- function(m, u, cur, R, eps) {
+  slope <- function(u) tryCatch(drop(R %*% m$grad(u)), error = function(e) NA_real_)
+  eps <- eps * stats::runif(1, 0.8, 1.2)
+  n <- min(8, max(1, ceiling(pi / 2 / eps)))
+  z0 <- stats::rnorm(m$p)
+  no <- list(ok = FALSE, accept = 0)
+  g <- slope(u)
+  if (!all(is.finite(g))) return(no)
+  z <- z0 + eps / 2 * g
+  for (i in seq_len(n)) {
+    u <- u + eps * drop(crossprod(R, z))
+    g <- slope(u)
+    if (!all(is.finite(g))) return(no)
+    z <- z + (if (i < n) eps else eps / 2) * g
+  }
+  new <- m$lp(u)
+  accept <- if (is.finite(new$value)) min(1, exp(new$value - cur$value - (sum(z^2) - sum(z0^2)) / 2)) else 0
+  list(ok = stats::runif(1) < accept, accept = accept, u = u, state = new)
 }
 
 grid_da <- function(cm, plan, start, setup, m, cur, lap) {

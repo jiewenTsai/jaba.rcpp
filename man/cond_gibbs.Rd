@@ -116,9 +116,9 @@ parameter that the ECM fit puts on its bound is sampled like the others.
 \code{rng}, \code{mh} and \code{moves} are not used; \code{monitor} can
 only name parameters. The result also has \code{eap} and \code{psd} of the
 quadrature variable for every person (averaged over the draws), \code{moves}
-(the share of each move, the slice move below included), \code{accept} and
+(the share of each move, the slice and Hamiltonian moves below included), \code{accept} and
 \code{accept_rw} (the acceptance rates of the first two), \code{accept_da} (of the Metropolis steps inside the
-sweep, if any; all three after the burn-in), \code{n_patterns}, \code{n_free}, \code{seconds} and \code{start} (the ECM
+sweep, if any), \code{accept_hmc} (of the Hamiltonian moves; all four after the burn-in), \code{n_patterns}, \code{n_free}, \code{seconds} and \code{start} (the ECM
 fit), and \code{proposal} (see \code{n_weights}). \code{\link[=cond_check_grid]{cond_check_grid()}} checks the
 grid. When the prior of the quadrature variable has parameters (its
 standard deviation or covariance matrix is estimated, or several
@@ -133,7 +133,11 @@ The sweep is left out for these models, and for two quadrature
 variables reduced as a bifactor model. In its place, one move in ten
 is a slice sampling step (Neal, 2003) along one bounded parameter
 (a standard deviation, a variance, an element of a covariance matrix),
-which reaches the tail near the bound. When the ECM fit that starts
+which reaches the tail near the bound. When every person has their own
+grid and there are more than five free parameters, about half of the
+moves are Hamiltonian: a few steps along the gradient of the marginal
+posterior, scaled by the curvature, then a Metropolis decision. One
+costs several evaluations, but moves all parameters far. When the ECM fit that starts
 the sampler is not near a mode, it is run once more from perturbed
 starting values (those of \code{init}, if given; this uses R's random
 numbers, so \code{set.seed()} still fixes the result). The sampler stops
