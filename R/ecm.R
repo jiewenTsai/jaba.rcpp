@@ -94,8 +94,8 @@
 #'   0, its logit to -Inf) make EM converge sublinearly; a bound stops such an
 #'   element at the bound (GDINA keeps probabilities between `1e-4` and `1 - 1e-4`,
 #'   that is logits in +-9.21) and lets the others converge. `fit$at_bounds`
-#'   lists the elements that end on a bound. The starting values of the model and those in
-#'   `init` must lie inside; default starting values from the data are moved inside.
+#'   lists the elements that end on a bound. Starting values in
+#'   `init` must lie inside; all others (from the data or from the model) are moved inside.
 #' @param newton When elements keep drifting toward the boundary (ML with a
 #'   probability going to 0 or 1), take ECME-style steps on the observed-data
 #'   objective itself: a Newton direction in the drifting elements, then a
@@ -300,7 +300,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   if (length(custom) > 0 || marked) collapse <- FALSE
   plan <- elem_boxes(cm, plan)
   own_start <- !is.null(init)
-  if (!own_start) apply_bounds(plan, bounds, cm$values)
+  # 使用者自己給的起始值在 bounds 外面時停下來說；其他的（模型的預設值、從資料算的）移到裡面
+  given <- c(names(cm$source$inits), if (own_start && !identical(init, cm$values)) names(init))
+  if (!own_start && !is.null(bounds)) apply_bounds(plan, bounds, move_inside(cm, plan, bounds[setdiff(names(bounds), given)], cm$values))
   if (is.null(init)) {
     init <- cond_start(cm, plan, collapse)
   } else if (identical(init, cm$values)) {
@@ -317,8 +319,10 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     init <- px$back(first$values)
   }
   plan <- ald_blocks_numeric(plan, cm)
-  # 資料算出來的起始值、從前一次擬合繼續時停在界上的值，移到界裡面。模型或使用者給的起始值在外面時停下來說
-  if (!is.null(bounds) && !(own_start && is.null(like))) init <- move_inside(cm, plan, bounds, init, edge = !is.null(like))
+  # 從前一次擬合繼續時停在界上的值可以留在界上
+  if (!is.null(bounds)) {
+    init <- move_inside(cm, plan, if (own_start && is.null(like)) bounds[setdiff(names(bounds), given)] else bounds, init, edge = !is.null(like))
+  }
   plan <- apply_bounds(plan, bounds, init, edge = !is.null(like))
   # like：從另一次擬合停下來的地方繼續，格點也沿用它的（種類與節點數），不從預設的節點數再加密一次
   if (!is.null(like)) adaptive <- like$adaptive
@@ -513,7 +517,8 @@ ecm_report <- function(fit) {
     warn_as("jaba_boundary", "on the limit of the range: ", some(at_limits),
       ". There is no standard error for these elements", if (identical(fit$prior, "ml")) ". prior = \"map\" with a weak prior keeps them inside")
   }
-  away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting))
+  # 停在使用者給的 bounds 上的元素就是要停在那裡
+  away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting, fit$at_bounds))
   if (length(away) > 0) {
     warn_as("jaba_boundary", "there is no maximum inside the range for ", some(away), ": the objective goes up, more and more ",
       "slowly, as the value moves to its limit or to infinity. The value depends on `tol`, and its standard error means nothing. ",
@@ -533,12 +538,14 @@ ecm_report <- function(fit) {
     return(invisible())
   }
   say <- \(...) warn_as("jaba_coarse_grid", ...)
+  # 分位數模型：格點上的目標函數是鋸齒狀的，ECM 停在哪個齒上看起始值，加密也還是鋸齒
+  no_grid <- if (data_kinks(fit)) ", or cond_gibbs(), which needs no grid for asymmetric_laplace()" else ""
   wide <- chk$spacing[is.finite(chk$spacing) & chk$spacing > 1.5 | is.infinite(chk$spacing)]
   if (length(wide) > 0) {
     v <- names(wide)[which.max(wide)]
     say(sprintf("the nodes of `%s` are too far apart: the distance is %.1f posterior sds for %s[%d] (%d nodes). ",
       v, max(wide), v, chk$unit[[v]], chk$n_nodes[[v]]), if (max(wide) > 2) "Standard errors are not computed. ",
-      sprintf("Use more nodes, for example n_nodes = c(%s = %d)%s", v, chk$need[[v]], if (chk$can_adapt) " or adaptive = TRUE" else ""))
+      sprintf("Use more nodes, for example n_nodes = c(%s = %d)%s%s", v, chk$need[[v]], if (chk$can_adapt) " or adaptive = TRUE" else "", no_grid))
   }
   if (isTRUE(fit$bad_grid)) {
     steep <- steep_elements(fit)
@@ -547,10 +554,10 @@ ecm_report <- function(fit) {
       paste(chk$n_nodes, collapse = " x ")), if (length(steep) > 0) {
         sprintf("%s goes to infinity, and the response function becomes a step between two nodes. %sbounds = list(%s = c(0, 20))", some(steep),
           if (map) paste0(tighter(fit, steep), ", or use ") else "Use prior = \"map\", or ", coordinate_vars(steep[1]))
-      } else if (map) "Use more `n_nodes`" else "Use more `n_nodes`, or prior = \"map\"")
+      } else if (map) paste0("Use more `n_nodes`", no_grid) else paste0("Use more `n_nodes`, or prior = \"map\"", no_grid))
   } else if (isTRUE(abs(chk$change) > 0.1)) {
     say(sprintf("the objective moves by %.2g on a finer grid (%s instead of %s nodes), so the grid is too coarse. ",
-      chk$change, paste(chk$finer, collapse = " x "), paste(chk$n_nodes, collapse = " x ")), "Use more `n_nodes`")
+      chk$change, paste(chk$finer, collapse = " x "), paste(chk$n_nodes, collapse = " x ")), "Use more `n_nodes`", no_grid)
   }
   invisible()
 }
@@ -1055,7 +1062,9 @@ climb_moving <- function(cm, plan, setup, values) {
   if (m$p == 0 || m$p > 200) return(NULL)
   # 曲率在停住的格點上算（Louis 的公式），梯度與目標函數每次都重放格點
   m$hessian <- \(u) frozen_hessian(cm, setup, blocks, m, u, m$lp(u)$setup)
-  newton_climb(m, n = 6, max_eval = 1000)
+  out <- newton_climb(m, n = 6, max_eval = 1000)
+  if (!is.null(out)) attr(out, "at") <- NULL
+  out
 }
 ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = TRUE, cm_steps = 1) {
   prior <- if (setup$use_prior) "map" else "ml"

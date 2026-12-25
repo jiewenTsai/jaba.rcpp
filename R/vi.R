@@ -156,6 +156,8 @@ vi_state <- function(E, Q) {
 vi_extrapolate <- function(E, path) {
   pack <- function(Q) unlist(lapply(Q, \(q) if (q$form == "normal") c(q$mu, log(q$sigma)) else log(c(q$scale, q$aux_scale))), use.names = FALSE)
   u <- lapply(path, pack)
+  # 第一個 q 還沒有 half-t 先驗的輔助變數，不能外插
+  if (length(unique(lengths(u))) > 1) return(NULL)
   r <- u[[2]] - u[[1]]
   d <- u[[3]] - 2 * u[[2]] + u[[1]]
   ok <- is.finite(r) & is.finite(d)

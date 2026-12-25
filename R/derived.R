@@ -49,6 +49,7 @@ cond_derived <- function(fit, ..., limits = NULL, level = 0.95, method = "auto")
   }
   check_level(level)
   cm <- fit$cm
+  asked <- !is.null(limits)
   if (length(exprs) == 0) {
     model <- cm$source$model
     exprs <- as.list(attr(model, "derived"))
@@ -75,7 +76,7 @@ cond_derived <- function(fit, ..., limits = NULL, level = 0.95, method = "auto")
       as.numeric(out)
     })
   }
-  if (inherits(fit, "jaba_cond_gibbs")) return(derived_draws(fit, exprs, used, evaluate, level, !is.null(limits)))
+  if (inherits(fit, "jaba_cond_gibbs")) return(derived_draws(fit, exprs, used, evaluate, level, asked))
   derived_fit(fit, exprs, used, evaluate, limits, level, method)
 }
 

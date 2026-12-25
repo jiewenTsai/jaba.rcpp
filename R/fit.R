@@ -91,7 +91,9 @@ cond_setup <- function(cm, method = c("gibbs", "ecm"), plan = cond_plan(cm), ...
 #' * ECM: `ctx$weights` (posterior weights, one row per element of the
 #'   quadrature variable, one column per node), `ctx$nodes` (the nodes, one
 #'   column per dimension; when every person has its own nodes, a matrix with one
-#'   row per person, or with several dimensions an array), `ctx$latent`, `ctx$objective`;
+#'   row per person, or with several dimensions an array), `ctx$latent`, `ctx$objective`.
+#'   These are read-only: the package computes the weights itself before every
+#'   iteration, so a step that writes `ctx$weights` stops the fit;
 #' * `ctx$log(name, value)` stores a value, returned in `fit$records`;
 #' * `ctx$stop <- TRUE` ends the fit after this iteration.
 #'
@@ -496,6 +498,11 @@ custom_ecm_step <- function(cm, setup, s) {
     ctx$values <- values
     ctx$weights <- weights
     s$run(ctx)
+    # 內建的步驟用自己的權重，改了也不會用到：說出來，不要默默忽略
+    if (!identical(ctx$weights, weights)) {
+      stop(sprintf("jaba: the step `%s` changed `ctx$weights`, but the weights are read-only: the package computes them before every iteration. %s",
+        s$name, "Change the model or the values instead"), call. = FALSE)
+    }
     enforce_fixed(cm, check_values(cm, values, ctx$values, s$name))
   })
 }
