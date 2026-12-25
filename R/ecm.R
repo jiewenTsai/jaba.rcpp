@@ -90,7 +90,8 @@
 #'   0, its logit to -Inf) make EM converge sublinearly; a bound stops such an
 #'   element at the bound (GDINA keeps probabilities between `1e-4` and `1 - 1e-4`,
 #'   that is logits in +-9.21) and lets the others converge. `fit$at_bounds`
-#'   lists the elements that end on a bound.
+#'   lists the elements that end on a bound. The starting values of the model and those in
+#'   `init` must lie inside; default starting values from the data are moved inside.
 #' @param newton When elements keep drifting toward the boundary (ML with a
 #'   probability going to 0 or 1), take ECME-style steps on the observed-data
 #'   objective itself: a Newton direction in the drifting elements, then a
@@ -249,6 +250,8 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   }
   if (length(custom) > 0) collapse <- FALSE
   plan <- elem_boxes(cm, plan)
+  own_start <- !is.null(init)
+  if (!own_start) apply_bounds(plan, bounds, cm$values)
   if (is.null(init)) {
     init <- cond_start(cm, plan, collapse)
   } else if (identical(init, cm$values)) {
@@ -264,7 +267,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     init <- px$back(first$values)
   }
   plan <- ald_blocks_numeric(plan, cm)
-  plan <- apply_bounds(plan, bounds, init)
+  # 資料算出來的起始值、從前一次擬合繼續時停在界上的值，移到界裡面。模型或使用者給的起始值在外面時停下來說
+  if (!is.null(bounds) && !(own_start && is.null(like))) init <- move_inside(cm, plan, bounds, init, edge = !is.null(like))
+  plan <- apply_bounds(plan, bounds, init, edge = !is.null(like))
   # like：從另一次擬合停下來的地方繼續，格點也沿用它的（種類與節點數），不從預設的節點數再加密一次
   if (!is.null(like)) adaptive <- like$adaptive
   asked <- adaptive
@@ -738,6 +743,7 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
   phases <- list()
   begins <- numeric()
   n_escape <- n_before <- 0
+  climbed <- 0
   if (!is.null(setup$ctx)) {
     setup$ctx$nodes <- setup$nodes
     setup$ctx$latent <- setup$latent
@@ -787,7 +793,18 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     # 比的是剛放好格點時的值；一個階段走到最後時格點可能已經不準
     lost <- np > 6 && isTRUE(max(begins[seq(np - 2, np)]) < max(begins[seq_len(np - 3)]) - 1)
     if (lost) fit$converged <- FALSE
-    if (lost || (!fit$stale && settled) || n_full - n_before >= max_phases || stuck) break
+    done <- !fit$stale && settled
+    # 格點放好之後每個階段還是往同一個方向走一點（3 個節點的變數，標準差小的時候）：在會跟著走的格點上直接走牛頓步
+    if (!lost && !done && !stuck && !fit$stale && climbed < 3 && change > 1e-3 && n_full - n_before >= 3 && newton && accelerate && left >= 1) {
+      climbed <- climbed + 1
+      up <- tryCatch(climb_moving(cm, plan, setup, fit$values), error = function(e) NULL)
+      if (!is.null(up)) {
+        n_before <- n_full
+        init <- up
+        next
+      }
+    }
+    if (lost || done || n_full - n_before >= max_phases || stuck) break
     if (left < 1) {
       fit$converged <- FALSE
       break
@@ -798,6 +815,8 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
       init <- tryCatch(climb_moving(cm, plan, setup, init), error = function(e) NULL) %||% init
     }
   }
+  # 最後一個階段參數還動了多少：格點放在階段開始的位置，動得多時格點不在估計值上
+  fit$grid_lag <- if (isTRUE(setup$adaptive) && is.null(setup$ctx)) change else 0
   fit$phases <- do.call(rbind, lapply(phases, as.data.frame))
   for (k in c("iterations", "n_steps", "n_accepted")) fit[[k]] <- sum(fit$phases[[k]])
   fit
@@ -2863,7 +2882,7 @@ drifting_elements <- function(blocks, history) {
 
 
 # bounds：使用者給的盒狀限制，和區塊原本的支撐取交集（CM 步本來就依支撐夾值）
-apply_bounds <- function(plan, bounds, values) {
+apply_bounds <- function(plan, bounds, values, edge = FALSE) {
   if (is.null(bounds)) return(plan)
   for (v in names(bounds)) {
     b <- plan[[v]]
@@ -2875,7 +2894,7 @@ apply_bounds <- function(plan, bounds, values) {
     r <- bounds[[v]]
     if (length(r) != 2 || !(r[1] < r[2])) stop(sprintf("jaba: bounds$%s must be c(lower, upper)", v), call. = FALSE)
     x <- values[[v]]
-    if (any(x <= r[1] | x >= r[2])) {
+    if (if (edge) any(x < r[1] | x > r[2]) else any(x <= r[1] | x >= r[2])) {
       stop(sprintf("jaba: starting values of `%s` must lie strictly inside its bounds", v), call. = FALSE)
     }
     b$support <- if (is.matrix(b$support)) {
@@ -2887,6 +2906,23 @@ apply_bounds <- function(plan, bounds, values) {
     plan[[v]] <- b
   }
   plan
+}
+
+# 在 bounds 外面的元素移到裡面，離界十分之一寬（另一邊沒有界時是元素大小的十分之一）。edge = TRUE：停在界上也可以
+move_inside <- function(cm, plan, bounds, values, edge = FALSE) {
+  size <- param_sizes(cm)$size
+  for (v in intersect(names(bounds), names(plan))) {
+    r <- bounds[[v]]
+    if (length(r) != 2 || !isTRUE(r[1] < r[2])) next
+    x <- as.numeric(values[[v]])
+    lo <- pmax(rep_len(sup_side(plan[[v]]$support, 1), length(x)), r[1])
+    hi <- pmin(rep_len(sup_side(plan[[v]]$support, 2), length(x)), r[2])
+    gap <- if (edge) 0 else ifelse(is.finite(hi - lo), hi - lo, rep_len(size[[v]] %||% 1, length(x))) / 10
+    low <- if (edge) x < lo else x <= lo
+    high <- if (edge) x > hi else x >= hi
+    values[[v]][] <- ifelse(low, lo + gap, ifelse(high, hi - gap, x))
+  }
+  values
 }
 
 elements_at_bounds <- function(blocks, values) {

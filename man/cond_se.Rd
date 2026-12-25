@@ -29,7 +29,7 @@ scale, carried to the natural scale by the delta method. Elements fixed by
 \code{fix()} or ending on a bound get \code{NA}. So do elements whose estimate runs to
 infinity (complete separation, an item that everyone passes): the objective has
 no curvature there that a standard error could be computed from, and a warning
-names them. When the quadrature nodes are more
+names them. Covariates that are collinear also get \code{NA} and a warning. When the quadrature nodes are more
 than 2 posterior standard deviations apart (\code{fit$grid_check$spacing}), the
 curvature comes from the grid and not from the data: all standard errors are
 \code{NA}, with a warning. They are also \code{NA} for a model with \code{asymmetric_laplace()}:
