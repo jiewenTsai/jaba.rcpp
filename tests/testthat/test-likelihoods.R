@@ -44,6 +44,7 @@ test_that("negative_binomial() as the distribution of data", {
     y ~ negative_binomial(log = 0.5 + b * x, phi = phi, observed = TRUE)
   })
   f <- \(b, phi) dnorm(b, log = TRUE) + dexp(phi, log = TRUE) + sum(dnbinom(d$y, size = phi, mu = exp(0.5 + b * x), log = TRUE))
+  expect_no_warning(cond_ecm(cond_model(m, d)))
   check_two_par(m, d, f, a = seq(-0.8, 1.6, 0.03), b = seq(0.05, 8, 0.05))
 })
 
