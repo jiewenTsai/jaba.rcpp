@@ -111,7 +111,7 @@
 #' @export
 cond_lm_test <- function(fit, add = NULL, data = NULL, model = NULL, null = NULL, information = c("expected", "observed")) {
   information <- match.arg(information)
-  need_ml(fit, "cond_lm_test()")
+  need_ml(fit, "cond_lm_test()", held = TRUE)
   if (is.null(add) == is.null(model)) {
     stop("jaba: give either the term to test, add = y ~ delta[item] * z[person], or a larger model, model = m1 and null = c(delta = 0)",
       call. = FALSE)
@@ -128,7 +128,7 @@ cond_lm_test <- function(fit, add = NULL, data = NULL, model = NULL, null = NULL
 }
 
 observed_vars <- function(cm) {
-  unique(unlist(lapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && !d$target %in% cm$est_vars) d$target)))
+  unique(vapply(cm$ir$decls[user_data_decls(cm)], `[[`, character(1), "target"))
 }
 
 check_new_data <- function(cm, data) {
@@ -137,7 +137,7 @@ check_new_data <- function(cm, data) {
   if (is.null(names(data)) || any(!nzchar(names(data)))) {
     stop("jaba: `data` must be a named list, for example data = list(z = z)", call. = FALSE)
   }
-  clash <- intersect(names(data), c(names(cm$source$data), cm$est_vars, all.names(cm$source$model$expr)))
+  clash <- intersect(names(data), c(names(cm$source$data), names(cm$values), all.names(cm$source$model$expr)))
   if (length(clash) > 0) stop(sprintf("jaba: `%s` in `data` is already a name in the model. Use another name", clash[1]), call. = FALSE)
   for (v in names(data)) {
     if (anyNA(data[[v]])) stop(sprintf("jaba: `%s` in `data` has missing values", v), call. = FALSE)

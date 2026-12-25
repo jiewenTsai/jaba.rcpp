@@ -80,7 +80,8 @@ cond_setup <- function(cm, method = c("gibbs", "ecm"), plan = cond_plan(cm), ...
 #' Your function gets one argument, the context `ctx` (an environment), reads
 #' the current state from `ctx$values` (a named list with every variable of
 #' the model, the data included) and writes the new values back, as in
-#' `ctx$values$b <- ...`. What it returns is ignored. Also in `ctx`:
+#' `ctx$values$b <- ...`. What it returns is ignored. Elements held by `fix()`
+#' have their values there, and a change to them is undone. Also in `ctx`:
 #'
 #' * `ctx$data`: the data and constants given to [cond_model()] (an environment);
 #' * `ctx$cm`, `ctx$plan`, `ctx$method`, `ctx$iter`, `ctx$step`;
@@ -120,6 +121,8 @@ set_step <- function(object, name, run, replaces = name, about = "your own step"
   if (!is.function(run) || length(formals(run)) < 1) stop("jaba: `run` must be a function of `ctx`", call. = FALSE)
   if (!is.character(name) || length(name) != 1) stop("jaba: `name` must be one string", call. = FALSE)
   bad <- setdiff(replaces, names(object$plan))
+  whole <- intersect(bad, names(held_whole(object$cm)))
+  if (length(whole) > 0) stop(sprintf("jaba: fix() holds all elements of `%s`, so there is no step to replace", whole[1]), call. = FALSE)
   if (length(bad) > 0) {
     stop(sprintf("jaba: no block named %s; the blocks are: %s", paste(bad, collapse = ", "),
       paste(names(object$plan), collapse = ", ")), call. = FALSE)
@@ -265,6 +268,7 @@ cond_fit <- function(object, n_iter = NULL, n_burn = NULL, callbacks = list()) {
   }
   cm <- object$cm
   o <- object$options
+  say_held(cm)
   if (object$method == "gibbs") {
     if (isTRUE(o$collapse)) {
       if (length(object$custom) > 0 || !is.null(object$order) || length(callbacks) > 0) {
@@ -360,7 +364,7 @@ cond_callback_loglik <- function() {
       need_gibbs(ctx, "cond_callback_loglik()")
       cm <- ctx$cm
       latent <- unlist(cm$latent, use.names = FALSE)
-      ks <<- which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && (!d$target %in% cm$est_vars || d$target %in% latent), TRUE))
+      ks <<- which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && (!d$target %in% c(cm$est_vars, cm$held_data) || d$target %in% latent), TRUE))
     },
     on_iter_end = function(ctx) {
       if (!ctx$burn) ctx$log("loglik", sum(vapply(ks, \(k) sum(decl_loglik(ctx$cm, k, ctx$values)), numeric(1))))
@@ -465,6 +469,11 @@ check_values <- function(cm, before, after, where) {
   if (!is.list(after) || !identical(names(before), names(after))) fail("ctx$values no longer has the variables of the model")
   for (v in names(before)) {
     if (identical(before[[v]], after[[v]])) next
+    # 整個固定的變數和 fix() 的元素一樣：保持原值
+    if (v %in% names(held_whole(cm))) {
+      after[[v]] <- before[[v]]
+      next
+    }
     if (!v %in% cm$est_vars) fail(sprintf("`%s` has changed, but it is data", v))
     if (!is.numeric(after[[v]]) || length(after[[v]]) != length(before[[v]])) {
       fail(sprintf("`%s` has length %d, it must keep length %d", v, length(after[[v]]), length(before[[v]])))

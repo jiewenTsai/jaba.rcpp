@@ -483,7 +483,7 @@ matplot(band$x, band[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 2)
 可以用 jaba.ir 的 `partial_credit()`（加上 `disc` 是 GPCM，`disc = a[item, ]` 是 TPPCM）、`ordered_logistic()` 與 `ordered_probit()`（GRM）、`categorical(logit = ...)`（NRM）。
 
 - 一列讀到同一題的好幾個步驟（`d[item, ]`）時，以單位來更新。同一列讀到的元素是一個單位，也就是一題。Gibbs 一次提議每個單位的第 h 個元素（MH），ECM 逐座標走一維牛頓步。
-- `|> fix(values)`：固定的元素不提議，也不移動。例如 NRM 的第一類固定為 0。
+- `|> fix(values)`：固定的元素不提議，也不移動。例如 NRM 的第一類固定為 0。固定的值不算先驗裡未知參數的資料。要算進去時寫 `fix(values, as_data = TRUE)`。每次估計都會印出用的是哪一種。
 - `|> ordered(axis = )`：切點的起始值沒有遞增時，改成等距。違反順序時目標是 −Inf。模擬時沿 `axis` 排序。不支援 `tie()`。
 - 選到的那一類的對數機率用 C++ 算（`.ordinal_loglik_nodes`）。NRM 的 logit 在 θ 上是仿射時，所有節點一次算完。
 - NRM 的斜率全部是 0 時是鞍點，θ 不影響任何反應。預設的起始值會避開。自己給 `init` 時也要避開。

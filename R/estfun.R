@@ -14,11 +14,18 @@ unit_scores <- function(f, v0, h = 1e-4) {
 }
 
 # 不屬於任何單位的資料如果讀到參數，單位的分數加起來就不是整個概似的分數
-check_unit_data <- function(fit, what) {
+# held：fix(as_data = TRUE) 的固定值可以各算一個單位（unit_loglik_at()）
+check_unit_data <- function(fit, what, held = FALSE) {
   cm <- fit$cm
   setup <- fit$setup
+  copy <- if (!held) held_copies(cm)
+  if (length(copy) > 0) {
+    v <- names(cm$held)[vapply(cm$held, \(h) identical(h$data_var, cm$ir$decls[[copy[1]]]$target), logical(1))]
+    stop(sprintf("jaba: %s needs all data to belong to observed units, and fix(as_data = TRUE) counts the fixed elements of `%s` as data. Fit again without as_data = TRUE",
+      what, v), call. = FALSE)
+  }
   if (is.null(setup$latent) && !isTRUE(setup$joint)) return(invisible())
-  data_decls <- Filter(\(k) !cm$ir$decls[[k]]$target %in% cm$est_vars, setup$other_decls)
+  data_decls <- intersect(setup$other_decls, user_data_decls(cm))
   for (k in data_decls) {
     reads <- unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[k]]), all.vars))
     if (!any(reads %in% setup$params)) next
@@ -29,7 +36,7 @@ check_unit_data <- function(fit, what) {
 }
 
 # 概似的導數才是 0 的檢定都要 ML 的解。訊息給可以直接執行的下一步
-need_ml <- function(fit, what) {
+need_ml <- function(fit, what, held = FALSE) {
   if (!inherits(fit, "jaba_cond_ecm")) {
     stop(sprintf("jaba: %s needs a cond_ecm() fit with prior = \"ml\"%s", what,
       if (inherits(fit, "jaba_cond_cml")) ", not conditional ML" else if (inherits(fit, "jaba_cond_gibbs")) ", not posterior draws" else ""),
@@ -52,7 +59,7 @@ need_ml <- function(fit, what) {
     stop(sprintf("jaba: %s needs a finer grid: the nodes are more than 2 posterior sds apart. Fit again with more `n_nodes`", what),
       call. = FALSE)
   }
-  check_unit_data(fit, what)
+  check_unit_data(fit, what, held)
 }
 
 # 概似讀到的自由座標（先驗的超參數、沒有資料的題目不算）。和 logLik() 的 df 同一套規則

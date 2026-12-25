@@ -59,6 +59,7 @@ cond_newton <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), method
   no_laplace(cm, "cond_newton()", "Use cond_ecm()")
   prior <- match.arg(prior)
   method <- match.arg(method)
+  say_held(cm)
   fit_from <- function(init, like = NULL) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, TRUE, adaptive, 6, bounds, FALSE, 1,
     collapse, report = FALSE, analytic = analytic, algorithm = method, like = like)
   fit <- fit_from(init)

@@ -77,7 +77,7 @@ Distributions registered with \code{\link[=cond_distribution]{cond_distribution(
 
 \tabular{llll}{
 \strong{Modifier} \tab \strong{Gibbs} \tab \strong{ECM} \tab \strong{Note} \cr
-fix() \tab yes \tab yes \tab univariate priors only \cr
+fix() \tab yes \tab yes \tab the fixed values are not data for the unknowns of the prior, unless you write as_data = TRUE; not with quadrature(), enumerate() or laplace(). A simplex or a matrix is fixed as a whole \cr
 ordered() \tab yes \tab yes \tab the density is not divided by the probability of the order; see \code{?cond_model} \cr
 lower =, upper = (numbers or data) \tab yes \tab yes \tab  \cr
 lower =, upper = (with unknowns) \tab yes \tab no \tab write the unknown bound as a difference, or use cond_gibbs() \cr

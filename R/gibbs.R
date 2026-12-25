@@ -65,7 +65,8 @@
 #'   of other data or another model is refused. The default is `"random"` with
 #'   more than one chain, and the starting values of the model with one chain
 #'   or `collapse = TRUE`.
-#' @param monitor Variables to store.
+#' @param monitor Variables to store. The default is all of them. A variable
+#'   held completely by `fix()` has constant columns.
 #' @param rng `"stream"` (default) draws the augmentation variables
 #'   (Polya-Gamma, probit) on several threads (see [cond_threads()]): the rows
 #'   are split into batches of 4096, each with its own xoshiro256++ stream
@@ -255,6 +256,7 @@ cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
   }
   check_engine(cm, "gibbs")
   if (!is.list(plan)) stop("jaba: the second argument of cond_gibbs() is the plan, from cond_plan(cm). Write the others with their names, for example n_iter = 2000", call. = FALSE)
+  say_held(cm)
   o <- list(thin = thin, monitor = if (!missing(monitor)) monitor, rng = match.arg(rng), mh = match.arg(mh), moves = moves,
     keep_mean = keep_mean, keep_burn = keep_burn, progress = progress)
   if (isTRUE(collapse)) return(gibbs_collapsed(cm, plan, n_iter, n_burn, init, chains, c(o, list(n_nodes = n_nodes, n_weights = n_weights))))
@@ -636,8 +638,9 @@ prior_gamma_part <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  shape <- numeric(b$n_elem)
-  rate <- numeric(b$n_elem)
+  # 固定的元素沒有先驗列：放 1，抽完由 enforce_fixed() 放回原值
+  shape <- rep(1, b$n_elem)
+  rate <- rep(1, b$n_elem)
   shape[e] <- a$shape
   rate[e] <- if (b$update == "gamma") 1 / a$scale else 1 / a$rate
   list(shape = shape, rate = rate)
@@ -775,7 +778,8 @@ prior_normal_part <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  prec <- numeric(b$n_elem)
+  # 固定的元素沒有先驗列：精確度放 1，之後由 enforce_fixed() 放回原值
+  prec <- rep(1, b$n_elem)
   num <- numeric(b$n_elem)
   prec[e] <- 1 / a$sd^2
   num[e] <- a$mean / a$sd^2
@@ -790,7 +794,7 @@ laplace_args <- function(cm, b, values) {
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
   mu <- numeric(b$n_elem)
-  s <- numeric(b$n_elem)
+  s <- rep(1, b$n_elem)
   mu[e] <- a$mu
   s[e] <- 2 * a$sigma
   list(mu = mu, s = s)
@@ -842,20 +846,14 @@ add_mvn_mean_parts <- function(cm, b, values, part, part_fun = NULL) {
 normal_draw <- function(cm, b, values, aug) {
   part <- normal_conditional(cm, b, values, aug)
   if (!is.null(part$Q)) {
-    R <- chol(part$Q)
-    mean <- backsolve(R, forwardsolve(t(R), part$num))
-    values[[b$var]][] <- mean + backsolve(R, stats::rnorm(b$n_elem))
+    # 元素之間相關：固定的元素當成已知，其他的從給定它們的條件分配抽
+    values[[b$var]][] <- draw_given(part$Q, part$num, as.vector(values[[b$var]]), rep_len(b$free %||% TRUE, b$n_elem),
+      rep(-Inf, b$n_elem), rep(Inf, b$n_elem))
     return(values)
   }
-  k <- b$prior_decl
-  if (cm$ir$decls[[k]]$truncated) {
-    bounds <- decl_bounds(cm, k, values)
-    e <- cm$elem_of_row[[k]]
-    lower <- numeric(b$n_elem)
-    upper <- numeric(b$n_elem)
-    lower[e] <- bounds$lower
-    upper[e] <- bounds$upper
-    x <- .draw_tgauss(part$prec, part$num, lower, upper)
+  if (cm$ir$decls[[b$prior_decl]]$truncated) {
+    lim <- normal_limits(cm, b, values)
+    x <- .draw_tgauss(part$prec, part$num, lim$lower, lim$upper)
   } else {
     x <- .draw_gauss(part$prec, part$num)
   }

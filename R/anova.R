@@ -93,8 +93,7 @@ anova.jaba_cond_ecm <- function(object, ...) {
 check_same_data <- function(a, b, label) {
   observed <- function(fit) {
     cm <- fit$cm
-    v <- unlist(lapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && !d$target %in% cm$est_vars) d$target))
-    v <- sort(unique(v))
+    v <- sort(observed_vars(cm))
     stats::setNames(lapply(v, \(x) as.numeric(cm$values[[x]])), v)
   }
   x <- observed(a)

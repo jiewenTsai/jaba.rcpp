@@ -76,11 +76,25 @@ distribution.
 
 \section{Fixed elements}{
 
-Elements held by \code{fix()} still have their prior. When the prior has
-unknown parameters, as in \code{b ~ normal(mu, s, dim = J) |> fix(...)}, the
-fixed values count as observations of that prior: they inform \code{mu} and \code{s}
-in \code{\link[=cond_gibbs]{cond_gibbs()}} and in \code{\link[=cond_ecm]{cond_ecm()}} with \code{prior = "map"}. To keep an
-anchor out of it, give the fixed elements a variable or a prior of their own.
+\verb{|> fix(values)} holds elements at known values (\code{NA} marks a free
+element). By default the fixed values are not data: in
+\code{b ~ normal(mu, s, dim = J) |> fix(values)} only the free elements of \code{b}
+inform \code{mu} and \code{s}. \code{fix(values, as_data = TRUE)} counts the fixed values
+as observations of the prior too. They are then a part of the likelihood:
+in \code{\link[=cond_ecm]{cond_ecm()}} they enter \code{prior = "ml"} and \code{prior = "map"}, and
+\code{logLik()}, \code{AIC()} and \code{BIC()}. \code{nobs()} does not count them. Every fit
+prints which of the two was used.
+
+A fixed element keeps its name and its value in \code{coef()}, \code{summary()} and
+the draws, without a standard error. This is also so for a variable with
+all its elements fixed; it has no block in \code{\link[=cond_plan]{cond_plan()}}. In \code{ctx$values}
+of a callback or of your own step a fixed element has its value, and a
+change to it is undone. \code{ctx$plan$b$free} tells which elements are free.
+
+\code{fix()} takes a row of a \code{multi_normal()} variable too, or some elements of
+a row. The free elements then have the normal distribution of these
+elements alone, not the conditional one given the fixed elements.
+With \code{as_data = TRUE} a row must be fixed completely or not at all.
 }
 
 \section{Ordered elements}{

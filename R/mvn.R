@@ -39,8 +39,38 @@ mvn_prior <- function(cm, k, values) {
     if (is_cov) solve(m) else m
   }
   shared <- !mat_depends_on_row(cm, k, expr)
+  free <- mvn_free(cm, k)
+  if (!is.null(free)) {
+    prec <- mvn_margin_prec(free, shared, \(i) {
+      m <- eval_mat(cm, k, expr, values, i)
+      if (is_cov) m else solve(m)
+    })
+    return(list(mean = mean, prec = prec, shared = FALSE, free = free))
+  }
   prec <- if (shared) list(one(1)) else lapply(seq_len(d$n_rows), one)
   list(mean = mean, prec = prec, shared = shared)
+}
+
+# fix() 只固定了某些列的一部分：每一列哪些元素自由（列 × D）。沒有這種列時是 NULL
+mvn_free <- function(cm, k) {
+  fx <- cm$fixed[[cm$ir$decls[[k]]$target]]
+  if (is.null(fx)) return(NULL)
+  free <- is.na(row_values(cm, k, stats::setNames(list(fx), cm$ir$decls[[k]]$target)))
+  if (all(free)) NULL else free
+}
+
+# 這種列的先驗是自由元素的邊際分配：精確度矩陣是「子共變異矩陣的反矩陣」，固定元素的列與行是 0
+mvn_margin_prec <- function(free, shared, cov_of) {
+  margin <- function(m, f) {
+    P <- matrix(0, length(f), length(f))
+    P[f, f] <- solve(m[f, f, drop = FALSE])
+    P
+  }
+  if (!shared) return(lapply(seq_len(nrow(free)), \(i) margin(cov_of(i), free[i, ])))
+  m <- cov_of(1)
+  key <- apply(free, 1, \(f) paste(which(f), collapse = " "))
+  first <- which(!duplicated(key))
+  lapply(first, \(i) margin(m, free[i, ]))[match(key, key[first])]
 }
 
 mvn_prec_of <- function(pr, i) if (pr$shared) pr$prec[[1]] else pr$prec[[i]]
@@ -70,8 +100,9 @@ mvn_loglik <- function(cm, k, values) {
   }
   vapply(seq_len(nrow(x)), \(i) {
     P <- mvn_prec_of(pr, i)
-    ld <- log_det_pd(P)
-    if (is.na(ld)) -Inf else as.numeric(0.5 * ld - D / 2 * log(2 * pi) - 0.5 * crossprod(r[i, ], P %*% r[i, ]))
+    f <- if (is.null(pr$free)) rep(TRUE, D) else pr$free[i, ]
+    ld <- log_det_pd(P[f, f, drop = FALSE])
+    if (is.na(ld)) -Inf else as.numeric(0.5 * ld - sum(f) / 2 * log(2 * pi) - 0.5 * crossprod(r[i, ], P %*% r[i, ]))
   }, numeric(1))
 }
 
@@ -119,7 +150,14 @@ mvn_decl_simulate <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "dmnorm") {
     pr <- mvn_prior(cm, k, values)
+    x <- if (!is.null(pr$free)) row_values(cm, k, values)
     out <- t(vapply(seq_len(d$n_rows), \(i) {
+      if (!is.null(x)) {
+        f <- pr$free[i, ]
+        L <- chol(mvn_prec_of(pr, i)[f, f, drop = FALSE])
+        x[i, f] <- pr$mean[i, f] + backsolve(L, stats::rnorm(sum(f)))
+        return(x[i, ])
+      }
       L <- chol(mvn_prec_of(pr, i))
       pr$mean[i, ] + backsolve(L, stats::rnorm(ncol(pr$mean)))
     }, numeric(ncol(pr$mean))))
@@ -148,7 +186,8 @@ unit_elems <- function(cm, k) do.call(rbind, cm$row_elems[[k]])
 mvn_children <- function(cm, v, prior_decl) {
   ir <- cm$ir
   U <- unit_elems(cm, prior_decl)
-  unit_of <- integer(length(cm$values[[v]]))
+  # 整列固定的不是單位（NA），讀到它的列和這個區塊無關
+  unit_of <- rep(NA_integer_, length(cm$values[[v]]))
   unit_of[as.vector(U)] <- as.vector(row(U))
   reads <- var_reads(cm, v)
   decl <- ir$row_decl[reads$row]
@@ -226,7 +265,8 @@ plan_mvn_block <- function(cm, v, prior_decl) {
   if (!ok) {
     # 子宣告不是共軛的形式（次序反應、部分給分等）：Gibbs 對每個單位的向量逐維做 MH
     # （同 plan_unit_block() 的單位區塊），ECM 照樣用乘積格點積分（R/affine.R 的快速路徑自己檢查仿射）
-    unit <- integer(b$n_elem)
+    # 整列固定的元素不會被提議，放在哪個單位都一樣
+    unit <- rep(1L, b$n_elem)
     unit[as.vector(U)] <- as.vector(row(U))
     pos <- integer(b$n_elem)
     pos[as.vector(U)] <- as.vector(col(U))
@@ -341,14 +381,32 @@ mvn_conditional <- function(cm, b, values, aug, with_prior = TRUE, part_fun = NU
     Q <- Q + p$Q
     num <- num + p$num
   }
-  list(Q = Q, num = num)
+  mvn_hold(cm, b, values, list(Q = Q, num = num))
+}
+
+# 有固定元素的單位：給定它們的條件分配。固定元素的列與行換成單位矩陣，平均是固定值，所以抽樣與求解都不動它們
+mvn_hold <- function(cm, b, values, part) {
+  free <- mvn_free(cm, b$prior_decl)
+  if (is.null(free)) return(part)
+  x <- row_values(cm, b$prior_decl, values)
+  for (i in which(!apply(free, 1, all))) {
+    h <- !free[i, ]
+    Q <- matrix(part$Q[, , i], b$dim)
+    part$num[i, ] <- part$num[i, ] - Q[, h, drop = FALSE] %*% x[i, h]
+    part$num[i, h] <- x[i, h]
+    Q[h, ] <- 0
+    Q[, h] <- 0
+    Q[cbind(which(h), which(h))] <- 1
+    part$Q[, , i] <- Q
+  }
+  part
 }
 
 mvn_draw <- function(cm, b, values, aug) {
   part <- mvn_conditional(cm, b, values, aug)
   x <- mvn_draw_units(part$Q, part$num)
   values[[b$var]][as.vector(b$unit_elems)] <- as.vector(matrix(x, b$n_units))
-  values
+  enforce_fixed(cm, values)
 }
 
 # 每個單位抽 N(Q_i^-1 num_i, Q_i^-1)，回傳單位 × D。
@@ -371,32 +429,56 @@ mvn_draw_units_r <- function(Q, num) {
   }, numeric(D)))
 }
 
-# 共變數矩陣：Σ (x - m)(x - m)' 與個數
-child_mat_part <- function(cm, b, child, values, weight = 1) {
+# 共變數矩陣：Σ (x - m)(x - m)' 與個數。
+# 一列只有一部分自由時（fix()），先驗是自由元素的邊際分配，不是共軛的形式。把其他元素當成缺失的資料補上：
+# draw = TRUE 從給定自由元素的條件分配抽（Gibbs），FALSE 用條件期望（EM 的 E 步）。兩者的目標都是邊際分配
+child_mat_part <- function(cm, b, child, values, weight = 1, draw = FALSE) {
   d <- cm$ir$decls[[child$decl]]
   args <- jaba.ir::ir_dist_args(d)
   x <- row_values(cm, child$decl, values)
   m <- eval_rows_vec(cm, child$decl, args$mean, values)
   r <- x - m
   w <- rep_len(weight, nrow(r))
-  list(S = crossprod(r * sqrt(w)), n = sum(w))
+  extra <- 0
+  free <- mvn_free(cm, child$decl)
+  if (!is.null(free)) {
+    Phi <- mat_value(cm, b$var, values)
+    if (b$update == "wishart") Phi <- solve(Phi)
+    for (i in which(!apply(free, 1, all))) {
+      f <- free[i, ]
+      B <- Phi[!f, f, drop = FALSE] %*% solve(Phi[f, f, drop = FALSE])
+      V <- Phi[!f, !f, drop = FALSE] - B %*% Phi[f, !f, drop = FALSE]
+      r[i, !f] <- B %*% r[i, f]
+      if (draw) {
+        r[i, !f] <- r[i, !f] + drop(stats::rnorm(sum(!f)) %*% chol(V))
+      } else {
+        E <- matrix(0, b$dim, b$dim)
+        E[!f, !f] <- V
+        extra <- extra + w[i] * E
+      }
+    }
+  }
+  list(S = crossprod(r * sqrt(w)) + extra, n = sum(w), r = r)
 }
 
-mat_conditional <- function(cm, b, values, with_prior = TRUE) {
+mat_conditional <- function(cm, b, values, with_prior = TRUE, draw = TRUE) {
   a <- mat_prior(cm, b$prior_decl, values)
   S <- matrix(0, b$dim, b$dim)
   n <- 0
+  # 補上的殘差（cond_check_conditionals() 用）
+  fill <- list()
   for (child in b$children) {
-    p <- child_mat_part(cm, b, child, values)
+    p <- child_mat_part(cm, b, child, values, draw = draw)
     S <- S + p$S
     n <- n + p$n
+    fill[[as.character(child$decl)]] <- if (!is.null(mvn_free(cm, child$decl))) p$r
   }
   if (b$update == "invwishart") {
-    if (!with_prior) return(list(df = n, scale = S))
-    return(list(df = a$df + n, scale = a$scale + S))
+    if (!with_prior) return(list(df = n, scale = S, fill = fill))
+    return(list(df = a$df + n, scale = a$scale + S, fill = fill))
   }
-  if (!with_prior) return(list(df = n, scale = solve(S)))
-  list(df = a$df + n, scale = solve(solve(a$scale) + S))
+  if (!with_prior) return(list(df = n, scale = solve(S), fill = fill))
+  list(df = a$df + n, scale = solve(solve(a$scale) + S), fill = fill)
 }
 
 mat_draw <- function(cm, b, values) {

@@ -282,11 +282,15 @@ group_draw <- function(cm, plan, g, values, aug) {
     free <- unlist(lapply(g$vars, \(v) free_mask(cm, v, plan[[v]]$n_elem)))
     x <- draw_given(part$prec, part$num, group_get(g, values), free, lower, upper)
   } else {
+    # 固定的元素可能沒有先驗也沒有資料：精確度放 1，抽完由 enforce_fixed() 放回原值
+    free <- unlist(lapply(g$vars, \(v) free_mask(cm, v, plan[[v]]$n_elem)))
+    part$prec[!free & !(part$prec > 0)] <- 1
     x <- if (all(is.infinite(lower)) && all(is.infinite(upper))) .draw_gauss(part$prec, part$num) else .draw_tgauss(part$prec, part$num, lower, upper)
   }
   values <- enforce_fixed(cm, group_put(g, values, x))
   if (!is.null(g$out)) {
-    values[[g$out]][] <- .draw_gauss(s$qz, group_given(g, s, group_get(g, values)))
+    qz <- replace(s$qz, !free_mask(cm, g$out, length(z)) & !(s$qz > 0), 1)
+    values[[g$out]][] <- .draw_gauss(qz, group_given(g, s, group_get(g, values)))
     values <- enforce_fixed(cm, values)
   }
   values
@@ -295,15 +299,17 @@ group_draw <- function(cm, plan, g, values, aug) {
 # 對照整個模型的擴充對數聯合密度：log p(x) + log p(z | x) 減掉它要是常數
 group_draw_spread <- function(cm, plan, g, values, aug, aug_decls, n_points = 6) {
   s <- group_system(cm, plan, g, values, aug)
-  part <- group_marginal(g, s, 0)
+  z_free <- if (!is.null(g$out)) free_mask(cm, g$out, length(values[[g$out]]))
+  part <- group_marginal(g, s, if (!is.null(g$out)) as.vector(values[[g$out]]), z_free)
   diffs <- vapply(seq_len(n_points), \(i) {
     for (v in c(g$vars, g$out)) values[[v]][] <- random_point_block(cm, plan[[v]], values)
+    values <- enforce_fixed(cm, values)
     x <- group_get(g, values)
     log_q <- sum(x * part$num) - 0.5 * (if (is.matrix(part$prec)) sum(x * (part$prec %*% x)) else sum(part$prec * x^2))
     if (!is.null(g$out)) {
       z <- as.vector(values[[g$out]])
       m <- group_given(g, s, x) / s$qz
-      log_q <- log_q - 0.5 * sum(s$qz * (z - m)^2)
+      log_q <- log_q - 0.5 * sum((s$qz * (z - m)^2)[z_free])
     }
     log_q - full_augmented_logjoint(cm, values, aug, aug_decls)
   }, numeric(1))

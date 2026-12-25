@@ -135,7 +135,7 @@ need_fit <- function(fit, what) {
 observed_decls <- function(cm, y, arg = "y") {
   if (!is.character(y) || length(y) != 1) stop(sprintf("jaba: `%s` must be the name of an observed variable", arg), call. = FALSE)
   target <- vapply(cm$ir$decls, `[[`, "", "target")
-  observed <- vapply(cm$ir$decls, \(d) identical(d$type, "stoch"), TRUE) & !target %in% cm$est_vars
+  observed <- seq_along(target) %in% user_data_decls(cm)
   ks <- which(observed & target == y)
   if (length(ks) == 0) {
     known <- unique(target[observed])

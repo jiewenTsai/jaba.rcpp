@@ -43,6 +43,9 @@
 #' weak evidence. Fit the model with the effect as well and compare the two with [anova()][anova.jaba_cond_ecm], or
 #' use [cond_lm_test()].
 #'
+#' **Fixed elements.** The test needs scores that belong to persons. A model
+#' with `fix(as_data = TRUE)` has data without a person, so the function stops.
+#'
 #' **Clusters.** With `cluster` the scores are added within clusters, which is
 #' right for a moderator with one value per cluster. A moderator that changes
 #' within clusters stops with an error.

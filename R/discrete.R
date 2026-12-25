@@ -61,6 +61,9 @@ by_elem <- function(a, rows, n) {
 # 區塊裡的機率向量。只有一個向量的區塊可以沒有 rows
 simplex_rows <- function(b) b$rows %||% list(seq_len(b$n_elem))
 
+# 變數有好幾個機率向量（rows 只列出沒有固定的）
+many_simplex <- function(b) length(simplex_rows(b)) > 1 || length(simplex_rows(b)[[1]]) < b$n_elem
+
 # 每個機率向量各自除以總和。總和是 0 的（ml 時沒有資料的題目）留在 old
 simplex_normalize <- function(b, num, old) {
   out <- as.numeric(old)
@@ -320,7 +323,7 @@ discrete_coupled_logtarget <- function(cm, b, values) {
 discrete_draw <- function(cm, b, values) {
   if (isTRUE(b$coupled)) {
     e_prior <- cm$elem_of_row[[b$prior_decl]]
-    for (j in seq_len(b$n_elem)) {
+    for (j in which(rep_len(b$free %||% TRUE, b$n_elem))) {
       lw <- vapply(b$levels, \(lv) {
         values[[b$var]][j] <- lv
         lp <- sum(decl_loglik(cm, b$prior_decl, values)[e_prior == j])
@@ -337,14 +340,14 @@ discrete_draw <- function(cm, b, values) {
   }
   lt <- matrix(discrete_logtarget(cm, b, values), nrow = b$n_elem)
   values[[b$var]][] <- b$levels[draw_rows_cat(lt)]
-  values
+  enforce_fixed(cm, values)
 }
 
 # Dirichlet 區塊的類別個數（weight：每列權重，ECM 是事後權重）
 child_dirichlet_part <- function(cm, b, child, values, weight = 1) {
   x <- decl_target(cm, child$decl, values)
   w <- rep_len(weight, length(x))
-  if (length(simplex_rows(b)) > 1) x <- simplex_ids(cm, child, values)[cbind(seq_along(x), x)]
+  if (many_simplex(b)) x <- simplex_ids(cm, child, values)[cbind(seq_along(x), x)]
   sum_by(w, x, b$n_elem)
 }
 
@@ -378,7 +381,7 @@ prior_beta_part <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  out <- list(a = numeric(b$n_elem), b = numeric(b$n_elem))
+  out <- list(a = rep(1, b$n_elem), b = rep(1, b$n_elem))
   out$a[e] <- a$shape1
   out$b[e] <- a$shape2
   out
@@ -429,6 +432,7 @@ ordered_from_free <- function(u, ord_tr) {
 # ordered_free = TRUE（cond_se、marginal_frame、cond_check_ecm）時 ordered() 走無約束對數差雙射；
 # SQUAREM 外插維持原參數化（ordered_free = FALSE）以保持既有 cond_ecm 軌跡逐位一致
 block_to_free <- function(b, x, ordered_free = FALSE) {
+  if (b$update == "held") return(numeric())
   if (ordered_free && !is.null(b$ordered_tr)) return(ordered_to_free(x, b$ordered_tr))
   if (b$update == "dirichlet") {
     return(unlist(lapply(simplex_rows(b), \(el) {
@@ -445,7 +449,8 @@ block_from_free <- function(b, u, ordered_free = FALSE) {
   if (ordered_free && !is.null(b$ordered_tr)) return(ordered_from_free(u, b$ordered_tr))
   if (b$update %in% c("invwishart", "wishart")) return(as.numeric(chol_from_free(u * (b$size %||% 1), b$dim)))
   if (b$update == "dirichlet") {
-    out <- numeric(b$n_elem)
+    # 固定的機率向量不在 rows 裡，保持原值
+    out <- b$hold %||% numeric(b$n_elem)
     pos <- 0
     for (el in simplex_rows(b)) {
       uc <- pmin(pmax(u[pos + seq_len(length(el) - 1)], -700), 700)
@@ -460,7 +465,8 @@ block_from_free <- function(b, u, ordered_free = FALSE) {
 }
 
 block_n_free <- function(b) {
-  if (b$update == "dirichlet") return(b$n_elem - length(simplex_rows(b)))
+  if (b$update == "held") return(0L)
+  if (b$update == "dirichlet") return(sum(lengths(simplex_rows(b)) - 1L))
   if (b$update %in% c("invwishart", "wishart")) return(as.integer(b$dim * (b$dim + 1) / 2))
   b$n_elem
 }
@@ -468,7 +474,7 @@ block_n_free <- function(b) {
 # 自由參數的名稱（好幾個機率向量時，每個向量的最後一個元素不是自由參數）
 block_free_names <- function(b) {
   rows <- simplex_rows(b)
-  if (b$update != "dirichlet" || length(rows) == 1) return(block_names(b, block_n_free(b)))
+  if (b$update != "dirichlet" || !many_simplex(b)) return(block_names(b, block_n_free(b)))
   block_names(b)[unlist(lapply(rows, \(e) e[-length(e)]))]
 }
 
@@ -529,6 +535,12 @@ joint_discrete_logtarget <- function(cm, b, values) {
       rows <- !is.na(ch$unit)
       out[, p] <- out[, p] + sum_by(decl_loglik(cm, ch$decl, values)[rows], ch$unit[rows], n)
     }
+  }
+  # 和固定的元素不同的剖面不可能
+  fx <- cm$fixed[[b$var]]
+  if (!is.null(fx)) {
+    fx <- matrix(as.vector(fx)[b$unit_elems], n)
+    for (p in seq_len(nrow(P))) out[rowSums(fx != rep(P[p, ], each = n), na.rm = TRUE) > 0, p] <- -Inf
   }
   out
 }
