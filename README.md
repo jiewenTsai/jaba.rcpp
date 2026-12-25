@@ -241,7 +241,7 @@ One chain looks fine. The two chains together show that they sit in different mo
 
 Two things are in the separate package jaba.code: `cond_code()`, which writes the sampler or the ECM as plain R code that you can read and change, and the message graph and rules (`cond_messages()`, `cond_rules()`).
 
-Supported models: IRT (2PL, probit, PCM, GPCM, GRM, NRM, TPPCM), multiple groups, bifactor, latent class and mixture models, cognitive diagnosis models, CFA, growth curves and SEM, response time models, the Bayesian lasso and spike-and-slab priors. The sections below describe most of them. Multiple groups, bifactor, the lasso and spike-and-slab priors have no section here; their models are in `tests/testthat/` (`test-start.R`, `test-bifactor.R`, `test-lasso.R`, `test-spikeslab.R`).
+Supported models: IRT (2PL, probit, PCM, GPCM, GRM, NRM, TPPCM), multiple groups, bifactor, latent class and mixture models, cognitive diagnosis models, CFA, growth curves and SEM, response time models, smooth curves, the Bayesian lasso and spike-and-slab priors. The sections below describe most of them. Multiple groups, bifactor, the lasso and spike-and-slab priors have no section here; their models are in `tests/testthat/` (`test-start.R`, `test-bifactor.R`, `test-lasso.R`, `test-spikeslab.R`).
 
 ## Responses and response times
 
