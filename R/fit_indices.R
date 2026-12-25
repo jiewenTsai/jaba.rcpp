@@ -187,7 +187,7 @@ unit_draws <- function(fit, type, n_draws, n_nodes = NULL) {
 unit_rows <- function(cm, plan, latent, with_latent) {
   target <- vapply(cm$ir$decls, `[[`, "", "target")
   stoch <- vapply(cm$ir$decls, \(d) identical(d$type, "stoch"), TRUE)
-  data_decls <- which(stoch & !target %in% cm$est_vars)
+  data_decls <- user_data_decls(cm)
   decls <- c(data_decls, if (with_latent) which(stoch & target %in% latent))
   if (length(data_decls) == 0) stop("jaba: the model has no observed variable", call. = FALSE)
   layouts <- lapply(stats::setNames(latent, latent), \(v) person_layout(cm, plan, v))

@@ -274,6 +274,7 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
   check_engine(cm, "ecm")
   check_plan(plan, "cond_ecm()")
   prior <- match.arg(prior)
+  say_held(cm)
   fit_from <- function(init, like = NULL) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases,
     bounds, newton, cm_steps, collapse, report = FALSE, analytic = analytic, like = like)
   fit <- fit_from(if (missing(init)) NULL else init)
@@ -1200,7 +1201,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     converged = run$converged,
     stale = run$stale,
     not_stationary = run$not_stationary,
-    unbounded = union(zero_scales(cm, setup, final$values, final$weights), sunk_scales(cm, setup, final$values)),
+    unbounded = held_origin(cm, union(zero_scales(cm, setup, final$values, final$weights), sunk_scales(cm, setup, final$values))),
     rows_used = ecm_rows_used(cm, setup),
     drifting = if (run$converged) character() else drifting_elements(blocks, run$history),
     at_bounds = c(elements_at_bounds(blocks, final$values), elements_at_limits(blocks, final$values)),
@@ -1624,12 +1625,13 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
 
 # 區塊的值和無界尺度向量之間的轉換（SQUAREM、cond_se、marginal_frame 與 cond_check_ecm 共用）
 ecm_pack <- function(blocks, values, ordered_free = FALSE) {
-  unlist(lapply(blocks, \(b) block_to_free(b, values[[b$var]], ordered_free = ordered_free)), use.names = FALSE)
+  as.numeric(unlist(lapply(blocks, \(b) block_to_free(b, values[[b$var]], ordered_free = ordered_free)), use.names = FALSE))
 }
 
 ecm_unpack <- function(blocks, u, values, ordered_free = FALSE) {
   pos <- 0
   for (b in blocks) {
+    if (b$update == "held") next
     n <- block_n_free(b)
     values[[b$var]][] <- block_from_free(b, u[pos + seq_len(n)], ordered_free = ordered_free)
     pos <- pos + n
@@ -2634,10 +2636,15 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
   if (part_only) return(part)
   if (!is.null(part$Q)) {
     x0 <- as.numeric(values[[b$var]])
-    x <- tryCatch(solve(part$Q, part$num), error = function(e) x0)
+    # fix() 固定的元素當成已知
+    free <- rep_len(b$free %||% TRUE, length(x0))
+    x <- x0
+    x[free] <- tryCatch(solve(part$Q[free, free, drop = FALSE], part$num[free] - part$Q[free, !free, drop = FALSE] %*% x0[!free]),
+      error = function(e) x0[free])
     if (any(!is.finite(x))) x <- x0
     lo <- rep_len(sup_side(b$support, 1), length(x))
     hi <- rep_len(sup_side(b$support, 2), length(x))
+    lo[!free] <- hi[!free] <- x0[!free]
     if (any(x < lo | x > hi)) x <- box_qp(part$Q, part$num, x0, lo, hi)
     values[[b$var]][] <- x
     return(values)
@@ -2763,6 +2770,9 @@ cm_dirichlet <- function(cm, setup, b, values, weights) {
   } else {
     0
   }
+  # fix() 固定的機率向量不在 rows 裡，先驗也沒有它們的列
+  fixed <- setdiff(seq_len(b$n_elem), unlist(simplex_rows(b)))
+  prior_term <- replace(rep_len(prior_term, b$n_elem), fixed, 0)
   num <- counts + prior_term
   # alpha < 1 而且次數不夠：密度在 0 那一側沒有上界，沒有眾數
   if (any(prior_term < 0 & num <= 0)) {
@@ -2842,7 +2852,7 @@ cm_mvnormal <- function(cm, setup, b, values, weights) {
 # Wishart（精確度）：(df - p - 1) scale（ml：n S^-1）
 # 積分變數的先驗宣告是子宣告時（ECM 估 Phi），S 與 n 用節點權重取期望
 cm_mat <- function(cm, setup, b, values, weights) {
-  part <- expected_parts(cm, setup, b, values, weights, child_mat_part)
+  part <- expected_parts(cm, setup, b, values, weights, \(...) child_mat_part(...)[c("S", "n")])
   if (is.null(part)) return(values)
   S <- part$S
   n <- part$n
@@ -3027,6 +3037,7 @@ print.jaba_cond_ecm <- function(x, ...) {
   if (length(tb) > 0) {
     cat(sprintf("Moved toward the boundary by line search (ML at infinity): %s\n", paste(utils::head(tb, 8), collapse = ", ")))
   }
+  print_held(x$cm)
   invisible(x)
 }
 

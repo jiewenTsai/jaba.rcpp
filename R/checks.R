@@ -109,7 +109,8 @@ dirichlet_spread <- function(cm, b, values, n_points) {
       x[el] <- g / sum(g)
     }
     values[[b$var]][] <- x
-    log_q <- sum(ifelse(a == 1, 0, (a - 1) * log(x)))
+    el <- unlist(simplex_rows(b))
+    log_q <- sum(ifelse(a[el] == 1, 0, (a[el] - 1) * log(x[el])))
     log_q - full_logjoint(cm, values)
   }, numeric(1))
   diff(range(diffs))
@@ -119,8 +120,10 @@ dirichlet_spread <- function(cm, b, values, n_points) {
 joint_normal_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   part <- normal_conditional(cm, b, values, aug)
   mean <- solve(part$Q, part$num)
+  free <- rep_len(b$free %||% TRUE, b$n_elem)
   diffs <- vapply(seq_len(n_points), \(p) {
-    x <- mean + stats::rnorm(b$n_elem)
+    x <- as.vector(values[[b$var]])
+    x[free] <- (mean + stats::rnorm(b$n_elem))[free]
     values[[b$var]][] <- x
     r <- x - mean
     log_q <- -0.5 * sum(r * (part$Q %*% r))
@@ -150,6 +153,8 @@ mvn_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   diffs <- vapply(seq_len(n_points), \(p) {
     x <- matrix(stats::rnorm(b$n_units * b$dim), b$n_units)
     values[[b$var]][as.vector(b$unit_elems)] <- as.vector(x)
+    values <- enforce_fixed(cm, values)
+    x[] <- values[[b$var]][as.vector(b$unit_elems)]
     log_q <- sum(vapply(seq_len(b$n_units), \(i) {
       Q <- part$Q[, , i]
       r <- x[i, ] - solve(Q, part$num[i, ])
@@ -166,7 +171,13 @@ mat_spread <- function(cm, b, values, n_points) {
   diffs <- vapply(seq_len(n_points), \(p) {
     x <- stats::rWishart(1, b$dim + 3, diag(b$dim))[, , 1] / (b$dim + 3)
     values[[b$var]][] <- x
-    mat_logq(b, part, x) - full_logjoint(cm, values)
+    # 只有一部分自由的列：補上其他元素之後才是共軛的，所以對照補上之後的聯合密度
+    more <- vapply(names(part$fill), \(k) {
+      r <- part$fill[[k]]
+      P <- if (b$update == "invwishart") solve(x) else x
+      nrow(r) / 2 * as.numeric(determinant(P)$modulus) - 0.5 * sum((r %*% P) * r) - sum(decl_loglik(cm, as.integer(k), values))
+    }, numeric(1))
+    mat_logq(b, part, x) - full_logjoint(cm, values) - sum(more)
   }, numeric(1))
   diff(range(diffs))
 }
@@ -261,7 +272,9 @@ random_point_block <- function(cm, b, values, sd = 0.7) {
     lo[e] <- pmax(lo[e], bd$lower)
     hi[e] <- pmin(hi[e], bd$upper)
   }
-  vapply(seq_along(x), \(j) random_point(x[j], c(lo[j], hi[j]), sd = sd), numeric(1))
+  # fix() 固定的元素留在原值
+  free <- rep_len(b$free %||% TRUE, length(x))
+  vapply(seq_along(x), \(j) if (free[j]) random_point(x[j], c(lo[j], hi[j]), sd = sd) else as.numeric(x[j]), numeric(1))
 }
 
 random_point <- function(x, s, sd = 0.7) {

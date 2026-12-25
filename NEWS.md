@@ -4,6 +4,18 @@ Needs jaba.ir 0.7.0 or later.
 
 ## Changes that need your attention
 
+- **Elements held by `fix()` no longer count as data for the parameters of their prior.** In
+  `b ~ normal(mu, s, dim = J) |> fix(anchors)` only the free elements of `b` inform `mu` and `s` now. The results of
+  `cond_gibbs()`, and of `cond_ecm()` with `prior = "map"`, change for models with anchors and an unknown parameter in
+  that prior. Write `fix(anchors, as_data = TRUE)` to get the old results. Every fit prints which of the two was used.
+  With known numbers in the prior the estimates stay the same, and the log posterior changes by a constant.
+- `fix(as_data = TRUE)` also counts the fixed values in `cond_ecm(prior = "ml")`, `logLik()`, `AIC()` and `BIC()`;
+  `cond_score_test()` and `estfun()` stop for such a model, because these data belong to no person.
+- With few free elements the SD of their prior can go to 0 in `cond_ecm(prior = "map")`, because the fixed values no
+  longer hold it. The fit says so. Use `cond_gibbs()`, or `as_data = TRUE`.
+- A variable with all its elements fixed has no block in `cond_plan()`. It keeps its name in `coef()`, `summary()`,
+  `cond_derived()` and in the draws, where its columns are constant.
+- `fix()` works for some elements of a row of `multi_normal()`, and for variances and SDs in `cond_vi()`.
 - **`logLik()`, `AIC()` and `BIC()` change slightly**: one integrated normal variable with a known mean and standard
   deviation now has 15 nodes placed at the posterior of every person (21 fixed nodes before). With many or steep items
   this is much closer to the exact integral. When the grid check fails, the fixed grid is run too and the better fit is

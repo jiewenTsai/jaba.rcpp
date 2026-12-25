@@ -18,6 +18,8 @@
 #' `enumerate()` variable that still has its starting values is drawn from its prior,
 #' with a message.
 #'
+#' Elements held by `fix()` keep their values, also those of `fix(as_data = TRUE)`.
+#'
 #' With a [cond_ecm()] fit, `cond_simulate(fit)` returns data of new persons at the
 #' estimates. `at` replaces some of them.
 #'
@@ -72,8 +74,8 @@ cond_simulate <- function(x, values = x$values, what = c("all", "data"), data = 
   }
   if (inherits(values, "jaba_cond_ecm")) values <- values$values
   if (!is.list(values)) stop("jaba: `values` must be a named list, like fit$values or list(b = ...)", call. = FALSE)
-  if (what == "all") return(simulate_values(x, fill_values(x, values)))
-  simulate_values(x, fill_values(x, values), setdiff(x$est_vars, unset_latent(x, values)))
+  if (what == "all") return(simulate_values(x, fill_values(x, values), x$held_data))
+  simulate_values(x, fill_values(x, values), c(x$held_data, setdiff(x$est_vars, unset_latent(x, values))))
 }
 
 fill_values <- function(cm, values) {
@@ -125,11 +127,12 @@ simulate_data <- function(model, data, at) {
       sprintf("design$%s <- ...", lost)
     stop(sprintf("jaba: the model reads `%s`, and the design does not have it. Add it: %s", lost, fix), call. = FALSE)
   })
-  bad <- setdiff(names(at), cm$est_vars)
+  unknowns <- named_vars(cm)
+  bad <- setdiff(names(at), unknowns)
   if (length(at) > 0 && (is.null(names(at)) || any(names(at) == ""))) stop("jaba: `at` must be a named list, like list(b = c(-1, 0, 1))", call. = FALSE)
   if (length(bad) > 0) {
-    stop(sprintf("jaba: `at`: the model has no unknown variable `%s`.%s The unknowns are %s", bad[1], did_you_mean(bad[1], cm$est_vars),
-      paste(cm$est_vars, collapse = ", ")), call. = FALSE)
+    stop(sprintf("jaba: `at`: the model has no unknown variable `%s`.%s The unknowns are %s", bad[1], did_you_mean(bad[1], unknowns),
+      paste(unknowns, collapse = ", ")), call. = FALSE)
   }
   values <- cm$values
   for (v in names(at)) {
@@ -144,7 +147,7 @@ simulate_data <- function(model, data, at) {
     v <- cm$ir$decls[[which(flat)[1]]]$target
     stop(sprintf("jaba: `%s` has a flat prior, so it cannot be drawn. Give its value: at = list(%s = ...)", v, v), call. = FALSE)
   }
-  values <- suppressWarnings(simulate_values(cm, values, names(at)))
+  values <- suppressWarnings(simulate_values(cm, values, c(names(at), cm$held_data)))
   for (v in cm$est_vars) {
     if (any(!is.finite(values[[v]]))) {
       stop(sprintf("jaba: a draw of `%s` from its prior is not finite; the prior is too wide to simulate from. Give its value: at = list(%s = ...)", v, v),
@@ -158,7 +161,7 @@ simulate_data <- function(model, data, at) {
     if (!is.null(dim(x))) dim(data[[v]]) <- dim(x)
   }
   if (inherits(data, "jaba_cond_data")) data <- order_data(data)
-  attr(data, "truth") <- values[cm$est_vars]
+  attr(data, "truth") <- values[unknowns]
   data
 }
 

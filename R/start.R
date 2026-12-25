@@ -52,7 +52,7 @@ cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
 start_data <- function(cm, plan, n_pass = 5) {
   latent <- cm$latent$quadrature
   if (length(latent) == 0 || length(cm$latent$sum) > 0 || !is.null(cm$cml)) return(NULL)
-  observed <- which(vapply(cm$ir$decls, \(d) d$type == "stoch" && !d$target %in% cm$est_vars, logical(1)))
+  observed <- user_data_decls(cm)
   setup <- list(latent = NULL, weighted_decls = integer(), use_prior = TRUE)
   usable <- function(b, updates) {
     ok <- b$update %in% updates && !b$var %in% c(latent, names(cm$ordered)) && length(b$children) > 0 && length(b$mvn_children) == 0

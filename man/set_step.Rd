@@ -32,7 +32,8 @@ more blocks. \code{add_step()} adds a step and keeps the built-in ones.
 Your function gets one argument, the context \code{ctx} (an environment), reads
 the current state from \code{ctx$values} (a named list with every variable of
 the model, the data included) and writes the new values back, as in
-\code{ctx$values$b <- ...}. What it returns is ignored. Also in \code{ctx}:
+\code{ctx$values$b <- ...}. What it returns is ignored. Elements held by \code{fix()}
+have their values there, and a change to them is undone. Also in \code{ctx}:
 \itemize{
 \item \code{ctx$data}: the data and constants given to \code{\link[=cond_model]{cond_model()}} (an environment);
 \item \code{ctx$cm}, \code{ctx$plan}, \code{ctx$method}, \code{ctx$iter}, \code{ctx$step};

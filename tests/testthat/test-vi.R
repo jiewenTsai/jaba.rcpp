@@ -88,8 +88,16 @@ test_that("known parameters: the bound is the marginal log-likelihood", {
     p <- stats::plogis(a0 * (x - b0))
     prod(ifelse(Y[i, ] == 1, p, 1 - p)) * stats::dnorm(x)
   }, 0), -9, 9, rel.tol = 1e-10)$value), 0))
+  # 固定的元素沒有先驗；as_data = TRUE 時有
+  expect_equal(tail(fit$elbo, 1), marginal, tolerance = 1e-8)
   prior <- sum(dnorm(a0, 1, 1, log = TRUE) - pnorm(0, 1, 1, lower.tail = FALSE, log.p = TRUE)) + sum(dnorm(b0, 0, 3, log = TRUE))
-  expect_equal(tail(fit$elbo, 1), marginal + prior, tolerance = 1e-8)
+  m2 <- jaba.ir::jaba_model({
+    a ~ normal(1, 1, dim = J, lower = 0) |> fix(a0, as_data = TRUE)
+    b ~ normal(0, 3, dim = J) |> fix(b0, as_data = TRUE)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  })
+  expect_equal(tail(cond_vi(cond_model(m2, d))$elbo, 1), marginal + prior, tolerance = 1e-8)
 })
 
 test_that("one conjugate block: q is the posterior and the bound is the log evidence", {

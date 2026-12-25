@@ -36,6 +36,7 @@ cond_equations <- function(x, format = c("unicode", "latex"), priors = TRUE, dat
   if (is.null(model)) stop("jaba: cond_equations() needs a model, a compiled model or a fit", call. = FALSE)
   if (is.null(data)) data <- cm$source$data
   eq <- eq_context(model, data, attr(data, "coords") %||% cm$source$coords, cm$labels, eq_format(format))
+  eq$held <- cm$held
   sections <- list(Model = list(), "Latent variables" = list(), Priors = list())
   for (s in eq$statements) {
     part <- if (s$observed || !s$random) "Model" else if (s$latent) "Latent variables" else "Priors"
@@ -380,12 +381,22 @@ eq_notes <- c(quadrature = "integrated out", grid = "integrated out", laplace = 
   variational = "integrated out", vi = "integrated out", latent = "", enumerate = "summed out", fix = "some elements fixed",
   ordered = "increasing", censor = "censored", tie = "some elements equal", cut = "no feedback")
 
+# 有資料時知道固定了幾個、算不算先驗的資料
+eq_fixed_note <- function(h) {
+  if (is.null(h)) return(eq_notes[["fix"]])
+  all <- !anyNA(h$values)
+  if (h$as_data) return(if (all) "fixed, as data for its prior" else "some elements fixed, as data for the prior")
+  if (all) "fixed, so the prior is not used" else eq_notes[["fix"]]
+}
+
 # 一句變成一行
 eq_statement <- function(s, eq) {
   F <- eq$F
   row <- eq$rows[[s$target]] %||% ""
   lhs <- F$symbol(s$target, row)
-  note <- unique(eq_notes[s$verbs])
+  note <- eq_notes[s$verbs]
+  note[s$verbs == "fix"] <- eq_fixed_note(eq$held[[s$target]])
+  note <- unique(note)
   note <- paste(note[!is.na(note) & nzchar(note)], collapse = ", ")
   line <- function(rhs, rel = F$sim, left = lhs, extra = NULL) list(eq_line(left, rel, rhs, paste(c(extra, if (nzchar(note)) note), collapse = ", ")))
   if (!s$random) return(line(eq_text(s$call, eq, row), "="))
