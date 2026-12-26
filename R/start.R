@@ -29,7 +29,15 @@
 #' data start at the size that the data suggest. The other values are those in
 #' `cm$values`.
 #'
-#' [cond_ecm()] calls it when `init` is not given. For Gibbs sampling pass the
+#' [cond_ecm()] calls it when `init` is not given. It then also looks at the sign of
+#' the coefficients of a `quadrature()` variable that may be negative (`lam` in
+#' `xi + lam * theta[person]`). When other slopes are held above 0
+#' (`a ~ lognormal(0, 0.5)`), the two signs are not mirror images, and from the
+#' wrong side ECM can stop at a much lower maximum. The objective at the starting
+#' values decides: each coefficient starts on the side where it is higher. The sign
+#' of coefficients in `init`, `bounds` or the `inits` of [cond_model()] is not changed.
+#'
+#' For Gibbs sampling pass the
 #' result as `init`.
 #'
 #' @param cm A `jaba_cond` object.
@@ -148,6 +156,49 @@ start_data <- function(cm, plan, n_pass = 5) {
     if (max(abs(unlist(values[names(c(shift, scale))]) - unlist(old[names(c(shift, scale))])), 0) < 1e-3) break
   }
   if (all(is.finite(unlist(values[cm$est_vars])))) values
+}
+
+# 隨機效應的係數（lam * theta[person] 的 lam）從正的值出發。別的斜率限定是正的（a ~ lognormal()）時，theta 的方向已經定了，
+# lam 的正負不能靠 theta 變號來換：ECM 從錯的一邊走不過 0（那裡 theta 解釋不了任何一種資料，標準差縮到 0），停在一個真的、
+# 但是低很多的極大點。所以先在起始值上算兩邊的目標函數，取高的那一邊。
+# 所有係數一起變號時一樣高的是鏡像（沒有別的東西定方向），ECM 走得過 0，起始值不動。
+# 不是鏡像時先整個變數一起換，再一個元素一個元素看
+start_signs <- function(cm, plan, setup, init, skip = character(), max_alone = 12) {
+  if (is.null(setup$latent) || isTRUE(setup$discrete) || isTRUE(setup$kinks)) return(init)
+  on <- param_sizes(cm)$saddle
+  open <- \(v) !is.null(plan[[v]]) && all(is.infinite(plan[[v]]$support)) && !v %in% c(names(cm$ordered), cm$latent$laplace)
+  at <- lapply(stats::setNames(nm = Filter(open, setdiff(setup$params, skip))), \(v) which(on[[v]] & free_mask(cm, v, length(init[[v]])) & as.numeric(init[[v]]) != 0))
+  at <- at[lengths(at) > 0]
+  if (length(at) == 0) return(init)
+  value <- function(v) {
+    f <- tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) NA_real_)
+    if (is.finite(f)) f else -Inf
+  }
+  flip <- function(values, v, e = seq_along(values[[v]])) {
+    values[[v]][e] <- -values[[v]][e]
+    values
+  }
+  top <- value(init)
+  if (!is.finite(top)) return(init)
+  slack <- 1e-6 * (1 + abs(top))
+  # 積分變數先驗平均裡的係數也要一起變號
+  means <- unlist(lapply(setdiff(cm$latent$quadrature, cm$latent$sum), \(v) all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean)))
+  mirror <- init
+  for (v in union(names(at), Filter(open, intersect(means, setup$params)))) mirror <- flip(mirror, v)
+  if (abs(value(enforce_fixed(cm, mirror)) - top) <= slack) return(init)
+  try_at <- function(v, e) {
+    new <- flip(init, v, e)
+    f <- value(new)
+    if (f > top + slack) {
+      init <<- new
+      top <<- f
+    }
+  }
+  for (v in names(at)) {
+    try_at(v, at[[v]])
+    if (length(at[[v]]) > 1 && length(at[[v]]) <= max_alone) for (e in at[[v]]) try_at(v, e)
+  }
+  init
 }
 
 start_cml <- function(cm, plan, collapse = TRUE) {

@@ -42,8 +42,9 @@ laplace_points <- function(cm, setup, blocks, space, unit) {
         out$g[gr$index] <- (up - down) / (2 * d)
         if (curvature) out$h[gr$index] <- (up - 2 * moved(gr, v, o, 0) + down) / d^2
       }
-      # 其他區塊差分 L
-      for (i in setdiff(seq_along(v), unlist(lapply(groups, `[[`, "index")))) {
+      # 其他區塊差分 L。u 的標準差剛好是 0 時，它先驗平均裡的參數（u ~ normal(m * z, s) 的 m）沒有期望目標可以算，也差分 L
+      lost <- which(!is.finite(out$g) | curvature & !is.finite(out$h))
+      for (i in union(setdiff(seq_along(v), unlist(lapply(groups, `[[`, "index"))), lost)) {
         e <- replace(numeric(length(v)), i, h * unit[i])
         out$g[i] <- (value_at(v + e) - value_at(v - e)) / (2 * e[i])
         # 步長大一點，二次差分才準
