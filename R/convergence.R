@@ -57,7 +57,8 @@ rank_diagnostics <- function(x, chain = NULL) {
   # 先取離中位數的距離再切半：長度是奇數時中間那次也算進中位數
   folded <- rank_normal(split_halves(abs(m - stats::median(m))))
   q <- stats::quantile(m, c(0.05, 0.95), names = FALSE)
-  tail <- vapply(q, \(q) ess_basic(split_halves((m <= q) + 0)), numeric(1))
+  # 上尾用 >=，和 posterior 1.8.0 起相同：x 和 -x 的結果才一樣
+  tail <- c(ess_basic(split_halves((m <= q[1]) + 0)), ess_basic(split_halves((m >= q[2]) + 0)))
   c(ess_bulk = ess_basic(z), ess_tail = min(tail), rhat = max(rhat_basic(z), rhat_basic(folded)))
 }
 
