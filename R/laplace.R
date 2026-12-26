@@ -14,8 +14,8 @@
 # CM 步：給定 V = H^-1，每個常態宣告的殘差平方要加上 u 的不確定性
 #   x_r = g_r' V g_r，g_r = d E[殘差_r] / du = -z_r + C_r T_i，T_i = d E[積分變數_i] / du = Cov(積分變數_i, S_i)。
 # 殘差是 e0 + C_r t（t 是積分變數）。只讀積分變數的列 z_r = 0，但第二項還在。u 自己的先驗 x_k = V_kk。
-# u 直接進 logit、probit 列時還有三階的項，在 R/laplace_skew.R。標準誤在 R/laplace_se.R。
-# 積分變數的列是 logit、probit（曲線在能力的平均上）時省略這一項，標準差和直接求 L 的眾數差不到百分之一。
+# 這只在讀到積分變數的列都是常態、u 也不進 logit 或 probit 列時足夠。其他的模型 H 也隨節點權重與 u_hat 改變，
+# 要補的項在 R/laplace_skew.R。標準誤與最後的檢查在 R/laplace_se.R。
 
 laplace_text <- function(v) {
   sprintf(paste("jaba: cond_ecm() can integrate `%s` with laplace() only when it has a normal prior and enters normal, logit or",
@@ -54,6 +54,8 @@ laplace_setup <- function(cm, plan, setup) {
     now = new.env(parent = emptyenv()))
   setup$laplace$closed <- all(vapply(setup$laplace$on_latent, gauss, logical(1)))
   setup$laplace$skew <- !all(vapply(kids, gauss, logical(1)))
+  # 事後分配不是常態、或 u_hat 移動時節點權重跟著變：CM 步改用 laplace_tilt() 的權重
+  setup$laplace$tilt <- length(setup$laplace$on_latent) > 0 && (setup$laplace$skew || !all(vapply(setup$weighted_decls, gauss, logical(1))))
   setup$laplace$straight <- if (!setup$laplace$closed) {
     keep_seed(Filter(\(k) affine_in(cm$families[[k]]$eta, setup$latent) && !is.null(laplace_straight(cm, setup, k, jitter_values(cm, cm$values), TRUE)), setup$laplace$on_latent))
   }
@@ -316,12 +318,12 @@ laplace_objective <- function(cm, setup, values) {
   V <- p$sd * chol2inv(R) * rep(p$sd, each = lap$K)
   x <- list(V = V, Tm = info$Tm)
   for (k in lap$plain) if (cm$families[[k]]$type == "gauss") x$rows[[as.character(k)]] <- quad_rows(lap$Z[[as.character(k)]], V)
-  for (k in lap$weighted) x$rows[[as.character(k)]] <- laplace_rows(setup, k, fixed$res[[as.character(k)]]$C, x)
+  if (!lap$tilt) for (k in lap$weighted) x$rows[[as.character(k)]] <- laplace_rows(setup, k, fixed$res[[as.character(k)]]$C, x)
   for (i in seq_along(lap$vars)) {
     k <- lap$priors[[i]]
     x$rows[[as.character(k)]] <- diag(V)[lap$at[[i]]][cm$elem_of_row[[k]]]
   }
-  if (lap$skew) x <- laplace_skewed(cm, setup, now$values, now$u, now$weights, x, p)
+  if (lap$skew || lap$tilt) x <- laplace_skewed(cm, setup, now$values, now$u, now$weights, x, p)
   list(value = now$h - sum(log(diag(R))), weights = now$weights, values = now$values, x = x)
 }
 
@@ -336,6 +338,9 @@ laplace_rows <- function(setup, k, C, x) {
   quad_rows(G, x$V)
 }
 
+# CM 步用的節點權重。x 是狀態裡的 x（laplace_objective() 的結果）
+cm_weights <- function(state) state$x$tilt %||% state$weights
+
 # CM 步要用的 x：evaluate() 的結果跟著狀態走，每一輪開始時放進 setup$laplace$now
 laplace_use <- function(setup, state) {
   if (!is.null(setup$laplace)) setup$laplace$now$x <- state$x
@@ -345,6 +350,9 @@ laplace_use <- function(setup, state) {
 laplace_x <- function(cm, setup, k, values) {
   lap <- setup$laplace
   now <- lap$now$x
+  if (isTRUE(lap$tilt) && k %in% lap$on_latent && cm_is_gauss(cm, k)) {
+    return(-2 * eval_decl(cm, k, cm$families[[k]]$scale, values)^2 * laplace_node_term(cm, setup, k, values))
+  }
   x <- now$rows[[as.character(k)]]
   if (is.null(x)) return(NULL)
   if (k %in% lap$weighted && any(lap$slopes %in% all.vars(cm$families[[k]]$eta))) {
@@ -360,25 +368,39 @@ laplace_target <- function(cm, setup, b, values, rows, n) {
   for (ch in b$children) {
     e <- ch[[rows]]
     ok <- !is.na(e)
-    x <- laplace_x(cm, setup, ch$decl, values)
-    if (!is.null(x)) {
-      # 標準差是 0 時 x 也是 0
-      add <- -0.5 * x / eval_decl(cm, ch$decl, cm$families[[ch$decl]]$scale, values)^2
-      out <- out + sum_by(ifelse(x == 0, 0, add)[ok], e[ok], n)
-    }
-    q <- laplace_linear_term(cm, setup, ch$decl, values)
-    if (!is.null(q)) out <- out + sum_by(q[ok], e[ok], n)
+    for (add in laplace_extra(cm, setup, ch$decl, values)) out <- out + sum_by(add[ok], e[ok], n)
   }
   out
 }
 
-# 封閉解沒有包含 x_r 與線性項的區塊改用牛頓步：斜率依賴的（常態列的因素負荷），以及和 u 一起進 logit 列的
+# 宣告 k 多出來的項，每列一個：-x_r / (2 sd_r^2) 與 laplace_linear_term()
+laplace_extra <- function(cm, setup, k, values) {
+  out <- list(laplace_linear_term(cm, setup, k, values))
+  x <- laplace_x(cm, setup, k, values)
+  # 標準差是 0 時 x 也是 0
+  if (!is.null(x)) out <- c(list(ifelse(x == 0, 0, -0.5 * x / eval_decl(cm, k, cm$families[[k]]$scale, values)^2)), out)
+  Filter(Negate(is.null), out)
+}
+
+# 多出來的項對宣告 k 的線性預測式的導數，每列一個（讀到積分變數時是第 q 個節點的部分）。
+# 多變量常態的係數一次解完整個向量，沒有逐元素的步驟：cm_mvnormal() 把它加在正規方程式的右邊
+laplace_row_slope <- function(cm, setup, k, values, q) {
+  lap <- setup$laplace
+  now <- lap$now$x
+  key <- as.character(k)
+  if (is.null(lap) || !(isTRUE(lap$tilt) && k %in% lap$on_latent)) return(now$linear[[key]] %||% 0)
+  d <- laplace_deriv(cm, k, values)
+  now$weights[latent_elem(setup, k), q] * (-now$kappa[[key]][, q] * d$d2 - 0.5 * now$var[[key]] * laplace_third(cm, k, values))
+}
+
+# 封閉解沒有包含 x_r 與線性項的區塊改用牛頓步：斜率依賴的（常態列的因素負荷），以及和 u 一起進 logit 列或 u 的先驗的
 laplace_blocks <- function(blocks, setup) {
   lap <- setup$laplace
   if (is.null(lap)) return(blocks)
-  reads <- \(b) lap$skew && any(vapply(b$children, `[[`, integer(1), "decl") %in% lap$plain)
+  more <- c(if (lap$skew || lap$tilt) c(lap$plain, lap$priors), if (lap$tilt) lap$on_latent)
+  reads <- \(b) any(child_decls(b) %in% more)
   for (v in names(blocks)) {
-    if (blocks[[v]]$update %in% c("normal", "lasso") && (v %in% lap$slopes || reads(blocks[[v]]))) blocks[[v]]$update <- "mh"
+    if (blocks[[v]]$update %in% c("normal", "lasso") && (!lap$tilt && v %in% lap$slopes || reads(blocks[[v]]))) blocks[[v]]$update <- "mh"
   }
   blocks
 }

@@ -86,7 +86,8 @@ cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
 # 檢查不了的模型回 NULL
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
-  if (is.null(setup) || !is.null(setup$bifactor) || !is.null(setup$laplace)) return(NULL)
+  if (is.null(setup) || !is.null(setup$bifactor)) return(NULL)
+  if (!is.null(setup$laplace)) return(laplace_downhill(fit))
   ccm <- fit$collapse$cm %||% fit$cm
   # 適應式的節點跟著參數重放：標準差很小的變數、截距與斜率互相抵消的方向上，參數走一點點就離開原來的節點，
   # 停住的節點會量出不存在的上坡。曲率在放好的節點上用 Louis 的公式算，和 climb_moving() 一樣

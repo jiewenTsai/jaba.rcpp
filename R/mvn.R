@@ -319,7 +319,8 @@ plan_mat_block <- function(cm, v, prior_decl) {
 
 # 子宣告對各單位精確度（D × D × 單位）與線性項（單位 × D）的貢獻。
 # h、t：logit 是 ω、κ - ω c0；probit 是 1、z - c0；常態是 1 / s²、(y - c0) / s²
-child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1) {
+# push：每列在右邊多加的量（laplace_row_slope()）
+child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1, push = 0) {
   fam <- cm$families[[child$decl]]
   rows <- !is.na(child$unit)
   co <- mvn_coef(cm, b, child, values)
@@ -347,6 +348,7 @@ child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1) {
     h <- w / s2
     t <- w * (resp - c0) / s2
   }
+  t <- t + rep_len(push, length(rows))[rows]
   unit <- child$unit[rows]
   D <- b$dim
   Q <- array(0, c(D, D, b$n_units))

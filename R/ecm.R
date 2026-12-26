@@ -150,11 +150,23 @@
 #' Each E-step finds the mode of `w` by Newton steps, with the
 #' `quadrature()` variable summed out. The CM steps then use the covariance of
 #' `w`: every normal density gets the expected square of what `w` adds to its
-#' residual. For normal rows this is exact. For logit and probit rows that
-#' read `w` they also use the third derivative of the rows, and the fit is at
-#' the mode of the objective too. When the curve is in the mean of a
-#' `quadrature()` variable that logit or probit rows read, a small term is
-#' left out; `curve_sd` was within 1% of the exact mode in the tests.
+#' residual. When all rows are normal this is exact. For other rows the
+#' Laplace approximation has a determinant that also depends on the other
+#' parameters, directly and through the mode of `w`. The steps contain these
+#' derivatives, so ECM stops at the maximum of the objective it prints. This
+#' holds for logit and probit rows that read `w`, with or without a
+#' `quadrature()` variable in the same rows, and for `w` in the mean of a
+#' `quadrature()` variable, whatever rows read that variable. One step can
+#' lower the objective by a very small amount in these models.
+#'
+#' After the last step the printed objective is tested by differences, which
+#' do not use the formulas of the steps. When a Newton step can still raise
+#' it, ECM goes on from the better point. When ECM cannot get there and the
+#' gain is above 0.001, the fit has `converged = FALSE` and a warning that
+#' names the elements. This can also come from a grid with too few nodes, and
+#' the cure is then a larger `n_nodes`. `saddle = FALSE` leaves this test out:
+#' with a large `tol` the fit can then stop below the maximum and still say
+#' `converged = TRUE`.
 #'
 #' `w` must have a normal prior without bounds, and it must enter normal,
 #' lognormal, logit or probit rows through a sum such as `wiggle %*% w`. The
@@ -489,9 +501,21 @@ ecm_report <- function(fit) {
       "Try other starting values with `init`")
   }
   no_top <- length(fit$unbounded) > 0 || length(fit$zero_sd$zero) > 0
+  # laplace() 的 CM 步在太疏的格點上不準，先加節點。停下來的點用檢查的門檻（ecm_leave_saddle() 的 0.001）比，
+  # 步數用完時和下面說格點太疏的警告用同樣的門檻：少跑幾步的人要的是步數
+  coarse <- \(gap) !is.null(fit$setup$laplace) && (isTRUE(any(chk$spacing > 1.5)) || isTRUE(abs(chk$change %||% 0) > gap))
+  more_nodes <- paste0("The grid is too coarse for these steps: use more `n_nodes`", if (isTRUE(chk$can_adapt)) " or adaptive = TRUE")
   if (length(fit$not_stationary) > 0 && !no_top) {
     bad(what, " stopped where the objective can still go up, so this is not a maximum (converged = FALSE). ",
-      "Elements with a slope left: ", some(fit$not_stationary), ". Try other starting values with `init`")
+      "Elements with a slope left: ", some(fit$not_stationary), ". ", if (is.null(fit$setup$laplace)) {
+        "Try other starting values with `init`"
+      } else if (is.null(chk)) {
+        "Try other starting values with `init` or a smaller `tol`, or use cond_gibbs()"
+      } else if (coarse(1e-3)) {
+        paste0(more_nodes, ", or cond_gibbs()")
+      } else {
+        "Try other starting values with `init`, a smaller `tol` or more `n_nodes`, or use cond_gibbs()"
+      })
   }
   if (length(fit$unbounded) > 0) {
     bad("the standard deviation (scale) of ", some(fit$unbounded), " goes to 0. The objective has no upper limit there, so this is ",
@@ -509,8 +533,11 @@ ecm_report <- function(fit) {
       warn_as(c("jaba_boundary", "jaba_not_converged"), text, some(fit$drifting), " keeps moving in one direction, so the maximum is ",
         "probably on the limit of its range. ", if (map) paste0(tighter(fit, fit$drifting), ", or use `bounds`") else "Use prior = \"map\", or `bounds`")
     } else {
-      bad(text, "The estimates can be far from the maximum. Use ", if (!isFALSE(fit$used_all)) "a larger `max_iter`, or ",
-        "other starting values with `init`", if (!map) ", or prior = \"map\"")
+      bad(text, "The estimates can be far from the maximum. ", if (coarse(0.1)) {
+        paste0(more_nodes, if (!isFALSE(fit$used_all)) ", and then a larger `max_iter`")
+      } else {
+        paste0("Use ", if (!isFALSE(fit$used_all)) "a larger `max_iter`, or ", "other starting values with `init`", if (!map) ", or prior = \"map\"")
+      })
     }
   }
   # 曲線的標準差是 0：report_zero_sd() 已經說過
@@ -1111,7 +1138,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     on.exit(trial_env$active <- FALSE, add = TRUE)
     values <- state$values
     if (is.null(ctx)) {
-      for (s in cm_list) values <- s$run(values, state$weights)
+      for (s in cm_list) values <- s$run(values, cm_weights(state))
       return(evaluate(values))
     }
     ctx$iter <- ctx$iter + 1L
@@ -1121,7 +1148,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     for (s in cm_list) {
       ctx$step <- s$name
       values <- hook_checked("on_step_begin", values)
-      values <- hook_checked("on_step_end", s$run(values, state$weights))
+      values <- hook_checked("on_step_end", s$run(values, cm_weights(state)))
     }
     new <- evaluate(values)
     ctx$step <- "(E)"
@@ -1338,7 +1365,7 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
     f <- function(x) {
       v <- values
       v[[b$var]][] <- x
-      out <- if (is.null(b$unit)) expected_block_target(cm, setup, b, v, state$weights) else expected_unit_target(cm, setup, b, v, state$weights)
+      out <- if (is.null(b$unit)) expected_block_target(cm, setup, b, v, cm_weights(state)) else expected_unit_target(cm, setup, b, v, cm_weights(state))
       out[is.nan(out)] <- -Inf
       out
     }
@@ -1438,7 +1465,7 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
     f <- function(x) {
       v <- near
       v[[b$var]][] <- x
-      if (is.null(b$unit)) expected_block_target(cm, no_prior, b, v, state$weights) else expected_unit_target(cm, no_prior, b, v, state$weights)
+      if (is.null(b$unit)) expected_block_target(cm, no_prior, b, v, cm_weights(state)) else expected_unit_target(cm, no_prior, b, v, cm_weights(state))
     }
     x <- as.numeric(near[[b$var]])
     f0 <- f(x)
@@ -1457,7 +1484,7 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
     best <- NULL
     for (frac in c(0.1, 0.5)) {
       v <- put(from, edge, frac)
-      for (k in 1:4) for (b in lost) v <- enforce_fixed(cm, cm_newton(cm, setup, b, v, state$weights, n_steps = 5))
+      for (k in 1:4) for (b in lost) v <- enforce_fixed(cm, cm_newton(cm, setup, b, v, cm_weights(state), n_steps = 5))
       new <- evaluate(v)
       if (is.finite(new$objective) && new$objective > (best$objective %||% (state$objective + min_gain))) best <- new
     }
@@ -2848,7 +2875,8 @@ cm_mvnormal <- function(cm, setup, b, values, weights) {
         values_q <- set_node(setup, values_q, q)
         w <- node_weight(setup, weights, child$decl, q)
       }
-      p <- child_mvn_part(cm, b, child, values_q, expected_aug(cm, child$decl, values_q), weight = w)
+      p <- child_mvn_part(cm, b, child, values_q, expected_aug(cm, child$decl, values_q), weight = w,
+        push = laplace_row_slope(cm, setup, child$decl, values_q, q))
       total <- if (is.null(total)) p else list(Q = total$Q + p$Q, num = total$num + p$num)
     }
     total
