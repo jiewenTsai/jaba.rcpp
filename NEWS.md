@@ -105,7 +105,20 @@ Fit these models again.
 - `cond_ecm(prior = "ml")` no longer warns about hyperparameters that the likelihood does not read (`vb` in
   `b ~ normal(mb, sqrt(vb))`). `print()` lists them; they stay at their starting values. The same holds for elements whose
   factor in the data is 0 in every row: loadings switched off by a Q-matrix of 0 and 1 (`q1[item] * a1[item] * theta1[person]`),
-  or a coefficient of a covariate that is always 0. They were counted in `df`, so `AIC()` and `BIC()` were too high.
+  or a coefficient of a covariate that is always 0. They were counted in `df`, so `AIC()` and `BIC()` were too high. This is
+  decided for each element, so the loadings can also be in one matrix (`Q[item, 1] * A[item, 1] * theta1[person]`, or
+  `sum(Q[item, 1:2] * A[item, 1:2] * theta[person, 1:2])`), and the coefficients in one vector (`X %*% beta`).
+- Random effects with a covariance matrix (`u ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()`) with `prior = "ml"`:
+  when the estimate of `Phi` is singular or nearly so, `cond_se()` could give `NA` for a mean in `mu`, or standard errors
+  that were a few percent off, and `cond_ecm()` could stop a little too early. The estimates and standard errors now agree
+  with the exact normal likelihood, and the fit says that the matrix is singular.
+- A power of data (`w^g`) in a predictor stopped `cond_ecm()` with an unclear error. It works now.
+- An SD of a random effect that ends at 0 gets the same messages for both ways to write the model, `u ~ normal(0, s1, dim = N)`
+  and `s1 * u[group]`. The fit says that the estimate is 0, and `cond_se()` gives the reason for the `NA`.
+- `estfun()`, `bread()` and `cond_score_test()` leave out an SD at 0 and the part of a singular covariance matrix that is 0.
+  Their scores are 0 for everyone, which could make the p-value of the whole test much too small.
+- `cond_score_test()` said that the scores do not add up to 0 for small samples in which the slope of an item has no finite
+  estimate. The warning now names the item parameters whose scores are almost perfectly correlated.
 - A scale that starts on the flat side of `pmax(s, 20)` starts from the size of the data. When a parameter ends where it
   has no effect, the fit says so; it used to say that there is no maximum. `cond_ecm()` first looks for a higher point on the
   other side of the bend, one element at a time.
@@ -280,6 +293,9 @@ Fit these models again.
 - The standard deviations of variational inference are too small, and every table says so. `vcov()`, `summary()` and
   `confint()` of a `cond_cavi()` fit have `method = "lr"`: linear response standard deviations for all parameters
   (Giordano, Broderick and Jordan, 2018). They are much closer to the posterior.
+- `cond_cavi()` works for a model with classes and only one unit. It stops when the values held by `fix()` give an
+  observation probability 0, also when all elements of the probability are held. `predict()` of a fit and a negative or
+  unknown power of a parameter (`a^-2`) stop with a message that says what to use.
 - `cond_check_cavi()` checks that the bound cannot be raised near the solution, and runs other starts.
 - Pieces for your own steps: `add_move()`, `cond_step_mala()`, `cond_gradient()`, `cond_draw_normal()`, `cond_draw_mvn()`,
   `cond_draw_invgamma()`, `cond_draw_invwishart()`, `cond_draw_probit()`,
