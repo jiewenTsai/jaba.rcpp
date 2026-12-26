@@ -52,8 +52,8 @@ need_ml <- function(fit, what, held = FALSE) {
       "cond_ecm(fit$cm, prior = \"ml\", init = fit$values, max_iter = 10000)"), what), call. = FALSE)
   }
   if (data_kinks(fit)) {
-    stop(sprintf("jaba: %s is not available for asymmetric_laplace() data: the log-likelihood has kinks. Compare models by cond_gibbs()",
-      what), call. = FALSE)
+    stop(sprintf("jaba: %s is not available for %s data: the log-likelihood has kinks. Compare models by cond_gibbs()",
+      what, ald_name(fit)), call. = FALSE)
   }
   if (coarse_grid(fit)) {
     stop(sprintf("jaba: %s needs a finer grid: the nodes are more than 2 posterior sds apart. Fit again with more `n_nodes`", what),

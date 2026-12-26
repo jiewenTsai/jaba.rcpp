@@ -420,3 +420,72 @@ test_that("an SD that ends on the limit of its range has no scores", {
   expect_false(anyNA(V))
   expect_true(is.finite(as.data.frame(cond_score_test(f, 1:40))$p.value[1]))
 })
+
+test_that("coefficients that go to infinity only together are named", {
+  set.seed(3)
+  a <- rep(0:1, each = 200)
+  b <- rep(0:1, 200)
+  m <- jm({
+    b0 ~ normal(0, 3)
+    b1 ~ normal(0, 3)
+    b2 ~ normal(0, 3)
+    b3 ~ normal(0, 3)
+    y ~ bernoulli(logit = b0 + b1 * a + b2 * b + b3 * a * b, observed = TRUE)
+  })
+  y <- rbinom(400, 1, 0.4)
+  full <- ml(m, list(y = y, a = a, b = b))
+  expect_length(full$w, 0)
+  # 一格是空的：那一格裡的係數一起跑，其他的還有標準誤（和 glm 在其他格上的相同）
+  y[a == 1 & b == 0] <- 0L
+  f <- ml(m, list(y = y, a = a, b = b))
+  expect_true(f$v$converged)
+  expect_match(f$w, "there is no maximum inside the range for b1, b3: the objective goes up", all = FALSE)
+  s <- caught(cond_se(f$v))
+  expect_match(s$w, "no standard error for b1, b3: they go to infinity together (complete separation", fixed = TRUE)
+  g <- glm(y ~ b, binomial, subset = a == 0)
+  expect_equal(unname(s$v$se_vector[c("b0", "b2")]), unname(sqrt(diag(vcov(g)))), tolerance = 1e-3)
+  y[a == 1 & b == 0] <- rbinom(100, 1, 0.4)
+  y[a == 0 & b == 0] <- 0L
+  expect_match(ml(m, list(y = y, a = a, b = b))$w, "for b0, b1, b2, b3: the objective goes up", all = FALSE)
+  # 共線的共變數往哪裡走都一樣高，不是往無限遠跑
+  y <- rbinom(400, 1, 0.4)
+  f <- ml(m, list(y = y, a = a, b = a))
+  expect_length(f$w, 0)
+  expect_match(caught(cond_se(f$v))$w, "the data do not identify", all = FALSE)
+})
+
+test_that("messages name double_exponential() when the model has it", {
+  skip_if_not_installed("sandwich")
+  set.seed(2)
+  d <- list(y = rnorm(60))
+  for (nm in c("double_exponential", "asymmetric_laplace")) {
+    row <- if (nm == "double_exponential") quote(double_exponential(b0, s, observed = TRUE)) else quote(asymmetric_laplace(b0, s, 0.5, observed = TRUE))
+    f <- ml(do.call(jm, list(bquote({
+      b0 ~ normal(0, 10)
+      s ~ half_normal(5)
+      y ~ .(row)
+    }))), d)$v
+    expect_match(caught(cond_se(f))$w, paste0("the log-likelihood with ", nm, "() data has kinks"), fixed = TRUE)
+    expect_error(sandwich::estfun(f), paste0("is not available for ", nm, "() data"), fixed = TRUE)
+  }
+})
+
+test_that("a small SD of a laplace() vector that is not 0 is not named as 0", {
+  set.seed(3018)
+  g <- rep(1:12, 20)
+  x <- rnorm(240)
+  y <- 0.2 + 0.4 * x + 0 * rnorm(12)[g] + rnorm(240)
+  f <- ml(jm({
+    b0 ~ normal(0, 10)
+    b1 ~ normal(0, 10)
+    s ~ half_normal(5)
+    su ~ half_normal(3)
+    u ~ normal(0, su, dim = 12) |> laplace()
+    y ~ normal(b0 + b1 * x + u[g], s, observed = TRUE)
+  }), list(y = y, x = x, g = g))
+  expect_gt(f$v$values$su, 0.01)
+  expect_gt(as.numeric(logLik(f$v)), as.numeric(logLik(lm(y ~ x))) + 1e-4)
+  expect_length(f$v$at_zero, 0)
+  expect_length(f$w, 0)
+  expect_true(is.finite(cond_se(f$v)$se_vector[["su"]]))
+})

@@ -135,9 +135,10 @@ Fit these models again.
   says why.
 - A power of data (`w^g`) in a predictor stopped `cond_ecm()` with an unclear error. It works now.
 - An SD of a `quadrature()` variable that ends at 0 gets the same messages for both ways to write the model,
-  `u ~ normal(0, s1, dim = N)` and `s1 * u[group]`, for all kinds of rows except `asymmetric_laplace()`, also in a model with
-  `laplace()`. The fit says that the estimate is 0 or on the limit of its range, and there is no standard error. For Poisson,
-  gamma, `student_t()` and probit rows the first way gave no message and a standard error many times the estimate.
+  `u ~ normal(0, s1, dim = N)` and `s1 * u[group]`, also in a model with `laplace()`, for all kinds of rows except
+  `asymmetric_laplace()` and `double_exponential()`. The fit says that the estimate is 0 or on the limit of its range, and
+  there is no standard error. For Poisson, gamma, `student_t()` and probit rows the first way gave no message and a standard
+  error many times the estimate.
 - `estfun()`, `bread()` and `cond_score_test()` leave out an SD at 0, an element on the limit of its range, and the part of a
   singular covariance matrix that is 0. Their scores are 0 for everyone, which could make the p-value of the whole test much too
   small, or stop the test.
@@ -286,9 +287,10 @@ Fit these models again.
   log-likelihood was within 0.001 of quantreg.
 - `cond_ecm()` leaves `a = 0` in `a * (theta - b)` with `a >= 0`, where the likelihood does not depend on `b`. An item with a
   negative discrimination has no finite maximum with `a >= 0`: `a` goes to 0 and `b` to infinity.
-- `cond_ecm()` warns when it reaches `max_iter`, when an estimate is on a declared limit or has no finite maximum, and when
-  the standard deviation (scale) of a mixture class or of a latent variable goes to 0. The warnings have the
-  classes `jaba_not_converged`, `jaba_boundary` and `jaba_coarse_grid`. A `dirichlet()` prior with alpha below 1 stops with
+- `cond_ecm()` warns when it reaches `max_iter`, when an estimate is on a declared limit or has no finite maximum (also when
+  several coefficients go to infinity only together, as in a logistic regression with an empty cell), and when the standard
+  deviation (scale) of a mixture class or of a latent variable goes to 0. The warnings have the classes
+  `jaba_not_converged`, `jaba_boundary` and `jaba_coarse_grid`. A `dirichlet()` prior with alpha below 1 stops with
   the reason when a class becomes so small that the posterior has no mode.
 - `cond_se()` and conditional ML say why a standard error is `NA`: an estimate that runs to infinity (complete separation,
   an item that everyone passes), or elements tied to such an estimate (`a` and `b` in `a * (theta - b)`).

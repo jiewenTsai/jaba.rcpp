@@ -18,6 +18,7 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
   repeat {
     down <- tryCatch(ecm_downhill(fit), error = function(e) NULL)
     fit$running_away <- down$away
+    fit$running_together <- down$together
     fit$no_effect <- down$idle
     fit$singular_cov <- down$singular
     fit$at_zero <- down$at_zero
@@ -89,6 +90,7 @@ cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
 
 # 停下來的那一點的梯度與曲率。downhill 是往上彎的方向（鞍點才有），gain 是一步牛頓的增加量，names 是增加量主要來自
 # 哪些元素，idle 是在平的一段上、對目標函數沒有作用的元素（R/crease.R），away 是還在往無限遠或範圍的邊上跑的元素：沿著無限遠的方向，梯度和曲率一起變成 0，牛頓步卻一直是同樣大小。
+# together 是合在一起才往無限遠跑的元素（run_together()）
 # 檢查不了的模型回 NULL
 ecm_downhill <- function(fit) {
   setup <- fit$collapse$setup %||% fit$setup
@@ -158,6 +160,7 @@ ecm_downhill <- function(fit) {
   # 對角是 0 的那一列的其他元素也跟著沒有曲率
   if (length(singular) > 0) running <- setdiff(running, which(unlist(lapply(blocks, \(b) rep(b$update %in% c("invwishart", "wishart"), block_n_free(b))))[used]))
   away <- names[running]
+  together <- if (!fit_has_kinks(fit) && length(singular) == 0 && curve$low >= -1e-3) run_together(m, curve, top, linear & can_run[used], running)
   # 往 0 走的正參數（隨機效應的標準差）
   at_zero <- names[Filter(level, running[toward_zero(blocks)[used][running] & (g[running] <= 0 | small_scale(fit, blocks)[used][running])])]
   part <- abs(curve$step * g)
@@ -171,12 +174,27 @@ ecm_downhill <- function(fit) {
   # 節點停住時的目標函數，給 edge_reached() 用：標準差是 0 的地方放不了節點
   setup$adaptive <- FALSE
   at_rest <- \(u) ecm_objective(ccm, setup, m$values_at(u))$value
-  out <- list(away = away, singular = names[singular], at_zero = at_zero, idle = names[idle], idle_at = idle, idle_vars = coordinate_vars(names)[idle], bare = bare, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
+  out <- list(away = away, together = names[together], singular = names[singular], at_zero = at_zero, idle = names[idle], idle_at = idle, idle_vars = coordinate_vars(names)[idle], bare = bare, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
   if (curve$low < -1e-3) {
     out$downhill <- list(at = m$u0, dir = curve$dir, curv = curve$dir_curv)
     out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
   }
   out
+}
+
+# 幾個元素一起往無限遠跑（2 x 2 的 logit 有一格是空的）：每一個單獨看都有曲率，只有合起來的方向是平的。
+# 沿著那個方向的牛頓步走 1 與 2 個單位，目標函數還是變高、而且越來越慢，就是沒有極大點。資料分不出的方向
+# （共線的共變數）走多遠都一樣高，不算
+run_together <- function(m, curve, top, can_run, running) {
+  flat <- which(apply(abs(curve$basis), 2, max) > 10)
+  B <- curve$basis[, flat, drop = FALSE]
+  d <- drop(B %*% crossprod(B, curve$g))
+  if (length(flat) == 0 || !any(d != 0)) return(integer())
+  d <- d / max(abs(d))
+  who <- which(abs(d) > 0.1)
+  if (length(setdiff(who, running)) == 0 || !all(can_run[who])) return(integer())
+  rise <- diff(c(top, vapply(1:2, \(t) tryCatch(m$lp(m$u0 + t * d)$value, error = \(e) NA_real_), numeric(1))))
+  if (isTRUE(all(rise > 1e-9 * (1 + abs(top)))) && isTRUE(rise[2] < rise[1])) who else integer()
 }
 
 # 下界是 0、沒有上界的座標

@@ -86,7 +86,7 @@ When the quadrature
 nodes are more than 2 posterior standard deviations apart
 (\code{fit$grid_check$spacing}), the curvature comes from the grid and not from
 the data: all standard errors are \code{NA}, with a warning. The same holds for a
-model with \code{asymmetric_laplace()} data, and for a likelihood with a kink in an
+model with \code{asymmetric_laplace()} or \code{double_exponential()} data, and for a likelihood with a kink in an
 integrated variable (\code{min(theta - b, 1.5)}, \code{max()}, \code{abs()}): the log-likelihood has no
 usable second derivative. Only \code{"xpd"} gives numbers for the second kind. Use the
 posterior standard deviations of \code{\link[=cond_gibbs]{cond_gibbs()}} there; Gibbs output needs none of this.

@@ -74,7 +74,7 @@
 #' nodes are more than 2 posterior standard deviations apart
 #' (`fit$grid_check$spacing`), the curvature comes from the grid and not from
 #' the data: all standard errors are `NA`, with a warning. The same holds for a
-#' model with `asymmetric_laplace()` data, and for a likelihood with a kink in an
+#' model with `asymmetric_laplace()` or `double_exponential()` data, and for a likelihood with a kink in an
 #' integrated variable (`min(theta - b, 1.5)`, `max()`, `abs()`): the log-likelihood has no
 #' usable second derivative. Only `"xpd"` gives numbers for the second kind. Use the
 #' posterior standard deviations of [cond_gibbs()] there; Gibbs output needs none of this.
@@ -135,7 +135,7 @@ cond_se_impl <- function(fit, method, h) {
     warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
       "Fit again with more `n_nodes`", call. = FALSE)
   } else if (kinks && p > 0) {
-    how <- if (data_kinks(fit)) "asymmetric_laplace() data" else
+    how <- if (data_kinks(fit)) paste(ald_name(fit), "data") else
       paste0(paste0(utils::head(kink_names(cm, fr$setup$weighted_decls, setdiff(fr$setup$latent, cm$latent$sum)), 3), "()", collapse = " and "),
         " of an integrated variable")
     warning("jaba: standard errors are NA, because the log-likelihood with ", how, " has kinks and no second ",
@@ -235,7 +235,8 @@ cond_se_impl <- function(fit, method, h) {
       vcov_free[flat, ] <- NA_real_
       vcov_free[, flat] <- NA_real_
     }
-    warn_not_identified(whole_names(fr$names, keep[free$tied]), fit$prior)
+    tied <- keep[free$tied]
+    warn_not_identified(whole_names(fr$names, tied), fit$prior, all(fr$names[tied] %in% fit$running_together))
   }
   # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
   x0 <- fr$x(v0)
@@ -312,6 +313,14 @@ shape_elements <- function(blocks, values, x) {
 # 資料（或潛在變數）的 asymmetric_laplace 有尖點。參數的先驗（lasso）只在 mu 有，另外處理
 data_kinks <- function(fit) {
   reads_ald(fit$cm, setdiff(fit$setup$active_decls, which(vapply(fit$cm$ir$decls, \(d) d$target %in% fit$setup$params, logical(1)))))
+}
+
+# 訊息裡用使用者在資料的宣告寫的名稱：double_exponential() 和 asymmetric_laplace() 是同一個密度
+ald_name <- function(fit) {
+  target <- vapply(Filter(\(k) reads_ald(fit$cm, k), fit$setup$active_decls), \(k) fit$cm$ir$decls[[k]]$target, character(1))
+  own <- Filter(\(s) is.call(s) && identical(s[[1]], as.name("~")) && any(setdiff(target, fit$setup$params) %in% all.vars(s[[2]])),
+    as.list(fit$cm$source$model$expr))
+  if (any(vapply(own, \(s) "asymmetric_laplace" %in% all.names(s), logical(1))) || length(own) == 0) "asymmetric_laplace()" else "double_exponential()"
 }
 
 # 再加上積分變數上的折點：min(theta - b, 1.5)、max()、abs()
@@ -509,9 +518,15 @@ whole_names <- function(names, at) {
   unique(ifelse(all_in[v[at]], v[at], names[at]))
 }
 
-warn_not_identified <- function(who, prior) {
+warn_not_identified <- function(who, prior, together = FALSE) {
   if (length(who) == 0) return(invisible())
-  warn_as("jaba_not_identified", "the data do not identify ", paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", "),
+  some <- paste(c(utils::head(who, 5), if (length(who) > 5) "..."), collapse = ", ")
+  if (together) {
+    warn_as("jaba_not_identified", "no standard error for ", some, ": they go to infinity together (complete separation, or a group in ",
+      "which everyone gives the same answer). Use ", if (identical(prior, "ml")) "prior = \"map\"" else "a tighter prior")
+    return(invisible())
+  }
+  warn_as("jaba_not_identified", "the data do not identify ", some,
     ": the objective stays the same when they move together (collinear covariates, or a free mean or SD that the other parameters ",
     "can take over). They have no standard error (NA). Leave one out, set it to a known value with fix(), or ",
     if (identical(prior, "ml")) "use prior = \"map\"" else "give it a prior that is not flat")
