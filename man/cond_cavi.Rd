@@ -153,6 +153,10 @@ With \code{init} there is one start. The several starts are used only when all c
 and person parameters are all 0. Without \code{init} the classes of one
 \code{categorical()} variable are ordered by size, the largest first. With \code{init}
 they keep the order of the starting values, as in \code{\link[=cond_ecm]{cond_ecm()}}.
+
+With a prior on the loadings that is symmetric around 0 (\code{a ~ normal(0, 1)}) the sign of a dimension is
+arbitrary: changing the sign of all its loadings and of its person parameters gives the same bound. \code{cond_cavi()}
+describes one of the two solutions. Give one loading \code{lower = 0}, or a prior mean above 0, to choose the sign.
 }
 
 \section{Intervals}{
@@ -192,9 +196,15 @@ Giordano, R., Broderick, T., and Jordan, M. I. (2018). Covariances,
 robustness, and variational Bayes. \emph{Journal of Machine Learning Research,
 19}(51), 1-49.
 
+Minka, T. (2005). \emph{Divergence measures and message passing} (Technical
+Report MSR-TR-2005-173). Microsoft Research.
+
 Teh, Y. W., Newman, D., and Welling, M. (2007). A collapsed variational
 Bayesian inference algorithm for latent Dirichlet allocation. \emph{Advances in
 Neural Information Processing Systems, 19}, 1353-1360.
+
+Winn, J., and Bishop, C. M. (2005). Variational message passing. \emph{Journal of
+Machine Learning Research, 6}, 661-694.
 }
 \seealso{
 \code{\link[=cond_check_cavi]{cond_check_cavi()}}

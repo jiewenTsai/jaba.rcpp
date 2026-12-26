@@ -35,7 +35,8 @@ matrix (\code{chol(S)[1]}). The columns are named like \code{coef()}. Fixed elem
 elements on a bound and parameters that the likelihood does not read have no
 column. Neither has a parameter whose estimate lies on a bend of the model (\code{pmin(a, 1)} with \code{a}
 at 1): the likelihood has a different slope on each side, so there is no score. A warning names it, and
-the other columns take it as known.
+the other columns take it as known. A standard deviation at 0, and the part of a covariance matrix
+that is 0 when the matrix is singular, have no column either: their scores are 0 for everyone.
 
 The scores add up to 0 only at the maximum of the likelihood, so the fit
 must have \code{prior = "ml"} and must have converged.
