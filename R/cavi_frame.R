@@ -44,7 +44,37 @@ cavi_setup <- function(cm, plan, collapse, n_nodes) {
   E$log_nodes <- lapply(E$groups, `[[`, "log_nodes")
   E$shape <- E$decls
   E$decls <- lapply(E$shape, \(D) if (cavi_has_moving(E, D)) D else cavi_bind(E, D, E$X))
+  # 一個單位的每個類別都不可能
+  for (g in seq_along(E$groups)) {
+    own <- Filter(\(D) !is.null(D$cannot) && identical(as.integer(D$groups), g), E$decls)
+    if (length(own) == 0) next
+    no <- Reduce(`|`, lapply(own, \(D) sum_by_nodes(cavi_full(D$cannot, D) + 0, D$unit[[1]], E$groups[[g]]$n) > 0))
+    if (any(rowSums(is.finite(E$log_nodes[[g]]) & !no) == 0)) cavi_impossible(own[[1]]$target, own[[1]]$held)
+  }
   E
+}
+
+# 宣告 k 的機率讀到哪些整個由 fix() 固定的變數。其他分配的列沒有機率是 0 的問題
+cavi_held_prob <- function(cm, k) {
+  d <- cm$ir$decls[[k]]
+  if (!d$dist %in% "dcat" && !identical(cm$families[[k]]$type, "prob")) return(character())
+  intersect(all.vars(d$rhs), names(held_whole(cm)))
+}
+
+# 每一列在這些值之下機率是不是 0
+cavi_cannot <- function(cm, k, values) {
+  y <- decl_target(cm, k, values)
+  if (cm$ir$decls[[k]]$dist == "dcat") {
+    p <- cat_prob_matrix(cm, k, values)
+    return(p[cbind(seq_along(y), y)] == 0)
+  }
+  p <- eval_decl(cm, k, cm$families[[k]]$prob, values)
+  (p == 0 & y > 0) | (p == 1 & y < eval_decl(cm, k, cm$families[[k]]$size %||% 1, values))
+}
+
+cavi_impossible <- function(target, prob) {
+  stop(sprintf("jaba: some rows of `%s` cannot happen with the values of `%s` that fix() holds at 0 or 1, so the lower bound is -Inf. Change these values",
+    target, prob[1]), call. = FALSE)
 }
 
 # 相乘的兩個常態區塊，而且都只出現在和別的參數相乘的項裡（負荷與沒有積掉的能力）：兩邊都是 0 是走不開的點。
@@ -174,7 +204,11 @@ cavi_decl <- function(E, k) {
   d <- cm$ir$decls[[k]]
   own <- d$target %in% E$unknown
   reads <- intersect(all.vars(d$rhs), E$unknown)
-  if (!own && length(reads) == 0) return(sum(decl_loglik(cm, k, cm$values)))
+  held <- cavi_held_prob(cm, k)
+  if (!own && length(reads) == 0) {
+    if (length(held) > 0 && any(cavi_cannot(cm, k, cm$values))) cavi_impossible(d$target, held)
+    return(sum(decl_loglik(cm, k, cm$values)))
+  }
   form <- E$blocks[[d$target]]$form
   if (!is.null(form) && form != "normal") return(0)
   on_target <- d$target %in% E$nodes
@@ -191,6 +225,11 @@ cavi_decl <- function(E, k) {
   if (!fam$type %in% c("gauss", "logit", "probit") && length(par) == 0 && !(d$target %in% E$params)) {
     D$type <- "known"
     D$dyn$ll <- \(values) decl_loglik(cm, k, values)
+    # 機率整個由 fix() 固定：哪些列在哪些節點上不可能發生
+    if (length(held) > 0) {
+      D$held <- held
+      D$dyn$cannot <- \(values) cavi_cannot(cm, k, values)
+    }
     return(D)
   }
   if (fam$type == "prob" && any(vapply(E$blocks[par], `[[`, "", "form") == "beta")) return(cavi_prob_rows(E, D, fam, par))

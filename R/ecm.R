@@ -521,10 +521,23 @@ ecm_report <- function(fit) {
   }
   # 停在使用者給的 bounds 上的元素就是要停在那裡
   away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting, fit$at_bounds))
+  zero <- intersect(away, fit$at_zero)
+  if (length(zero) > 0) {
+    warn_as("jaba_boundary", "the objective is highest when ", some(zero), if (length(zero) > 1) " are 0, the limit of their range" else " is 0, the limit of its range",
+      ". The value printed depends on `tol`, and there is no standard error. Leave the term out, or use ",
+      if (map) "a prior that is 0 at 0" else "prior = \"map\" with a prior that is 0 at 0")
+  }
+  away <- setdiff(away, zero)
   if (length(away) > 0) {
     warn_as("jaba_boundary", "there is no maximum inside the range for ", some(away), ": the objective goes up, more and more ",
       "slowly, as the value moves to its limit or to infinity. The value depends on `tol`, and its standard error means nothing. ",
       if (map) tighter(fit, away) else "Use prior = \"map\"")
+  }
+  if (length(fit$singular_cov) > 0) {
+    v <- unique(sub("^chol\\((.*)\\)\\[.*$", "\\1", fit$singular_cov))
+    warn_as("jaba_boundary", "the covariance matrix ", some(v), " is singular at the estimate: a variance is 0, or a correlation is 1 or -1. ",
+      "The data do not show that all the variables in it are needed. ",
+      if (map) "Use a simpler model, or a prior that keeps the matrix inside its range" else "Use a simpler model, or prior = \"map\"")
   }
   if (length(fit$no_effect) > 0) {
     warn_as("jaba_no_effect", some(fit$no_effect), if (length(fit$no_effect) > 1) " have" else " has", " no effect on the likelihood at the ",
@@ -1068,6 +1081,7 @@ climb_moving <- function(cm, plan, setup, values) {
   if (m$p == 0 || m$p > 200) return(NULL)
   # 曲率在停住的格點上算（Louis 的公式），梯度與目標函數每次都重放格點
   m$hessian <- \(u) frozen_hessian(cm, setup, blocks, m, u, m$lp(u)$setup)
+  if (m$p <= 40 && narrow_latent(cm, setup, values)) m <- plain_differences(m, unlist(lapply(blocks, free_is_linear))[!is.na(unlist(m$index))])
   out <- newton_climb(m, n = 6, max_eval = 1000)
   if (!is.null(out)) attr(out, "at") <- NULL
   out

@@ -71,6 +71,10 @@
 #' `categorical()` variable are ordered by size, the largest first. With `init`
 #' they keep the order of the starting values, as in [cond_ecm()].
 #'
+#' With a prior on the loadings that is symmetric around 0 (`a ~ normal(0, 1)`) the sign of a dimension is
+#' arbitrary: changing the sign of all its loadings and of its person parameters gives the same bound. `cond_cavi()`
+#' describes one of the two solutions. Give one loading `lower = 0`, or a prior mean above 0, to choose the sign.
+#'
 #' @section Intervals:
 #' With `method = "mf"` the limits are quantiles of `q`. With `method = "lr"` they are
 #' quantiles of a distribution of the same form as `q`, with the mean of `q` and the linear
@@ -126,9 +130,15 @@
 #' robustness, and variational Bayes. *Journal of Machine Learning Research,
 #' 19*(51), 1-49.
 #'
+#' Minka, T. (2005). *Divergence measures and message passing* (Technical
+#' Report MSR-TR-2005-173). Microsoft Research.
+#'
 #' Teh, Y. W., Newman, D., and Welling, M. (2007). A collapsed variational
 #' Bayesian inference algorithm for latent Dirichlet allocation. *Advances in
 #' Neural Information Processing Systems, 19*, 1353-1360.
+#'
+#' Winn, J., and Bishop, C. M. (2005). Variational message passing. *Journal of
+#' Machine Learning Research, 6*, 661-694.
 #' @seealso [cond_check_cavi()]
 #' @examples
 #' set.seed(1)
@@ -198,7 +208,7 @@ cavi_start <- function(E, init = NULL) {
     if (length(G$cont) > 0 || !all(G$vars %in% given)) next
     x <- get_joint(G$setup, values)
     if (nrow(unique(x)) == 1) next
-    hit <- Reduce(`&`, lapply(seq_len(G$dims), \(j) E$X[[g]][, , j] == x[, j]))
+    hit <- matrix(Reduce(`&`, lapply(seq_len(G$dims), \(j) E$X[[g]][, , j] == x[, j])), G$n)
     S$W[[g]] <- (0.9 * matrix(hit, G$n) + 0.1 / ncol(hit)) * is.finite(E$log_nodes[[g]])
     S$W[[g]] <- S$W[[g]] / rowSums(S$W[[g]])
     S$first <- TRUE
@@ -408,7 +418,7 @@ cavi_wild_classes <- function(E, S, W, classes, own) {
   Q <- S$Q
   for (g in classes) {
     mass <- cavi_classes(E, W, g)
-    W[[g]] <- W[[g]] * ifelse(mass > 0, 1 / (rowSums(mass > 0) * mass), 0)[, cavi_state_of(E, g)]
+    W[[g]] <- W[[g]] * ifelse(mass > 0, 1 / (rowSums(mass > 0) * mass), 0)[, cavi_state_of(E, g), drop = FALSE]
   }
   for (v in own) {
     b <- E$blocks[[v]]
@@ -456,9 +466,9 @@ cavi_seed_classes <- function(E, S, W, classes, own, how) {
       }
     }
     at <- cavi_state_of(E, g)
-    each <- \(P) W[[g]] * ifelse(allow, P / mass, 0)[, at]
+    each <- \(P) W[[g]] * ifelse(allow, P / mass, 0)[, at, drop = FALSE]
     W[[g]] <- each(P)
-    wide[[g]] <- wide[[g]] * ifelse(allow, 1 / (rowSums(allow) * mass), 0)[, at]
+    wide[[g]] <- wide[[g]] * ifelse(allow, 1 / (rowSums(allow) * mass), 0)[, at, drop = FALSE]
   }
   for (v in own) {
     scale <- !E$blocks[[v]]$form %in% c("normal", "beta", "dirichlet")
@@ -500,7 +510,7 @@ cavi_classes <- function(E, W, g) {
   G <- E$groups[[g]]
   if (length(G$cont) == 0) return(W[[g]])
   at <- cavi_state_of(E, g)
-  vapply(seq_len(nrow(G$states)), \(c) rowSums(W[[g]][, at == c, drop = FALSE]), numeric(G$n))
+  matrix(vapply(seq_len(nrow(G$states)), \(c) rowSums(W[[g]][, at == c, drop = FALSE]), numeric(G$n)), G$n)
 }
 
 # 每個節點是第幾種類別
@@ -523,11 +533,11 @@ cavi_sort_classes <- function(fit, tol, max_iter) {
   from <- integer(length(at))
   for (c in seq_along(o)) from[at == c] <- which(at == o[c])
   S <- fit
-  S$W[[g]] <- fit$W[[g]][, from]
+  S$W[[g]] <- fit$W[[g]][, from, drop = FALSE]
   G <- E$groups[[g]]
   if (length(G$cont) > 0) {
     E$X[[g]][, , G$cont] <- E$X[[g]][, from, G$cont]
-    E$log_nodes[[g]] <- E$log_nodes[[g]][, from]
+    E$log_nodes[[g]] <- E$log_nodes[[g]][, from, drop = FALSE]
     for (i in G$from) E$decls[[i]] <- cavi_bind(E, E$shape[[i]], E$X)
   }
   for (i in 1:5) for (v in names(S$Q)) S$Q[[v]] <- cavi_update(E, S$Q, S$W, v)
@@ -743,15 +753,13 @@ cavi_same_text <- function(fit) {
 # fix() 把機率固定在 0 或 1，資料卻不是這樣：下界是負無限大
 cavi_check_possible <- function(fit) {
   for (D in fit$E$decls) {
+    if (!is.null(D$cannot) && any(cavi_weights(D, fit$W) * cavi_full(D$cannot, D) > 1e-8)) cavi_impossible(D$target, D$held)
     b <- if (!is.null(D$prob)) fit$E$blocks[[D$prob]]
     if (is.null(b) || !any(!b$free & b$at %in% 0:1)) next
     p <- cavi_pick(ifelse(b$free, 0.5, b$at), D$elem)
     hit <- if (D$type == "dirichlet") p == 0 else (p == 0 & D$y > 0) | (p == 1 & D$y < D$size)
     if (length(D$groups) > 0) hit <- cavi_weights(D, fit$W) * cavi_full(hit, D) > 1e-8
-    if (any(hit)) {
-      stop(sprintf("jaba: some rows of `%s` cannot happen with the values of `%s` that fix() holds at 0 or 1, so the lower bound is -Inf. Change these values",
-        D$target, D$prob), call. = FALSE)
-    }
+    if (any(hit)) cavi_impossible(D$target, D$prob)
   }
 }
 
@@ -775,6 +783,13 @@ cavi_elements <- function(fit, what) {
 #' @param ... Not used.
 #' @export
 coef.jaba_cond_cavi <- function(object, ...) cavi_elements(object, "mean")
+
+# predict() 沒有，說要用什麼
+#' @export
+predict.jaba_cond_cavi <- function(object, ...) {
+  stop("jaba: predict() does not work for a cond_cavi() fit. coef() gives the means of the parameters, cond_scores() those of the persons, and ",
+    "fit$posterior the class probabilities", call. = FALSE)
+}
 
 #' @rdname cond_cavi
 #' @param method Which standard deviations: `"mf"`, those of `q`, which are too small, or `"lr"`, linear response.

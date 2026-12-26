@@ -20,57 +20,105 @@ ecm_elements <- function(fit) {
 # 沒有資料的題目都不算。simplex 與共變數矩陣的自由參數不對應元素：讀到就全算
 likelihood_reads <- function(cm, setup, b) {
   n <- block_n_free(b)
-  reads <- var_reads(cm, b$var)
-  decl <- cm$ir$row_decl[reads$row]
-  on <- decl %in% setup$active_decls
-  # 前面的因子是 0 的列（q[item] * a[item] * theta[person] 的 q 是 0）沒有讀到它
-  for (k in unique(decl[on])) {
-    here <- on & decl == k
-    on[here] <- counted_rows(cm, k, b$var)[match(reads$row[here], which(cm$ir$row_decl == k))]
-  }
-  elem <- unique(reads$elem[on])
+  decl <- cm$ir$row_decl[var_reads(cm, b$var)$row]
+  # 前面的因子是 0 的元素（q[item] * a[item] * theta[person] 的 q 是 0）沒有讀到
+  elem <- unique(unlist(lapply(intersect(unique(decl), setup$active_decls), \(k) used_elems(cm, k, b$var))))
   if (n != length(cm$values[[b$var]])) return(rep(length(elem) > 0, n))
   seq_len(n) %in% elem
 }
 
-# 宣告 k 的哪些列真的用到變數 v。只看式子和資料：乘上 0、除 0、ifelse() 沒選到的那一邊都不算用到。
-# 平的一段（pmax(s, 20)）算用到，因為換一個值就有作用
-counted_rows <- function(cm, k, v) {
+# 宣告 k 真的用到變數 v 的哪些元素。只看式子和資料：乘上 0、除 0、0 次方、ifelse() 沒選到的那一邊都不算用到。
+# 平的一段（pmax(s, 20)）算用到，因為換一個值就有作用。
+# 逐個元素看，不是逐列：Q[it, 1] * A[it, 1] * t1[p] + Q[it, 2] * A[it, 2] * t2[p] 的同一列可以只用到 A 的一個元素。
+# 走進式子時帶著 off：這個位置乘上了 0。off 的形狀是一個值、每列一個，或列 × 切片長度（A[it, 1:2]）
+used_elems <- function(cm, k, v) {
   d <- cm$ir$decls[[k]]
   n <- d$n_rows
-  if (identical(d$target, v)) return(rep(TRUE, n))
-  # 只讀資料（或固定的元素）的式子每一列的值；其他的是 NA
-  known <- function(e) {
-    est <- intersect(all.vars(e), cm$est_vars)
-    fixed <- rep(TRUE, n)
-    for (w in est) {
-      r <- var_reads(cm, w)
-      r <- r[cm$ir$row_decl[r$row] == k, ]
-      open <- is.na((cm$fixed[[w]] %||% rep(NA_real_, length(cm$values[[w]])))[r$elem])
-      fixed[match(r$row[open], which(cm$ir$row_decl == k))] <- FALSE
-    }
-    if (!any(fixed)) return(rep(NA_real_, n))
-    x <- tryCatch(suppressWarnings(eval_decl(cm, k, e, cm$values)), error = function(e) NA_real_)
-    if (length(x) != n) return(rep(NA_real_, n))
-    ifelse(fixed, x, NA_real_)
+  reads <- var_reads(cm, v)
+  reads <- reads[cm$ir$row_decl[reads$row] == k, ]
+  row <- match(reads$row, which(cm$ir$row_decl == k))
+  if (identical(d$target, v)) return(unique(reads$elem))
+  numbered <- known <- cm$values
+  numbered[[v]][] <- seq_along(numbered[[v]])
+  # 會變的元素是 NA：算得出數的只有資料與固定的元素
+  for (w in cm$est_vars) known[[w]][free_mask(cm, w, length(known[[w]]))] <- NA
+  cols <- cm$grid_cols[[k]] %||% as.list(as.data.frame(d$grid))
+  # 一個數、每列一個數，或列 × 長度。算不出這三種時是 NULL。row = 迴圈變數：不隨列變的切片（g[1:2]）也是每列一段
+  value <- function(e, values) {
+    x <- tryCatch(suppressWarnings(eval(matrix_index(e, d$index_names, d$index_names), cols, eval_env(cm, values))), error = function(e) NULL)
+    if (is.matrix(x) && nrow(x) == n) return(unname(x))
+    if (n == 1 && length(x) > 1) return(matrix(x, 1))
+    if (length(x) %in% c(1, n)) as.vector(x)
   }
-  zero <- \(e) known(e) %in% 0
-  used <- function(e) {
-    if (!reads_any(e, v)) return(logical(n))
-    if (!is.call(e)) return(rep(TRUE, n))
+  matrix_like <- function(out, x) {
+    dim(out) <- dim(x)
+    if (length(out) > 0) out
+  }
+  each_row <- \(x) if (is.matrix(x)) rowSums(!x) == 0 else x
+  both <- function(f, a, b) {
+    if (is.matrix(a) && is.matrix(b) && ncol(a) != ncol(b)) f(each_row(a), each_row(b)) else f(a, b)
+  }
+  is_zero <- function(e) {
+    x <- value(e, known)
+    matrix_like(x %in% 0, x) %||% FALSE
+  }
+  # 不管還沒固定的元素是多少，式子的值都是 0
+  zero <- function(e) {
+    if (!is.call(e)) return(is_zero(e))
     a <- call_args(e)
     fn <- call_name(e)
-    if (fn == "*" && length(a) == 2) return((used(a[[1]]) & !zero(a[[2]])) | (used(a[[2]]) & !zero(a[[1]])))
-    if (fn == "/") return(used(a[[1]]) | (used(a[[2]]) & !zero(a[[1]])))
-    if (fn == "ifelse" && length(a) == 3 && !reads_any(a[[1]], v)) {
-      yes <- known(a[[1]])
-      return((used(a[[2]]) & !yes %in% 0) | (used(a[[3]]) & (is.na(yes) | yes == 0)))
-    }
-    if (fn == "[") return(rep(TRUE, n))
-    Reduce(`|`, lapply(a, used), logical(n))
+    if (fn == "(") return(zero(a[[1]]))
+    if (fn == "*" && length(a) == 2) return(both(`|`, zero(a[[1]]), zero(a[[2]])))
+    if (fn == "/") return(zero(a[[1]]))
+    if (fn %in% c("+", "-")) return(if (length(a) == 1) zero(a[[1]]) else both(`|`, both(`&`, zero(a[[1]]), zero(a[[2]])), is_zero(e)))
+    if (fn == "inprod" && length(a) == 2) return(each_row(zero(call("*", a[[1]], a[[2]]))))
+    if (fn == "sum" && length(a) == 1) return(each_row(zero(a[[1]])))
+    is_zero(e)
   }
-  # 一列是一個向量的式子（X %*% b、每一類一欄）算不出一列一個數，known() 是 NA，就當成用到
-  Reduce(`|`, lapply(decl_exprs(cm, k), used), logical(n))
+  on <- integer()
+  walk <- function(e, off) {
+    if (!reads_any(e, v)) return(invisible())
+    a <- if (is.call(e)) call_args(e)
+    fn <- call_name(e)
+    if (is.name(e) || fn == "[" && identical(a[[1]], as.name(v))) {
+      # 用哪個元素由資料決定時才知道是哪些。a[z[p]] 的 z 是要估計的類別，或整個向量不加索引（f(beta)）：讀得到的都算
+      sure <- if (is.name(e)) length(cm$values[[v]]) == 1 else !any(unlist(lapply(a[-1], all.vars)) %in% cm$est_vars)
+      at <- if (sure) value(e, numbered)
+      if (length(at) == 1) at <- rep(at, n)
+      if (is.null(at) || anyNA(at)) {
+        on <<- c(on, reads$elem[!rep_len(each_row(off), n)[row]])
+      } else {
+        if (is.matrix(off) && !identical(dim(off), dim(at))) off <- each_row(off)
+        on <<- unique(c(on, at[!(if (is.matrix(off)) off else rep_len(off, length(at)))]))
+      }
+      for (x in a[-1]) walk(x, each_row(off))
+      return(invisible())
+    }
+    if (fn == "*" && length(a) == 2) {
+      walk(a[[1]], both(`|`, off, zero(a[[2]])))
+      walk(a[[2]], both(`|`, off, zero(a[[1]])))
+    } else if (fn == "/") {
+      walk(a[[1]], off)
+      walk(a[[2]], both(`|`, off, zero(a[[1]])))
+    } else if (fn %in% c("^", "pow")) {
+      walk(a[[1]], both(`|`, off, zero(a[[2]])))
+      walk(a[[2]], off)
+    } else if (fn == "ifelse" && length(a) == 3) {
+      no <- is_zero(a[[1]])
+      known_true <- matrix_like(!no & !is.na(value(a[[1]], known) %||% NA), no)
+      walk(a[[1]], off)
+      walk(a[[2]], both(`|`, off, no))
+      walk(a[[3]], both(`|`, off, known_true))
+    } else if (fn == "inprod" && length(a) == 2) {
+      walk(call("*", a[[1]], a[[2]]), each_row(off))
+    } else {
+      # 逐個元素算的函數：形狀不變。其他的（sum()、使用者的函數）整段一起用，整段都是 0 才不算
+      if (!fn %in% setdiff(std_ast_funs, c("[", ":", "c", "sum", "prod"))) off <- each_row(off)
+      for (x in a) walk(x, off)
+    }
+  }
+  for (e in decl_exprs(cm, k)) walk(e, FALSE)
+  unique(on)
 }
 
 # prior = "ml" 時留在起始值的元素（整個變數都沒讀到時只寫變數的名稱）

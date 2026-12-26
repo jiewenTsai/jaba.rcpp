@@ -116,8 +116,8 @@ cond_score_test <- function(fit, moderator, pars = NULL, by = NULL, test = c("au
   S <- estfun.jaba_cond_ecm(fit)
   if (ncol(S) == 0) stop("jaba: no parameter of this fit has scores, so there is nothing to test", call. = FALSE)
   no_bent_pars(fit, pars, colnames(S))
-  check_score_sums(S)
   tested <- chosen_elements(pars, colnames(S))
+  check_score_sums(S, if (decorrelate == "block") tested else seq_len(ncol(S)))
   groups <- if (!is.null(by)) elements_by(fit$cm, by, colnames(S)[tested])
   impact_message(fit, moderator, colnames(S)[tested])
   if (!is.null(cluster)) {
@@ -161,9 +161,25 @@ no_bent_pars <- function(fit, pars, names) {
 }
 
 # 每個參數的分數加起來要是 0，累加才會像 Brownian bridge。不是 0 時解不在極大點上
-check_score_sums <- function(S) {
-  total <- colSums(S)
-  gain <- tryCatch(sum(total * qr.solve(crossprod(S), total)), error = function(e) 0)
+# 有些參數的分數幾乎完全相關（少數人的 2PL 裡，斜率沒有有限估計值的那一題的 a 與 b）：那個方向上沒有資訊，加總離 0 再近，
+# 除以幾乎是 0 的變異還是很大。這時說是哪些參數，不說解不在極大點上
+check_score_sums <- function(S, used = seq_len(ncol(S))) {
+  size <- sqrt(colSums(S^2))
+  on <- size > 0
+  if (!any(on) || !all(is.finite(S))) return(invisible())
+  Z <- sweep(S[, on, drop = FALSE], 2, size[on], "/")
+  ev <- eigen(crossprod(Z), symmetric = TRUE)
+  gain <- drop(crossprod(ev$vectors, colSums(Z)))^2 / pmax(ev$values, 1e-15)
+  empty <- ev$values < 1e-6
+  if (sum(gain[empty]) > 0.1) {
+    who <- colnames(S)[on][rowSums(ev$vectors[, empty & gain > 0.01, drop = FALSE]^2) > 0.05]
+    if (any(who %in% colnames(S)[used])) {
+      warn_as("jaba_scores", "the data have almost no information that separates ", paste(c(utils::head(who, 6), if (length(who) > 6) "..."), collapse = ", "),
+        ": their scores are almost perfectly correlated, so the tests that contain them cannot be trusted. Often this is an item whose slope has no finite estimate ",
+        "(look for a very large slope). Leave them out with `pars`")
+    }
+  }
+  gain <- sum(gain[!empty])
   if (!isTRUE(gain > 0.1)) return(invisible())
   warn_as("jaba_scores", "the scores do not add up to 0 (a score statistic of ", signif(gain, 2), " for the fit itself), so the estimates are not at ",
     "the maximum of a smooth likelihood, and the p-values can be too small")

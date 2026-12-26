@@ -19,6 +19,8 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
     down <- tryCatch(ecm_downhill(fit), error = function(e) NULL)
     fit$running_away <- down$away
     fit$no_effect <- down$idle
+    fit$singular_cov <- down$singular
+    fit$at_zero <- down$at_zero
     if (kinks || !really_rises(down)) down$downhill <- NULL
     if (is.null(down) || !isTRUE(fit$converged)) break
     top <- utils::tail(fit$objective, 1)
@@ -99,6 +101,7 @@ ecm_downhill <- function(fit) {
   m <- marginal_frame(ccm, setup, blocks, fit$values, with_jacobian = FALSE)
   if (m$p == 0) return(NULL)
   if (move && as.numeric(m$n_row) * m$p < 6e7) m$hessian <- \(u) frozen_hessian(ccm, setup, blocks, m, u, m$lp(u)$setup)
+  if (m$p <= 40 && narrow_latent(ccm, setup, fit$values)) m <- plain_differences(m, unlist(lapply(blocks, free_is_linear))[!is.na(unlist(m$index))])
   curve <- if (fit_has_kinks(fit)) with_soft_kinks(0.1, marginal_curve(m, m$u0)) else marginal_curve(m, m$u0)
   if (is.null(curve)) return(NULL)
   h <- abs(diag(curve$H))
@@ -134,7 +137,20 @@ ecm_downhill <- function(fit) {
     creased <- which(crease_coords(\(u) ecm_objective(ccm, still, m$values_at(u))$value, m$u0, one, linear, setdiff(bent, idle)))
     running <- setdiff(running, c(idle, creased))
   }
+  # 往無限遠走 3 個單位（對數尺度），目標函數幾乎不變
+  level <- \(i) {
+    f <- tryCatch(m$lp(replace(m$u0, i, m$u0[i] - 3))$value, error = \(e) NA_real_)
+    isTRUE(abs(f - m$lp(m$u0)$value) < 0.01)
+  }
+  # 共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）：Cholesky 的對角往 0 走，目標函數幾乎不變。估計值在範圍的邊上，不是往無限遠跑
+  cov_diag <- unlist(lapply(blocks, \(b) rep(b$update %in% c("invwishart", "wishart"), block_n_free(b))))[used] & !linear
+  singular <- Filter(level, which(cov_diag & (h < 1e-2 | seq_along(h) %in% running)))
+  # 對角是 0 的那一列的其他元素也跟著沒有曲率
+  if (length(singular) > 0) running <- setdiff(running, which(unlist(lapply(blocks, \(b) rep(b$update %in% c("invwishart", "wishart"), block_n_free(b))))[used]))
   away <- names[running]
+  # 往 0 走的正參數（隨機效應的標準差）
+  positive <- unlist(lapply(blocks, \(b) rep_len(identical(as.numeric(b$support), c(0, Inf)), block_n_free(b))))[used]
+  at_zero <- names[Filter(level, running[positive[running] & g[running] <= 0])]
   part <- abs(curve$step * g)
   # 往範圍的邊上走的元素：牛頓步的方向上有一個有限的界
   side <- do.call(cbind, lapply(blocks, \(b) {
@@ -146,12 +162,37 @@ ecm_downhill <- function(fit) {
   # 節點停住時的目標函數，給 edge_reached() 用：標準差是 0 的地方放不了節點
   setup$adaptive <- FALSE
   at_rest <- \(u) ecm_objective(ccm, setup, m$values_at(u))$value
-  out <- list(away = away, idle = names[idle], idle_at = idle, idle_vars = coordinate_vars(names)[idle], bare = bare, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
+  out <- list(away = away, singular = names[singular], at_zero = at_zero, idle = names[idle], idle_at = idle, idle_vars = coordinate_vars(names)[idle], bare = bare, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
   if (curve$low < -1e-3) {
     out$downhill <- list(at = m$u0, dir = curve$dir, curv = curve$dir_curv)
     out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
   }
   out
+}
+
+# 梯度與曲率直接用目標函數的差分算。共變數矩陣幾乎是奇異的時候，先驗的對數密度除以很小的變異數，
+# EM 的恆等式兩邊幾乎抵消，只剩誤差；重放節點之後的目標函數還是準的。每個座標的步長看它的曲率（curve_step()）
+plain_differences <- function(m, linear) {
+  value <- \(u) m$lp(u)$value
+  f0 <- value(m$u0)
+  step <- vapply(seq_len(m$p), \(j) {
+    e <- \(t) replace(numeric(m$p), j, t)
+    s <- curve_step(\(t) list(up = value(m$u0 + e(t)), down = value(m$u0 - e(t))), f0, identity, 1e-3, linear[j], abs(m$u0[j]))
+    if (s$flat && linear[j]) 1e-3 else s$step
+  }, numeric(1))
+  move <- \(j) replace(numeric(m$p), j, step[j])
+  m$grad <- function(u, h = NULL, weights = NULL) vapply(seq_len(m$p), \(j) (value(u + move(j)) - value(u - move(j))) / (2 * step[j]), numeric(1))
+  m$hessian <- function(u) {
+    f <- value(u)
+    H <- diag(vapply(seq_len(m$p), \(j) (value(u + move(j)) - 2 * f + value(u - move(j))) / step[j]^2, numeric(1)), m$p)
+    for (i in seq_len(m$p)) for (j in seq_len(i - 1)) {
+      a <- move(i)
+      b <- move(j)
+      H[i, j] <- H[j, i] <- (value(u + a + b) - value(u + a - b) - value(u - a + b) + value(u - a - b)) / (4 * step[i] * step[j])
+    }
+    H
+  }
+  m
 }
 
 # 沿著方向 b 走牛頓步的一部分，目標函數有沒有照梯度說的變高（梯度是 0 / 0 時不會）
