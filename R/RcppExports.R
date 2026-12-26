@@ -129,8 +129,8 @@
     .Call(`_jaba_all_finite`, x)
 }
 
-.logit_near <- function(B, b0, bG, g0, G, top, far) {
-    .Call(`_jaba_logit_near`, B, b0, bG, g0, G, top, far)
+.logit_near <- function(B, b0, bG, g0, G, top, limit) {
+    .Call(`_jaba_logit_near`, B, b0, bG, g0, G, top, limit)
 }
 
 .logit_block <- function(base, y, size, A, B, C, Dm, unit, M) {

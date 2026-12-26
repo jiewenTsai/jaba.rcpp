@@ -481,8 +481,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // logit_near
-Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const arma::mat& bG, const arma::vec& g0, const arma::mat& G, const arma::vec& top, double far);
-RcppExport SEXP _jaba_logit_near(SEXP BSEXP, SEXP b0SEXP, SEXP bGSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP topSEXP, SEXP farSEXP) {
+Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const arma::mat& bG, const arma::vec& g0, const arma::mat& G, const arma::vec& top, double limit);
+RcppExport SEXP _jaba_logit_near(SEXP BSEXP, SEXP b0SEXP, SEXP bGSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP topSEXP, SEXP limitSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -492,8 +492,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const arma::vec& >::type g0(g0SEXP);
     Rcpp::traits::input_parameter< const arma::mat& >::type G(GSEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type top(topSEXP);
-    Rcpp::traits::input_parameter< double >::type far(farSEXP);
-    rcpp_result_gen = Rcpp::wrap(logit_near(B, b0, bG, g0, G, top, far));
+    Rcpp::traits::input_parameter< double >::type limit(limitSEXP);
+    rcpp_result_gen = Rcpp::wrap(logit_near(B, b0, bG, g0, G, top, limit));
     return rcpp_result_gen;
 END_RCPP
 }
