@@ -300,7 +300,9 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
 # custom：使用者的 CM 步（R/fit.R），callbacks：回呼。有使用者的步驟時不合併相同的人、也不先跑放開位置的模型，
 # 因為使用者的步驟是照原來的資料寫的。report = FALSE：檢查的結果留在 fit 裡，由呼叫端決定要不要警告
 ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, bounds, newton,
-                    cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE, analytic = TRUE, algorithm = "ecm", like = NULL) {
+                    cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE, analytic = TRUE, algorithm = "ecm", like = NULL,
+                    signs = is.null(init)) {
+  force(signs)
   hooked <- length(custom) > 0 || !is.null(attr(custom, "order")) || length(callbacks) > 0
   if (length(attr(plan, "cut")) > 0) {
     stop("jaba: a plan with `cut` has no objective function to maximize; use cond_gibbs(cm, plan)", call. = FALSE)
@@ -324,13 +326,15 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   } else {
     init <- grid_init(cm, init)
   }
-  if (marked) init <- laplace_start(cm, plan, init)
+  # 從前一次停下來的地方繼續時，停在 0 的標準差留在 0，不必再從正的值縮一次
+  if (marked && is.null(like)) init <- laplace_start(cm, plan, init)
   # ML：先在放開位置限制的等價模型上收斂，再回到原來的模型收尾（見 location_relax()）
   px <- if (prior == "ml" && is.null(bounds) && accelerate && length(custom) == 0 && !marked) location_relax(cm, plan)
   if (!is.null(px)) {
     first <- ecm_fit(px$cm, px$plan, "ml", n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, NULL, newton,
-      cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm, like = like)
+      cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm, like = like, signs = signs)
     init <- px$back(first$values)
+    signs <- FALSE
   }
   plan <- ald_blocks_numeric(plan, cm)
   # 從前一次擬合繼續時停在界上的值可以留在界上
@@ -392,6 +396,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   col <- if (isTRUE(collapse)) keep_seed(collapse_setup(cm, plan, setup)) else NULL
   if (!is.null(col)) col$setup$ctx <- ctx
   run <- col %||% list(cm = cm, plan = plan, setup = setup)
+  if (signs && max_iter > 1) init <- start_signs(run$cm, run$plan, run$setup, init, skip = c(names(cm$source$inits), names(bounds)))
   from <- first_init <- init
   grown <- list()
   n_place <- 0
@@ -906,7 +911,7 @@ ald_blocks_numeric <- function(plan, cm = NULL) {
 ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, still = 1e-5) {
   phases <- list()
   begins <- numeric()
-  n_escape <- n_before <- n_zero <- climbed <- 0
+  n_escape <- n_before <- n_zero <- climbed <- n_shrink <- 0
   if (!is.null(setup$ctx)) {
     setup$ctx$nodes <- setup$nodes
     setup$ctx$latent <- setup$latent
@@ -951,6 +956,17 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
         init <- better
         next
       }
+    }
+    if (!is.null(setup$laplace) && !fit$stale && !settled && n_shrink < 8 && left >= 1) {
+      small <- laplace_shrink(cm, setup, fit$values)
+      if (!is.null(small$values)) {
+        n_shrink <- n_shrink + 1
+        n_before <- n_full
+        init <- small$values
+        next
+      }
+      own <- unlist(lapply(sized, \(b) rep(b$var %in% small$vars, block_n_free(b))))
+      settled <- any(own) && max(diff_u[!own], 0) < 1e-3 && isTRUE(gain < 1e-4)
     }
     # 格點一直過時（起始值很遠，每走幾步就要重放）：只要還在往上就繼續，最後由 max_iter 停
     np <- length(phases)

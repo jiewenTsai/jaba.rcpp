@@ -40,6 +40,14 @@ standard deviations that are more than 30 times too large or too small for the
 data start at the size that the data suggest. The other values are those in
 \code{cm$values}.
 
-\code{\link[=cond_ecm]{cond_ecm()}} calls it when \code{init} is not given. For Gibbs sampling pass the
+\code{\link[=cond_ecm]{cond_ecm()}} calls it when \code{init} is not given. It then also looks at the sign of
+the coefficients of a \code{quadrature()} variable that may be negative (\code{lam} in
+\code{xi + lam * theta[person]}). When other slopes are held above 0
+(\code{a ~ lognormal(0, 0.5)}), the two signs are not mirror images, and from the
+wrong side ECM can stop at a much lower maximum. The objective at the starting
+values decides: each coefficient starts on the side where it is higher. The sign
+of coefficients in \code{init}, \code{bounds} or the \code{inits} of \code{\link[=cond_model]{cond_model()}} is not changed.
+
+For Gibbs sampling pass the
 result as \code{init}.
 }

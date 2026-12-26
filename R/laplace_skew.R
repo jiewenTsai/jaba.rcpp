@@ -175,6 +175,35 @@ laplace_try_zero <- function(cm, setup, blocks, state, evaluate) {
   best
 }
 
+# 積分變數（theta）自己的標準差最好是 0 時，格點放不到 0，每個階段只縮一點，停的地方低 0.001 上下；一個階段走太遠時節點又接不住。
+# 一個階段停住之後直接看：縮一半有沒有變高。標準差小時 L = L0 - c s^2，由此算出縮到哪裡只差 1e-4。
+# 不再往下：標準差更小時 u 一動，theta 就離開放好的節點，目標函數只剩誤差。
+# 回傳 list(values（沒有要縮的是 NULL）, vars（只差不到 2e-4、不必再等的）)
+laplace_shrink <- function(cm, setup, values) {
+  decls <- unlist(lapply(setup$parts, \(p) if (!p$discrete) p$block$prior_decl))
+  vars <- intersect(unique(unlist(lapply(decls, \(k) all.vars(cm$families[[k]]$scale)))), setup$params)
+  size <- param_sizes(cm)$size
+  value <- function(v) tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) -Inf)
+  out <- list(values = NULL, vars = character())
+  top <- NULL
+  for (v in vars) for (e in which(free_mask(cm, v, length(values[[v]])))) {
+    x <- as.numeric(values[[v]])[e]
+    if (!isTRUE(x > 0 && x < 0.3 * size[[v]][e])) next
+    at <- \(s) replace(values, v, list(replace(values[[v]], e, s)))
+    top <- top %||% value(values)
+    half <- value(at(x / 2))
+    if (!isTRUE(half > top + 1e-8)) next
+    out$vars <- union(out$vars, v)
+    left <- (half - top) * 4 / 3
+    if (left < 2e-4) next
+    s <- x * max(1e-3, min(0.5, sqrt(1e-4 / left)))
+    far <- if (s < x / 2) value(at(s)) else -Inf
+    values <- out$values <- if (isTRUE(far > half)) at(s) else at(x / 2)
+    top <- max(far, half)
+  }
+  out
+}
+
 # 標準差的元素裡沒有變成 0 的：ECM 為了加速沿著它走過一段，不代表它跑到邊界
 laplace_inside <- function(cm, setup, values) {
   unlist(lapply(laplace_sds(cm, setup$laplace), \(v) elem_names(v, length(values[[v]]), cm)[as.numeric(values[[v]]) > 0]))
