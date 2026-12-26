@@ -232,7 +232,9 @@ laplace_info <- function(cm, setup, values, u, weights, fixed) {
   m <- matrix(vapply(seq_len(D), \(d) rowSums(weights * X[, , d]), numeric(n)), n)
   Tm <- rep(list(matrix(0, n, lap$K)), D)
   if (lap$closed) {
-    cov_t <- function(d, e) rowSums(weights * X[, , d] * X[, , e]) - m[, d] * m[, e]
+    # 先減平均再平方：標準差比平均小很多時（0.005 與 3），E[X^2] - E[X]^2 只剩捨入誤差
+    off <- lapply(seq_len(D), \(d) matrix(X[, , d], n) - m[, d])
+    cov_t <- function(d, e) rowSums(weights * off[[d]] * off[[e]])
     if (length(lap$on_latent) > 0) {
       for (k in lap$on_latent) {
         r <- fixed$res[[as.character(k)]]

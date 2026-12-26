@@ -79,6 +79,17 @@ Fit these models again.
 - `quadrature(points = )` in the model was ignored. It now sets the number of nodes of `cond_ecm()`; `n_nodes` goes first.
   `cond_ecm(n_nodes = )` used only the first element of a vector. It takes one number per integrated variable, by name:
   `c(theta = 21, zeta = 3)`.
+- `cond_ecm()` could stop at a much lower maximum with `converged = TRUE` when a coefficient of a `quadrature()` variable
+  may be negative and other slopes are held above 0: `xi + lam * theta[person]` for log times next to logit rows with
+  `a ~ lognormal(0, 0.5)`, with a negative `lam`. The start had the wrong sign. `cond_ecm()`, `cond_newton()` and
+  `cond_fit()` now compare the objective for the two signs of every such coefficient, and for pairs of coefficients, and
+  start from the highest. Several maxima remain possible: `cond_check_ecm()` tries other starts.
+- With `laplace()` and an SD that ends at 0, the unknown mean of the vector (`u ~ normal(m * z, s, dim = G)`) stopped a
+  little before the maximum, and all standard errors were `NA`. Both are right now.
+- With `laplace()` and a `quadrature()` variable whose best SD is 0, `cond_ecm()` was slow, and often stopped with
+  `converged = FALSE`, at the maximum or far below it. The objective was not precise when this SD was small, and the nodes
+  lost the variable after one step. Both are repaired. The SD that the fit gives is a small number, not exactly 0, and the
+  objective there is about 0.00001 below its limit at 0.
 - Bounds with one value for each element (`lower = lo`) stopped `cond_ecm()` with an unclear error. They hold for each
   element in every step, in `cond_se()` and in conditional ML.
 - `nobs()` counts persons, also with the bifactor reduction, and the rows of the data when no variable is integrated.
