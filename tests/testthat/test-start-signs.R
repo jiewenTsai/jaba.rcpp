@@ -185,3 +185,123 @@ test_that("laplace(): the SD of theta is best at 0", {
   expect_lt(x$fit$values$ts, 0.05)
   expect_lt(x$top - last(x$fit), 5e-4)
 })
+
+# 兩個常態的共變數，係數一正一負。從 (+, +) 出發時，換錯的那個也會高一點點
+test_that("two coefficients with opposite signs: the better change is taken, not the first one", {
+  two <- jaba.ir::jaba_model({
+    a ~ lognormal(0, 0.5, dim = J)
+    b ~ normal(0, 2, dim = J)
+    l1 ~ normal(0, 1)
+    l2 ~ normal(0, 1)
+    x1 ~ normal(0, 2)
+    x2 ~ normal(0, 2)
+    s1 ~ half_normal(1)
+    s2 ~ half_normal(1)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    r1 ~ normal(x1 + l1 * theta[one], s1, observed = TRUE)
+    r2 ~ normal(x2 + l2 * theta[one], s2, observed = TRUE)
+  })
+  for (seed in c(300129, 300019, 300117)) {
+    set.seed(seed)
+    N <- 60
+    J <- 4
+    th <- rnorm(N)
+    d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N), one = 1:N)
+    a <- runif(J, 0.6, 1.5)
+    b <- rnorm(J)
+    d$y <- rbinom(N * J, 1, plogis(a[d$item] * th[d$person] - b[d$item]))
+    d$r1 <- rnorm(N, 1 + 0.7 * th, 0.6)
+    d$r2 <- rnorm(N, -0.7 * th, 0.6)
+    cm <- cond_model(two, d)
+    fit <- cond_ecm(cm)
+    expect_true(fit$converged)
+    expect_equal(sign(c(fit$values$l1, fit$values$l2)), c(1, -1))
+    expect_equal(last(fit), last(cond_ecm(cm, init = list(l1 = 1, l2 = -1))), tolerance = 1e-7)
+  }
+})
+
+test_that("a long vector of coefficients starts with the sign of every element", {
+  J <- 15
+  lam <- rep_len(c(0.6, -0.5, -0.7), J)
+  set.seed(8)
+  N <- 80
+  th <- rnorm(N)
+  d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N))
+  d$y <- rbinom(N * J, 1, plogis(th[d$person] - rnorm(J)[d$item]))
+  d$r <- rnorm(N * J, lam[d$item] * th[d$person], 0.6)
+  cm <- cond_model(jaba.ir::jaba_model({
+    a ~ lognormal(0, 0.5, dim = J)
+    b ~ normal(0, 2, dim = J)
+    lam ~ normal(0, 1, dim = J)
+    sig ~ half_normal(1)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    r ~ normal(lam[item] * theta[person], sig, observed = TRUE)
+  }), d)
+  plan <- cond_plan(cm)
+  init <- cond_start(cm, plan)
+  to <- start_signs(cm, plan, replace(ecm_setup(cm, plan, "map", NULL, TRUE), "adaptive", TRUE), init)
+  expect_equal(sign(as.numeric(to$lam)), sign(lam))
+})
+
+# 兩個 laplace() 向量，theta 的標準差最好是 0
+sd0_model <- function(seed) {
+  set.seed(910000 + seed)
+  pick <- function(...) c(...)[[sample.int(length(c(...)), 1)]]
+  logit <- pick("logit", "probit") == "logit"
+  N <- sample(20:45, 1)
+  J <- sample(3:5, 1)
+  G <- sample(4:8, 1)
+  H <- 4
+  g <- sample(G, N, TRUE)
+  h <- sample(H, N, TRUE)
+  d <- list(N = N, J = J, G = G, H = H, person = rep(1:N, J), item = rep(1:J, each = N), X = outer(g, 1:G, `==`) * 1, Z = outer(h, 1:H, `==`) * 1)
+  th <- (rnorm(G) * pick(0.6, 1.2))[g] + (rnorm(H) * pick(0.3, 0.8))[h]
+  e <- runif(J, 0.7, 1.5)[d$item] * th[d$person] - rnorm(J)[d$item]
+  d$y <- rbinom(N * J, 1, if (logit) plogis(e) else pnorm(e))
+  wide <- pick("half", "gamma") == "half"
+  m <- bquote({
+    a ~ lognormal(0, 0.5, dim = J)
+    b ~ normal(0, 2, dim = J)
+    s ~ .(if (wide) quote(half_normal(1)) else quote(gamma(2, 2)))
+    u ~ normal(0, s, dim = G) |> laplace()
+    ts ~ half_normal(1)
+    s2 ~ half_normal(1)
+    u2 ~ normal(0, s2, dim = H) |> laplace()
+    theta ~ normal(X %*% u + Z %*% u2, ts, dim = N) |> quadrature()
+    .(if (logit) quote(y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)) else
+      quote(y ~ bernoulli(probit = a[item] * theta[person] - b[item], observed = TRUE)))
+  })
+  cond_model(do.call(jaba.ir::jaba_model, list(m)), d)
+}
+
+test_that("the SD of theta is best at 0 with two laplace() vectors: the fit stays at the maximum", {
+  tops <- c(`24` = -68.75551, `52` = -95.64715, `64` = -57.88454)
+  for (seed in names(tops)) {
+    cm <- sd0_model(as.integer(seed))
+    fit <- cond_ecm(cm)
+    expect_true(fit$converged)
+    expect_lt(abs(last(fit) - tops[[seed]]), 2e-4)
+    # 標準差停在 0 旁邊，仍然是估計出來的參數
+    expect_gt(fit$values$ts, 0)
+    expect_lt(fit$values$ts, 0.02)
+    expect_null(fit$cm$fixed$ts)
+  }
+})
+
+test_that("the objective is smooth when the SD of theta is small", {
+  cm <- sd0_model(29)
+  fit <- cond_ecm(cm)
+  setup <- fit$setup
+  setup$laplace$tol <- 1e-16
+  values <- fit$values
+  values$ts[] <- 0.001
+  value <- function(by) {
+    v <- values
+    v$b[1] <- v$b[1] + by
+    ecm_objective(fit$cm, place_nodes(fit$cm, setup, v), v)$value
+  }
+  f <- vapply((0:30) * 1e-7, value, numeric(1))
+  expect_lt(max(abs(diff(f))), 1e-5)
+})

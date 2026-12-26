@@ -29,7 +29,8 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
     better <- function(f) is.finite(utils::tail(f$objective, 1)) && utils::tail(f$objective, 1) > top + max(1e-7, 1e-12 * abs(top))
     go <- function(values) {
       init <- cm$values
-      vars <- down$params %||% fit$setup$params
+      # laplace() 的 u 與節點也從那裡開始：積分變數的標準差很小時，u 要走很久
+      vars <- c(down$params %||% fit$setup$params, if (!is.null(fit$setup$laplace)) c(cm$latent$laplace, cm$latent$quadrature))
       init[vars] <- values[vars]
       tryCatch(fit_from(enforce_fixed(cm, init), fit), error = function(e) NULL)
     }
@@ -426,6 +427,7 @@ edge_better <- function(fit, max_alone = 12) {
   })
   exprs <- Filter(Negate(is.null), exprs)
   if (length(at) + length(exprs) == 0) return(NULL)
+  if (!is.null(setup$laplace)) setup$laplace$tol <- 1e-16
   value <- function(v) tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) -Inf)
   best <- NULL
   top <- value(fit$values)
@@ -442,9 +444,13 @@ edge_better <- function(fit, max_alone = 12) {
       best <<- v
     }
   }
+  larger <- \(a, x) if (any(x > as.numeric(fit$values[[a$var]])[a$elem])) x
   for (a in at) {
-    try_at(a$var, a$elem, \(frac) frac * a$size)
-    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) try_at(a$var, a$elem[i], \(frac) frac * a$size[i])
+    try_at(a$var, a$elem, \(frac) larger(a, frac * a$size))
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) {
+      one <- list(var = a$var, elem = a$elem[i], size = a$size[i])
+      try_at(one$var, one$elem, \(frac) larger(one, frac * one$size))
+    }
   }
   for (a in exprs) {
     try_at(a$var, a$elem, \(frac) a$move(frac)[a$elem])
