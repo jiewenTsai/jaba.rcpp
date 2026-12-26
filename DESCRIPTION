@@ -20,7 +20,7 @@ LinkingTo: Rcpp, RcppArmadillo, RcppParallel, libjaba (>= 0.4.0)
 Suggests: testthat (>= 3.0.0), coda, GDINA, jaba.code, knitr, lavaan, lme4, LNIRT, loo, mirt, pgladder, posterior,
     psychotools, rmarkdown, sandwich, sirt, strucchange, TAM
 VignetteBuilder: knitr
-Remotes: jiewenTsai/jaba.ir, jiewenTsai/libjaba
+Remotes: jiewenTsai/jaba.ir@release/0.7.0, jiewenTsai/libjaba
 SystemRequirements: GNU make
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
