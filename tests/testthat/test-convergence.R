@@ -15,7 +15,10 @@ test_that("the rank diagnostics are those of posterior", {
     d <- jaba:::draws_diagnostics(x, rep(seq_len(k), each = n))
     ref <- \(f) unname(apply(x, 2, \(v) f(matrix(v, n))))
     expect_equal(d$ess_bulk, ref(posterior::ess_bulk), tolerance = 1e-8)
-    expect_equal(d$ess_tail, ref(posterior::ess_tail), tolerance = 1e-8)
+    # posterior before 1.8.0 used <= for the upper tail, so compare the lower tails of x and -x
+    low <- \(v) posterior::ess_quantile(v, 0.05, names = FALSE)
+    expect_equal(d$ess_tail, ref(\(v) min(low(v), low(-v))), tolerance = 1e-8)
+    if (utils::packageVersion("posterior") >= "1.8.0") expect_equal(d$ess_tail, ref(posterior::ess_tail), tolerance = 1e-8)
     expect_equal(d$rhat, ref(posterior::rhat), tolerance = 1e-8)
   }
 })
