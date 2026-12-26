@@ -2,16 +2,16 @@
 #
 # u 積掉之後，phi 的標準誤和其他模型走同一條路：自由座標（fit_frame()）、步長（frame_curves()，在每個參數自己的
 # 單位上）、反矩陣（invert_info()）。這裡只給每一點的目標函數、梯度與 u，以及最後把 u 接上去。
-# 梯度：權重、u_hat 與 V 取在那一點，期望目標（含 x_r）的導數就是 L 的梯度，每一點只要解一次 u。
-# 有不是逐元素的區塊（Dirichlet、共變數矩陣）時沒有梯度，Hessian 是 L 的二次差分。
+# 梯度：權重、u_hat 與 V 取在那一點，期望目標（含補上的項）的導數就是 L 的梯度，每一點只要解一次 u。
+# 不是逐元素的區塊（Dirichlet、共變數矩陣、多變量常態）沒有這樣的式子，那幾個元素的梯度是 L 的差分。
 
-# 回傳函數 v -> list(value, u, V, g)。V = Cov(u | phi)
+# 回傳函數 v -> list(value, u, V, g, h)。V = Cov(u | phi)，h 是期望目標的二次差分（每個元素單獨動）
 laplace_points <- function(cm, setup, blocks, space, unit) {
   blocks <- laplace_blocks(lapply(blocks, ecm_filter_block, setup = setup), setup)
-  easy <- all(vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1)))
+  easy <- vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1))
   # 可以一起動的元素：同一個區塊、在各自單位裡的同一個位置
   groups <- list()
-  if (easy) for (b in blocks) {
+  for (b in blocks[easy]) {
     of <- b$unit %||% seq_len(b$n_elem)
     pos <- rep_len(b$pos %||% 1L, b$n_elem)
     at <- space$index[[b$var]]
@@ -25,19 +25,29 @@ laplace_points <- function(cm, setup, blocks, space, unit) {
     v[gr$index] <- v[gr$index] + move
     values <- o$values
     values[[gr$b$var]] <- space$values_at(v)[[gr$b$var]]
-    (if (is.null(gr$b$unit)) expected_block_target(cm, setup, gr$b, values, o$weights) else
-      expected_unit_target(cm, setup, gr$b, values, o$weights))[gr$unit]
+    (if (is.null(gr$b$unit)) expected_block_target(cm, setup, gr$b, values, cm_weights(o)) else
+      expected_unit_target(cm, setup, gr$b, values, cm_weights(o)))[gr$unit]
   }
-  function(v, h = 1e-4) {
+  value_at <- \(v) ecm_objective(cm, setup, space$values_at(v))$value
+  function(v, h = 1e-4, curvature = FALSE) {
     o <- ecm_objective(cm, setup, space$values_at(v))
     out <- list(value = o$value, u = unlist(lapply(setup$laplace$vars, \(w) as.numeric(o$values[[w]]))), V = o$x$V)
-    if (!easy) return(out)
-    out$g <- rep(NA_real_, length(v))
+    out$g <- out$h <- rep(NA_real_, length(v))
     if (is.finite(o$value)) {
       laplace_use(setup, o)
       for (gr in groups) {
         d <- h * unit[gr$index]
-        out$g[gr$index] <- (moved(gr, v, o, d) - moved(gr, v, o, -d)) / (2 * d)
+        up <- moved(gr, v, o, d)
+        down <- moved(gr, v, o, -d)
+        out$g[gr$index] <- (up - down) / (2 * d)
+        if (curvature) out$h[gr$index] <- (up - 2 * moved(gr, v, o, 0) + down) / d^2
+      }
+      # 其他區塊差分 L
+      for (i in setdiff(seq_along(v), unlist(lapply(groups, `[[`, "index")))) {
+        e <- replace(numeric(length(v)), i, h * unit[i])
+        out$g[i] <- (value_at(v + e) - value_at(v - e)) / (2 * e[i])
+        # 步長大一點，二次差分才準
+        if (curvature) out$h[i] <- (value_at(v + 10 * e) - 2 * o$value + value_at(v - 10 * e)) / (10 * e[i])^2
       }
     }
     out
@@ -99,6 +109,72 @@ laplace_join <- function(out, fit, cross = NA_real_, V = NA_real_) {
     x <- fit$values[[v]]
     x[] <- se[lap$at[[v]]]
     out$se[[v]] <- x
+  }
+  out
+}
+
+# ---- 停下來的點是不是 L 的極大點 -----------------------------------------------------
+#
+# ecm_leave_saddle() 用。只看印出來的目標函數 L 本身的差分，不用 CM 步的式子：那些式子少了一項時，
+# 它們自己的梯度是 0，看不出來。先沿幾個方向差分（每個方向兩次求值）。在每個元素的條件標準誤為單位的座標上，
+# 梯度的平方和是 rho，牛頓一步最多能增加 rho / (2 lambda)，lambda 是資訊矩陣（對角是 1）最小的特徵值。
+# rho 不到 1e-7 時，lambda 要小於 5e-5 才可能增加 0.001，就不再往下算；大部分的擬合停在這裡。
+# 其他的算整個梯度與 Hessian，走法和沒有 laplace() 的模型一樣。
+laplace_downhill <- function(fit, enough = 1e-7) {
+  if (fit_has_kinks(fit)) return(NULL)
+  fr <- fit_frame(fit)
+  p <- fr$p
+  if (p == 0) return(NULL)
+  o <- fr$point(fr$v0, curvature = TRUE)
+  # 在條件標準誤的尺度上。沒有曲率的元素（跑到無限遠、資料沒有讀到的）留在自己的單位
+  h <- -o$h * fr$unit^2
+  live <- is.finite(h) & h > 1e-4
+  size <- fr$unit / ifelse(live, sqrt(pmax(h, 1e-4)), 1)
+  # 適應式的節點跟著參數重放，和 ecm_downhill() 一樣：積分變數的標準差很小時，停住的節點會量出不存在的上坡
+  setup <- fr$setup
+  setup$laplace$tol <- 1e-12
+  value <- \(u) {
+    vals <- fr$at(u * size)
+    ecm_objective(fr$cm, if (nodes_move(setup)) place_nodes(fr$cm, setup, vals) else setup, vals)$value
+  }
+  u0 <- fr$v0 / size
+  slope <- \(d, by = 1e-3) (value(u0 + by * d) - value(u0 - by * d)) / (2 * by)
+  k <- min(3, sum(live))
+  if (k == 0) return(NULL)
+  way <- \(i) {
+    d <- numeric(p)
+    d[live] <- if (sum(live) <= 3) seq_len(sum(live)) == i else sign(cos(2.4 * i * seq_len(sum(live)) + i))
+    d
+  }
+  s <- vapply(seq_len(k), \(i) slope(way(i)), numeric(1))
+  rho <- if (sum(live) <= 3) sum(s^2) else mean(s^2)
+  if (isTRUE(rho < enough)) return(NULL)
+  grad <- \(u, h = 1e-3) vapply(seq_len(p), \(i) {
+    e <- replace(numeric(p), i, h)
+    (value(u + e) - value(u - e)) / (2 * h)
+  }, numeric(1))
+  m <- list(p = p, u0 = u0, lp = \(u) list(value = value(u)), grad = \(u, h = 1e-3) grad(u, max(h, 1e-3)),
+    values_at = \(u) fr$at(u * size), grad_cost = 15,
+    hessian = \(u) {
+      H <- vapply(seq_len(p), \(i) {
+        e <- replace(numeric(p), i, 1e-3)
+        (fr$point((u + e) * size)$g - fr$point((u - e) * size)$g) * size / 2e-3
+      }, numeric(p))
+      matrix((H + t(H)) / 2, p)
+    })
+  # 參數很多時不算 Hessian：只看對角
+  if (p <= 200) curve <- marginal_curve(m, u0) else {
+    g <- m$grad(u0)
+    curve <- list(g = g, H = diag(-1, p), low = 1, dir = numeric(p), dir_curv = 0, basis = diag(1, p), step = g, gain = sum(g^2) / 2)
+  }
+  if (is.null(curve)) return(NULL)
+  part <- abs(curve$step * curve$g)
+  main <- order(-part)
+  out <- list(m = m, at_rest = value, params = fr$setup$params, curve = curve, gain = curve$gain,
+    names = fr$names[main[part[main] > 0.1 * max(part)]])
+  if (curve$low < -1e-3) {
+    out$downhill <- list(at = u0, dir = curve$dir, curv = curve$dir_curv)
+    out$names <- fr$names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
   }
   out
 }

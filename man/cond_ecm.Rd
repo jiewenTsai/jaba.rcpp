@@ -204,11 +204,23 @@ integrated out.
 Each E-step finds the mode of \code{w} by Newton steps, with the
 \code{quadrature()} variable summed out. The CM steps then use the covariance of
 \code{w}: every normal density gets the expected square of what \code{w} adds to its
-residual. For normal rows this is exact. For logit and probit rows that
-read \code{w} they also use the third derivative of the rows, and the fit is at
-the mode of the objective too. When the curve is in the mean of a
-\code{quadrature()} variable that logit or probit rows read, a small term is
-left out; \code{curve_sd} was within 1\% of the exact mode in the tests.
+residual. When all rows are normal this is exact. For other rows the
+Laplace approximation has a determinant that also depends on the other
+parameters, directly and through the mode of \code{w}. The steps contain these
+derivatives, so ECM stops at the maximum of the objective it prints. This
+holds for logit and probit rows that read \code{w}, with or without a
+\code{quadrature()} variable in the same rows, and for \code{w} in the mean of a
+\code{quadrature()} variable, whatever rows read that variable. One step can
+lower the objective by a very small amount in these models.
+
+After the last step the printed objective is tested by differences, which
+do not use the formulas of the steps. When a Newton step can still raise
+it, ECM goes on from the better point. When ECM cannot get there and the
+gain is above 0.001, the fit has \code{converged = FALSE} and a warning that
+names the elements. This can also come from a grid with too few nodes, and
+the cure is then a larger \code{n_nodes}. \code{saddle = FALSE} leaves this test out:
+with a large \code{tol} the fit can then stop below the maximum and still say
+\code{converged = TRUE}.
 
 \code{w} must have a normal prior without bounds, and it must enter normal,
 lognormal, logit or probit rows through a sum such as \code{wiggle \%*\% w}. The

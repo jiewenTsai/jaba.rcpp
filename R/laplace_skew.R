@@ -6,8 +6,14 @@
 #   先驗：x_k = V_kk + 2 (u_k - m_k) delta_k，
 #   只讀到 u 的列：x_r = z_r'V z_r - 2 殘差_r z_r'delta（常態列），再加上線性項 q_r eta_r，
 #     q_r = -w3_r z_r'V z_r / 2 - w2_r z_r'delta，w2、w3 是負的二階導數與它的導數。
-# 列也讀到積分變數時（題目位置的曲線），g 要走過節點：S_i 是一個人的分數，H 裡有 E[w2] 與 Var(S_i)。
-# 這時只補先驗那一項，所以標準差是準的，其他參數仍然是近似。
+#   先驗的平均也有參數時，再加線性項 delta_k m_k / sd_k^2。
+#
+# 有積分變數時（事後分配不是常態，或 u 也進 logit、probit 列），H 裡還有 E[w2] 與 Var(S_i)，都隨節點權重改變。
+# 令 F_iq = S'delta - (a - S'V S + 2 S'V E[S]) / 2，S 是人 i 在節點 q 的分數，a = sum_r w2_r z_r'V z_r。
+#   E[f] 對 phi 的導數是 E[df / dphi] + Cov(f, 完整資料的分數)，所以共變異那一項等於把節點權重換成
+#     w_iq (1 + F_iq - E[F_i])。每個讀到積分變數的列都用這個權重，不管它讀不讀 u。它可以是負的，總和還是 1。
+#   讀到 u 的列再加 sum_q w_iq (kappa_rq l'_rq - z_r'V z_r w2_rq / 2)，kappa_rq = z_r'(delta + V (S - E[S]))。
+# 這樣 CM 步的期望目標在目前的點的梯度就是 L 的梯度，ECM 停在 L 的眾數。
 
 # 負的二階導數對線性預測式的導數
 laplace_third <- function(cm, k, values, eta = eval_decl(cm, k, cm$families[[k]]$eta, values)) {
@@ -23,26 +29,27 @@ laplace_third <- function(cm, k, values, eta = eval_decl(cm, k, cm$families[[k]]
   s * r * (1 - r * a - a^2)
 }
 
-# delta：權重的事後平均離眾數的距離
-laplace_shift <- function(cm, setup, values, u, weights, V) {
+# 只讀到 u 的列給 g 的部分
+laplace_shift <- function(cm, setup, values, V) {
   lap <- setup$laplace
   g <- numeric(lap$K)
   for (k in lap$plain) {
-    if (cm$families[[k]]$type == "gauss") next
+    if (cm_is_gauss(cm, k)) next
     Z <- lap$Z[[as.character(k)]]
     g <- g - 0.5 * drop(crossprod(Z, laplace_third(cm, k, values) * quad_rows(Z, V)))
   }
-  if (!lap$closed) g <- g + laplace_shift_nodes(cm, setup, values, weights, V)
-  drop(V %*% g)
+  g
 }
 
 # 讀到積分變數的列：g = -d{ sum_r E[w2_r] z_r'V z_r - sum_i tr(V Var(S_i)) } / du / 2。
-# 期望值對 u 的導數是 E[df / du] + Cov(f, S_i)，dS_i / du = -sum_r w2_r z_r z_r'
-laplace_shift_nodes <- function(cm, setup, values, weights, V) {
+# 期望值對 u 的導數是 E[df / du] + Cov(f, S_i)，dS_i / du = -sum_r w2_r z_r z_r'。
+# g_plain 是 laplace_shift()。回傳 delta、CM 步的節點權重 tilt、每個讀到 u 的宣告的 kappa（列 × 節點）與 z_r'V z_r
+laplace_tilt <- function(cm, setup, values, weights, V, g_plain) {
   lap <- setup$laplace
   n <- nrow(weights)
   K <- lap$K
-  x <- lapply(lap$on_latent, \(k) quad_rows(lap$Z[[as.character(k)]], V))
+  Z <- lapply(lap$on_latent, \(k) lap$Z[[as.character(k)]])
+  x <- lapply(Z, quad_rows, V = V)
   units <- lapply(lap$on_latent, \(k) latent_elem(setup, k))
   X <- node_values(setup, n)
   eta <- lapply(lap$on_latent, \(k) laplace_eta(cm, setup, k, values, X))
@@ -55,7 +62,7 @@ laplace_shift_nodes <- function(cm, setup, values, weights, V) {
     s <- matrix(0, n, K)
     a <- numeric(n)
     for (i in seq_along(d)) {
-      s <- s + by_unit(d[[i]]$d1 * lap$Z[[as.character(lap$on_latent[i])]], units[[i]], n)
+      s <- s + by_unit(d[[i]]$d1 * Z[[i]], units[[i]], n)
       a <- a + drop(by_unit(as.matrix(d[[i]]$d2 * x[[i]]), units[[i]], n))
     }
     list(d = d, s = s, a = a)
@@ -64,27 +71,55 @@ laplace_shift_nodes <- function(cm, setup, values, weights, V) {
   m_s <- mean_of(\(o) o$s)
   Vm <- m_s %*% V
   # A = E[a]，B = E[S'VS]，C = E[S]'V E[S]，每個人一個。total = A - B + C
-  f_of <- \(o) o$a - rowSums((o$s %*% V) * o$s) + 2 * rowSums(o$s * Vm)
-  m_f <- mean_of(f_of)
+  f <- vapply(node, \(o) o$a - rowSums((o$s %*% V) * o$s) + 2 * rowSums(o$s * Vm), numeric(n))
+  f <- matrix(f, n)
+  m_f <- rowSums(weights * f)
   g <- numeric(K)
+  kappa <- lapply(units, \(r) matrix(0, length(r), length(node)))
   for (q in seq_along(node)) {
     o <- node[[q]]
     w <- weights[, q]
-    g <- g + colSums(w * f_of(o) * o$s)
+    g <- g + colSums(w * f[, q] * o$s)
     U <- o$s %*% V - Vm
     for (i in seq_along(o$d)) {
-      Z <- lap$Z[[as.character(lap$on_latent[i])]]
       r <- units[[i]]
-      g <- g + drop(crossprod(Z, w[r] * (o$d[[i]]$d3 * x[[i]] + 2 * o$d[[i]]$d2 * rowSums(Z * U[r, , drop = FALSE]))))
+      kappa[[i]][, q] <- rowSums(Z[[i]] * U[r, , drop = FALSE])
+      g <- g + drop(crossprod(Z[[i]], w[r] * (o$d[[i]]$d3 * x[[i]] + 2 * o$d[[i]]$d2 * kappa[[i]][, q])))
     }
   }
-  -0.5 * (g - colSums(m_f * m_s))
+  delta <- drop(V %*% (g_plain - 0.5 * (g - colSums(m_f * m_s))))
+  move <- matrix(vapply(node, \(o) drop(o$s %*% delta), numeric(n)), n) - 0.5 * f
+  names(kappa) <- names(x) <- lap$on_latent
+  list(delta = delta, tilt = weights * (1 + move - rowSums(weights * move)), weights = weights, var = x,
+    kappa = Map(\(k, Z) k + drop(Z %*% delta), kappa, Z))
 }
 
-# CM 步用的 x_r 與線性項 q_r
+# 讀到 u 與積分變數的宣告 k 在期望目標裡多出來的項，每列一個
+laplace_node_term <- function(cm, setup, k, values) {
+  now <- setup$laplace$now$x
+  key <- as.character(k)
+  unit <- latent_elem(setup, k)
+  eta <- laplace_eta(cm, setup, k, values, node_values(setup, nrow(now$weights)))
+  out <- 0
+  for (q in seq_len(ncol(now$weights))) {
+    vq <- set_node(setup, values, q)
+    d <- laplace_deriv(cm, k, vq, eta(vq, q))
+    out <- out + now$weights[unit, q] * (now$kappa[[key]][, q] * d$d1 - 0.5 * now$var[[key]] * d$d2)
+  }
+  out
+}
+
+# CM 步用的 x_r、線性項 q_r 與節點權重
 laplace_skewed <- function(cm, setup, values, u, weights, x, prior) {
   lap <- setup$laplace
-  delta <- laplace_shift(cm, setup, values, u, weights, x$V)
+  g <- laplace_shift(cm, setup, values, x$V)
+  if (lap$tilt) {
+    more <- laplace_tilt(cm, setup, values, weights, x$V, g)
+    delta <- more$delta
+    x[setdiff(names(more), "delta")] <- more[setdiff(names(more), "delta")]
+  } else {
+    delta <- drop(x$V %*% g)
+  }
   for (k in lap$plain) {
     key <- as.character(k)
     Z <- lap$Z[[key]]
@@ -96,16 +131,22 @@ laplace_skewed <- function(cm, setup, values, u, weights, x, prior) {
   # (u - m)^2 + x 是一個平方的期望值，不能是負的
   v <- diag(x$V)
   x_u <- pmax(v + 2 * (u - prior$mean) * delta, 0.01 * v - (u - prior$mean)^2)
+  pull <- ifelse(prior$sd > 0, delta / prior$sd^2, 0)
   for (i in seq_along(lap$vars)) {
     k <- lap$priors[[i]]
-    x$rows[[as.character(k)]] <- x_u[lap$at[[i]]][cm$elem_of_row[[k]]]
+    at <- lap$at[[i]][cm$elem_of_row[[k]]]
+    x$rows[[as.character(k)]] <- x_u[at]
+    x$linear[[as.character(k)]] <- pull[at]
   }
   x
 }
 
-# 期望目標裡宣告 k 的線性項，每列一個
+# 期望目標裡宣告 k 另外多出來的項，每列一個：線性項，或讀到積分變數的 logit、probit 列的 laplace_node_term()。
+# 讀到積分變數的常態列寫成 x_r（laplace_x()）
 laplace_linear_term <- function(cm, setup, k, values) {
-  q <- setup$laplace$now$x$linear[[as.character(k)]]
+  lap <- setup$laplace
+  if (isTRUE(lap$tilt) && k %in% lap$on_latent) return(if (!cm_is_gauss(cm, k)) laplace_node_term(cm, setup, k, values))
+  q <- lap$now$x$linear[[as.character(k)]]
   if (!is.null(q)) q * eval_decl(cm, k, cm$families[[k]]$eta, values)
 }
 
@@ -128,7 +169,7 @@ laplace_try_zero <- function(cm, setup, blocks, state, evaluate) {
       values <- state$values
       values[[b$var]][e] <- 0
       new <- tryCatch(evaluate(values), error = function(e) NULL)
-      if (!is.null(new) && is.finite(new$objective) && new$objective >= state$objective) best <- state <- new
+      if (!is.null(new) && is.finite(new$objective) && new$objective >= state$objective - 1e-13 * (1 + abs(state$objective))) best <- state <- new
     }
   }
   best

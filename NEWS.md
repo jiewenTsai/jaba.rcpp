@@ -120,9 +120,17 @@ Fit these models again.
 - `cond_ecm()` accepts `|> laplace()` for a vector with a normal prior that normal, logit or probit rows read as a sum
   (`wiggle %*% w`). The vector is integrated out before the other parameters are estimated. `coef()`, `vcov()` and
   `summary()` list it last. An SD whose mode is 0 ends at exactly 0. An effect per person or group works too:
-  `u ~ normal(0, u_sd, dim = N) |> laplace()`, read as `u[person]`; it is slow for more than a few hundred persons. For a
-  curve in the mean of a `quadrature()` variable with logit or probit rows, a small term is left out of the steps: in the
-  models tried the objective ended less than 0.01 below its maximum, and `cond_check_ecm()` shows it.
+  `u ~ normal(0, u_sd, dim = N) |> laplace()`, read as `u[person]`; it is slow for more than a few hundred persons.
+- With `laplace()` the end point of `cond_ecm()` is the maximum of the objective it prints. Earlier builds of 0.11.0 left
+  the derivative of the determinant out of some steps and still said `converged = TRUE`: logit or probit rows that read
+  the vector and a `quadrature()` variable (raters in a 2PL), the vector in the mean of a `quadrature()` variable that
+  logit, probit, ordinal or Poisson rows read, and an unknown mean in the prior of the vector. In small examples the
+  slopes were off by 0.1 to 0.4 standard errors, and `cond_se()` by about 3 percent. Fit these models again. Most of them
+  also need fewer steps now.
+- After such a fit the printed objective is tested by differences. When a Newton step could add more than 0.001 and ECM
+  cannot get there, the fit has `converged = FALSE` and a warning. On a grid that is too coarse the warning asks for more
+  `n_nodes`.
+- `cond_se()` works for a model with `laplace()` and coefficients with a `multi_normal()` prior; it stopped with an error.
 - `cond_gibbs()` draws a vector that is read as a sum together with its SD, which mixes much better.
 - `cond_ecm()` warns when such a vector and its SD are estimated together without `laplace()`, and gives
   `converged = FALSE` when the SD of a normal vector (`b ~ normal(0, sg, dim = J)`) goes to 0. The joint density has no upper
@@ -227,8 +235,8 @@ Fit these models again.
   limit on the step, and a gradient step when that fails. `converged = TRUE` also needs a check of the marginal
   objective: no direction that curves upward, and almost nothing to gain from a Newton step or, on a bound, from moving
   back into the range. When the check fails, the fit goes on from a better point; otherwise a warning names the elements.
-  The check of the curvature is skipped for the bifactor reduction and with `laplace()`. Data can still have several
-  maxima, and `converged = TRUE` does not say that the highest one was found.
+  The check of the curvature is skipped for the bifactor reduction, and with `laplace()` when the gradient is almost 0.
+  Data can still have several maxima, and `converged = TRUE` does not say that the highest one was found.
 - Starting values come from the data and lie inside the range of the prior: intercepts, residual standard deviations,
   random effects (also written as `exp(lu) * z`), and Poisson, gamma, Weibull and negative binomial regressions. With
   outliers the middle half of the data gives the size. Loadings, standard deviations of random effects and the slopes of a

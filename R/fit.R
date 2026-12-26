@@ -604,7 +604,7 @@ step_about <- function(method, update) {
   )
   ecm <- c(
     E = "w[i, q] is proportional to prior(node q) times the likelihood of unit i's rows at node q; the objective is the sum over units of the log of that sum",
-    laplace = "w is integrated out: Newton to the mode of w given the parameters, H = the negative second derivative there; the objective gets - log det(H) / 2. V = H^-1 is the uncertainty of w, and every normal density in the steps below gets the expected square g' V g of what w adds to its residual",
+    laplace = "w is integrated out: Newton to the mode of w given the parameters, H = the negative second derivative there; the objective gets - log det(H) / 2. V = H^-1 is the uncertainty of w, and every normal density in the steps below gets the expected square g' V g of what w adds to its residual. When rows that are not normal read w or the variable that w moves, the steps also contain the derivative of log det(H): the node weights w[i, q] are changed a little, and the rows that read w get an extra term",
     normal = "closed form: maximizes the expected augmented log likelihood, a weighted least squares with E(omega) and the weights w",
     lasso = "closed form: the normal update followed by soft thresholding (Laplace prior)",
     gamma = "closed form from the expected sum of squared residuals",
