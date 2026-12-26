@@ -107,7 +107,11 @@ test_that("G-DINA (logit) ECM equals GDINA logitGDINA", {
   # GDINA 停在機率 1e-4 的範圍內；第 3 題的 ML 在無窮遠，牛頓線搜尋沿聯合方向走下去，似然更高
   expect_true(fit$converged)
   expect_gt(tail(fit$objective, 1), GDINA::extract(gd, "logLik"))
-  expect_setequal(fit$toward_boundary, c("b0[3]", "b1[3]", "b2[3]", "b12[3]"))
+  # 牛頓步兩輪就走到平的地方，所以不一定記在 toward_boundary；四個係數都很大，也沒有標準誤
+  far <- c("b0[3]", "b1[3]", "b2[3]", "b12[3]")
+  expect_true(all(abs(coef(fit)[far]) > 10))
+  expect_warning(s <- cond_se(fit), "do not identify b0[3], b1[3], b2[3], b12[3]", fixed = TRUE)
+  expect_true(all(is.na(s$se_vector[far])))
   expect_lt(cond_check_ecm(fit)$optim_gain, 1e-6)
 })
 
