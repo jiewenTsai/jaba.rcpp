@@ -21,8 +21,9 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
     fit$no_effect <- down$idle
     fit$singular_cov <- down$singular
     fit$at_zero <- down$at_zero
+    if (is.null(down) || isTRUE(down$settled)) break
     if (kinks || !really_rises(down)) down$downhill <- NULL
-    if (is.null(down) || !isTRUE(fit$converged)) break
+    if (!isTRUE(fit$converged)) break
     top <- utils::tail(fit$objective, 1)
     better <- function(f) is.finite(utils::tail(f$objective, 1)) && utils::tail(f$objective, 1) > top + max(1e-7, 1e-12 * abs(top))
     go <- function(values) {
@@ -138,20 +139,20 @@ ecm_downhill <- function(fit) {
     creased <- which(crease_coords(\(u) ecm_objective(ccm, still, m$values_at(u))$value, m$u0, one, linear, setdiff(bent, idle)))
     running <- setdiff(running, c(idle, creased))
   }
-  # 往無限遠走 3 個單位（對數尺度），目標函數幾乎不變
-  level <- \(i) {
-    f <- tryCatch(m$lp(replace(m$u0, i, m$u0[i] - 3))$value, error = \(e) NA_real_)
+  # 往 0 走 step 個單位（對數尺度），目標函數幾乎不變
+  level <- \(i, step = 3) {
+    f <- tryCatch(m$lp(replace(m$u0, i, m$u0[i] - step))$value, error = \(e) NA_real_)
     isTRUE(abs(f - m$lp(m$u0)$value) < 0.01)
   }
-  # 共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）：Cholesky 的對角往 0 走，目標函數幾乎不變。估計值在範圍的邊上，不是往無限遠跑
+  # 共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）：Cholesky 的對角往 0 走，目標函數幾乎不變。估計值在範圍的邊上，不是往無限遠跑。
+  # 只走一個單位：到 0 的差有 86% 在這裡，再走遠就算不出反矩陣
   cov_diag <- unlist(lapply(blocks, \(b) rep(b$update %in% c("invwishart", "wishart"), block_n_free(b))))[used] & !linear
-  singular <- Filter(level, which(cov_diag & (h < 1e-2 | seq_along(h) %in% running)))
+  singular <- Filter(\(i) level(i, 1), which(cov_diag & (h < 1e-2 | seq_along(h) %in% running)))
   # 對角是 0 的那一列的其他元素也跟著沒有曲率
   if (length(singular) > 0) running <- setdiff(running, which(unlist(lapply(blocks, \(b) rep(b$update %in% c("invwishart", "wishart"), block_n_free(b))))[used]))
   away <- names[running]
   # 往 0 走的正參數（隨機效應的標準差）
-  positive <- unlist(lapply(blocks, \(b) rep_len(identical(as.numeric(b$support), c(0, Inf)), block_n_free(b))))[used]
-  at_zero <- names[Filter(level, running[positive[running] & g[running] <= 0])]
+  at_zero <- names[Filter(level, running[toward_zero(blocks)[used][running] & (g[running] <= 0 | small_scale(fit, blocks)[used][running])])]
   part <- abs(curve$step * g)
   # 往範圍的邊上走的元素：牛頓步的方向上有一個有限的界
   side <- do.call(cbind, lapply(blocks, \(b) {
@@ -169,6 +170,21 @@ ecm_downhill <- function(fit) {
     out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
   }
   out
+}
+
+# 下界是 0、沒有上界的座標
+toward_zero <- function(blocks) unlist(lapply(blocks, \(b) rep_len(identical(as.numeric(b$support), c(0, Inf)), block_n_free(b))))
+
+# 值比典型大小（R/scale.R）小的座標。標準差很小時目標函數在那裡是平的，梯度只剩捨入誤差，正負看不出是往 0 還是往無限遠走
+small_scale <- function(fit, blocks) {
+  size <- param_sizes(fit$cm)$size
+  unlist(lapply(blocks, \(b) {
+    n <- block_n_free(b)
+    x <- as.numeric(fit$values[[b$var]])
+    if (length(x) != n) return(logical(n))
+    s <- rep_len(size[[b$var]], n)
+    abs(x) < 0.3 * ifelse(is.na(s), 1, s)
+  }))
 }
 
 # 梯度與曲率直接用目標函數的差分算。共變數矩陣幾乎是奇異的時候，先驗的對數密度除以很小的變異數，

@@ -548,6 +548,7 @@ ecm_report <- function(fit) {
   }
   # 停在使用者給的 bounds 上的元素就是要停在那裡
   away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting, fit$at_bounds))
+  away <- away[!coordinate_vars(away) %in% fit$zero_sd$flat]
   zero <- intersect(away, fit$at_zero)
   if (length(zero) > 0) {
     warn_as("jaba_boundary", "the objective is highest when ", some(zero), if (length(zero) > 1) " are 0, the limit of their range" else " is 0, the limit of its range",
@@ -2118,7 +2119,7 @@ fixed_joint_nodes <- function(cm, setup) {
     if (lb$update == "mvnormal") {
       pr <- mvn_prior(cm, lb$prior_decl, cm$values)
       m0 <- pr$mean[1, ]
-      A <- t(chol(solve(pr$prec[[1]])))
+      A <- inverse_root(pr$prec[[1]])
     } else {
       a <- decl_args(cm, lb$prior_decl, cm$values)
       m0 <- mean(a$mean)
@@ -2430,7 +2431,10 @@ adapt_setup <- function(cm, setup, values, max_newton = 100) {
   D <- lb$dim
   n <- lb$n_units
   decl_names <- vapply(lb$children, \(ch) as.character(ch$decl), "")
-  solve_units <- function(part) t(vapply(seq_len(n), \(i) solve(part$Q[, , i], part$num[i, ]), numeric(D)))
+  solve_units <- function(part) t(vapply(seq_len(n), \(i) {
+    Q <- part$Q[, , i]
+    tryCatch(solve(Q, part$num[i, ]), error = \(e) drop(tcrossprod(inverse_root(Q)) %*% part$num[i, ]))
+  }, numeric(D)))
   for (it in seq_len(max_newton)) {
     aug <- stats::setNames(lapply(lb$children, \(ch) expected_aug(cm, ch$decl, values)), decl_names)
     x <- matrix(solve_units(mvn_conditional(cm, lb, values, aug, with_prior = TRUE)), n)
@@ -2461,7 +2465,7 @@ adapt_setup <- function(cm, setup, values, max_newton = 100) {
   arr <- array(0, c(n, Q, D))
   log_base <- matrix(0, n, Q)
   for (i in seq_len(n)) {
-    A <- t(chol(solve(part$Q[, , i])))
+    A <- inverse_root(part$Q[, , i])
     arr[i, , ] <- sweep(Z %*% t(A), 2, x[i, ], "+")
     # N(mu_i, S_i) 在 mu_i + A z 的對數密度：-log|A| - D/2 log(2 pi) - z'z / 2
     log_base[i, ] <- -sum(log(diag(A))) - D / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)

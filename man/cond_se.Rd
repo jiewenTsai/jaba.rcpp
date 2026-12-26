@@ -74,7 +74,8 @@ estimate down to 0. It then gets \code{NA}, and the warning says so.
 
 The covariance matrix of random effects (\code{multi_normal(mu, cov = Phi)}) can end singular: a variance is 0, or a
 correlation is 1 or -1. The fit says so. The standard errors then hold for the matrix as it is, without the direction in
-which it is 0, and those of the other parameters are not affected.
+which it is 0, and those of the other parameters are not affected. A variance that is itself almost 0 gets \code{NA}, with
+the reason.
 
 Elements that the data (and, under \code{prior = "map"}, the priors) do not identify get \code{NA}:
 collinear covariates, a Rasch model where the mean of \code{theta} and all difficulties are free,

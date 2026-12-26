@@ -49,7 +49,10 @@ cavi_setup <- function(cm, plan, collapse, n_nodes) {
     own <- Filter(\(D) !is.null(D$cannot) && identical(as.integer(D$groups), g), E$decls)
     if (length(own) == 0) next
     no <- Reduce(`|`, lapply(own, \(D) sum_by_nodes(cavi_full(D$cannot, D) + 0, D$unit[[1]], E$groups[[g]]$n) > 0))
-    if (any(rowSums(is.finite(E$log_nodes[[g]]) & !no) == 0)) cavi_impossible(own[[1]]$target, own[[1]]$held)
+    if (any(rowSums(is.finite(E$log_nodes[[g]]) & !no) == 0)) {
+      D <- own[[which.max(vapply(own, \(D) any(D$cannot > 0), logical(1)))]]
+      cavi_impossible(D$target, D$held, cm)
+    }
   }
   E
 }
@@ -72,9 +75,11 @@ cavi_cannot <- function(cm, k, values) {
   (p == 0 & y > 0) | (p == 1 & y < eval_decl(cm, k, cm$families[[k]]$size %||% 1, values))
 }
 
-cavi_impossible <- function(target, prob) {
+# prob：機率讀到的固定變數。說的是真的有 0 或 1 的那一個
+cavi_impossible <- function(target, prob, cm) {
+  at_end <- Filter(\(v) any(cm$values[[v]] %in% c(0, 1)), prob)
   stop(sprintf("jaba: some rows of `%s` cannot happen with the values of `%s` that fix() holds at 0 or 1, so the lower bound is -Inf. Change these values",
-    target, prob[1]), call. = FALSE)
+    target, c(at_end, prob)[1]), call. = FALSE)
 }
 
 # 相乘的兩個常態區塊，而且都只出現在和別的參數相乘的項裡（負荷與沒有積掉的能力）：兩邊都是 0 是走不開的點。
@@ -206,7 +211,7 @@ cavi_decl <- function(E, k) {
   reads <- intersect(all.vars(d$rhs), E$unknown)
   held <- cavi_held_prob(cm, k)
   if (!own && length(reads) == 0) {
-    if (length(held) > 0 && any(cavi_cannot(cm, k, cm$values))) cavi_impossible(d$target, held)
+    if (length(held) > 0 && any(cavi_cannot(cm, k, cm$values))) cavi_impossible(d$target, held, cm)
     return(sum(decl_loglik(cm, k, cm$values)))
   }
   form <- E$blocks[[d$target]]$form

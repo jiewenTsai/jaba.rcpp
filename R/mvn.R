@@ -36,7 +36,7 @@ mvn_prior <- function(cm, k, values) {
   is_cov <- !is.null(args$cov)
   one <- function(i) {
     m <- eval_mat(cm, k, expr, values, i)
-    if (is_cov) solve(m) else m
+    if (is_cov) inverse_cov(m) else m
   }
   shared <- !mat_depends_on_row(cm, k, expr)
   free <- mvn_free(cm, k)
@@ -71,6 +71,31 @@ mvn_margin_prec <- function(free, shared, cov_of) {
   key <- apply(free, 1, \(f) paste(which(f), collapse = " "))
   first <- which(!duplicated(key))
   lapply(first, \(i) margin(m, free[i, ]))[match(key, key[first])]
+}
+
+# 共變數矩陣的反矩陣。幾乎是奇異的時候 solve() 停下來，或結果兩邊不對稱：改從 Cholesky 算
+inverse_cov <- function(m) {
+  P <- tryCatch(solve(m), error = identity)
+  if (!inherits(P, "error") && !isTRUE(max(abs(P - t(P))) > 1e-10 * max(abs(P)))) return(P)
+  other <- tryCatch(chol2inv(chol((m + t(m)) / 2)), error = function(e) NULL)
+  other %||% if (inherits(P, "error")) stop(P) else P
+}
+
+# 下三角的 A，A A' 是精確度矩陣 Q 的反矩陣。共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）時，反矩陣的捨入誤差
+# 比最小的變異數大：chol() 停下來，或給一個錯的標準差，格點上的目標函數就錯了。那時從 Q 自己的 Cholesky 算
+inverse_root <- function(Q) {
+  A <- tryCatch(t(chol(solve(Q))), error = function(e) NULL)
+  if (!is.null(A) && max(abs(crossprod(A, Q %*% A) - diag(nrow(Q)))) < 1e-7) return(A)
+  s <- 1 / sqrt(diag(Q))
+  R <- Q * outer(s, s)
+  R <- (R + t(R)) / 2
+  U <- tryCatch(chol(R), error = function(e) NULL)
+  half <- s * if (!is.null(U)) backsolve(U, diag(nrow(Q))) else {
+    ev <- eigen(R, symmetric = TRUE)
+    sweep(ev$vectors, 2, sqrt(pmax(ev$values, 1e-14 * ev$values[1])), "/")
+  }
+  L <- qr.R(qr(t(half)))
+  t(L * ifelse(diag(L) < 0, -1, 1))
 }
 
 mvn_prec_of <- function(pr, i) if (pr$shared) pr$prec[[1]] else pr$prec[[i]]
