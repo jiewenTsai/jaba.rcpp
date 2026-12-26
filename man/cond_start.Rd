@@ -45,7 +45,10 @@ the coefficients of a \code{quadrature()} variable that may be negative (\code{l
 \code{xi + lam * theta[person]}). When other slopes are held above 0
 (\code{a ~ lognormal(0, 0.5)}), the two signs are not mirror images, and from the
 wrong side ECM can stop at a much lower maximum. The objective at the starting
-values decides: each coefficient starts on the side where it is higher. The sign
+values decides. It compares all changes of one sign, and with 12 or fewer
+coefficients also of two signs together, and takes the best one until no
+change makes the objective higher. This does not prove that no higher maximum
+exists: \code{\link[=cond_check_ecm]{cond_check_ecm()}} tries other starts. The sign
 of coefficients in \code{init}, \code{bounds} or the \code{inits} of \code{\link[=cond_model]{cond_model()}} is not changed.
 
 For Gibbs sampling pass the

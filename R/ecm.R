@@ -400,8 +400,12 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   from <- first_init <- init
   grown <- list()
   n_place <- 0
+  # 前一次擬合停在 0 旁邊的標準差（laplace_shrink()），起始值沒有把它放大的話繼續留在那裡
+  near_zero <- like$near_zero
+  near_zero <- near_zero[vapply(names(near_zero), \(v) isTRUE(all(init[[v]][near_zero[[v]]] < 1.5 * like$values[[v]][near_zero[[v]]])), logical(1))]
   repeat {
-    fit <- ecm_phases(run$cm, run$plan, run$setup, from, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps)
+    fit <- ecm_phases(run$cm, run$plan, run$setup, from, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, near_zero = near_zero)
+    near_zero <- fit$near_zero
     if (max_iter < 2 || length(fit$unbounded) > 0) break
     # 固定的格點放錯地方：先驗的標準差和放格點時差很多。換到估計值的位置再跑
     place <- if (!isTRUE(adaptive) && !hooked && n_place < 6) grid_replace(cm, plan, run$setup, fit$values, base, first_init)
@@ -908,7 +912,24 @@ ald_blocks_numeric <- function(plan, cm = NULL) {
 # 一個階段的 ECM（固定的節點）
 # 適應式積分：每個人的格點移到目前的事後平均與共變數，再跑一個階段。
 # 每個階段內單調；參數不再變動（或到 max_phases）就停。不是適應式時只有一個階段
-ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, still = 1e-5) {
+ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, still = 1e-5, near_zero = list()) {
+  # near_zero：最好是 0 的標準差（變數名 -> 元素），縮到很小之後固定，等其他參數停了再看一次
+  full <- list(cm = cm, plan = plan)
+  tol_u <- setup$laplace$tol
+  hold <- function(values) {
+    cm <<- full$cm
+    plan <<- full$plan
+    for (v in names(near_zero)) {
+      now <- values[[v]]
+      now[free_mask(cm, v, length(now))] <- NA
+      now[near_zero[[v]]] <- values[[v]][near_zero[[v]]]
+      cm$fixed[[v]] <<- now
+      plan[[v]]$free <<- is.na(as.vector(now))
+    }
+    # 積分變數的標準差很小時，log det(H) 隨 u 變得很快：u 要解得更準，目標函數才不會上下跳 1e-5
+    setup$laplace$tol <<- if (length(near_zero) > 0) 1e-16 else tol_u
+  }
+  if (length(near_zero) > 0) hold(init)
   phases <- list()
   begins <- numeric()
   n_escape <- n_before <- n_zero <- climbed <- n_shrink <- 0
@@ -921,6 +942,7 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
   left <- max_iter
   repeat {
     if (isTRUE(setup$adaptive)) {
+      if (length(near_zero) > 0) init <- laplace_follow(cm, setup, init)
       setup <- adapt(cm, setup, init)
       # 每個人自己的節點：一維時是單位 × 節點的矩陣，和 ctx$weights 同樣的形狀
       if (!is.null(setup$ctx)) {
@@ -957,16 +979,16 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
         next
       }
     }
-    if (!is.null(setup$laplace) && !fit$stale && !settled && n_shrink < 8 && left >= 1) {
-      small <- laplace_shrink(cm, setup, fit$values)
-      if (!is.null(small$values)) {
+    if (!is.null(setup$laplace) && n_shrink < 8 && left >= 1 && isTRUE(gain < 0.1) && (length(near_zero) == 0 || !fit$stale && settled)) {
+      small <- laplace_shrink(full$cm, setup, fit$values, near_zero)
+      if (small$changed) {
         n_shrink <- n_shrink + 1
         n_before <- n_full
         init <- small$values
+        near_zero <- small$near_zero
+        hold(init)
         next
       }
-      own <- unlist(lapply(sized, \(b) rep(b$var %in% small$vars, block_n_free(b))))
-      settled <- any(own) && max(diff_u[!own], 0) < 1e-3 && isTRUE(gain < 1e-4)
     }
     # 格點一直過時（起始值很遠，每走幾步就要重放）：只要還在往上就繼續，最後由 max_iter 停
     np <- length(phases)
@@ -999,6 +1021,7 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
   }
   # 最後一個階段參數還動了多少：格點放在階段開始的位置，動得多時格點不在估計值上
   fit$grid_lag <- if (isTRUE(setup$adaptive) && is.null(setup$ctx)) change else 0
+  if (length(near_zero) > 0) fit[c("near_zero", "cm", "plan")] <- c(list(near_zero), full)
   fit$phases <- do.call(rbind, lapply(phases, as.data.frame))
   for (k in c("iterations", "n_steps", "n_accepted")) fit[[k]] <- sum(fit$phases[[k]])
   fit
@@ -1138,7 +1161,9 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     setup$stack_init <- init
   }
   # 沒有範圍的參數用自己的單位（R/scale.R）
-  blocks <- laplace_blocks(with_units(lapply(plan[setup$params], ecm_filter_block, setup = setup), setup$unit), setup)
+  # ecm_phases() 固定在 0 旁邊的標準差沒有步驟，它的先驗仍然在目標函數裡
+  moves <- Filter(\(b) any(b$free %||% TRUE), plan[setup$params])
+  blocks <- laplace_blocks(with_units(lapply(moves, ecm_filter_block, setup = setup), setup$unit), setup)
   # 每一列在目標函數裡剛好算一次；不是的話寧可停下來，也不給漏掉資料的估計值
   used <- ecm_rows_used(cm, setup)
   if (any(abs(used$used - used$times) > 1e-6 * used$times)) {
@@ -1243,6 +1268,19 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   }
   start <- evaluate(init)
   stale <- grid_stale(setup, start$weights)
+  # laplace() 且積分變數的標準差很小時，u 動一點，節點就接不住，目標函數大幅下降。從那裡重放格點會離開極大點，
+  # 所以只走一部分，走到節點還接得住、目標函數不下降的地方。都不行時留在原來的點
+  keep_near <- if (!is.null(setup$laplace)) function(old, new) {
+    if (!stale(new) || isTRUE(new$objective >= old$objective)) return(NULL)
+    u0 <- ecm_pack(blocks, old$values)
+    u1 <- ecm_pack(blocks, new$values)
+    ok <- is.finite(u0) & is.finite(u1)
+    for (part in 0.5^(1:8)) {
+      s <- tryCatch(evaluate(ecm_unpack(blocks, ifelse(ok, u0 + part * (u1 - u0), u0), old$values)), error = function(e) NULL)
+      if (isTRUE(s$objective > old$objective) && !stale(s)) return(s)
+    }
+    old
+  }
   # 標準差（尺度）縮到幾乎是 0。目標函數往下掉時是捨入誤差；還在往上時，縮到 scale_floor() 以下又繼續縮就不會回來了
   degenerate <- function(old, new) {
     if (length(sunk_scales(cm, setup, new$values)) > 0) return(TRUE)
@@ -1255,7 +1293,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   run <- if (direct) {
     newton_run(cm, setup, blocks, start, step, evaluate, max_iter, tol, settle, degenerate)
   } else if (accelerate) {
-    ecm_squarem(start, step, evaluate, blocks, max_iter, tol, jump, stale, halt, settle, degenerate)
+    ecm_squarem(start, step, evaluate, blocks, max_iter, tol, jump, stale, halt, settle, degenerate, keep_near)
   } else {
     ecm_plain(start, step, max_iter, tol, \(v) ecm_pack(blocks, v), jump, stale, halt, settle, degenerate)
   }
@@ -1604,20 +1642,29 @@ ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(s
 # 再跑一步 F(xa)。F(xa) 的目標函數不低於 s2 才採用，否則保留兩步普通的 ECM。
 # 軌跡記的是 s1 的目標函數，所以不會下降。
 ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, stale = \(state) FALSE,
-                        halt = \() FALSE, settle = \(state) NULL, degenerate = \(old, new) FALSE) {
+                        halt = \() FALSE, settle = \(state) NULL, degenerate = \(old, new) FALSE, keep_near = NULL) {
   not_stationary <- character()
   tries <- 0
   s1 <- step(s0)
+  near <- if (!is.null(keep_near)) keep_near(s0, s1)
+  if (!is.null(near)) s1 <- near
   trace <- c(s0$objective, s1$objective)
   n_steps <- 1L
   n_accepted <- 0L
   converged <- FALSE
   history <- list()
-  moved <- stale(s1)
+  moved <- stale(s1) || !is.null(near)
   for (it in seq_len(if (moved || halt()) 0 else max_iter)) {
     if (it > 10 && !any(is.finite(trace))) break
     s2 <- step(s1)
     n_steps <- n_steps + 1L
+    near <- if (!is.null(keep_near)) keep_near(s1, s2)
+    if (!is.null(near)) {
+      s1 <- near
+      trace <- c(trace, s1$objective)
+      moved <- TRUE
+      break
+    }
     new_s0 <- s1
     new_s1 <- s2
     u0 <- ecm_pack(blocks, s0$values)
@@ -1689,6 +1736,13 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
       moved <- stale(s1)
       if (moved) break
     }
+  }
+  # 只走得了一部分、又幾乎沒有變高：就是停住了，看一階條件
+  if (moved && !is.null(near) && s1$objective - trace[1] < tol) {
+    left <- settle(s1)
+    converged <- is.null(left)
+    not_stationary <- left$names %||% character()
+    moved <- FALSE
   }
   list(state = s1, trace = trace, n_steps = n_steps, n_accepted = n_accepted, converged = converged,
     stale = moved, history = history, not_stationary = not_stationary)

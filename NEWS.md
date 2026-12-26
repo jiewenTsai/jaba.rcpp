@@ -82,14 +82,14 @@ Fit these models again.
 - `cond_ecm()` could stop at a much lower maximum with `converged = TRUE` when a coefficient of a `quadrature()` variable
   may be negative and other slopes are held above 0: `xi + lam * theta[person]` for log times next to logit rows with
   `a ~ lognormal(0, 0.5)`, with a negative `lam`. The start had the wrong sign. `cond_ecm()`, `cond_newton()` and
-  `cond_fit()` now start every such coefficient on the side where the objective is higher. In 522 small random data sets
-  (26 kinds of models), 14 fits stopped more than 1 below the best of five other starts; now none does. Several maxima
-  remain possible in other data: `cond_check_ecm()` tries other starts.
+  `cond_fit()` now compare the objective for the two signs of every such coefficient, and for pairs of coefficients, and
+  start from the highest. Several maxima remain possible: `cond_check_ecm()` tries other starts.
 - With `laplace()` and an SD that ends at 0, the unknown mean of the vector (`u ~ normal(m * z, s, dim = G)`) stopped a
   little before the maximum, and all standard errors were `NA`. Both are right now.
-- With `laplace()` and a `quadrature()` variable whose best SD is 0, `cond_ecm()` took many small steps and stopped about
-  0.002 too low, or left the maximum again with `converged = FALSE`. It now takes the SD close to 0 at once. The SD that
-  it gives is a small number, not exactly 0.
+- With `laplace()` and a `quadrature()` variable whose best SD is 0, `cond_ecm()` was slow, and often stopped with
+  `converged = FALSE`, at the maximum or far below it. The objective was not precise when this SD was small, and the nodes
+  lost the variable after one step. Both are repaired. The SD that the fit gives is a small number, not exactly 0, and the
+  objective there is about 0.00001 below its limit at 0.
 - Bounds with one value for each element (`lower = lo`) stopped `cond_ecm()` with an unclear error. They hold for each
   element in every step, in `cond_se()` and in conditional ML.
 - `nobs()` counts persons, also with the bifactor reduction, and the rows of the data when no variable is integrated.

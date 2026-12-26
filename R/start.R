@@ -34,7 +34,10 @@
 #' `xi + lam * theta[person]`). When other slopes are held above 0
 #' (`a ~ lognormal(0, 0.5)`), the two signs are not mirror images, and from the
 #' wrong side ECM can stop at a much lower maximum. The objective at the starting
-#' values decides: each coefficient starts on the side where it is higher. The sign
+#' values decides. It compares all changes of one sign, and with 12 or fewer
+#' coefficients also of two signs together, and takes the best one until no
+#' change makes the objective higher. This does not prove that no higher maximum
+#' exists: [cond_check_ecm()] tries other starts. The sign
 #' of coefficients in `init`, `bounds` or the `inits` of [cond_model()] is not changed.
 #'
 #' For Gibbs sampling pass the
@@ -162,8 +165,11 @@ start_data <- function(cm, plan, n_pass = 5) {
 # lam 的正負不能靠 theta 變號來換：ECM 從錯的一邊走不過 0（那裡 theta 解釋不了任何一種資料，標準差縮到 0），停在一個真的、
 # 但是低很多的極大點。所以先在起始值上算兩邊的目標函數，取高的那一邊。
 # 所有係數一起變號時一樣高的是鏡像（沒有別的東西定方向），ECM 走得過 0，起始值不動。
-# 不是鏡像時先整個變數一起換，再一個元素一個元素看
-start_signs <- function(cm, plan, setup, init, skip = character(), max_alone = 12) {
+# 不是鏡像時：
+#   1. 其他的都放在 0，每個元素單獨比正負（theta 的方向由別的列決定時，這一步不受其他元素的符號影響，多長的向量都可以）
+#   2. 從最高的一組出發，比過所有「只換一個」的，取最高的，直到沒有更高的；再比兩個一起換的
+# 不能看到比較高的就接受：兩個共變數一正一負時，換錯的那個也會高一點點
+start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 66) {
   if (is.null(setup$latent) || isTRUE(setup$discrete) || isTRUE(setup$kinks)) return(init)
   on <- param_sizes(cm)$saddle
   open <- \(v) !is.null(plan[[v]]) && all(is.infinite(plan[[v]]$support)) && !v %in% c(names(cm$ordered), cm$latent$laplace)
@@ -174,31 +180,43 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_alone = 1
     f <- tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) NA_real_)
     if (is.finite(f)) f else -Inf
   }
-  flip <- function(values, v, e = seq_along(values[[v]])) {
-    values[[v]][e] <- -values[[v]][e]
-    values
-  }
   top <- value(init)
   if (!is.finite(top)) return(init)
   slack <- 1e-6 * (1 + abs(top))
   # 積分變數先驗平均裡的係數也要一起變號
   means <- unlist(lapply(setdiff(cm$latent$quadrature, cm$latent$sum), \(v) all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean)))
   mirror <- init
-  for (v in union(names(at), Filter(open, intersect(means, setup$params)))) mirror <- flip(mirror, v)
+  for (v in union(names(at), Filter(open, intersect(means, setup$params)))) mirror[[v]][] <- -mirror[[v]]
   if (abs(value(enforce_fixed(cm, mirror)) - top) <= slack) return(init)
-  try_at <- function(v, e) {
-    new <- flip(init, v, e)
-    f <- value(new)
-    if (f > top + slack) {
-      init <<- new
-      top <<- f
+  # 一組正負號是 1、-1（或 0）的向量，每個元素一個
+  var <- rep(names(at), lengths(at))
+  elem <- unlist(at, use.names = FALSE)
+  n <- length(elem)
+  with_signs <- function(s) {
+    values <- init
+    for (i in seq_len(n)) values[[var[i]]][elem[i]] <- s[i] * values[[var[i]]][elem[i]]
+    values
+  }
+  now <- rep(1, n)
+  try_all <- function(signs) {
+    f <- vapply(signs, \(s) value(with_signs(s)), numeric(1))
+    better <- length(f) > 0 && max(f) > top + slack
+    if (better) {
+      now <<- signs[[which.max(f)]]
+      top <<- max(f)
     }
+    better
   }
-  for (v in names(at)) {
-    try_at(v, at[[v]])
-    if (length(at[[v]]) > 1 && length(at[[v]]) <= max_alone) for (e in at[[v]]) try_at(v, e)
-  }
-  init
+  alone <- vapply(seq_len(n), \(i) {
+    f <- vapply(c(1, -1), \(s) value(with_signs(replace(numeric(n), i, s))), numeric(1))
+    if (isTRUE(f[2] > f[1] + slack)) -1 else 1
+  }, numeric(1))
+  whole <- lapply(unique(var[duplicated(var)]), \(v) ifelse(var == v, -1, 1))
+  try_all(c(if (n > 1) list(alone), whole))
+  pairs <- if (n > 1 && choose(n, 2) <= max_pairs) utils::combn(n, 2, simplify = FALSE)
+  turn <- \(e) replace(now, e, -now[e])
+  while (try_all(lapply(seq_len(n), turn)) || try_all(lapply(pairs, turn))) NULL
+  with_signs(now)
 }
 
 start_cml <- function(cm, plan, collapse = TRUE) {

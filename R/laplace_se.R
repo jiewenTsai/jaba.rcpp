@@ -131,14 +131,21 @@ laplace_downhill <- function(fit, enough = 1e-7) {
   h <- -o$h * fr$unit^2
   live <- is.finite(h) & h > 1e-4
   size <- fr$unit / ifelse(live, sqrt(pmax(h, 1e-4)), 1)
+  # 停在 0 旁邊的標準差不看：沿著它一定有斜率，laplace_shrink() 已經和 0 那一邊比過
+  near <- unlist(lapply(names(fit$near_zero), \(v) elem_names(v, length(fit$values[[v]]), fit$cm)[fit$near_zero[[v]]]))
+  keep <- which(!fr$names %in% near)
+  whole <- \(u) replace(fr$v0, keep, u * size[keep])
+  p <- length(keep)
+  live <- live[keep]
+  names <- fr$names[keep]
   # 適應式的節點跟著參數重放，和 ecm_downhill() 一樣：積分變數的標準差很小時，停住的節點會量出不存在的上坡
   setup <- fr$setup
   setup$laplace$tol <- 1e-12
   value <- \(u) {
-    vals <- fr$at(u * size)
+    vals <- fr$at(whole(u))
     ecm_objective(fr$cm, if (nodes_move(setup)) place_nodes(fr$cm, setup, vals) else setup, vals)$value
   }
-  u0 <- fr$v0 / size
+  u0 <- (fr$v0 / size)[keep]
   slope <- \(d, by = 1e-3) (value(u0 + by * d) - value(u0 - by * d)) / (2 * by)
   k <- min(3, sum(live))
   if (k == 0) return(NULL)
@@ -155,11 +162,11 @@ laplace_downhill <- function(fit, enough = 1e-7) {
     (value(u + e) - value(u - e)) / (2 * h)
   }, numeric(1))
   m <- list(p = p, u0 = u0, lp = \(u) list(value = value(u)), grad = \(u, h = 1e-3) grad(u, max(h, 1e-3)),
-    values_at = \(u) fr$at(u * size), grad_cost = 15,
+    values_at = \(u) fr$at(whole(u)), grad_cost = 15,
     hessian = \(u) {
       H <- vapply(seq_len(p), \(i) {
         e <- replace(numeric(p), i, 1e-3)
-        (fr$point((u + e) * size)$g - fr$point((u - e) * size)$g) * size / 2e-3
+        ((fr$point(whole(u + e))$g - fr$point(whole(u - e))$g) * size)[keep] / 2e-3
       }, numeric(p))
       matrix((H + t(H)) / 2, p)
     })
@@ -172,10 +179,10 @@ laplace_downhill <- function(fit, enough = 1e-7) {
   part <- abs(curve$step * curve$g)
   main <- order(-part)
   out <- list(m = m, at_rest = value, params = fr$setup$params, curve = curve, gain = curve$gain,
-    names = fr$names[main[part[main] > 0.1 * max(part)]])
+    names = names[main[part[main] > 0.1 * max(part)]])
   if (curve$low < -1e-3) {
     out$downhill <- list(at = u0, dir = curve$dir, curv = curve$dir_curv)
-    out$names <- fr$names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
+    out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
   }
   out
 }
