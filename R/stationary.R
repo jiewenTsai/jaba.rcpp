@@ -117,6 +117,15 @@ ecm_downhill <- function(fit) {
   used <- !is.na(unlist(m$index))
   names <- coordinate_names(blocks)[used]
   running <- which((h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & can_run[used])
+  # 往 0 走 step 個單位（對數尺度），目標函數幾乎不變
+  top <- m$lp(m$u0)$value
+  moved <- \(i, t) tryCatch(m$lp(replace(m$u0, i, m$u0[i] + t))$value, error = \(e) NA_real_)
+  level <- \(i, step = 3) isTRUE(abs(moved(i, -step) - top) < 0.01)
+  # 很小的標準差：H 的差分誤差（一個人 4e-4）比真正的曲率大，h 看不出是平的。直接用目標函數看：
+  # 往 0 走幾乎不變、也沒有變低（很小但不是 0 的標準差會變低），附近沒有曲率
+  small <- setdiff(which((toward_zero(blocks) & small_scale(fit, blocks))[used]), running)
+  best_at_0 <- \(i) isTRUE(moved(i, -3) - top > -1e-6) && level(i) && isTRUE(abs(moved(i, 0.1) + moved(i, -0.1) - 2 * top) < 1e-4)
+  running <- union(running, Filter(best_at_0, small))
   # ML 的概似沒讀到的參數（只出現在先驗裡的超參數、沒有資料的題目）留在起始值，沒有在跑。
   # 看合併之前的模型：依總分合併的人不是每一題都有列
   if (!isTRUE(setup$use_prior)) {
@@ -141,11 +150,6 @@ ecm_downhill <- function(fit) {
     idle <- no_effect_here(bare, m$u0, coordinate_vars(names), union(bent, idle))
     creased <- which(crease_coords(\(u) ecm_objective(ccm, still, m$values_at(u))$value, m$u0, one, linear, setdiff(bent, idle)))
     running <- setdiff(running, c(idle, creased))
-  }
-  # 往 0 走 step 個單位（對數尺度），目標函數幾乎不變
-  level <- \(i, step = 3) {
-    f <- tryCatch(m$lp(replace(m$u0, i, m$u0[i] - step))$value, error = \(e) NA_real_)
-    isTRUE(abs(f - m$lp(m$u0)$value) < 0.01)
   }
   # 共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）：Cholesky 的對角往 0 走，目標函數幾乎不變。估計值在範圍的邊上，不是往無限遠跑。
   # 只走一個單位：到 0 的差有 86% 在這裡，再走遠就算不出反矩陣

@@ -99,7 +99,17 @@ laplace_node_term <- function(cm, setup, k, values) {
   now <- setup$laplace$now$x
   key <- as.character(k)
   unit <- latent_elem(setup, k)
-  eta <- laplace_eta(cm, setup, k, values, node_values(setup, nrow(now$weights)))
+  X <- node_values(setup, nrow(now$weights))
+  # 常態列：殘差 = e0 + C t，對節點的加總一次算完
+  if (cm_is_gauss(cm, k)) {
+    line <- laplace_residual(cm, setup, k, values, check = FALSE)
+    w <- now$weights[unit, , drop = FALSE]
+    wk <- w * now$kappa[[key]]
+    out <- line$e0 * rowSums(wk) - 0.5 * now$var[[key]] * rowSums(w)
+    for (d in seq_len(ncol(line$C))) out <- out + line$C[, d] * rowSums(wk * matrix(X[unit, , d], length(unit)))
+    return(out / eval_decl(cm, k, cm$families[[k]]$scale, values)^2)
+  }
+  eta <- laplace_eta(cm, setup, k, values, X)
   out <- 0
   for (q in seq_len(ncol(now$weights))) {
     vq <- set_node(setup, values, q)

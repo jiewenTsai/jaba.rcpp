@@ -35,6 +35,9 @@
 #' what they can. An index that is missing, 0 or larger than the variable it
 #' indexes stops too. Elements that no row reads (`N` or `J` larger than the
 #' data) are named in a message: they keep their prior.
+#' `ifelse()` works row by row, as in R: with one condition per row it gives one
+#' number. `sum(ifelse(k > 0, b[1:2] * X[i, 1:2], 0))` uses only `b[1]`, and a
+#' warning says so. Write `ifelse(k > 0, sum(b[1:2] * X[i, 1:2]), 0)`.
 #' @section Missing values:
 #' A row whose observed response is `NA` is left out, with a message that
 #' gives the count. The result is the same as when you delete the row first.
@@ -190,6 +193,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   warn_ordered(cm)
   note_unread(ir, cm$est_vars, cm$fixed)
   check_covariates(cm)
+  note_first_only(cm)
   cm$gibbs_only <- gibbs_only_reasons(cm, missing$partial)
   cm$ir <- slim_ir(cm$ir, cm$est_vars)
   if (!is.null(cml)) cm$cml <- cml_setup(cm, cml)
@@ -401,16 +405,19 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
     e[[2]] <- call(".jc_each", e[[2]], as.name(row[1]))
   }
   if (fn %in% c("sum", "prod", "max", "min", "mean") && length(e) == 2 && has_slice(e[[2]])) {
-    return(call(".jc_rowreduce", e[[1]], e[[2]]))
+    return(row_reduce(e[[1]], e[[2]], row))
   }
   # 好幾個引數（max(theta[person] - b[item], 0)）：每一列各自化簡，不是整欄變成一個數
   if (length(row) > 0 && fn %in% names(row_combine) && length(e) > 2 && is.null(names(e))) {
-    args <- lapply(as.list(e)[-1], \(a) if (has_slice(a)) call(".jc_rowreduce", e[[1]], a) else a)
+    args <- lapply(as.list(e)[-1], \(a) if (has_slice(a)) row_reduce(e[[1]], a, row) else a)
     if (fn %in% c("max", "min")) return(as.call(c(as.name(row_combine[[fn]]), args)))
     return(Reduce(\(a, b) call(row_combine[[fn]], a, b), args))
   }
   e
 }
+
+# 逐列化簡。row 是迴圈變數，式子裡沒有的時候不給
+row_reduce <- function(f, x, row) as.call(c(as.name(".jc_rowreduce"), f, x, if (length(row) > 0) as.name(row[1])))
 
 row_combine <- c(max = "pmax", min = "pmin", sum = "+", prod = "*")
 
@@ -451,7 +458,7 @@ cond_fun_env <- function() {
   # 逐列化簡的結果是它讀到的變數的純函數：以這些變數的值為鍵快取（identical 比對，不會錯）。
   # DINA 的 mastery 只隨屬性剖面變，ECM 的節點與 affine_coef 的重複求值大多會命中
   cache <- new.env(parent = emptyenv())
-  env$.jc_rowreduce <- function(f, x) {
+  env$.jc_rowreduce <- function(f, x, row = NULL) {
     expr <- substitute(x)
     where <- parent.frame()
     vars <- all.vars(expr)
@@ -463,7 +470,8 @@ cond_fun_env <- function() {
     }
     x <- eval(expr, where)
     out <- if (!is.matrix(x)) {
-      f(x)
+      # 每列一個數：ifelse() 一列只有一個條件時，R 只取切片的第一個元素
+      if (length(x) > 1 && length(x) == length(row)) x else f(x)
     } else if (identical(f, sum)) {
       rowSums(x)
     } else if (identical(f, prod)) {
