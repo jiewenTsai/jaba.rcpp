@@ -11,7 +11,7 @@ using PM = libjaba::PureMath;
 
 namespace {
 
-enum Op { LEAF = 0, CONST = 1, SUB = 2, ADD = 3, MINUS = 4, MUL = 5, DIV = 6, POW = 7, NEG = 8, EXP = 9, LOG = 10,
+enum Op { LEAF = 0, VALUES = 1, SUB = 2, ADD = 3, MINUS = 4, MUL = 5, DIV = 6, POW = 7, NEG = 8, EXP = 9, LOG = 10,
           SQRT = 11, PLOGIS = 12, PNORM = 13, ABS = 14, LOG1P = 15, EXPM1 = 16 };
 
 const std::size_t BLOCK = 512;
@@ -58,7 +58,7 @@ void run_block(const Prog& p, std::size_t n, std::size_t l, std::size_t from, st
     const int a = p.arg[c];
     switch (p.op[c]) {
       case LEAF: fetch(p.leaf[a], n, l, from, m, stack + sp * BLOCK); ++sp; break;
-      case CONST: fetch(p.cons[a], n, l, from, m, stack + sp * BLOCK); ++sp; break;
+      case VALUES: fetch(p.cons[a], n, l, from, m, stack + sp * BLOCK); ++sp; break;
       case SUB: std::copy_n(p.sub_val[a].data() + from, m, stack + sp * BLOCK); ++sp; break;
       case ADD: { --sp; double* top = stack + (sp - 1) * BLOCK; for (std::size_t i = 0; i < m; ++i) top[i] += top[i + BLOCK]; break; }
       case MINUS: { --sp; double* top = stack + (sp - 1) * BLOCK; for (std::size_t i = 0; i < m; ++i) top[i] -= top[i + BLOCK]; break; }

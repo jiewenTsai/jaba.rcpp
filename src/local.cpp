@@ -569,7 +569,7 @@ bool all_finite(const Rcpp::List& x) {
 // top 是每一維節點的最大絕對值
 // [[Rcpp::export(.logit_near)]]
 Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const arma::mat& bG, const arma::vec& g0, const arma::mat& G,
-                               const arma::vec& top, double far) {
+                               const arma::vec& top, double limit) {
   const uword n = B.n_cols, D = G.n_cols, m = D + 1, n2 = m * (m + 1) / 2;
   if (b0.n_elem != n || g0.n_elem != n || bG.n_rows != n || G.n_rows != n || bG.n_cols != D || top.n_elem != D) Rcpp::stop("logit_near: incompatible dimensions");
   Rcpp::NumericVector out(n);
@@ -578,7 +578,7 @@ Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const ar
     d[0] = g0[r] - b0[r];
     double size = std::fabs(d[0]);
     for (uword j = 0; j < D; ++j) { d[j + 1] = G(r, j) - bG(r, j); size += std::fabs(d[j + 1]) * top[j]; }
-    if (!(size <= far)) return Rcpp::NumericVector(0);
+    if (!(size <= limit)) return Rcpp::NumericVector(0);
     const double *o = B.colptr(r), *g = o + 1, *h = g + m, *c = h + n2;
     if (size == 0.0) { out[r] = o[0]; continue; }
     double f1 = 0.0, f2 = 0.0, f3 = 0.0;
