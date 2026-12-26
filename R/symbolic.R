@@ -23,7 +23,7 @@ affine_in <- function(e, vars) {
   if (fn %in% c("/", "[", ".jc_slice")) return(!any(hit[-1L]) && ok(a[1L]))
   if (fn == "ifelse") return(!hit[1L] && ok(a[-1L]))
   if (fn == ".jc_rowreduce") return(as.character(a[[1L]]) %in% c("sum", "mean") && ok(a[2L]))
-  if (fn %in% c("^", "pow")) return(identical(as.numeric(tryCatch(a[[2L]], error = \(e) 0))[1L], 1) && ok(a[1L]))
+  if (fn %in% c("^", "pow")) return(length(a) == 2L && is.numeric(a[[2L]]) && a[[2L]] == 1 && ok(a[1L]))
   FALSE
 }
 

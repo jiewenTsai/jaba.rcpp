@@ -60,6 +60,10 @@
 #' The standard deviation of a random effect can end so close to 0 that the objective is almost flat from the
 #' estimate down to 0. It then gets `NA`, and the warning says so.
 #'
+#' The covariance matrix of random effects (`multi_normal(mu, cov = Phi)`) can end singular: a variance is 0, or a
+#' correlation is 1 or -1. The fit says so. The standard errors then hold for the matrix as it is, without the direction in
+#' which it is 0, and those of the other parameters are not affected.
+#'
 #' Elements that the data (and, under `prior = "map"`, the priors) do not identify get `NA`:
 #' collinear covariates, a Rasch model where the mean of `theta` and all difficulties are free,
 #' two factors without a rule for their rotation. One warning names them. The other elements keep their
@@ -180,6 +184,9 @@ cond_se_impl <- function(fit, method, h) {
   # 擬合時就知道沒有極大點的元素（每個人都答錯的題目）：那裡的曲率不是資訊。
   # 次序變數的間距縮到 0 不算：切點本身是有限的
   gaps <- rep(vapply(blocks, \(b) !is.null(b$ordered_tr), logical(1)), vapply(blocks, block_n_free, numeric(1)))[fr$free]
+  # 共變數矩陣是奇異的：往 0 走的那個對角當成已知的（擬合時已經說過），其他元素還有標準誤
+  edge <- fr$names %in% fit$singular_cov
+  curves <- leave_out(curves, edge)
   open <- curves$open
   away <- fr$names %in% fit$running_away & !gaps & !curves$flat & !open
   # 和跑掉的元素綁在一起的（a * (theta - b) 的 a 與 b）也沒有標準誤：把跑掉的當成已知會太小
@@ -188,7 +195,9 @@ cond_se_impl <- function(fit, method, h) {
     R <- abs(info * outer(s, s))[, away, drop = FALSE]
     open <- open | away | (!curves$flat & apply(R > 0.9 & is.finite(R), 1, any))
   }
-  if (any(open)) warn_infinite(fr$names[open], near_zero(fr, open))
+  # 標準差的另一種寫法（s1 * u1[g]）：差分量不到曲率，也是往 0 走
+  say <- open | (curves$flat & fr$names %in% fit$at_zero)
+  if (any(say)) warn_infinite(fr$names[say], near_zero(fr, say))
   # 目標函數完全不依賴的元素（例如被 mk = 1 遮掉的負荷）：資訊為 0，不可識別，標準誤 NA
   flat <- curves$flat | open | kink
   bad <- !flat
@@ -231,7 +240,9 @@ cond_se_impl <- function(fit, method, h) {
   x0 <- fr$x(v0)
   Jm <- unname(fr$jacobian(v0))
   # 碰到資訊是 0 的座標的元素沒有標準誤，不能當成那個座標是已知的
-  lost <- rowSums(abs(Jm[, flat, drop = FALSE])) > 0
+  # （共變數矩陣奇異時，往 0 走的對角平方後比元素本身小很多，就不算碰到）
+  touch <- abs(Jm) > ifelse(outer(rep(TRUE, length(x0)), edge), 0.01 * abs(x0), 0)
+  lost <- rowSums(touch[, flat, drop = FALSE]) > 0
   V <- Jm[, !flat, drop = FALSE] %*% vcov_free[!flat, !flat, drop = FALSE] %*% t(Jm[, !flat, drop = FALSE])
   dimnames(V) <- list(nm, nm)
   se <- sqrt(ifelse(diag(V) < 0, NA_real_, diag(V)))
