@@ -91,7 +91,7 @@ expr_entry <- function(cm, k, expr, r_eval) {
   used <- all.vars(expr)
   const <- !any(used %in% changing_vars(cm))
   # 使用者的函數裡有 max(x, 1)、sum(x)、if：整欄一起算是另一個數，抽幾列比對時可能剛好相同
-  if (!const && any(used %in% d$index_names) && mixes_rows(expr)) return(list(kind = "rows"))
+  if (!const && any(used %in% d$index_names) && mixes_rows(expr, d$index_names, cm$est_vars)) return(list(kind = "rows"))
   # 沒有迴圈變數：整個式子只有一個值（或每列共用的一段），沒有逐列配對的問題
   if (!any(used %in% d$index_names)) {
     # jitter_values() 自己也要算這種式子，所以這裡只把讀到的參數各加一點不同的量

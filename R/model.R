@@ -396,6 +396,10 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
     if (!identical(e[[i]], quote(expr = ))) e[[i]] <- matrix_index(e[[i]], idx, row)
   }
   fn <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
+  # 條件不隨列變（資料的開關 flag == 1、參數 k > 0.7）：ifelse() 的長度跟著條件，只會給第一列的值。每一列重複一次條件
+  if (length(row) > 0 && fn == "ifelse" && length(e) == 4 && !any(all.vars(e[[2]]) %in% idx)) {
+    e[[2]] <- call(".jc_each", e[[2]], as.name(row[1]))
+  }
   if (fn %in% c("sum", "prod", "max", "min", "mean") && length(e) == 2 && has_slice(e[[2]])) {
     return(call(".jc_rowreduce", e[[1]], e[[2]]))
   }
@@ -423,6 +427,7 @@ has_slice <- function(e) {
 # 求值環境：jaba.ir 的函數，加上切片與逐列化簡
 cond_fun_env <- function() {
   env <- new.env(parent = jaba.ir::ir_fun_env())
+  env$.jc_each <- function(x, row) if (length(x) == 1) rep_len(x, length(row)) else x
   env$.jc_rows <- function(x, row) matrix(x, length(row), length(x), byrow = TRUE)
   env$.jc_cbind <- function(row, ...) {
     n <- length(row)

@@ -119,7 +119,7 @@ laplace_join <- function(out, fit, cross = NA_real_, V = NA_real_) {
 # 它們自己的梯度是 0，看不出來。先沿幾個方向差分（每個方向兩次求值）。在每個元素的條件標準誤為單位的座標上，
 # 梯度的平方和是 rho，牛頓一步最多能增加 rho / (2 lambda)，lambda 是資訊矩陣（對角是 1）最小的特徵值。
 # rho 不到 1e-7 時，lambda 要小於 5e-5 才可能增加 0.001，就不再往下算；大部分的擬合停在這裡。
-# 其他的算整個梯度與 Hessian，走法和沒有 laplace() 的模型一樣。
+# 其他的算整個梯度與 Hessian，走法和沒有 laplace() 的模型一樣。settled：不必再走，只說哪些標準差是 0。
 laplace_downhill <- function(fit, enough = 1e-7) {
   if (fit_has_kinks(fit)) return(NULL)
   fr <- fit_frame(fit)
@@ -139,8 +139,14 @@ laplace_downhill <- function(fit, enough = 1e-7) {
   }
   u0 <- fr$v0 / size
   slope <- \(d, by = 1e-3) (value(u0 + by * d) - value(u0 - by * d)) / (2 * by)
+  # 標準差是 0：目標函數從估計值往下到 0 幾乎不變，也沒有曲率。和 ecm_downhill() 的 at_zero 同樣的意思
+  top <- value(u0)
+  log_step <- \(i, t) tryCatch(value(replace(u0, i, u0[i] + t / size[i])), error = function(e) NA_real_)
+  zero <- Filter(\(i) isTRUE(abs(log_step(i, -3) - top) < 0.01) && isTRUE(abs(log_step(i, 0.1) + log_step(i, -0.1) - 2 * top) < 1e-4),
+    which((toward_zero(fr$blocks) & small_scale(fit, fr$blocks))[fr$free] & (isTRUE(setup$use_prior) | read_coordinates(fit, fr))))
+  ends <- list(away = fr$names[zero], at_zero = fr$names[zero])
   k <- min(3, sum(live))
-  if (k == 0) return(NULL)
+  if (k == 0) return(c(ends, list(settled = TRUE)))
   way <- \(i) {
     d <- numeric(p)
     d[live] <- if (sum(live) <= 3) seq_len(sum(live)) == i else sign(cos(2.4 * i * seq_len(sum(live)) + i))
@@ -148,7 +154,7 @@ laplace_downhill <- function(fit, enough = 1e-7) {
   }
   s <- vapply(seq_len(k), \(i) slope(way(i)), numeric(1))
   rho <- if (sum(live) <= 3) sum(s^2) else mean(s^2)
-  if (isTRUE(rho < enough)) return(NULL)
+  if (isTRUE(rho < enough)) return(c(ends, list(settled = TRUE)))
   grad <- \(u, h = 1e-3) vapply(seq_len(p), \(i) {
     e <- replace(numeric(p), i, h)
     (value(u + e) - value(u - e)) / (2 * h)
@@ -167,10 +173,10 @@ laplace_downhill <- function(fit, enough = 1e-7) {
     g <- m$grad(u0)
     curve <- list(g = g, H = diag(-1, p), low = 1, dir = numeric(p), dir_curv = 0, basis = diag(1, p), step = g, gain = sum(g^2) / 2)
   }
-  if (is.null(curve)) return(NULL)
+  if (is.null(curve)) return(c(ends, list(settled = TRUE)))
   part <- abs(curve$step * curve$g)
   main <- order(-part)
-  out <- list(m = m, at_rest = value, params = fr$setup$params, curve = curve, gain = curve$gain,
+  out <- list(away = ends$away, at_zero = ends$at_zero, m = m, at_rest = value, params = fr$setup$params, curve = curve, gain = curve$gain,
     names = fr$names[main[part[main] > 0.1 * max(part)]])
   if (curve$low < -1e-3) {
     out$downhill <- list(at = u0, dir = curve$dir, curv = curve$dir_curv)

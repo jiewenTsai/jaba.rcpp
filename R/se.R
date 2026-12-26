@@ -62,7 +62,8 @@
 #'
 #' The covariance matrix of random effects (`multi_normal(mu, cov = Phi)`) can end singular: a variance is 0, or a
 #' correlation is 1 or -1. The fit says so. The standard errors then hold for the matrix as it is, without the direction in
-#' which it is 0, and those of the other parameters are not affected.
+#' which it is 0, and those of the other parameters are not affected. A variance that is itself almost 0 gets `NA`, with
+#' the reason.
 #'
 #' Elements that the data (and, under `prior = "map"`, the priors) do not identify get `NA`:
 #' collinear covariates, a Rasch model where the mean of `theta` and all difficulties are free,
@@ -246,6 +247,12 @@ cond_se_impl <- function(fit, method, h) {
   V <- Jm[, !flat, drop = FALSE] %*% vcov_free[!flat, !flat, drop = FALSE] %*% t(Jm[, !flat, drop = FALSE])
   dimnames(V) <- list(nm, nm)
   se <- sqrt(ifelse(diag(V) < 0, NA_real_, diag(V)))
+  # 只因為往 0 走的那個對角而沒有標準誤的元素（幾乎是 0 的變異數）：說明原因
+  gone <- lost & rowSums(touch[, flat & !edge, drop = FALSE]) == 0
+  if (any(gone)) {
+    warning("jaba: no standard error for ", paste(nm[gone], collapse = ", "), ": the covariance matrix is singular at the estimate, and the ",
+      "part of it that goes to 0 is a large part of this value", call. = FALSE)
+  }
   # 沒有估的元素（固定、在範圍上）在原尺度的 Jacobian 也是 0，標準誤設成 NA
   se[lost | rowSums(abs(Jm)) == 0] <- NA
   names(se) <- nm

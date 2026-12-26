@@ -181,13 +181,13 @@ lagging <- function(setup, fit) nodes_move(setup) && isTRUE(fit$grid_lag > 1e-4)
 
 # 積分變數的先驗標準差小到幾乎是 0（u ~ normal(mu, su) 的 su）：每個人的節點擠在 mu 旁邊，mu 走一點點就離開了，
 # 節點固定的差分量不到 mu 的曲率。這時節點要跟著參數重放。
-# multi_normal() 也一樣：共變數矩陣幾乎是奇異的（截距與斜率的相關是 1 或 -1）時，節點擠在一條線上
+# multi_normal() 也一樣：共變數矩陣幾乎是奇異的（截距與斜率的相關是 1 或 -1，或一個變異數幾乎是 0）時，節點擠在一條線上
 tiny_prior <- function(cm, setup, values, by = 1e-2) {
   if (!nodes_move(setup) || !isTRUE(setup$prior_varies)) return(FALSE)
   any(vapply(setup$parts, \(p) {
     if (p$discrete) return(FALSE)
     k <- p$block$prior_decl
-    if (length(p$cols) > 1) return(nearly_singular(cm, k, values))
+    if (length(p$cols) > 1) return(nearly_singular(cm, p, values))
     if (!p$block$update %in% c("normal", "mh")) return(FALSE)
     if (!any(all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[k]])$mean) %in% setup$params)) return(FALSE)
     size <- setup$param_size[[p$var]] %||% param_sizes(cm)$size[[p$var]]
@@ -197,18 +197,24 @@ tiny_prior <- function(cm, setup, values, by = 1e-2) {
 
 # 積分變數的 multi_normal() 先驗在 values 上幾乎是奇異的
 narrow_latent <- function(cm, setup, values) {
-  nodes_move(setup) && any(vapply(setup$parts, \(p) !p$discrete && length(p$cols) > 1 && nearly_singular(cm, p$block$prior_decl, values), logical(1)))
+  nodes_move(setup) && any(vapply(setup$parts, \(p) !p$discrete && length(p$cols) > 1 && nearly_singular(cm, p, values), logical(1)))
 }
 
-# multi_normal() 的宣告 k：有一個維度給定其他維度之後，變異數剩不到 by 倍
-nearly_singular <- function(cm, k, values, by = 0.02) {
+# setup$parts 的一項 p（multi_normal() 的變數）：有一個維度給定其他維度之後，變異數剩不到 by 倍，
+# 或標準差不到這個維度典型大小（R/scale.R）的 by_size 倍
+nearly_singular <- function(cm, p, values, by = 0.02, by_size = 0.01) {
+  k <- p$block$prior_decl
   if (!cm$ir$decls[[k]]$dist %in% "dmnorm") return(FALSE)
   if (!any(all.vars(cm$ir$decls[[k]]$rhs) %in% cm$est_vars)) return(FALSE)
   prec <- tryCatch(mvn_prior(cm, k, values)$prec, error = function(e) NULL)
   if (is.null(prec)) return(TRUE)
+  size <- param_sizes(cm)$size[[p$var]][as.vector(p$unit_elems)]
+  size <- apply(matrix(size, ncol = length(p$cols)), 2, stats::median, na.rm = TRUE)
   !all(vapply(unique(prec), \(P) {
     # fix() 固定的維度在精確度矩陣裡是 0
-    P <- P[diag(P) != 0, diag(P) != 0, drop = FALSE]
+    free <- diag(P) != 0
+    P <- P[free, free, drop = FALSE]
+    if (any(1 / sqrt(diag(P)) < by_size * size[free], na.rm = TRUE)) return(FALSE)
     if (length(P) <= 1) return(TRUE)
     S <- tryCatch(solve(P), error = function(e) NULL)
     !is.null(S) && all(is.finite(S)) && min(1 / (diag(S) * diag(P))) > by

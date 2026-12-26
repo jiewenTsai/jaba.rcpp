@@ -56,7 +56,7 @@ bends <- function(e, vars) length(bend_heads(e, vars)) > 0
 
 smooth_funs <- c("(", "+", "-", "*", "/", "^", "pow", "c", "sum", "prod", "mean", "inprod", "%*%", "[", "ifelse", "exp", "log", "log1p",
   "expm1", "sqrt", "sin", "cos", "tan", "tanh", "ilogit", "inv_logit", "expit", "plogis", "logit", "qlogis", "phi", "Phi", "iprobit",
-  "pnorm", "probit", "qnorm", "icloglog", "cloglog", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce")
+  "pnorm", "probit", "qnorm", "icloglog", "cloglog", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce", ".jc_each")
 
 # 使用者的函數裡有沒有會轉折的函數。它呼叫的函數也是使用者寫的時候，一起看
 user_fun_bends <- function(fn, funs = bend_funs, env = cond_fun_env(), seen = list()) {
@@ -180,10 +180,42 @@ flat_funs <- c(bend_funs, "ifelse", "tanh", "ilogit", "inv_logit", "expit", "plo
 column_funs <- c("sum", "prod", "mean", "max", "min", "range", "any", "all", "if", "while", "switch", "sd", "var", "median",
   "cumsum", "cumprod", "rev", "sort", "order", "which", "which.max", "which.min", "&&", "||", "isTRUE", "isFALSE", "Reduce", "do.call")
 
-mixes_rows <- function(e) {
-  fns <- setdiff(expr_call_heads(e), c(smooth_funs, bend_funs, "", ":"))
-  own <- names(getOption("jaba.ir.custom_funs", list()))
-  any(vapply(intersect(fns, own), user_fun_mixes, logical(1)))
+# idx 是迴圈變數，est 是要估的變數
+mixes_rows <- function(e, idx = character(), est = character()) {
+  if (!is.call(e)) return(FALSE)
+  fn <- call_name(e)
+  a <- call_args(e)
+  if (!fn %in% c(smooth_funs, bend_funs, "", ":") && fn %in% names(getOption("jaba.ir.custom_funs", list()))) {
+    if (user_fun_mixes(fn) || one_condition(e, idx, est)) return(TRUE)
+  }
+  any(vapply(a, mixes_rows, logical(1), idx = idx, est = est))
+}
+
+# 使用者的函數裡 ifelse() 的條件不隨列變，而且讀到參數（f(k, x[i]) 裡的 ifelse(k > 0.7, x, 0)）：條件只有一個值，
+# ifelse() 就只給第一列的值，抽幾列比對時可能剛好在另一邊。條件只讀資料時，比對一定看得到
+one_condition <- function(e, idx, est) {
+  f <- get0(call_name(e), envir = cond_fun_env(), mode = "function")
+  if (is.null(f) || is.primitive(f) || !"ifelse" %in% user_fun_heads(call_name(e))) return(FALSE)
+  args <- tryCatch(as.list(match.call(f, e))[-1L], error = function(err) NULL)
+  if (is.null(args)) return(TRUE)
+  by_row <- names(args)[vapply(args, reads_any, logical(1), vars = idx)]
+  if (!any(vapply(args[setdiff(names(args), by_row)], reads_any, logical(1), vars = est))) return(FALSE)
+  # 函數裡面算出來的變數：讀到隨列變的，自己也隨列變
+  calls_to <- function(x, fns) {
+    if (!is.call(x)) return(list())
+    c(if (call_name(x) %in% fns) list(x), unlist(lapply(call_args(x), calls_to, fns = fns), recursive = FALSE))
+  }
+  sets <- calls_to(body(f), c("<-", "="))
+  for (round in seq_along(sets)) for (s in sets) if (reads_any(s[[3L]], by_row)) by_row <- union(by_row, all.vars(s[[2L]]))
+  tests <- calls_to(body(f), "ifelse")
+  length(tests) == 0 || !all(vapply(tests, \(x) reads_any(x[[2L]], by_row), logical(1)))
+}
+
+# 使用者的函數（和它呼叫的使用者函數）裡用到的名稱
+user_fun_heads <- function(fn, seen = character()) {
+  used <- all.names(body(get0(fn, envir = cond_fun_env(), mode = "function")))
+  own <- setdiff(intersect(used, names(getOption("jaba.ir.custom_funs", list()))), c(seen, fn))
+  unique(c(used, unlist(lapply(own, user_fun_heads, seen = c(seen, fn)))))
 }
 
 user_fun_mixes <- function(fn, seen = character()) {

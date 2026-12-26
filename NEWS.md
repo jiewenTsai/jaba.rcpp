@@ -107,14 +107,21 @@ Fit these models again.
   factor in the data is 0 in every row: loadings switched off by a Q-matrix of 0 and 1 (`q1[item] * a1[item] * theta1[person]`),
   or a coefficient of a covariate that is always 0. They were counted in `df`, so `AIC()` and `BIC()` were too high. This is
   decided for each element, so the loadings can also be in one matrix (`Q[item, 1] * A[item, 1] * theta1[person]`, or
-  `sum(Q[item, 1:2] * A[item, 1:2] * theta[person, 1:2])`), and the coefficients in one vector (`X %*% beta`).
+  `sum(Q[item, 1:2] * A[item, 1:2] * theta[person, 1:2])`), the column can be a class (`A[item, z[person]] * Q[item, z[person]]`
+  with `z` marked `enumerate()`), and the coefficients can be in one vector (`X %*% beta`).
+- `ifelse()` whose condition is one estimated number for all rows (`ifelse(k > 0.7, k + b * x, 0.5)`) could give every row the
+  value of the first row, in `cond_ecm()` and `cond_gibbs()`. The estimates and `logLik()` were then wrong without a message.
+  The same holds for a function of your own with such an `ifelse()`.
 - Random effects with a covariance matrix (`u ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()`) with `prior = "ml"`:
-  when the estimate of `Phi` is singular or nearly so, `cond_se()` could give `NA` for a mean in `mu`, or standard errors
-  that were a few percent off, and `cond_ecm()` could stop a little too early. The estimates and standard errors now agree
-  with the exact normal likelihood, and the fit says that the matrix is singular.
+  when the estimate of `Phi` is singular or nearly so (a correlation of 1 or -1, or a variance of 0), `cond_se()` could give
+  `NA` for a mean in `mu`, or standard errors that were a few percent off, and `cond_ecm()` could stop a little too early, or
+  stop with an error from `chol()` in three dimensions. The estimates and standard errors now agree with the exact normal
+  likelihood, and the fit says that the matrix is singular. A variance that is almost 0 has no standard error, and `cond_se()`
+  says why.
 - A power of data (`w^g`) in a predictor stopped `cond_ecm()` with an unclear error. It works now.
 - An SD of a random effect that ends at 0 gets the same messages for both ways to write the model, `u ~ normal(0, s1, dim = N)`
-  and `s1 * u[group]`. The fit says that the estimate is 0, and `cond_se()` gives the reason for the `NA`.
+  and `s1 * u[group]`, also in a model with `laplace()`. The fit says that the estimate is 0, and `cond_se()` gives the reason
+  for the `NA`.
 - `estfun()`, `bread()` and `cond_score_test()` leave out an SD at 0 and the part of a singular covariance matrix that is 0.
   Their scores are 0 for everyone, which could make the p-value of the whole test much too small.
 - `cond_score_test()` said that the scores do not add up to 0 for small samples in which the slope of an item has no finite

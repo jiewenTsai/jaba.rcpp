@@ -31,7 +31,38 @@ likelihood_reads <- function(cm, setup, b) {
 # 平的一段（pmax(s, 20)）算用到，因為換一個值就有作用。
 # 逐個元素看，不是逐列：Q[it, 1] * A[it, 1] * t1[p] + Q[it, 2] * A[it, 2] * t2[p] 的同一列可以只用到 A 的一個元素。
 # 走進式子時帶著 off：這個位置乘上了 0。off 的形狀是一個值、每列一個，或列 × 切片長度（A[it, 1:2]）
+# enumerate() 的類別（A[it, cls[p]] * Q[it, cls[p]]）：每個人可以在任何一類，每一類各看一次，再合起來
 used_elems <- function(cm, k, v) {
+  key <- paste("used", k, v)
+  now <- list(values = cm$values, fixed = cm$fixed, latent = cm$latent, grid = cm$grid_cols[[k]])
+  hit <- cm$memo[[key]]
+  if (!is.null(hit) && identical(hit$now, now)) return(hit$out)
+  out <- unique(as.integer(unlist(lapply(class_states(cm, k), \(state) used_in_state(cm, k, v, state)))))
+  if (!is.null(cm$memo)) cm$memo[[key]] <- list(now = now, out = out)
+  out
+}
+
+# 宣告 k 讀到的類別變數的每一種組合：list(變數 = 值)。一列讀到同一個變數的好幾個元素時（屬性矩陣），它們不一定相等，不列
+class_states <- function(cm, k, max_states = 100) {
+  vars <- intersect(cm$latent$sum, unlist(lapply(decl_exprs(cm, k), all.vars)))
+  vars <- Filter(\(w) {
+    r <- var_reads(cm, w)
+    !anyDuplicated(r$row[cm$ir$row_decl[r$row] == k])
+  }, vars)
+  levels <- lapply(stats::setNames(vars, vars), \(w) {
+    def <- defining_decl(cm, w)
+    if (cm$ir$decls[[def]]$dist == "dbern") return(0:1)
+    K <- n_categories(cm, def)
+    if (is.na(K)) integer() else seq_len(K)
+  })
+  levels <- levels[lengths(levels) > 0]
+  if (length(levels) == 0 || prod(lengths(levels)) > max_states) return(list(list()))
+  grid <- expand.grid(levels)
+  lapply(seq_len(nrow(grid)), \(i) as.list(grid[i, , drop = FALSE]))
+}
+
+# state：類別變數的值
+used_in_state <- function(cm, k, v, state) {
   d <- cm$ir$decls[[k]]
   n <- d$n_rows
   reads <- var_reads(cm, v)
@@ -41,12 +72,20 @@ used_elems <- function(cm, k, v) {
   numbered <- known <- cm$values
   numbered[[v]][] <- seq_along(numbered[[v]])
   # 會變的元素是 NA：算得出數的只有資料與固定的元素
-  for (w in cm$est_vars) known[[w]][free_mask(cm, w, length(known[[w]]))] <- NA
+  for (w in cm$est_vars) known[[w]][free_mask(cm, w, length(known[[w]]))] <- state[[w]] %||% NA
+  for (w in names(state)) numbered[[w]] <- known[[w]]
+  unknown <- setdiff(cm$est_vars, names(state))
   cols <- cm$grid_cols[[k]] %||% as.list(as.data.frame(d$grid))
   # 一個數、每列一個數，或列 × 長度。算不出這三種時是 NULL。row = 迴圈變數：不隨列變的切片（g[1:2]）也是每列一段
+  # 整欄一起算和逐列算相同的才整欄算：使用者的函數、max(g[i]) 逐列算
   value <- function(e, values) {
-    x <- tryCatch(suppressWarnings(eval(matrix_index(e, d$index_names, d$index_names), cols, eval_env(cm, values))), error = function(e) NULL)
-    if (is.matrix(x) && nrow(x) == n) return(unname(x))
+    call <- matrix_index(e, d$index_names, d$index_names)
+    x <- tryCatch(suppressWarnings(if (all(expr_call_heads(call) %in% c(elementwise_funs, column_safe))) {
+      eval(call, cols, eval_env(cm, values))
+    } else {
+      eval_rows_vec(cm, k, e, values)
+    }), error = function(e) NULL)
+    if (is.matrix(x) && nrow(x) == n && ncol(x) > 1) return(unname(x))
     if (n == 1 && length(x) > 1) return(matrix(x, 1))
     if (length(x) %in% c(1, n)) as.vector(x)
   }
@@ -82,7 +121,7 @@ used_elems <- function(cm, k, v) {
     fn <- call_name(e)
     if (is.name(e) || fn == "[" && identical(a[[1]], as.name(v))) {
       # 用哪個元素由資料決定時才知道是哪些。a[z[p]] 的 z 是要估計的類別，或整個向量不加索引（f(beta)）：讀得到的都算
-      sure <- if (is.name(e)) length(cm$values[[v]]) == 1 else !any(unlist(lapply(a[-1], all.vars)) %in% cm$est_vars)
+      sure <- if (is.name(e)) length(cm$values[[v]]) == 1 else !any(unlist(lapply(a[-1], all.vars)) %in% unknown)
       at <- if (sure) value(e, numbered)
       if (length(at) == 1) at <- rep(at, n)
       if (is.null(at) || anyNA(at)) {
@@ -120,6 +159,10 @@ used_elems <- function(cm, k, v) {
   for (e in decl_exprs(cm, k)) walk(e, FALSE)
   unique(on)
 }
+
+# elementwise_funs 之外，整欄一起算不會混到別列的（matrix_index() 改寫過的）
+column_safe <- c("pmax", "pmin", "cloglog", "icloglog", "inv_logit", "Phi", ".jc_each", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce", "cbind",
+  "rep_len", "length")
 
 # prior = "ml" 時留在起始值的元素（整個變數都沒讀到時只寫變數的名稱）
 not_read <- function(fit) {

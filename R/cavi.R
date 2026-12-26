@@ -753,13 +753,13 @@ cavi_same_text <- function(fit) {
 # fix() 把機率固定在 0 或 1，資料卻不是這樣：下界是負無限大
 cavi_check_possible <- function(fit) {
   for (D in fit$E$decls) {
-    if (!is.null(D$cannot) && any(cavi_weights(D, fit$W) * cavi_full(D$cannot, D) > 1e-8)) cavi_impossible(D$target, D$held)
+    if (!is.null(D$cannot) && any(cavi_weights(D, fit$W) * cavi_full(D$cannot, D) > 1e-8)) cavi_impossible(D$target, D$held, fit$E$cm)
     b <- if (!is.null(D$prob)) fit$E$blocks[[D$prob]]
     if (is.null(b) || !any(!b$free & b$at %in% 0:1)) next
     p <- cavi_pick(ifelse(b$free, 0.5, b$at), D$elem)
     hit <- if (D$type == "dirichlet") p == 0 else (p == 0 & D$y > 0) | (p == 1 & D$y < D$size)
     if (length(D$groups) > 0) hit <- cavi_weights(D, fit$W) * cavi_full(hit, D) > 1e-8
-    if (any(hit)) cavi_impossible(D$target, D$prob)
+    if (any(hit)) cavi_impossible(D$target, D$prob, fit$E$cm)
   }
 }
 
