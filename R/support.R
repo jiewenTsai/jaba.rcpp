@@ -647,6 +647,24 @@ note_unread <- function(ir, est_vars, fixed) {
   }
 }
 
+# ifelse() 每列只有一個條件，值卻是一段（b[1:2] * X[i, 1:2]）：和 R 一樣只取第一個元素，多半不是使用者要的
+note_first_only <- function(cm) {
+  for (k in which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch"), logical(1)))) {
+    env <- eval_env(cm, cm$values)
+    size <- \(e) tryCatch(length(eval(e, grid_row(cm, k, 1L), env)), error = function(e) 1L)
+    walk <- function(e) {
+      if (!is.call(e)) return(invisible())
+      a <- call_args(e)
+      if (call_name(e) == "ifelse" && length(a) == 3 && size(a[[1]]) == 1 && (size(a[[2]]) > 1 || size(a[[3]]) > 1)) {
+        warning(sprintf(paste("jaba: `%s`: %s has one condition per row, so it gives only the first element, as in R.",
+          "To switch a whole sum, put sum() inside: ifelse(condition, sum(...), 0)"), cm$ir$decls[[k]]$target, deparse1(e)), call. = FALSE)
+      }
+      for (x in a) walk(x)
+    }
+    for (e in decl_exprs(cm, k)) if ("ifelse" %in% all.names(e)) walk(e)
+  }
+}
+
 # 沒有變異的反應（一題的對數時間全部相同）：殘差的標準差趨近 0 時密度沒有上界，沒有最大值也沒有後驗。
 # 條件：標準差是一個要估的變數、先驗在 0 附近不趨近 0，而且平均可以整組平移到那個值
 check_variation <- function(cm) {

@@ -209,3 +209,60 @@ test_that("on a fixed grid that is too coarse the advice is more nodes", {
   expect_no_warning(fine <- cond_ecm(cm, n_nodes = 121, adaptive = FALSE), class = "jaba_not_converged")
   expect_true(fine$converged)
 })
+
+test_that("a trial step from a point without a finite objective is not made", {
+  set.seed(311)
+  N <- 40
+  R <- 8
+  g <- rep(1:N, each = 8)
+  r <- rep_len(sample(R), N * 8)
+  x <- rnorm(N * 8)
+  y <- rbinom(N * 8, 1, plogis(0.4 + 0.5 * x + 0 * rnorm(R)[r] + 0 * rnorm(N)[g]))
+  cm <- cond_model(jaba.ir::jaba_model({
+    b0 ~ normal(0, 10)
+    b1 ~ normal(0, 10)
+    st ~ half_normal(2)
+    su ~ half_normal(2)
+    u ~ normal(0, su, dim = R) |> laplace()
+    th ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = b0 + b1 * x + u[r] + st * th[g], observed = TRUE)
+  }), list(y = y, x = x, g = g, r = r, N = N, R = R))
+  notes <- character()
+  fit <- withCallingHandlers(suppressMessages(cond_ecm(cm, prior = "ml")), warning = \(w) {
+    notes <<- c(notes, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  expect_match(notes, "^jaba: ")
+  expect_true(fit$converged)
+})
+
+test_that("the extra term of normal rows is the sum over the nodes", {
+  d <- rater_data()
+  set.seed(5)
+  d$v <- 0.4 + 0.7 * rnorm(d$N)[d$person] + rnorm(length(d$y), 0, 0.8)
+  cm <- cond_model(jaba.ir::jaba_model({
+    b ~ normal(0, 2, dim = J)
+    m ~ normal(0, 2)
+    a ~ normal(0, 2)
+    sig ~ half_normal(1)
+    u ~ normal(0, 0.7, dim = R) |> laplace()
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    v ~ normal(m + a * theta[person] - u[rater], sig, observed = TRUE)
+  }), d)
+  fit <- cond_ecm(cm)
+  setup <- fit$setup
+  values <- fit$values
+  k <- setup$laplace$on_latent
+  laplace_use(setup, list(x = ecm_objective(fit$cm, setup, values)$x))
+  now <- setup$laplace$now$x
+  # 換一個斜率與標準差：CM 步就是這樣用的
+  values$a[] <- values$a + 0.3
+  values$sig[] <- 1.1 * values$sig
+  unit <- latent_elem(setup, k)
+  by_node <- lapply(seq_len(ncol(now$weights)), \(q) {
+    e <- laplace_deriv(fit$cm, k, set_node(setup, values, q))
+    now$weights[unit, q] * (now$kappa[[1]][, q] * e$d1 - 0.5 * now$var[[1]] * e$d2)
+  })
+  expect_equal(laplace_node_term(fit$cm, setup, k, values), Reduce(`+`, by_node), tolerance = 1e-10)
+})

@@ -305,3 +305,118 @@ test_that("cond_cavi() names the variable that fix() holds at 0", {
   d <- list(y = c(1, 0, 1, 1), g = c(1, 1, 2, 2), fp = c(0.4, 0.6), fq = c(0, 0.5), w = c(0.1, 0.4))
   expect_error(suppressMessages(cond_cavi(cond_model(m, d))), "with the values of `q` that fix() holds", fixed = TRUE)
 })
+
+test_that("ifelse() with one condition per row inside sum() over a slice gives the first element, as in R", {
+  set.seed(4)
+  n <- 120
+  X <- cbind(rnorm(n), rnorm(n))
+  z <- rnorm(40, 1.5, 1)
+  y <- 1.5 + 0.8 * X[, 1] - 0.6 * X[, 2] + rnorm(n)
+  d <- list(X = X, y = y, z = z, i = 1:n)
+  m <- jm({
+    k ~ normal(0, 5)
+    b ~ normal(0, 5, dim = 2)
+    s ~ half_normal(5)
+    z ~ normal(k, 1, observed = TRUE)
+    y ~ normal(k + sum(ifelse(k > 0.7, b[1:2] * X[i, 1:2], 0)), s, observed = TRUE)
+  })
+  expect_warning(cm <- cond_model(m, d), "has one condition per row, so it gives only the first element")
+  f <- cond_ecm(cm, prior = "ml", init = list(k = 1.5, b = c(0.5, -0.3)))
+  ll <- \(q) sum(dnorm(z, q[1], 1, log = TRUE)) + sum(dnorm(y, q[1] + (q[1] > 0.7) * q[2] * X[, 1], q[3], log = TRUE))
+  best <- optim(c(1.5, 0.5, 1), \(q) if (q[3] > 0) -ll(q) else Inf, control = list(reltol = 1e-14, maxit = 5000))
+  expect_equal(as.numeric(logLik(f)), -best$value, tolerance = 1e-6)
+  expect_equal(c(f$values$k, f$values$b[1], f$values$s), best$par, tolerance = 1e-3)
+  # 每一列的值和逐列算的相同，不管條件是哪一邊
+  k <- which(vapply(cm$ir$decls, `[[`, "", "target") == "y")
+  for (at in c(0.2, 1.5)) {
+    v <- replace(cm$values, c("k", "b"), list(at, c(0.4, -0.9)))
+    expect_equal(eval_decl(cm, k, cm$families[[k]]$eta, v), drop(eval_rows_vec(cm, k, cm$families[[k]]$eta, v)))
+  }
+  # 條件是一段、或 sum() 在裡面：沒有警告
+  expect_no_warning(cond_model(jm({
+    k ~ normal(0, 5)
+    b ~ normal(0, 5, dim = 2)
+    s ~ half_normal(5)
+    z ~ normal(k, 1, observed = TRUE)
+    y ~ normal(k + ifelse(k > 0.7, sum(b[1:2] * X[i, 1:2]), 0) + sum(ifelse(q[1:2] == 1, X[i, 1:2], 0)), s, observed = TRUE)
+  }), c(d, list(q = c(1, 0)))))
+})
+
+test_that("an SD at 0 is recognized for every kind of rows", {
+  jobs <- list(
+    pois = list(1, \(e, n) rpois(n, exp(e)), quote(poisson(log = b0 + b1 * x + u[g], observed = TRUE))),
+    gamma = list(2, \(e, n) rgamma(n, 2, 2 / exp(e)), quote(gamma(2, 2 / exp(b0 + b1 * x + u[g]), observed = TRUE))),
+    student = list(1, \(e, n) e + rt(n, 5), quote(student_t(5, b0 + b1 * x + u[g], s, observed = TRUE))),
+    probit = list(4, \(e, n) rbinom(n, 1, pnorm(e)), quote(bernoulli(probit = b0 + b1 * x + u[g], observed = TRUE))))
+  g <- rep(1:40, each = 5)
+  w <- as.numeric(1:40 %% 7)
+  for (nm in names(jobs)) {
+    job <- jobs[[nm]]
+    set.seed(7000 + job[[1]])
+    x <- rnorm(200)
+    y <- job[[2]](0.4 + 0.5 * x + 0 * rnorm(40)[g], 200)
+    m <- do.call(jm, list(bquote({
+      b0 ~ normal(0, 10)
+      b1 ~ normal(0, 10)
+      s0 ~ half_normal(5)
+      ..(if (nm == "student") list(quote(s ~ half_normal(5))) else list())
+      u ~ normal(0, s0, dim = N) |> quadrature()
+      y ~ .(job[[3]])
+    }, splice = TRUE)))
+    f <- ml(m, list(y = y, x = x, g = g, N = 40))
+    expect_length(f$w, 1)
+    expect_match(f$w, "the objective is highest when s0 is 0", info = nm)
+    expect_identical(f$v$at_zero, "s0")
+    s <- caught(cond_se(f$v))
+    expect_match(s$w, "no standard error for s0: the objective is almost flat from the estimate down to 0")
+    expect_identical(names(which(is.na(s$v$se_vector))), "s0")
+    if (nm == "pois") {
+      expect_equal(unname(s$v$se_vector[c("b0", "b1")]), unname(sqrt(diag(vcov(glm(y ~ x, family = poisson))))), tolerance = 1e-3)
+    }
+    skip_if_not_installed("sandwich")
+    skip_if_not_installed("strucchange")
+    keep <- c("b0", "b1", if (nm == "student") "s")
+    expect_identical(colnames(sandwich::estfun(f$v)), keep)
+    all <- caught(cond_score_test(f$v, w))
+    expect_identical(all$w, character())
+    expect_equal(as.data.frame(all$v)$p.value[1], as.data.frame(cond_score_test(f$v, w, pars = keep))$p.value[1], tolerance = 1e-6)
+  }
+})
+
+test_that("a small SD that is not 0 keeps its standard error", {
+  set.seed(11)
+  g <- rep(1:200, each = 5)
+  x <- rnorm(1000)
+  y <- rpois(1000, exp(0.4 + 0.5 * x + 0.25 * rnorm(200)[g]))
+  f <- ml(jm({
+    b0 ~ normal(0, 10)
+    b1 ~ normal(0, 10)
+    s0 ~ half_normal(5)
+    u ~ normal(0, s0, dim = N) |> quadrature()
+    y ~ poisson(log = b0 + b1 * x + u[g], observed = TRUE)
+  }), list(y = y, x = x, g = g, N = 200))
+  expect_identical(f$w, character())
+  expect_false(anyNA(cond_se(f$v)$se_vector))
+})
+
+test_that("an SD that ends on the limit of its range has no scores", {
+  skip_if_not_installed("sandwich")
+  skip_if_not_installed("strucchange")
+  g <- rep(1:40, each = 5)
+  set.seed(7003)
+  x <- rnorm(200)
+  y <- 0.4 + 0.5 * x + 0 * rnorm(40)[g] + rt(200, 5)
+  f <- ml(jm({
+    b0 ~ normal(0, 10)
+    b1 ~ normal(0, 10)
+    s0 ~ half_normal(5)
+    s ~ half_normal(5)
+    u ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ student_t(5, b0 + b1 * x + s0 * u[g], s, observed = TRUE)
+  }), list(y = y, x = x, g = g, N = 40))$v
+  expect_identical(c(f$at_limits, f$at_zero), "s0")
+  V <- suppressWarnings(sandwich::sandwich(f))
+  expect_identical(colnames(V), c("b0", "b1", "s"))
+  expect_false(anyNA(V))
+  expect_true(is.finite(as.data.frame(cond_score_test(f, 1:40))$p.value[1]))
+})

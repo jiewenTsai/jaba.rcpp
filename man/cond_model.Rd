@@ -61,6 +61,9 @@ modifier that the engines cannot compute stops here; \code{\link[=cond_support]{
 what they can. An index that is missing, 0 or larger than the variable it
 indexes stops too. Elements that no row reads (\code{N} or \code{J} larger than the
 data) are named in a message: they keep their prior.
+\code{ifelse()} works row by row, as in R: with one condition per row it gives one
+number. \code{sum(ifelse(k > 0, b[1:2] * X[i, 1:2], 0))} uses only \code{b[1]}, and a
+warning says so. Write \code{ifelse(k > 0, sum(b[1:2] * X[i, 1:2]), 0)}.
 }
 
 \section{Missing values}{

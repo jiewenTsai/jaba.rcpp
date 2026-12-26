@@ -129,8 +129,8 @@ estfun.jaba_cond_ecm <- function(x, ...) {
   warn_crease(fr$names[read], bent[read], "no scores for ", "It has no column, and the other parameters are tested as if it were known")
   S <- unit_scores(at$fr$unit_loglik, fr$v0, at$curves$size / 10)
   colnames(S) <- fr$names
-  # 走到 0 的標準差、奇異的共變數矩陣沒有用到的座標：分數都是 0，除以它的平方和只剩誤差
-  S[, read & !nzchar(bent) & !fr$names %in% c(x$singular_cov, x$at_zero), drop = FALSE]
+  # 走到 0 的標準差、停在範圍邊上的元素、奇異的共變數矩陣沒有用到的座標：分數都是 0，除以它的平方和只剩誤差
+  S[, read & !nzchar(bent) & !fr$names %in% c(x$singular_cov, x$at_zero, x$at_limits), drop = FALSE]
 }
 
 #' @rdname estfun.jaba_cond_ecm
@@ -142,6 +142,6 @@ bread.jaba_cond_ecm <- function(x, ...) {
   s <- cond_se(x)
   V <- s$vcov_free * length(fit_frame(x, collapse = FALSE)$unit_loglik(fit_frame(x, collapse = FALSE)$v0))
   dimnames(V) <- list(fr$names, fr$names)
-  read <- read_coordinates(x, fr) & !fr$names %in% c(s$on_bend, x$singular_cov, x$at_zero)
+  read <- read_coordinates(x, fr) & !fr$names %in% c(s$on_bend, x$singular_cov, x$at_zero, x$at_limits)
   V[read, read, drop = FALSE]
 }

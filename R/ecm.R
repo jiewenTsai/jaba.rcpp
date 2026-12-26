@@ -1686,7 +1686,8 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
         ua[ok] <- u0[ok] - 2 * alpha * d1 + alpha^2 * d2
         sa <- tryCatch({
           xa <- evaluate(ecm_unpack(blocks, ua, s0$values))
-          list(x = xa, fx = if (stale(xa)) NULL else step(xa, trial = TRUE))
+          # 目標函數不是有限的點沒有權重可以走下一步
+          if (is.finite(xa$objective)) list(x = xa, fx = if (stale(xa)) NULL else step(xa, trial = TRUE))
         }, error = function(e) NULL)
         if (!is.null(sa) && !is.null(sa$fx)) n_steps <- n_steps + 1L
         far <- !is.null(sa) && (is.null(sa$fx) || stale(sa$fx))

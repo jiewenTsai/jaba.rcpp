@@ -123,6 +123,10 @@ Fit these models again.
 - `ifelse()` whose condition is one estimated number for all rows (`ifelse(k > 0.7, k + b * x, 0.5)`) could give every row the
   value of the first row, in `cond_ecm()` and `cond_gibbs()`. The estimates and `logLik()` were then wrong without a message.
   The same holds for a function of your own with such an `ifelse()`.
+- `sum(ifelse(k > 0.7, b[1:2] * X[i, 1:2], 0))` with one condition per row added up all rows, so the estimates and `logLik()`
+  of `cond_ecm()` and the draws of `cond_gibbs()` were wrong without a message. As in R, such an `ifelse()` gives only the first
+  element of the slice. `cond_model()` now warns about it, also when the condition is data: to switch the whole sum write
+  `ifelse(k > 0.7, sum(b[1:2] * X[i, 1:2]), 0)`.
 - Random effects with a covariance matrix (`u ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()`) with `prior = "ml"`:
   when the estimate of `Phi` is singular or nearly so (a correlation of 1 or -1, or a variance of 0), `cond_se()` could give
   `NA` for a mean in `mu`, or standard errors that were a few percent off, and `cond_ecm()` could stop a little too early, or
@@ -130,11 +134,13 @@ Fit these models again.
   likelihood, and the fit says that the matrix is singular. A variance that is almost 0 has no standard error, and `cond_se()`
   says why.
 - A power of data (`w^g`) in a predictor stopped `cond_ecm()` with an unclear error. It works now.
-- An SD of a random effect that ends at 0 gets the same messages for both ways to write the model, `u ~ normal(0, s1, dim = N)`
-  and `s1 * u[group]`, also in a model with `laplace()`. The fit says that the estimate is 0, and `cond_se()` gives the reason
-  for the `NA`.
-- `estfun()`, `bread()` and `cond_score_test()` leave out an SD at 0 and the part of a singular covariance matrix that is 0.
-  Their scores are 0 for everyone, which could make the p-value of the whole test much too small.
+- An SD of a `quadrature()` variable that ends at 0 gets the same messages for both ways to write the model,
+  `u ~ normal(0, s1, dim = N)` and `s1 * u[group]`, for all kinds of rows except `asymmetric_laplace()`, also in a model with
+  `laplace()`. The fit says that the estimate is 0 or on the limit of its range, and there is no standard error. For Poisson,
+  gamma, `student_t()` and probit rows the first way gave no message and a standard error many times the estimate.
+- `estfun()`, `bread()` and `cond_score_test()` leave out an SD at 0, an element on the limit of its range, and the part of a
+  singular covariance matrix that is 0. Their scores are 0 for everyone, which could make the p-value of the whole test much too
+  small, or stop the test.
 - `cond_score_test()` said that the scores do not add up to 0 for small samples in which the slope of an item has no finite
   estimate. The warning now names the item parameters whose scores are almost perfectly correlated.
 - A scale that starts on the flat side of `pmax(s, 20)` starts from the size of the data. When a parameter ends where it
