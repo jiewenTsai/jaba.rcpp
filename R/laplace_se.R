@@ -148,10 +148,14 @@ laplace_downhill <- function(fit, enough = 1e-7) {
   value <- \(u) value_at(whole(u))
   u0 <- (fr$v0 / size)[keep]
   slope <- \(d, by = 1e-3) (value(u0 + by * d) - value(u0 - by * d)) / (2 * by)
-  # 標準差是 0：目標函數從估計值往下到 0 幾乎不變，也沒有曲率。和 ecm_downhill() 的 at_zero 同樣的意思。停在 0 旁邊的也要看
+  # 標準差是 0：目標函數從估計值往下到 0 幾乎不變、也沒有變低（很小但不是 0 的標準差會變低），附近也沒有曲率。
+  # 和 ecm_downhill() 的 at_zero 同樣的意思。停在 0 旁邊的也要看
   top <- value_at(fr$v0)
   log_step <- \(i, t) tryCatch(value_at(replace(fr$v0, i, fr$v0[i] + t)), error = function(e) NA_real_)
-  zero <- Filter(\(i) isTRUE(abs(log_step(i, -3) - top) < 0.01) && isTRUE(abs(log_step(i, 0.1) + log_step(i, -0.1) - 2 * top) < 1e-4),
+  zero <- Filter(\(i) {
+    rise <- log_step(i, -3) - top
+    isTRUE(rise > -1e-6 && rise < 0.01) && isTRUE(abs(log_step(i, 0.1) + log_step(i, -0.1) - 2 * top) < 1e-4)
+  },
     which((toward_zero(fr$blocks) & small_scale(fit, fr$blocks))[fr$free] & (isTRUE(setup$use_prior) | read_coordinates(fit, fr))))
   ends <- list(away = fr$names[zero], at_zero = fr$names[zero])
   k <- min(3, sum(live))

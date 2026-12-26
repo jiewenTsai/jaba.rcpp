@@ -556,7 +556,7 @@ ecm_report <- function(fit) {
       ". There is no standard error for these elements", if (identical(fit$prior, "ml")) ". prior = \"map\" with a weak prior keeps them inside")
   }
   # 停在使用者給的 bounds 上的元素就是要停在那裡
-  away <- setdiff(fit$running_away, c(fit$at_limits, fit$drifting, fit$at_bounds))
+  away <- setdiff(union(fit$running_away, fit$running_together), c(fit$at_limits, fit$drifting, fit$at_bounds))
   away <- away[!coordinate_vars(away) %in% fit$zero_sd$flat]
   zero <- intersect(away, fit$at_zero)
   if (length(zero) > 0) {
@@ -595,7 +595,7 @@ ecm_report <- function(fit) {
   }
   say <- \(...) warn_as("jaba_coarse_grid", ...)
   # 分位數模型：格點上的目標函數是鋸齒狀的，ECM 停在哪個齒上看起始值，加密也還是鋸齒
-  no_grid <- if (data_kinks(fit)) ", or cond_gibbs(), which needs no grid for asymmetric_laplace()" else ""
+  no_grid <- if (data_kinks(fit)) paste(", or cond_gibbs(), which needs no grid for", ald_name(fit)) else ""
   wide <- chk$spacing[is.finite(chk$spacing) & chk$spacing > 1.5 | is.infinite(chk$spacing)]
   if (length(wide) > 0) {
     v <- names(wide)[which.max(wide)]
