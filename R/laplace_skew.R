@@ -175,6 +175,65 @@ laplace_try_zero <- function(cm, setup, blocks, state, evaluate) {
   best
 }
 
+# 積分變數的標準差很小時，節點只蓋住 u 附近很窄的一段：找到 u 的眾數、重放節點，再找，直到 u 不動。回傳換了 u 的 values
+laplace_follow <- function(cm, setup, values, max_iter = 50) {
+  lap <- setup$laplace
+  u_of <- \(v) unlist(lapply(lap$vars, \(w) as.numeric(v[[w]])))
+  width <- min(unlist(lapply(setup$parts, \(p) if (!p$discrete) decl_args(cm, p$block$prior_decl, values)$sd)))
+  for (it in seq_len(max_iter)) {
+    new <- ecm_objective(cm, place_nodes(cm, setup, values), values)
+    if (!is.finite(new$value)) break
+    moved <- max(abs(u_of(new$values) - u_of(values)))
+    values[lap$vars] <- new$values[lap$vars]
+    if (moved < 0.01 * width) break
+  }
+  values
+}
+
+# 積分變數（theta）自己的標準差最好是 0 時，格點放不到 0，每個階段只縮一點，停的地方低 0.001 上下；標準差很小又繼續變時，
+# 一步就走到節點接不住的地方，離開極大點。所以快停的時候直接看：縮一半有沒有變高。標準差小時 L = L0 - c s^2，由此算出縮到
+# 哪裡只差 1e-5，縮過去就固定住，讓其他參數自己停。不再往下：標準差更小時，u 每個階段只能走很短，節點才接得住。
+# 其他參數停了之後再看一次固定住的（near_zero）：差得比 2e-5 多就再縮，縮小沒有比較高就放開。
+# 回傳 list(values, near_zero, changed)
+laplace_shrink <- function(cm, setup, values, near_zero = list()) {
+  decls <- unlist(lapply(setup$parts, \(p) if (!p$discrete) p$block$prior_decl))
+  vars <- lapply(stats::setNames(nm = decls), \(k) intersect(all.vars(cm$families[[k]]$scale), setup$params))
+  size <- param_sizes(cm)$size
+  setup$laplace$tol <- 1e-16
+  value <- function(v) tryCatch({
+    v <- laplace_follow(cm, setup, v)
+    ecm_objective(cm, place_nodes(cm, setup, v), v)$value
+  }, error = function(e) -Inf)
+  changed <- FALSE
+  top <- NULL
+  for (k in decls) for (v in vars[[as.character(k)]]) for (e in which(free_mask(cm, v, length(values[[v]])))) {
+    x <- as.numeric(values[[v]])[e]
+    held <- e %in% near_zero[[v]]
+    if (!isTRUE(x > 0 && x < 0.3 * size[[v]][e])) next
+    at <- \(s) replace(values, v, list(replace(values[[v]], e, s)))
+    # 標準差是參數的幾次方：變異數是 1/2。縮小參數而標準差不變小的（精確度）不看
+    sd_of <- \(v) eval_decl(cm, k, cm$families[[k]]$scale, v)
+    power <- -log2(min(sd_of(at(x / 2)) / sd_of(values)))
+    if (!isTRUE(power > 0.1)) next
+    top <- top %||% value(values)
+    half <- value(at(x / 2))
+    if (!isTRUE(half > top + 1e-8)) {
+      near_zero[[v]] <- setdiff(near_zero[[v]], e)
+      changed <- changed || held
+      next
+    }
+    left <- (half - top) / (1 - 2^(-2 * power))
+    if (!held) near_zero[[v]] <- c(near_zero[[v]], e)
+    changed <- changed || !held || left > 2e-5
+    if (left < 2e-5) next
+    s <- x * max(1e-3, min(0.5, (1e-5 / left)^(0.5 / power)))
+    far <- if (s < x / 2) value(at(s)) else -Inf
+    values <- if (isTRUE(far > half)) at(s) else at(x / 2)
+    top <- max(far, half)
+  }
+  list(values = values, near_zero = near_zero[lengths(near_zero) > 0], changed = changed)
+}
+
 # 標準差的元素裡沒有變成 0 的：ECM 為了加速沿著它走過一段，不代表它跑到邊界
 laplace_inside <- function(cm, setup, values) {
   unlist(lapply(laplace_sds(cm, setup$laplace), \(v) elem_names(v, length(values[[v]]), cm)[as.numeric(values[[v]]) > 0]))

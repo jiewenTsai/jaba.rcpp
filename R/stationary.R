@@ -21,14 +21,17 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
     fit$no_effect <- down$idle
     fit$singular_cov <- down$singular
     fit$at_zero <- down$at_zero
-    if (is.null(down) || isTRUE(down$settled)) break
     if (kinks || !really_rises(down)) down$downhill <- NULL
-    if (!isTRUE(fit$converged)) break
+    # laplace_downhill() 不看停在 0 的標準差往上走會不會更高，由 edge_better() 比
+    edge <- if (!is.null(fit$setup$laplace) && isTRUE(fit$converged)) edge_better(fit)
+    if ((is.null(down) || isTRUE(down$settled)) && is.null(edge) || !isTRUE(fit$converged)) break
     top <- utils::tail(fit$objective, 1)
     better <- function(f) is.finite(utils::tail(f$objective, 1)) && utils::tail(f$objective, 1) > top + max(1e-7, 1e-12 * abs(top))
     go <- function(values) {
       init <- cm$values
-      init[down$params] <- values[down$params]
+      # laplace() 的 u 與節點也從那裡開始：積分變數的標準差很小時，u 要走很久
+      vars <- c(down$params %||% fit$setup$params, if (!is.null(fit$setup$laplace)) c(cm$latent$laplace, cm$latent$quadrature))
+      init[vars] <- values[vars]
       tryCatch(fit_from(enforce_fixed(cm, init), fit), error = function(e) NULL)
     }
     # 往上彎的方向：兩邊都跑。一樣高（鏡像的眾數）時取參數值加起來比較大的，結果才不看捨入誤差
@@ -54,7 +57,7 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
       fit <- new
       next
     }
-    from <- if (kinks) kink_climb(down$m, down$curve, latent = isTRUE(fit$setup$kinks)) else edge_better(fit) %||% edge_reached(down) %||% if (isTRUE(down$gain > small)) newton_climb(down$m, down$curve)
+    from <- if (kinks && !is.null(down$m)) kink_climb(down$m, down$curve, latent = isTRUE(fit$setup$kinks)) else (if (is.null(fit$setup$laplace)) edge_better(fit) else edge) %||% edge_reached(down) %||% if (isTRUE(down$gain > small)) newton_climb(down$m, down$curve)
     new <- if (!is.null(from)) go(from)
     if (!is.null(new) && better(new)) {
       new$left_saddle <- fit$left_saddle
@@ -416,15 +419,15 @@ edge_better <- function(fit, max_alone = 12) {
   cm <- fit$collapse$cm %||% fit$cm
   setup <- fit$collapse$setup %||% fit$setup
   plan <- (fit$collapse$plan %||% fit$plan)[setup$params]
-  if (is.null(setup$latent)) return(NULL)
+  if (is.null(setup$latent) && is.null(setup$laplace)) return(NULL)
   known <- param_sizes(fit$cm)
-  spread <- unique(unlist(lapply(setup$prior_list, \(p) all.vars(cm$ir$decls[[p$decl]]$rhs))))
+  spread <- unique(c(unlist(lapply(setup$prior_list, \(p) all.vars(cm$ir$decls[[p$decl]]$rhs))), if (!is.null(setup$laplace)) laplace_sds(cm, setup$laplace)))
   at <- list()
   for (b in plan) {
     if (!identical(as.numeric(b$support), c(0, Inf)) || !b$update %in% grid_updates) next
     x <- as.numeric(fit$values[[b$var]])
     s <- known$size[[b$var]]
-    e <- which(x < 1e-3 * s & rep_len(b$free %||% TRUE, length(x)) & (known$loads[[b$var]] | b$var %in% spread))
+    e <- which(x < (if (is.null(setup$laplace)) 1e-3 else 0.05) * s & rep_len(b$free %||% TRUE, length(x)) & (known$loads[[b$var]] | b$var %in% spread))
     if (length(e) > 0) at[[b$var]] <- list(var = b$var, elem = e, size = s[e])
   }
   # 寫成式子的標準差與係數（exp(lu)）：式子的值比資料看得出的大小小很多的那些元素
@@ -439,6 +442,7 @@ edge_better <- function(fit, max_alone = 12) {
   })
   exprs <- Filter(Negate(is.null), exprs)
   if (length(at) + length(exprs) == 0) return(NULL)
+  if (!is.null(setup$laplace)) setup$laplace$tol <- 1e-16
   value <- function(v) tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) -Inf)
   best <- NULL
   top <- value(fit$values)
@@ -455,9 +459,13 @@ edge_better <- function(fit, max_alone = 12) {
       best <<- v
     }
   }
+  larger <- \(a, x) if (any(x > as.numeric(fit$values[[a$var]])[a$elem])) x
   for (a in at) {
-    try_at(a$var, a$elem, \(frac) frac * a$size)
-    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) try_at(a$var, a$elem[i], \(frac) frac * a$size[i])
+    try_at(a$var, a$elem, \(frac) larger(a, frac * a$size))
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) {
+      one <- list(var = a$var, elem = a$elem[i], size = a$size[i])
+      try_at(one$var, one$elem, \(frac) larger(one, frac * one$size))
+    }
   }
   for (a in exprs) {
     try_at(a$var, a$elem, \(frac) a$move(frac)[a$elem])
