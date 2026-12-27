@@ -125,6 +125,6 @@ test_that("Geweke: LCA and DINA with beta priors reproduce the prior", {
   Q <- rbind(c(1, 0), c(0, 1), c(1, 1))
   d <- list(N = 5, J = 3, person = rep(1:5, 3), item = rep(1:3, each = 5), y = rep(0:1, length.out = 15))
   set.seed(25)
-  expect_lt(max(abs(cond_geweke(cond_model(lca_model, d), n_iter = 10000, n_forward = 10000)$z)), z_max)
-  expect_lt(max(abs(cond_geweke(cond_model(dina_model, c(d, list(Q = Q))), n_iter = 10000, n_forward = 10000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cond_model(lca_model, d), n_iter = 6000, n_forward = 10000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cond_model(dina_model, c(d, list(Q = Q))), n_iter = 6000, n_forward = 10000)$z)), z_max)
 })

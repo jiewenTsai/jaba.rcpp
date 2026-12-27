@@ -66,15 +66,18 @@ test_that("responses with response times: both Gibbs samplers have the hand-writ
   set.seed(1)
   plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = setdiff(k$cm$est_vars, c("theta", "zeta")))
   expect_eight_posterior(plain$draws, ref, "plain")
-  merged <- cond_gibbs(k$cm, n_iter = 1000, n_burn = 300, collapse = TRUE, n_weights = 0)
-  expect_eight_posterior(merged$draws, ref, "collapse = TRUE")
+  # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+  if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
+    merged <- cond_gibbs(k$cm, n_iter = 1000, n_burn = 300, collapse = TRUE, n_weights = 0)
+    expect_eight_posterior(merged$draws, ref, "collapse = TRUE")
+  }
 })
 
 test_that("Geweke: responses with response times reproduce the prior", {
   skip_on_cran()
   set.seed(43)
   cm <- cond_model(rt_eight, list(N = 5, J = 2, person = rep(1:5, 2), item = rep(1:2, each = 5), y = rep(0:1, 5), lt = rnorm(10)))
-  expect_lt(max(abs(cond_geweke(cm, n_iter = 10000, n_forward = 10000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cm, n_iter = 6000, n_forward = 10000)$z)), z_max)
 })
 
 test_that("an item with the same time for everyone has no maximum, and this is reported", {

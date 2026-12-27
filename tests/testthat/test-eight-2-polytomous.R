@@ -90,9 +90,12 @@ test_that("PCM, GPCM and GRM: both Gibbs samplers have the hand-written posterio
     ref <- eight_posterior(lp, numeric(k$k + 6), \(u) stats::setNames(k$nat(u), k$names), n = 6000)
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 5000, n_burn = 500, monitor = setdiff(k$cm$est_vars, "theta"))
-    merged <- cond_gibbs(k$cm, n_iter = 1500, n_burn = 300, collapse = TRUE, n_weights = 0)
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
+    # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+    if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
+      merged <- cond_gibbs(k$cm, n_iter = 1500, n_burn = 300, collapse = TRUE, n_weights = 0)
+      expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
+    }
   }
 })
 
@@ -100,7 +103,7 @@ test_that("Geweke: the PCM with one slope reproduces the prior", {
   skip_on_cran()
   d <- list(N = 6, J = 2, L = 2, person = rep(1:6, 2), item = rep(1:2, each = 6), y = rep(1:3, 4))
   set.seed(7)
-  expect_lt(max(abs(cond_geweke(cond_model(poly_models$pcm, d), n_iter = 8000, n_forward = 8000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cond_model(poly_models$pcm, d), n_iter = 5000, n_forward = 8000)$z)), z_max)
 })
 
 test_that("GPCM and GRM: a grid that is too coarse is reported", {

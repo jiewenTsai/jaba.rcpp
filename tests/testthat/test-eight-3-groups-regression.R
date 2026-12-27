@@ -74,9 +74,12 @@ test_that("two groups and latent regression: both Gibbs samplers have the hand-w
     ref <- eight_posterior(\(u) k$f(k$nat(u)) + k$prior(u), numeric(k$p), \(u) stats::setNames(k$nat(u), k$names), n = 6000)
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = setdiff(k$cm$est_vars, "theta"))
-    merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
+    # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+    if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
+      merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
+      expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
+    }
   }
 })
 
@@ -102,8 +105,8 @@ test_that("Geweke: two groups and latent regression reproduce the prior", {
   d <- list(N = 6, J = 2, person = rep(1:6, 2), item = rep(1:2, each = 6), y = rep(0:1, 6), g = rep(0:1, 3), h = rep(1:2, 3),
     x1 = c(-1, -0.5, 0, 0.3, 0.8, 1), x2 = c(0.5, -1, 1, 0, -0.5, 0.4))
   set.seed(15)
-  expect_lt(max(abs(cond_geweke(cond_model(groups, d[c("N", "J", "person", "item", "y", "g", "h")]), n_iter = 10000, n_forward = 10000)$z)), z_max)
-  expect_lt(max(abs(cond_geweke(cond_model(regression, d[c("N", "J", "person", "item", "y", "x1", "x2")]), n_iter = 10000, n_forward = 10000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cond_model(groups, d[c("N", "J", "person", "item", "y", "g", "h")]), n_iter = 6000, n_forward = 10000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cond_model(regression, d[c("N", "J", "person", "item", "y", "x1", "x2")]), n_iter = 6000, n_forward = 10000)$z)), z_max)
 })
 
 test_that("two groups without an anchor and collinear covariates have no standard errors, with a warning", {

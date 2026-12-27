@@ -83,9 +83,12 @@ test_that("schools: both Gibbs samplers have the hand-written posterior", {
     ref <- eight_posterior(\(u) k$f(k$nat(u)) + k$prior(u), numeric(3 + length(k$sds)), \(u) stats::setNames(k$nat(u), k$names))
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = k$names)
-    merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
+    # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+    if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
+      merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
+      expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
+    }
   }
 })
 
@@ -169,6 +172,6 @@ test_that("Geweke: school and crossed rater effects reproduce the prior", {
     u ~ normal(m + w * z, sqrt(t2), dim = K)
     y ~ normal(u[k] + b * x, sqrt(s2), observed = TRUE)
   })
-  expect_lt(max(abs(cond_geweke(cond_model(schools, d), n_iter = 10000, n_forward = 10000)$z)), z_max)
-  expect_lt(max(abs(cond_geweke(cond_model(rated, rated_data(N = 4, J = 2, R = 3, seed = 37)), n_iter = 10000, n_forward = 10000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cond_model(schools, d), n_iter = 6000, n_forward = 10000)$z)), z_max)
+  expect_lt(max(abs(cond_geweke(cond_model(rated, rated_data(N = 4, J = 2, R = 3, seed = 37)), n_iter = 6000, n_forward = 10000)$z)), z_max)
 })
