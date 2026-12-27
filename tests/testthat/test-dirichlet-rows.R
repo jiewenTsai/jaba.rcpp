@@ -113,3 +113,29 @@ test_that("the free scale treats every probability vector on its own", {
   expect_equal(block_n_free(b), 4L)
   expect_equal(block_free_names(b), c("p[1]", "p[3]", "p[2]", "p[4]"))
 })
+
+test_that("the Dirichlet update is used only when categorical() reads the probabilities as they are", {
+  fit <- function(e, d = list(z = c(rep(1L, 2), rep(2L, 38)))) {
+    m <- eval(bquote(jaba.ir::jaba_model({
+      p ~ dirichlet(c(1, 1))
+      z ~ categorical(.(e), observed = TRUE)
+    })))
+    cond_plan(cond_model(m, d))
+  }
+  # 機率都大於 0.2 時 pmax(p, 0.2) 和 p 相同：以前有一半的亂數種子會照 p 算
+  for (seed in 1:6) {
+    set.seed(seed)
+    expect_error(fit(quote(pmax(p, 0.2))), "must be categorical\\(p\\). `z` reads it in another way")
+  }
+  expect_error(fit(quote(pmax(p, 1e-12))), "in another way")
+  expect_error(fit(quote(p^1.0000001)), "in another way")
+  expect_s3_class(fit(quote(p)), "jaba_cond_plan")
+  expect_s3_class(fit(quote((p))), "jaba_cond_plan")
+  # 類別決定讀到一列裡的哪個位置
+  m <- jaba.ir::jaba_model({
+    p ~ dirichlet(c(1, 1))
+    k ~ categorical(c(0.5, 0.5), dim = 40)
+    z ~ categorical(p[c(k, 1)], observed = TRUE)
+  })
+  expect_error(cond_plan(cond_model(m, list(z = rep(1:2, 20)))))
+})

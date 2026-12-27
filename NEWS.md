@@ -7,6 +7,15 @@
 - `cond_ecm()` and `cond_newton()` stop for a variable marked `variational()`. They used `laplace()` in its place without
   saying so. Write `quadrature()` or `laplace()`. `cond_gibbs()` draws the variable, as before.
 
+## Fixes that change numbers
+
+- A `dirichlet()` vector read by `categorical()` in a changed form, such as `categorical(pmax(p, 0.2))`, now always stops.
+  jaba compared the two at one random vector, so with some seeds it took the form for `p` itself and gave a posterior that
+  is too narrow, without a message. Only `p`, `p[row, ]` and `ifelse()` between such rows are accepted.
+- The group moves of `cond_gibbs()` leave out the likelihood only when the model formula shows that the move cannot change
+  it. Before, this was decided by trying numbers. Otherwise the likelihood is part of the acceptance rule, so the draws are right
+  for every formula. The usual models give the same draws as before. `add_move()` works in the same way.
+
 # jaba 0.11.0
 
 Needs jaba.ir 0.7.0 or later.

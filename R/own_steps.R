@@ -60,12 +60,13 @@ add_move <- function(object, ..., .type = c("shift", "scale")) {
   bad <- keep_seed(Filter(\(k) {
     one <- move
     one$decls <- k
-    !is_invariant(cm, one)
+    !likely_invariant(cm, one)
   }, move$decls))
   if (length(bad) > 0) {
     stop(sprintf("jaba: this move changes the likelihood of `%s`. add_move() needs multipliers that leave every linear predictor the same",
       cm$ir$decls[[bad[1]]]$target), call. = FALSE)
   }
+  move <- with_likelihood(cm, plan, move)
   move$quadratic <- keep_seed(is_quadratic(cm, plan, move))
   move$size <- move_size(cm, plan, move)
   name <- move_label(by, type)

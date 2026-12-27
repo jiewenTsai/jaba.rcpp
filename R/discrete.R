@@ -202,12 +202,12 @@ child_at <- function(cm, child, values) {
 # ---- 區塊判定 ---------------------------------------------------------------------
 
 # Dirichlet 區塊的子宣告：每個讀到 v 的宣告都要是 dcat(prob = 其中一個機率向量)。
-# 哪一個向量由索引決定（p[item, ]、p[item, z[person], ]），所以把元素的編號放進 v，看每一列讀到哪些編號
+# 哪一個向量由索引決定（p[item, ]、p[item, z[person], ]）。是不是直接讀 v 只看式子（only_reads()），不代機率去比：
+# pmax(p, 0.2) 在 p 都大於 0.2 時和 p 相同。確定是直接讀之後，式子只搬動元素，把編號放進 v 就知道每一列讀到哪些
 dirichlet_children <- function(cm, v, prior_rows) {
   ir <- cm$ir
   decls <- sort(unique(ir$row_decl[var_reads(cm, v)$row]))
   decls <- setdiff(decls, which(vapply(ir$decls, \(d) d$target == v, logical(1))))
-  n <- length(cm$values[[v]])
   one <- length(prior_rows) == 1
   fail <- function(target) {
     stop(sprintf(paste0("jaba: `%s` has a dirichlet prior; every declaration that reads it must be categorical(%s). ",
@@ -218,22 +218,26 @@ dirichlet_children <- function(cm, v, prior_rows) {
     d <- ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dcat" || d$truncated) fail(d$target)
     child <- list(decl = k, target = d$target, var = v, elem = rep(NA_integer_, d$n_rows), type = "cat")
-    # 乘上別的要估的量（p * min(1, a)）時，代幾組值可能剛好相等
-    if (!only_reads(jaba.ir::ir_dist_args(d)$prob, v) && any(value_reads(jaba.ir::ir_dist_args(d)$prob) %in% setdiff(cm$est_vars, v))) fail(d$target)
-    child$dynamic <- any(vapply(all.vars(jaba.ir::ir_dist_args(d)$prob), \(w) w != v && w %in% cm$est_vars, logical(1)))
-    for (state in seq_len(if (child$dynamic) 3 else 1)) {
-      values <- if (child$dynamic) jitter_values(cm, cm$values, include_discrete = TRUE) else cm$values
-      u <- stats::rgamma(n, 1)
-      for (e in prior_rows) u[e] <- u[e] / sum(u[e])
-      values[[v]][] <- u
-      ids <- simplex_ids(cm, child, values)
-      p <- eval_rows_vec(cm, k, jaba.ir::ir_dist_args(d)$prob, values)
-      if (is.null(ids) || !identical(dim(p), dim(ids)) || max(abs(p - u[ids])) > 0) fail(d$target)
-      # 每一列要讀到一整個向量，不是一部分，也不是好幾個向量各取一點
-      if (!all(apply(unique(ids), 1, \(e) paste(sort(e), collapse = " ")) %in% sets)) fail(d$target)
-    }
+    e <- jaba.ir::ir_dist_args(d)$prob
+    if (!only_reads(e, v)) fail(d$target)
+    child$dynamic <- any(vapply(all.vars(e), \(w) w != v && w %in% cm$est_vars, logical(1)))
+    # 索引讀到要估的類別時，抽樣中會換列：只能是「選一列、取整段」，不能連同一列裡的位置一起換
+    if (child$dynamic && !picks_whole_rows(e, v, cm$est_vars)) fail(d$target)
+    ids <- simplex_ids(cm, child, cm$values)
+    # 每一列要讀到一整個向量，不是一部分，也不是好幾個向量各取一點
+    if (is.null(ids) || !all(apply(unique(ids), 1, \(e) paste(sort(e), collapse = " ")) %in% sets)) fail(d$target)
     child
   })
+}
+
+# 要估的變數只決定讀哪一列：ifelse() 的條件，或 p[z[i], 1:K] 裡不是整段的那個索引
+picks_whole_rows <- function(e, v, est) {
+  if (!any(all.vars(e) %in% setdiff(est, v))) return(TRUE)
+  a <- call_args(e)
+  if (call_name(e) == "(") return(picks_whole_rows(a[[1L]], v, est))
+  if (call_name(e) == "ifelse") return(all(vapply(a[-1L], picks_whole_rows, logical(1), v = v, est = est)))
+  whole <- vapply(a[-1L], \(i) call_name(i) == ":", logical(1))
+  call_name(e) == "[" && any(whole) && !any(vapply(a[-1L][whole], reads_any, logical(1), vars = est))
 }
 
 # 子宣告每一列、每一類讀到 v 的哪個元素（n_rows × K 的線性索引）。不是單純的讀取時回傳 NULL

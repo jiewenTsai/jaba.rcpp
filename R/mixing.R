@@ -436,12 +436,11 @@ group_set_some <- function(g, values, u, take) {
 # 平移：t + delta。剪切：t + delta * w，w 是另一個長度相同的變數。兩者的伴隨變數 v 都加上
 # k * delta，k 是 1、-1 或另一個不動的變數。縮放：t * exp(kappa)，伴隨變數乘上 exp(s * kappa)，
 # s 是 -1 或 1。
-# 哪些組合讓概似不變，用數值檢查：讀到這些變數的每個宣告，每一列的對數密度都不變。
-# 移動時概似不變，所以沿著軌道的目標只剩先驗。目標是二次式時直接抽常態，
-# 其他用切片抽樣（Neal, 2003）抽 delta 或 kappa
-
+# 方向用數值挑：讀到這些變數的每個宣告，每一列的對數密度在起始值附近都不變。
+# 能從式子證明不變時（R/invariance.R），沿著軌道的目標只剩先驗。證不出來時目標再加上概似，所以挑錯方向也不會算錯。
+# 目標是二次式時直接抽常態，其他用切片抽樣（Neal, 2003）抽 delta 或 kappa
 #
-# 檢查用的步長跟著變數的大小走（trial_sizes()）：資料的單位很大時，固定的步長動了看不出差別，什麼移動都像是不變
+# 挑方向的步長跟著變數的大小走（trial_sizes()）：資料的單位很大時，固定的步長動了看不出差別，什麼移動都像是不變
 
 group_moves <- function(cm, plan) {
   warn_narrow_spike(cm, plan)
@@ -461,7 +460,7 @@ group_moves <- function(cm, plan) {
     along <- Filter(\(w) length(cm$values[[w]]) == t$n_elem && length(dim(cm$values[[w]])) < 2, names(near))
     kinds <- c(list(list(type = "shift"), list(type = "scale")), lapply(along, \(w) list(type = "shear", by = w)))
     for (kind in kinds) {
-      move <- find_move(cm, t, near[setdiff(names(near), kind$by)], others, readers, kind, sizes)
+      move <- find_move(cm, plan, t, near[setdiff(names(near), kind$by)], others, readers, kind, sizes)
       if (is.null(move)) next
       moved <- c(t$var, names(move$coef))
       orbit <- paste(c(move$type, sort(moved), move$by), collapse = " ")
@@ -504,7 +503,7 @@ warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
 
 # 一種移動的伴隨變數：先對讀到 t 的每個宣告各自列出讓它不變的組合，再把共用的變數接起來，
 # 最後檢查所有相關宣告。動到的變數少的先試
-find_move <- function(cm, t, near, others, readers, kind, sizes = list(), max_try = 1000) {
+find_move <- function(cm, plan, t, near, others, readers, kind, sizes = list(), max_try = 1000) {
   opts <- lapply(near, \(b) move_options(cm, b, others, t$var, kind$type))
   base <- list(type = kind$type, t = t$var, by = kind$by, sizes = sizes)
   as_move <- function(idx) {
@@ -524,18 +523,29 @@ find_move <- function(cm, t, near, others, readers, kind, sizes = list(), max_tr
       move <- as_move(as.list(grid[i, , drop = FALSE]))
       if (length(move$coef) == 0 || moves_multiplier(move)) return(FALSE)
       move$decls <- k
-      is_invariant(cm, move)
+      likely_invariant(cm, move)
     }, logical(1))
     if (!any(ok)) return(NULL)
     found <- if (is.null(found)) grid[ok, , drop = FALSE] else merge(found, grid[ok, , drop = FALSE])
     if (nrow(found) == 0) return(NULL)
   }
   found <- found[order(rowSums(found > 1)), , drop = FALSE]
+  second <- NULL
   for (i in seq_len(min(nrow(found), 50))) {
     move <- as_move(as.list(found[i, , drop = FALSE]))
-    if (!moves_multiplier(move) && is_invariant(cm, move)) return(move)
+    if (moves_multiplier(move) || !likely_invariant(cm, move)) next
+    move <- with_likelihood(cm, plan, move)
+    if (length(move$lik) == 0) return(move)
+    second <- second %||% move
   }
-  NULL
+  second
+}
+
+# 移動的目標裡要算哪些宣告的概似：從式子證明不變的不用算（R/invariance.R），動到的變數自己的先驗本來就在目標裡
+with_likelihood <- function(cm, plan, move) {
+  priors <- vapply(plan[c(move$t, names(move$coef))], `[[`, integer(1), "prior_decl")
+  move$lik <- Filter(\(k) !decl_invariant(cm, move, k), setdiff(move$decls, priors))
+  move
 }
 
 # 係數用到的變數自己也在動：就不是單純的平移，不收
@@ -606,49 +616,17 @@ trial_sizes <- function(cm, plan) {
   out
 }
 
-is_invariant <- function(cm, move, n_state = 3) {
-  # 動到的變數進了 max()、ifelse() 的條件或範圍時，在幾個狀態下不變不代表處處不變
-  moved <- c(move$t, names(move$coef))
-  # 沒有動的變數也會藏住不變：max(k - 5, 0) * theta 在 k 小的時候和 theta 無關。所以把外面的倍數拿掉，看裡面剩下的
-  # 那一段（moved_core()）變不變；裡面還有轉折就不收。有序類別的位置和門檻一起動、在似然裡才抵銷，每個引數自己都會變：
-  # 這時整個引數裡不能有會變平的函數讀到沒有動的變數，下面在離得很遠的幾組值上比似然就夠
-  others <- setdiff(moving_vars(cm), moved)
-  cores <- list()
-  for (k in move$decls) {
-    d <- cm$ir$decls[[k]]
-    rhs <- as.list(d$rhs)
-    if (any(vapply(rhs[-1L], bends, logical(1), vars = moved))) return(FALSE)
-    inner <- Filter(\(e) reads_any(e, moved), rhs[-1L])
-    if (!d$target %in% moved) inner <- lapply(inner, moved_core, moved = moved)
-    if (any(vapply(inner, bends, logical(1), vars = others))) return(FALSE)
-    if (!d$target %in% moved) {
-      whole <- Filter(\(e) reads_any(e, moved), rhs[-1L])
-      flat <- any(vapply(whole, \(e) length(bend_heads(e, others, c(flat_funs, "exp"))) > 0, logical(1)))
-      if (flat) cores[[length(cores) + 1L]] <- list(decl = k, args = inner)
-    }
-    if (reads_any(rhs$lower_, moved) || reads_any(rhs$upper_, moved)) return(FALSE)
-    if (d$dist == "dunif" && reads_any(d$rhs, moved)) return(FALSE)
-  }
-  # 最後三組離起始值遠：exp(k) * theta 的 k 從 -40 出發時，起始值附近看不出這一項
-  far <- c(1, 6, -6)
-  for (s in seq_len(n_state + length(far))) {
+# 起始值附近，移動前後的概似相同嗎。只用來挑方向：讀到 max(k, 0) 的項在別處可能會變，所以能不能省下概似的計算
+# 由 with_likelihood() 決定，不看這裡
+likely_invariant <- function(cm, move, n_state = 3) {
+  if (moves_fixed(cm, move)) return(FALSE)
+  for (s in seq_len(n_state)) {
     values <- sorted_jitter(cm, move$sizes)
-    if (s > n_state) {
-      values <- far_values(cm, values, moved, far[s - n_state])
-      if (is.null(values)) next
-    }
     new <- apply_move(move, values, move_step(move) * c(0.37, -0.23, 0.11)[(s - 1) %% 3 + 1])
-    fixed <- enforce_fixed(cm, new)
-    for (v in names(cm$fixed)) if (!isTRUE(all.equal(fixed[[v]], new[[v]], tolerance = 1e-12))) return(FALSE)
     for (k in move$decls) {
       a <- decl_loglik(cm, k, values)
       b <- decl_loglik(cm, k, new)
       if (!all(is.finite(a)) || !all(is.finite(b)) || max(abs(a - b)) > 1e-8 * (1 + max(abs(a)))) return(FALSE)
-    }
-    for (x in cores) for (e in x$args) {
-      a <- tryCatch(eval_decl_mat(cm, x$decl, e, values), error = function(err) NaN)
-      b <- tryCatch(eval_decl_mat(cm, x$decl, e, new), error = function(err) NaN)
-      if (!all(is.finite(a)) || !all(is.finite(b)) || max(abs(a - b)) > 1e-8 * max(abs(a), abs(b))) return(FALSE)
     }
   }
   TRUE
@@ -699,7 +677,7 @@ move_size <- function(cm, plan, move, values = cm$values) {
   size
 }
 
-# 沿著軌道的對數密度（到常數）：動到的變數的先驗，縮放再加 Jacobian。回傳 delta 的函數：
+# 沿著軌道的對數密度（到常數）：動到的變數的先驗，縮放再加 Jacobian。證不出概似不變時（move$lik）也加上概似。回傳 delta 的函數：
 # 一次移動要求好幾個 delta，沒讀到動的變數的先驗引數與截斷只算一次
 move_target <- function(cm, plan, move, values) {
   moved <- c(move$t, names(move$coef))
@@ -724,6 +702,7 @@ move_target <- function(cm, plan, move, values) {
     new <- apply_move(move, values, delta)
     out <- if (move$type == "scale") move$n_scaled * delta else 0
     for (f in priors) out <- out + f(new)
+    for (k in move$lik) out <- out + sum(decl_loglik(cm, k, new))
     for (v in ordered) out <- out + sum(order_penalty(cm, plan[[v]], new[[v]]))
     out
   }
@@ -734,7 +713,7 @@ move_logtarget <- function(cm, plan, move, values, delta) move_target(cm, plan, 
 # 平移與剪切時，動到的變數的先驗都是沒有截斷的常態，沿軌道的目標就是二次式。
 # 有次序限制的變數要整段一起平移（大幅移動也不違反次序）才算，並數值檢查三點真在二次曲線上
 is_quadratic <- function(cm, plan, move) {
-  if (move$type == "scale") return(FALSE)
+  if (move$type == "scale" || length(move$lik) > 0) return(FALSE)
   normal <- vapply(move$priors, \(k) cm$ir$decls[[k]]$dist == "dnorm" && !cm$ir$decls[[k]]$truncated, logical(1))
   if (!all(normal)) return(FALSE)
   moved <- c(move$t, names(move$coef))
@@ -778,14 +757,7 @@ carry_means <- function(cm, plan, move) {
       length(b$mvn_children) == 0 && length(b$children) == 1 && b$children[[1]]$decl == k0
   }, intersect(all.vars(jaba.ir::ir_dist_args(d)$mean), names(plan)))
   # 平均要正好跟著平移（迴歸係數不會）
-  vars <- Filter(\(v) {
-    values <- jitter_values(cm, cm$values)
-    new <- values
-    old <- decl_args(cm, k0, values)$mean
-    by <- 0.37 * max(1, abs(old))
-    new[[v]][] <- values[[v]] + by
-    isTRUE(all.equal(decl_args(cm, k0, new)$mean, old + by))
-  }, vars)
+  vars <- Filter(\(v) mean_follows(cm, jaba.ir::ir_dist_args(d)$mean, v), vars)
   if (length(vars) != 1) return(NULL)
   move$coef[[vars]] <- 1
   move$mask <- stats::setNames(list(as.numeric(free_mask(cm, vars, length(cm$values[[vars]])))), vars)

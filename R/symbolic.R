@@ -154,11 +154,12 @@ offset_reads <- function(e, vars) {
   setdiff(all.vars(e), vars)
 }
 
-# 式子的值直接是 v 的一個元素：v、v[i]、v[i, z[i]]、ifelse(條件, v[1], v[2])。索引與條件讀到什麼都可以
+# 式子的值直接是 v 的一個元素：v、v[i]、v[i, z[i]]、ifelse(條件, v[1], v[2])。索引與條件可以讀別的變數，不能讀 v 自己
 only_reads <- function(e, v) {
   if (is.name(e)) return(as.character(e) == v)
   if (!is.call(e)) return(FALSE)
   a <- call_args(e)
+  if (call_name(e) != "(" && any(vapply(if (call_name(e) == "ifelse") a[1L] else a[-1L], reads_any, logical(1), vars = v))) return(FALSE)
   switch(call_name(e), "(" = , "[" = , .jc_slice = , .jc_rows = only_reads(a[[1L]], v),
     ifelse = all(vapply(a[-1L], only_reads, logical(1), v = v)), FALSE)
 }
