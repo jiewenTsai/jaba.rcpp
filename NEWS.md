@@ -1,5 +1,9 @@
 # jaba 0.12.0
 
+## New
+
+- `ecm()` and `gibbs()` are methods for `fit()` of jaba.ir: `fit(jaba_graph(model, data) |> integrate_out(theta), ecm())`.
+
 ## Changes that need your attention
 
 - `cond_cavi()` and `cond_check_cavi()` are removed. Variational inference is in the package jaba.torch. In jaba, use
@@ -15,6 +19,8 @@
 - The group moves of `cond_gibbs()` leave out the likelihood only when the model formula shows that the move cannot change
   it. Before, this was decided by trying numbers. Otherwise the likelihood is part of the acceptance rule, so the draws are right
   for every formula. The usual models give the same draws as before. `add_move()` works in the same way.
+
+- `cond_simulate(model, design)` works for models that read a whole row, such as `cp[item, ]`. It stopped with an error.
 
 ## Speed
 
