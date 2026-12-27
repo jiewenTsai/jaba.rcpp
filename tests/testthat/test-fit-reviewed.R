@@ -8,7 +8,7 @@ long <- c(as.list(expand.grid(person = 1:N, item = 1:J)), list(N = N, J = J))
 th <- rnorm(N)
 long$y <- rbinom(N * J, 1, plogis(th[long$person] - seq(-1, 1, length.out = J)[long$item]))
 long$t <- rnorm(N * J, 4 - .3 * th[long$person] - 1.2 * long$y, .4)
-rasch <- jaba_model({
+rasch <- jaba.ir::jaba_model({
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -28,7 +28,7 @@ by_hand <- function(b, d, f, persons = seq_len(d$N)) {
 }
 
 test_that("an outcome that reads another outcome is predicted given its observed value", {
-  m <- jaba_model({
+  m <- jaba.ir::jaba_model({
     l ~ normal(0, 5, dim = J)
     dy ~ normal(0, 5)
     s ~ half_normal(1)
@@ -53,7 +53,7 @@ test_that("laplace() gives no scores, no person fit and no reliability", {
 })
 
 test_that("person_fit() reads the person of every row from the model", {
-  m <- \(p1, p2) eval(bquote(jaba_model({
+  m <- \(p1, p2) eval(bquote(jaba.ir::jaba_model({
     b ~ normal(0, 3, dim = J)
     l ~ normal(0, 5, dim = J)
     r ~ normal(0, 1)
@@ -91,7 +91,7 @@ test_that("factor columns in newdata are matched by their labels", {
 
 test_that("truncated and censored outcomes", {
   d <- list(N = N, x = rnorm(N), z = withr::with_seed(4, abs(rnorm(N, .5, 1))))
-  m <- jaba_model({
+  m <- jaba.ir::jaba_model({
     a ~ normal(0, 5)
     s ~ half_normal(2)
     z ~ normal(a, s, lower = 0, observed = TRUE)
@@ -100,7 +100,7 @@ test_that("truncated and censored outcomes", {
   v <- lapply(f$values, as.numeric)
   mass <- integrate(\(x) dnorm(x, v$a, v$s), 0, Inf, rel.tol = 1e-10)$value
   expect_equal(unique(predict(f)), integrate(\(x) x * dnorm(x, v$a, v$s), 0, Inf, rel.tol = 1e-10)$value / mass, tolerance = 1e-6)
-  tobit <- jaba_model({
+  tobit <- jaba.ir::jaba_model({
     a ~ normal(0, 5)
     s ~ half_normal(2)
     z ~ normal(a, s, observed = TRUE) |> censor(upper = 1)
@@ -111,7 +111,7 @@ test_that("truncated and censored outcomes", {
   expect_equal(mean(new == 1), mean(d$z >= 1), tolerance = .4)
   e <- long
   e$t <- pmin(long$t, 4)
-  m <- jaba_model({
+  m <- jaba.ir::jaba_model({
     l ~ normal(0, 5, dim = J)
     s ~ half_normal(1)
     b ~ normal(0, 3, dim = J)
@@ -130,7 +130,7 @@ test_that("a missing value does not keep a variable from being drawn again", {
   d$w <- .5 * d$x + rnorm(N)
   d$z <- .6 * d$w + rnorm(N)
   d$w[3] <- NA
-  m <- jaba_model({
+  m <- jaba.ir::jaba_model({
     a ~ normal(0, 1)
     b ~ normal(0, 1)
     w ~ normal(a * x, 1, observed = TRUE)
@@ -160,7 +160,7 @@ test_that("persons without answers are not counted", {
 
 test_that("two columns that index the same variable are the same unit", {
   d <- c(long, list(p2 = long$person))
-  m <- jaba_model({
+  m <- jaba.ir::jaba_model({
     b ~ normal(0, 3, dim = J)
     l ~ normal(0, 5, dim = J)
     s ~ half_normal(1)
@@ -187,7 +187,7 @@ test_that("results that were stopped by mistake", {
   expect_gt(quiet(reliability(f)), .3)
   expect_error(predict(f), "Run: predict(fit(g, gibbs(", fixed = TRUE)
   # 固定幾個人
-  m <- jaba_model({
+  m <- jaba.ir::jaba_model({
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N) |> fix(known)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -197,7 +197,7 @@ test_that("results that were stopped by mistake", {
 })
 
 test_that("results after condition_out() are those of the conditional likelihood", {
-  m <- jaba_model({
+  m <- jaba.ir::jaba_model({
     b ~ normal(0, 3, dim = J) |> fix(first)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

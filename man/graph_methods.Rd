@@ -28,8 +28,8 @@ gibbs(
 \item{objective}{\code{"map"} keeps the priors of the model. \code{"ml"} takes away the priors of the parameters that are
 maximised; variables that were integrated out keep their distribution.}
 
-\item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.ir:quadrature]{jaba.ir::quadrature()}}, \code{\link[jaba.ir:grid]{jaba.ir::grid()}} and
-\code{\link[jaba.ir:laplace]{jaba.ir::laplace()}}, or a list with a name for each variable.}
+\item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.ir:integrals]{jaba.ir::quadrature()}}, \code{\link[jaba.ir:integrals]{jaba.ir::grid()}} and
+\code{\link[jaba.ir:integrals]{jaba.ir::laplace()}}, or a list with a name for each variable.}
 
 \item{start}{Named list of starting values, or a fit.}
 
