@@ -220,6 +220,38 @@ unit_rows <- function(cm, plan, latent, with_latent) {
 }
 
 # 變數 v 的元素排成 人 × 每人幾個
+# 幾個人（潛在變數的單位）下面沒有任何資料。單位數和其他變數不同的變數（人在學校裡的學校）不看
+units_without_data <- function(cm, plan, latent) {
+  if (length(latent) == 0L) return(0L)
+  layouts <- lapply(latent, \(v) person_layout(cm, plan, v))
+  n <- min(vapply(layouts, nrow, 1L))
+  # 從資料列往上，一層一層找讀到的元素。未知數的先驗那一列也往上
+  target <- vapply(cm$ir$decls, `[[`, "", "target")
+  got <- lapply(cm$values, \(x) logical(length(x)))
+  front <- which(cm$ir$row_decl %in% user_data_decls(cm))
+  while (length(front) > 0L) {
+    now <- integer()
+    for (v in names(cm$ir$reads)) {
+      r <- cm$ir$reads[[v]]
+      e <- unique(r$elem[r$row %in% front])
+      e <- e[!got[[v]][e]]
+      got[[v]][e] <- TRUE
+      for (k in if (length(e) > 0L) which(target == v)) {
+        rows <- which(cm$ir$row_decl == k)
+        of <- cm$elem_of_row[[k]]
+        now <- c(now, if (length(of) == length(rows)) rows[of %in% e] else rows)
+      }
+    }
+    front <- now
+  }
+  has <- logical(n)
+  for (i in seq_along(latent)) if (nrow(layouts[[i]]) == n) {
+    seen <- got[[latent[i]]][layouts[[i]]]
+    has <- has | rowSums(matrix(seen, n)) > 0
+  }
+  sum(!has)
+}
+
 person_layout <- function(cm, plan, v) {
   x <- cm$values[[v]]
   e <- plan[[v]]$unit_elems
@@ -306,5 +338,7 @@ anova.jaba_cond_gibbs <- function(object, ..., type = c("marginal", "conditional
 nobs.jaba_cond_gibbs <- function(object, ...) {
   check_draws(object, "nobs()")
   cm <- object$cm
-  unit_rows(cm, object$plan %||% cond_plan(cm), intersect(unlist(cm$latent, use.names = FALSE), cm$est_vars), FALSE)$n
+  latent <- intersect(unlist(cm$latent, use.names = FALSE), cm$est_vars)
+  plan <- object$plan %||% cond_plan(cm)
+  as.integer(unit_rows(cm, plan, latent, FALSE)$n - units_without_data(cm, plan, latent))
 }

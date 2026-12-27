@@ -264,7 +264,13 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     se[[v]] <- out
     at <- at + length(idx)
   }
-  structure(list(values = values, objective = f(u), converged = fit$converged,
+  # 自然尺度的共變異數。停在邊上或在無窮遠的估計值沒有
+  size <- unlist(lapply(b$vars, \(v) log_jacobian(to_free(as.numeric(values[[v]])[b$free[[v]]], sup_at(b$support[[v]], b$free[[v]])), sup_at(b$support[[v]], b$free[[v]]))))
+  V <- V * tcrossprod(exp(size))
+  V[is.na(sd_u), ] <- NA
+  V[, is.na(sd_u)] <- NA
+  dimnames(V) <- rep(list(unlist(lapply(b$vars, \(v) element_names(v, values[[v]], cm)[b$free[[v]]]))), 2L)
+  structure(list(values = values, objective = f(u), loglik = cml_logpost(cm, values, prior = FALSE), vcov = V, converged = fit$converged,
     iterations = fit$iterations, gradient = max(abs(fit$g)), method = fit$method, se = se,
     delta = cml_delta(cm$cml, values), prior = prior, cm = cm, plan = plan),
     class = "jaba_cond_cml")
@@ -434,6 +440,24 @@ num_grad <- function(f, u, h = 1e-5) {
     (f(u + e) - f(u - e)) / (2 * h)
   }, numeric(1))
 }
+
+#' @export
+coef.jaba_cond_cml <- function(object, ...) {
+  x <- unlist(lapply(names(object$values), \(v) stats::setNames(as.numeric(object$values[[v]]), element_names(v, object$values[[v]], object$cm))))
+  x[rownames(object$vcov)]
+}
+
+#' @export
+vcov.jaba_cond_cml <- function(object, ...) object$vcov
+
+# 條件概似：給定每個人的總分。只能和拿掉同一個變數的模型比
+#' @export
+logLik.jaba_cond_cml <- function(object, ...) {
+  structure(object$loglik, df = nrow(object$vcov), nobs = stats::nobs(object), class = "logLik")
+}
+
+#' @export
+nobs.jaba_cond_cml <- function(object, ...) sum(!is.na(object$cm$cml$person_pattern))
 
 #' @export
 print.jaba_cond_cml <- function(x, ...) {

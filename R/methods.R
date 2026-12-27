@@ -315,14 +315,17 @@ loglik_doubt <- function(fit) {
 #' @rdname jaba-methods
 #' @export
 nobs.jaba_cond_ecm <- function(object, ...) {
+  # 完全沒有資料的人對概似沒有貢獻，不算
+  latent <- unlist(object$cm$latent, use.names = FALSE)
+  empty <- units_without_data(object$cm, object$plan %||% cond_plan(object$cm), intersect(latent, object$cm$est_vars))
   # bifactor 的權重一列是一個人的一組，單位還是人
-  if (!is.null(object$setup$bifactor)) return(object$setup$bifactor$n_person)
+  if (!is.null(object$setup$bifactor)) return(as.integer(object$setup$bifactor$n_person - empty))
   # 不屬於任何人的資料列各算一個單位，沒有積分變數時就是全部的列（和 cond_gibbs() 的 nobs() 相同）。
   # 缺失的列在建模型時已經拿掉
   cm <- object$cm
   alone <- if (is.null(object$weights)) cm$ir$decls else cm$ir$decls[object$setup$other_decls]
   rows <- sum(vapply(alone, \(d) if (identical(d$type, "stoch") && !d$target %in% c(cm$est_vars, cm$held_data)) as.numeric(d$n_rows) else 0, numeric(1)))
-  as.integer(rows + if (is.null(object$weights)) 0 else nrow(object$weights))
+  as.integer(rows + if (is.null(object$weights)) 0 else nrow(object$weights) - empty)
 }
 
 #' @rdname jaba-methods

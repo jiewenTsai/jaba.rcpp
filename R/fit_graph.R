@@ -166,8 +166,10 @@ draw_reader <- function(f) {
 # predict() 用的值：每個積分節點是一組，權重是每個人在那個節點的後驗機率
 fit_worlds.jaba_cond_ecm <- function(f) {
   s <- f$setup
+  if (!is.null(s$laplace) || length(f$cm$latent$laplace) > 0L) {
+    stop("this result needs the posterior of each person, and laplace() gives only a mode. Fit with ecm(integral = quadrature())", call. = FALSE)
+  }
   if (is.null(s$latent)) return(list(n = 1L, values = \(i) f$values, weight = NULL))
-  if (!is.null(s$laplace)) stop("predict() needs the posterior of each person, and laplace() does not give it. Use quadrature()", call. = FALSE)
   if (!is.null(s$bifactor) || !is.null(s$ctx)) stop("predict() is not available for this kind of model after ecm() yet. Use gibbs()", call. = FALSE)
   weight <- if (is.null(f$posterior)) f$weights else unname(f$posterior)
   eta <- node_values(s, if (is.null(s$freq)) nrow(weight) else max(s$pattern))
@@ -185,6 +187,13 @@ fit_worlds.jaba_cond_ecm <- function(f) {
     for (p in parts) out[[p$var]][] <- eta[row, i, p$cols]
     out
   })
+}
+
+# 先積掉再抽樣（collapse）時，每個人的平均和標準差已經算好，沒有抽樣
+fit_scores.jaba_cond_gibbs <- function(f, v) {
+  if (is.null(f$eap) || !v %in% f$cm$latent$quadrature || v %in% names(draw_reader(f)(1L))) return(NULL)
+  if (length(f$cm$latent$quadrature) != 1L || length(f$eap) != length(f$cm$values[[v]])) return(NULL)
+  data.frame(mean = as.vector(f$eap), sd = as.vector(f$psd))
 }
 
 fit_worlds.jaba_cond_gibbs <- function(f) {
