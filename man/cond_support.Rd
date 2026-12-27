@@ -65,7 +65,7 @@ inv_wishart \tab no \tab yes \tab a prior only \cr
 lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior, or use jaba.torch or jaba.rtmb \cr
 ar1 \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
 random_walk \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
-markov \tab no \tab no \tab write the chain as its own rows, z\link{t} ~ categorical(P[z\link{t - 1}, ]), or use jaba.rtmb::jaba() \cr
+markov \tab no \tab no \tab write \code{z[t]} given \code{z[t - 1]} on its own line for each step, or use jaba.rtmb::jaba() \cr
 mixture \tab no \tab no \tab write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or use jaba.torch or jaba.rtmb \cr
 loglik \tab no \tab no \tab register the density with cond_distribution(), or use jaba.torch or jaba.rtmb \cr
 }
