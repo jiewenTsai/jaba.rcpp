@@ -84,7 +84,7 @@ ecm_nodes <- function(how) {
   if (any(vapply(how, \(x) !is.null(x$nodes), NA))) stop("jaba: grid(nodes = ) is not available in ecm(); give the number of nodes: grid(61)", call. = FALSE)
   if (all(c("grid", "quadrature") %in% type)) stop("jaba: ecm() uses one kind of nodes for all variables: write grid() or quadrature() for each", call. = FALSE)
   n <- unlist(lapply(how, `[[`, "n"))
-  c(if (length(n) > 0L) list(n_nodes = n), if ("grid" %in% type) list(adaptive = FALSE))
+  c(if (length(n) > 0L) list(n_nodes = n), if (any(c("grid", "quadrature") %in% type)) list(adaptive = "quadrature" %in% type))
 }
 
 graph_cond_model <- function(g, integral) {
