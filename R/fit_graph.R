@@ -73,7 +73,7 @@ say_grid <- function(fit, g) {
   out <- jaba.ir::graph_with(g, "integrate_out")
   whole <- vapply(out, is_discrete_var, NA, cm = fit$cm)
   if (isTRUE(fit$setup$adaptive) || is.null(fit$setup$n_nodes) || all(whole)) return(invisible())
-  why <- if (isTRUE(fit$setup$kinks)) "because the likelihood has a kink" else if (!is.null(fit$setup$bifactor)) "because the model is a bifactor model" else
+  why <- if (isTRUE(fit$setup$kinks)) "because the likelihood has a kink" else if (!is.null(fit$setup$bifactor)) "because one variable is inside the other (a bifactor or two-level model)" else
     if (any(whole)) "because discrete and continuous variables are summed out together" else "because nodes for each person did not work here"
   message(sprintf("ecm() uses one grid for everybody, %s: integral = grid().", why))
 }
