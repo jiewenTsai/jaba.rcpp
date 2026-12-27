@@ -161,3 +161,24 @@ test_that("a slope that comes back from 1e15 leaves no rounding error in the obj
   s$setup$stack_cache <- new.env(parent = emptyenv())
   expect_equal(now, objective(s$setup, s$values), tolerance = 1e-13)
 })
+
+test_that("many elements that move together do not start a Newton step with a huge Hessian", {
+  # 潛在變數也用聯合眾數估：上千個元素慢慢往同一方向走時，2 * k^2 次求值永遠跑不完
+  n_eval <- 0
+  k <- 40
+  b <- list(list(var = "x", n_elem = k))
+  history <- lapply(1:25, \(i) rep(i, k))
+  local_mocked_bindings(drifting_elements = \(blocks, history) paste0("x[", seq_len(k), "]"),
+    block_free_names = \(b) paste0("x[", seq_len(k), "]"), ecm_pack = \(blocks, values) values$x,
+    ecm_unpack = \(blocks, u, values) list(x = u), .package = "jaba")
+  quad <- function(v) {
+    n_eval <<- n_eval + 1
+    list(values = v, objective = -sum((v$x - 3)^2))
+  }
+  state <- list(values = list(x = numeric(k)), objective = -9 * k)
+  expect_null(jaba:::newton_on_drift(b, state, history, quad))
+  expect_equal(n_eval, 0)
+  k <- 5
+  state <- list(values = list(x = numeric(k)), objective = -9 * k)
+  expect_equal(jaba:::newton_on_drift(b, state, history, quad)$values$x, rep(3, k), tolerance = 1e-6)
+})

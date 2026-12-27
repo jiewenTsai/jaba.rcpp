@@ -16,6 +16,16 @@
   it. Before, this was decided by trying numbers. Otherwise the likelihood is part of the acceptance rule, so the draws are right
   for every formula. The usual models give the same draws as before. `add_move()` works in the same way.
 
+## Speed
+
+- `cond_ecm()` finishes for models in which a person variable has no `quadrature()` or `laplace()` mark and there are
+  many persons. It is then estimated like a parameter, and when hundreds of elements moved slowly together the fit took a
+  Newton step that needs millions of evaluations. A 2PL model with 2,000 persons and 20 items did not finish; it takes
+  about 5 seconds now. The step is still taken for up to 22 elements. Fits in which more elements moved together can
+  change within the convergence tolerance.
+- `cond_model()` is faster with jaba.ir 0.7.1. `bench/speed.R` measures time and memory of usual models and compares two
+  versions.
+
 # jaba 0.11.0
 
 Needs jaba.ir 0.7.0 or later.

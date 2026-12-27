@@ -3314,6 +3314,8 @@ jump_to_bounds <- function(blocks, state, history, evaluate) {
 # 在漂移元素構成的子空間，對觀察資料目標函數本身取牛頓方向（數值梯度與 Hessian），
 # 再沿這個方向做步長加倍的線搜尋：指數尾巴上每加倍一次差距就縮小一截，幾次求值就走完。
 # 只接受目標函數上升的結果，所以仍是 GEM，單調性不變。
+# Hessian 要 2 * k^2 次求值，k 是漂移元素的個數。超過 1000 次就不做：這麼多元素一起動是整體走得慢，不是有元素往邊界去。
+# 潛在變數也用聯合眾數估時 k 可以上千，做一次要幾百萬次求值
 newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_double = 12) {
   drift <- drifting_elements(blocks, history)
   if (length(drift) == 0) return(NULL)
@@ -3322,7 +3324,7 @@ newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_doub
   idx <- match(drift, nm)
   idx <- idx[is.finite(u0[idx])]
   k <- length(idx)
-  if (k == 0) return(NULL)
+  if (k == 0 || 2 * k^2 > 1000) return(NULL)
   f <- function(x) {
     u <- u0
     u[idx] <- x
