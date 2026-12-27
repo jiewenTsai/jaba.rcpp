@@ -7,7 +7,69 @@
 #   3. 停在 0 的標準差或斜率，往裡面走一點目標函數會不會變高。那裡的導數是 0，所以直接試幾個點
 # 有更高的點就從那裡再跑一次。走不動、又還沒到頂的，converged = FALSE，並說是哪些元素
 
-ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
+ecm_leave_saddle <- function(cm, fit, fit_from, max_rivals = 3) {
+  fit <- ecm_climb_on(cm, fit, fit_from)
+  # 局部的檢查看不到別的山。從隔著低谷的另一邊再跑一次，留下比較高的
+  for (i in seq_len(max_rivals)) {
+    if (!isTRUE(fit$converged)) break
+    new <- higher_rival(cm, fit, fit_from)
+    if (is.null(new)) break
+    count <- fit$left_saddle
+    fit <- ecm_climb_on(cm, new, fit_from)
+    fit$left_saddle <- fit$left_saddle + count
+  }
+  fit
+}
+
+# 目標函數比 fit 高
+is_higher <- function(new, fit, by = 1e-7) {
+  top <- utils::tail(fit$objective, 1)
+  isTRUE(is.finite(utils::tail(new$objective, 1)) && utils::tail(new$objective, 1) > top + max(by, 1e-12 * abs(top)))
+}
+
+# 從 fit 停下來的地方、參數換成 values 之後再跑
+refit_at <- function(cm, fit, fit_from, values, params = fit$setup$params) {
+  init <- cm$values
+  # laplace() 的 u 與節點也從那裡開始：積分變數的標準差很小時，u 要走很久
+  vars <- c(params, if (!is.null(fit$setup$laplace)) c(cm$latent$laplace, cm$latent$quadrature))
+  init[vars] <- values[vars]
+  tryCatch(fit_from(enforce_fixed(cm, init), fit), error = function(e) NULL)
+}
+
+# 另一邊的起點各跑一次，回傳其中最高的擬合；沒有比 fit 高的是 NULL
+higher_rival <- function(cm, fit, fit_from) {
+  best <- NULL
+  for (values in rivals_at_zero(fit)) {
+    new <- refit_at(cm, fit, fit_from, values)
+    if (is_higher(new, best %||% fit, 1e-6)) best <- new
+  }
+  best
+}
+
+# laplace() 向量的標準差停在正的值：0（直線）也可能是一座山，中間隔著低谷，而且可能比較高。資料裡的曲線很弱時會這樣。
+# 每個元素單獨放到 0，幾個元素時再一起放。先驗在 0 的密度是 0 的（gamma(2, 2)）不必試
+rivals_at_zero <- function(fit, max_tried = 3) {
+  cm <- fit$cm
+  setup <- fit$setup
+  if (is.null(setup$laplace)) return(NULL)
+  at <- list()
+  for (v in intersect(laplace_sds(cm, setup$laplace), setup$params)) {
+    b <- fit$plan[[v]]
+    if (!isTRUE(sup_side(b$support, 1)[1] == 0)) next
+    for (e in which(rep_len(b$free %||% TRUE, b$n_elem) & as.numeric(fit$values[[v]]) > 0)) at <- c(at, list(list(var = v, elem = e)))
+  }
+  out <- lapply(c(lapply(at, list), if (length(at) > 1) list(at)), \(set) {
+    values <- fit$values
+    for (a in set) values[[a$var]][a$elem] <- 0
+    values
+  })
+  value <- vapply(out, \(v) tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) NA_real_), numeric(1))
+  # 元素很多時只試損失最小的幾個
+  out[utils::head(intersect(order(-value), which(is.finite(value))), max_tried)]
+}
+
+# 停下來的地方還沒到頂就繼續走，直到沒有更高的點
+ecm_climb_on <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
   fit$left_saddle <- 0L
   if (!isTRUE(fit$converged) && (isTRUE(fit$identical_classes) || isTRUE(fit$grid_check$collapsed) || length(fit$unbounded) > 0 ||
     !is.finite(utils::tail(fit$objective, 1)))) return(fit)
@@ -27,14 +89,8 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
     edge <- if (!is.null(fit$setup$laplace) && isTRUE(fit$converged)) edge_better(fit)
     if ((is.null(down) || isTRUE(down$settled)) && is.null(edge) || !isTRUE(fit$converged)) break
     top <- utils::tail(fit$objective, 1)
-    better <- function(f) is.finite(utils::tail(f$objective, 1)) && utils::tail(f$objective, 1) > top + max(1e-7, 1e-12 * abs(top))
-    go <- function(values) {
-      init <- cm$values
-      # laplace() 的 u 與節點也從那裡開始：積分變數的標準差很小時，u 要走很久
-      vars <- c(down$params %||% fit$setup$params, if (!is.null(fit$setup$laplace)) c(cm$latent$laplace, cm$latent$quadrature))
-      init[vars] <- values[vars]
-      tryCatch(fit_from(enforce_fixed(cm, init), fit), error = function(e) NULL)
-    }
+    better <- \(f) is_higher(f, fit)
+    go <- \(values) refit_at(cm, fit, fit_from, values, down$params %||% fit$setup$params)
     # 往上彎的方向：兩邊都跑。一樣高（鏡像的眾數）時取參數值加起來比較大的，結果才不看捨入誤差
     if (!is.null(down$downhill) && fit$left_saddle < max_escapes) {
       fits <- Filter(\(f) !is.null(f) && better(f), lapply(grid_escape(down$m, down$downhill), go))

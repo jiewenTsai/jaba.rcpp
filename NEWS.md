@@ -15,6 +15,9 @@
 - The group moves of `cond_gibbs()` leave out the likelihood only when the model formula shows that the move cannot change
   it. Before, this was decided by trying numbers. Otherwise the likelihood is part of the acceptance rule, so the draws are right
   for every formula. The usual models give the same draws as before. `add_move()` works in the same way.
+- `cond_ecm()` with `laplace()`: when the data show only a weak curve, the objective can have two maxima, one with an SD above
+  0 and one with an SD of 0 (a straight line). ECM stopped at the first one, also when the second was higher, without a
+  message. Now it also runs from 0 and keeps the higher one.
 
 # jaba 0.11.0
 
