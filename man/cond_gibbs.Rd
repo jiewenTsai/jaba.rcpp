@@ -37,7 +37,7 @@ gibbs_sweep(cm, plan, state)
 \item{n_burn}{Number of burn-in sweeps.}
 
 \item{init}{Starting values: a named list with some or all variables; a fit
-from \code{\link[=cond_ecm]{cond_ecm()}}, \code{\link[=cond_cavi]{cond_cavi()}} or \code{\link[=cond_gibbs]{cond_gibbs()}} of the same model and data; or
+from \code{\link[=cond_ecm]{cond_ecm()}} or \code{\link[=cond_gibbs]{cond_gibbs()}} of the same model and data; or
 \code{"random"}, the starting values of the model moved at random on the
 unconstrained scale. From an ECM fit the chain starts at the estimates and,
 for the integrated variables, at their posterior means; with more than one

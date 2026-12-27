@@ -13,8 +13,7 @@ cond_scores(
 )
 }
 \arguments{
-\item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}} or draws from \code{\link[=cond_gibbs]{cond_gibbs()}}. For a fit of
-\code{\link[=cond_cavi]{cond_cavi()}} the result is always the posterior mean and standard deviation.}
+\item{fit}{A fit from \code{\link[=cond_ecm]{cond_ecm()}} or draws from \code{\link[=cond_gibbs]{cond_gibbs()}}.}
 
 \item{method}{\code{"eap"}, \code{"wle"}, \code{"jeffreys"} or \code{"map"}.}
 

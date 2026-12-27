@@ -294,18 +294,6 @@ test_that("nodes for a covariance matrix that is almost singular", {
   }
 })
 
-test_that("cond_cavi() names the variable that fix() holds at 0", {
-  m <- jm({
-    P ~ beta(1, 1, dim = 2) |> fix(fp)
-    q ~ beta(1, 1, dim = 2) |> fix(fq)
-    m ~ normal(0, 1)
-    w ~ normal(m, 1, observed = TRUE)
-    y ~ bernoulli(p = P[g] * q[g], observed = TRUE)
-  })
-  d <- list(y = c(1, 0, 1, 1), g = c(1, 1, 2, 2), fp = c(0.4, 0.6), fq = c(0, 0.5), w = c(0.1, 0.4))
-  expect_error(suppressMessages(cond_cavi(cond_model(m, d))), "with the values of `q` that fix() holds", fixed = TRUE)
-})
-
 test_that("ifelse() with one condition per row inside sum() over a slice gives the first element, as in R", {
   set.seed(4)
   n <- 120

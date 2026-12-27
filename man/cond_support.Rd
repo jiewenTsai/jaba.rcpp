@@ -85,7 +85,7 @@ censor() \tab yes \tab yes \tab observed normal, lognormal, student_t, logistic,
 quadrature() \tab yes \tab yes \tab cond_gibbs() draws the variable, or sums it out with collapse = TRUE \cr
 enumerate() \tab yes \tab yes \tab cond_gibbs() draws the variable \cr
 laplace() \tab yes \tab yes \tab cond_ecm(): for a vector with a normal prior that normal, logit or probit rows read as a sum (a matrix product) or through an index; cond_gibbs() draws the variable \cr
-variational() \tab yes \tab no \tab cond_gibbs() draws the variable; for cond_ecm() write |> quadrature() \cr
+variational() \tab yes \tab no \tab cond_gibbs() draws the variable; for cond_ecm() write |> quadrature(); variational inference is in jaba.torch \cr
 tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch or jaba.rtmb \cr
 cut() \tab no \tab no \tab leave it out and use cond_plan(cm, cut = list(theta = "lt")) with cond_gibbs(), or use jaba.torch or jaba.rtmb \cr
 missing responses \tab yes \tab yes \tab the rows are dropped, with a message \cr

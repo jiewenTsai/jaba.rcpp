@@ -132,6 +132,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
     ir = ir,
     code = translated$code,
     latent = translated$latent,
+    variational = marked_variables(model, c("variational", "vi")),
     rules = translated$rules %||% list(),
     fun_env = cond_fun_env(),
     # 標籤：coef() 與抽樣值的名稱（R/labels.R）

@@ -273,20 +273,6 @@ test_that("a response stored as a factor is named as the problem", {
   expect_error(cond_model(m, d), "y == \"wrong\"", fixed = TRUE)
 })
 
-test_that("cond_cavi() of a random intercept model prints no R warning about lengths", {
-  set.seed(1)
-  d <- list(g = rep(1:20, each = 5), G = 20)
-  d$y <- rnorm(20)[d$g] + rnorm(100)
-  m <- jaba.ir::jaba_model({
-    mu ~ normal(0, 5)
-    tau ~ half_t(3, 1)
-    s2 ~ inv_gamma(2, 1)
-    u ~ normal(0, tau, dim = G)
-    y ~ normal(mu + u[g], sqrt(s2), observed = TRUE)
-  })
-  expect_no_warning(cond_cavi(cond_model(m, d)))
-})
-
 test_that("a step that writes the weights stops with a message", {
   d <- persons(40, 4)
   cm <- cond_model(one_slope(quote(a * theta[person] + b[item])), d)

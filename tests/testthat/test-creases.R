@@ -195,22 +195,6 @@ test_that("a scale on the flat side of pmax() starts from the size of the data",
   expect_match(r$w, "s has no effect on the likelihood at the last value", all = TRUE)
 })
 
-test_that("confint() of cond_cavi() stays inside the range", {
-  set.seed(4)
-  d <- list(J = 5, g = rep(1:5, each = 4))
-  d$y <- rnorm(20, rnorm(5, 0, 0.3)[d$g], 1)
-  fit <- quietly(cond_cavi(cond_model(jaba.ir::jaba_model({
-    v ~ inv_gamma(1.5, 0.3)
-    u ~ normal(0, sqrt(v), dim = J)
-    y ~ normal(u[g], 1, observed = TRUE)
-  }), d)))
-  ci <- confint(fit)
-  tab <- summary(fit)
-  expect_equal(unname(ci), unname(as.matrix(tab[c("lower", "upper")])), tolerance = 1e-12)
-  expect_gt(ci["v", 1], 0)
-  expect_identical(rownames(confint(fit, "v")), "v")
-})
-
 test_that("the messages for ordered() and quadrature() with fix() say what to write, and that works", {
   set.seed(1)
   N <- 200

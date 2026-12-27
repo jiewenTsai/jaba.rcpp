@@ -1,3 +1,12 @@
+# jaba 0.12.0
+
+## Changes that need your attention
+
+- `cond_cavi()` and `cond_check_cavi()` are removed. Variational inference is in the package jaba.torch. In jaba, use
+  `cond_gibbs()` for the posterior and `cond_ecm()` for a fast estimate.
+- `cond_ecm()` and `cond_newton()` stop for a variable marked `variational()`. They used `laplace()` in its place without
+  saying so. Write `quadrature()` or `laplace()`. `cond_gibbs()` draws the variable, as before.
+
 # jaba 0.11.0
 
 Needs jaba.ir 0.7.0 or later.

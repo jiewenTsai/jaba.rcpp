@@ -135,7 +135,7 @@ fit_starts <- function(cm, fit, chains) {
   }
   at <- enforce_fixed(cm, replace(cm$values, names(at), at))
   if (chains == 1L) return(\(k) at[cm$est_vars])
-  se <- if (inherits(fit, "jaba_cond_cavi")) lapply(fit$q, `[[`, "sd") else tryCatch(suppressWarnings(cond_se(fit)$se), error = function(e) NULL)
+  se <- tryCatch(suppressWarnings(cond_se(fit)$se), error = function(e) NULL)
   for (v in names(se)) if (length(se[[v]]) == length(spread[[v]])) spread[[v]] <- as.vector(se[[v]])
   \(k) {
     for (v in cm$est_vars) {
@@ -157,9 +157,9 @@ fit_starts <- function(cm, fit, chains) {
 }
 
 # `init = ` 收的擬合
-fit_classes <- c("jaba_cond_ecm", "jaba_cond_gibbs", "jaba_cond_cavi")
+fit_classes <- c("jaba_cond_ecm", "jaba_cond_gibbs")
 
-# init 是擬合時取出它的估計值（cond_ecm()、cond_newton()、cond_cavi()），其他原樣傳回
+# init 是擬合時取出它的估計值（cond_ecm()、cond_newton()），其他原樣傳回
 fit_values <- function(cm, init) {
   if (!inherits(init, fit_classes)) return(init)
   check_same_model(cm, init$cm)

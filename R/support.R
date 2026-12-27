@@ -76,7 +76,7 @@ support_modifiers <- local({
     row("enumerate()", "yes", "yes", "cond_gibbs() draws the variable"),
     row("laplace()", "yes", "yes", paste("cond_ecm(): for a vector with a normal prior that normal, logit or probit rows read",
       "as a sum (a matrix product) or through an index; cond_gibbs() draws the variable")),
-    row("variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature()"),
+    row("variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature(); variational inference is in jaba.torch"),
     row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
     row("cut()", "no", "no", paste0("leave it out and use cond_plan(cm, cut = list(theta = \"lt\")) with cond_gibbs(), or ", other)),
     row("missing responses", "yes", "yes", "the rows are dropped, with a message"),
@@ -156,6 +156,19 @@ model_statements <- function(model) {
     list(e)
   }
   walk(e)
+}
+
+# 模型裡標了某個修飾子的變數
+marked_variables <- function(model, verbs) {
+  marked <- Filter(\(s) length(s) == 3 && identical(s[[1]], as.name("~")) && any(peel_statement(s[[3]])$verbs %in% verbs), model_statements(model))
+  unique(vapply(marked, \(s) all.vars(s[[2]])[1], ""))
+}
+
+# variational() 只有 jaba.torch 會算
+no_variational <- function(cm) {
+  if (length(cm$variational) == 0) return(invisible())
+  stop(sprintf(paste0("jaba: `%s` is marked variational(), and jaba has no variational inference: use the package jaba.torch. ",
+    "For cond_ecm() write |> quadrature() or |> laplace(); cond_gibbs() draws the variable"), cm$variational[1]), call. = FALSE)
 }
 
 check_support <- function(model, data) {

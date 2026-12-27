@@ -48,7 +48,7 @@
 #' @export
 cond_simulate <- function(x, values = x$values, what = c("all", "data"), data = NULL, at = NULL) {
   what <- match.arg(what)
-  if (inherits(x, "jaba_cond_cml") || inherits(x, c("jaba_cond_gibbs", "jaba_cond_cavi"))) {
+  if (inherits(x, "jaba_cond_cml") || inherits(x, "jaba_cond_gibbs")) {
     stop("jaba: cond_simulate() takes a cond_ecm() fit, not this result. Give the model and the values: cond_simulate(fit$cm, at = list(b = ...))",
       call. = FALSE)
   }

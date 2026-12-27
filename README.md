@@ -2,9 +2,9 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-jaba reads a model written with `jaba_model()`, decides how each block of parameters is updated, and runs a Gibbs sampler, an ECM algorithm or variational inference from that one plan. You write the model. You do not derive the full conditional distributions by hand.
+jaba reads a model written with `jaba_model()`, decides how each block of parameters is updated, and runs a Gibbs sampler or an ECM algorithm from that one plan. You write the model. You do not derive the full conditional distributions by hand.
 
-Version: 0.11.0. See [NEWS.md](NEWS.md) for the changes in each version.
+Version: 0.12.0. See [NEWS.md](NEWS.md) for the changes in each version.
 
 Status: under development. The interface may still change, the package is not on CRAN, and there is no paper describing it yet. Results checked against other software are under [Verified results](#verified-results), and the limits under [Known limitations](#known-limitations).
 
@@ -145,7 +145,7 @@ c(map = AIC(fit_ecm), ml = AIC(fit_ml))
 #> 1807.851 1804.431
 ```
 
-`cond_gibbs(cm, init = fit_ecm)` starts the chains at a fit. `cond_cavi(cm)` gives a fast approximation with a lower bound of the log evidence. Its standard deviations are too small; `summary(fit, method = "lr")` gives better ones.
+`cond_gibbs(cm, init = fit_ecm)` starts the chains at a fit. Variational inference is in the package jaba.torch.
 
 ### More than one chain
 
@@ -223,7 +223,6 @@ One chain looks fine. The two chains together show that they sit in different mo
 | Gibbs sampling | `cond_gibbs()`, `cond_continue()`, `cond_convergence()` | Pólya–Gamma augmentation for logit, Albert–Chib for probit, exact draws for conjugate blocks, MH for the rest. `collapse = TRUE` integrates the ability out before sampling |
 | ECM | `cond_ecm()` | The posterior mode or marginal maximum likelihood by Gauss–Hermite quadrature, with SQUAREM acceleration and an exit from saddle points |
 | Direct maximization | `cond_newton()` | The same objective, maximized by Newton's method. A check of an ECM fit that uses none of its steps |
-| Variational inference | `cond_cavi()`, `cond_check_cavi()` | A fast approximation with a lower bound of the log evidence, also for models with classes, which run from several starting values. `method = "lr"` gives linear response standard deviations |
 | Several values of a constant | `cond_fit_set()` | One fit for each value, for example each quantile level |
 | Standard errors | `cond_se()` | Louis' information, a numerical Hessian, the cross-product or the sandwich, and the delta method |
 | Persons | `cond_scores()`, `cond_reliability()`, `cond_person_fit()`, `cond_preknowledge()` | Person scores with standard errors, reliability, person fit of the response times, tests for items known before the test |
@@ -534,7 +533,7 @@ When the probability of an item goes to 0, ML has no finite maximum on the logit
 
 ### Person scores
 
-`cond_scores(fit)` gives one row per person with the posterior mean (EAP) and its standard deviation for each `quadrature()` variable. It takes a fit of `cond_ecm()` or `cond_cavi()`, or the draws of `cond_gibbs()`. `cond_reliability(fit)` gives the empirical reliability of these means, var(EAP) / (var(EAP) + mean(SD²)).
+`cond_scores(fit)` gives one row per person with the posterior mean (EAP) and its standard deviation for each `quadrature()` variable. It takes a fit of `cond_ecm()`, or the draws of `cond_gibbs()`. `cond_reliability(fit)` gives the empirical reliability of these means, var(EAP) / (var(EAP) + mean(SD²)).
 
 After ECM, a model with one one-dimensional latent variable has three more methods: `"wle"` (Warm's weighted likelihood), `"jeffreys"` (the MAP under the Jeffreys prior, which the kits package calls WLE) and `"map"` (the posterior mode under the model's prior). `"wle"` and `"jeffreys"` differ by Σ p l′ l″ / (2I). This term is 0 for Rasch, PCM, GPCM, the logit 2PL, the NRM and the logit GRM, and not 0 for probit.
 
@@ -779,7 +778,7 @@ citation("jaba")
 #> To cite the jaba package in publications use:
 #>
 #>   Tsai J (2026). _jaba: Conditional Updates (Gibbs and ECM) Planned
-#>   from the jaba.ir Graph_. R package version 0.11.0.
+#>   from the jaba.ir Graph_. R package version 0.12.0.
 #>
 #> A BibTeX entry for LaTeX users is
 #>
@@ -787,7 +786,7 @@ citation("jaba")
 #>     title = {{jaba}: Conditional Updates (Gibbs and ECM) Planned from the jaba.ir Graph},
 #>     author = {Jie-Wen Tsai},
 #>     year = {2026},
-#>     note = {R package version 0.11.0},
+#>     note = {R package version 0.12.0},
 #>   }
 ```
 

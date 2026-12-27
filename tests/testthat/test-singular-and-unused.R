@@ -1,4 +1,4 @@
-# 逐元素判斷概似讀不讀得到、奇異的共變數矩陣、在 0 的標準差、分數檢定的警告、cond_cavi() 的邊界情形
+# 逐元素判斷概似讀不讀得到、奇異的共變數矩陣、在 0 的標準差、分數檢定的警告
 
 quietly <- \(x) suppressMessages(suppressWarnings(x))
 caught <- function(expr) {
@@ -177,62 +177,4 @@ test_that("cond_score_test() names the item whose slope has no finite estimate",
   expect_match(s$w, "almost no information that separates a[4], b[4]", fixed = TRUE)
   rest <- setdiff(names(coef(f)), c("a[4]", "b[4]"))
   expect_identical(caught(cond_score_test(f, noise, pars = rest))$w, character())
-})
-
-test_that("cond_cavi() with classes and one unit", {
-  d <- list(y = c(1, 0, 1, 1, 0), p = rep(1L, 5), it = 1:5, J = 5L, N = 1L, K = 2L)
-  m <- jm({
-    pi0 ~ dirichlet(rep(1, K))
-    q ~ beta(1, 1, dim = c(J, K))
-    z ~ categorical(pi0, dim = N) |> enumerate()
-    y ~ bernoulli(p = q[it, z[p]], observed = TRUE)
-  })
-  for (collapse in c(TRUE, FALSE)) {
-    f <- quietly(cond_cavi(cond_model(m, d), collapse = collapse))
-    expect_true(f$converged)
-    expect_equal(dim(f$posterior$z), c(1L, 2L))
-    # 證據是 2^-5，下界不能更高
-    expect_lte(f$value, -5 * log(2) + 1e-8)
-  }
-  mixed <- jm({
-    pi0 ~ dirichlet(rep(1, K))
-    b ~ normal(0, 3, dim = c(J, K))
-    th ~ normal(0, 1, dim = N) |> quadrature()
-    z ~ categorical(pi0, dim = N) |> enumerate()
-    y ~ bernoulli(logit = th[p] - b[it, z[p]], observed = TRUE)
-  })
-  expect_true(quietly(cond_cavi(cond_model(mixed, d)))$converged)
-})
-
-test_that("cond_cavi() stops when the values held by fix() rule out the data", {
-  m <- jm({
-    q ~ beta(1, 1, dim = 2) |> fix(fx)
-    m ~ normal(0, 1)
-    w ~ normal(m, 1, observed = TRUE)
-    y ~ bernoulli(p = q[g], observed = TRUE)
-  })
-  fit <- \(fx, y = c(1, 0, 1, 1)) quietly(cond_cavi(cond_model(m, list(y = y, g = c(1, 1, 2, 2), fx = fx, w = c(0.1, 0.4)))))
-  expect_error(fit(c(0, NA)), "cannot happen")
-  expect_error(fit(c(0, 0.5)), "cannot happen")
-  expect_error(fit(c(1, 0.5)), "cannot happen")
-  expect_true(fit(c(0.5, 1))$converged)
-  classes <- jm({
-    q ~ beta(1, 1, dim = 2) |> fix(fx)
-    z ~ bernoulli(p = 0.4, dim = 4) |> enumerate()
-    m ~ normal(0, 1)
-    w ~ normal(m, 1, observed = TRUE)
-    y ~ bernoulli(p = q[z[p] + 1], observed = TRUE)
-  })
-  # 沒有答對過的人可以在 q = 0 的類別；答對與答錯都有時，兩個類別都不可能
-  d <- list(y = c(1, 0, 1, 1, 1, 0, 0, 1), p = rep(1:4, 2), w = c(0.1, 0.4))
-  expect_error(quietly(cond_cavi(cond_model(classes, c(d, list(fx = c(0, 1)))))), "cannot happen")
-  expect_true(quietly(cond_cavi(cond_model(classes, c(d, list(fx = c(0, 0.5))))))$converged)
-})
-
-test_that("cond_cavi(): clear messages for predict() and for a power it cannot take", {
-  d <- list(x = 1:5 + 0, y = 1:5 + 0.1)
-  f <- cond_cavi(cond_model(jm({ a ~ normal(1, 1); y ~ normal(a * x, 1, observed = TRUE) }), d))
-  expect_error(predict(f), "^jaba: .*predict")
-  m <- jm({ a ~ normal(1, 1, lower = 0); y ~ normal(a^-2 * x, 1, observed = TRUE) })
-  expect_error(cond_cavi(cond_model(m, d)), "sums of products of parameters")
 })

@@ -420,6 +420,7 @@ laplace_start <- function(cm, plan, init) {
 
 # 沒有 laplace() 版本的功能
 no_laplace <- function(cm, what, instead = NULL) {
+  no_variational(cm)
   if (length(cm$latent$laplace) == 0) return(invisible())
   stop(sprintf("jaba: %s is not available with laplace(), which integrates `%s` out for all persons together%s", what, cm$latent$laplace[1],
     if (is.null(instead)) "" else paste0(". ", instead)), call. = FALSE)

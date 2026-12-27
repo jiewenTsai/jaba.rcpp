@@ -118,3 +118,18 @@ test_that("a response above the number of categories stops", {
     y ~ partial_credit(eta = u[id], steps = st, observed = TRUE)
   }), d[c("y", "id")], "above 3, the number of categories")
 })
+
+test_that("variational() is refused by cond_ecm(), with the package that has it", {
+  set.seed(1)
+  d <- list(g = rep(1:10, each = 5), G = 10)
+  d$y <- rnorm(10)[d$g] + rnorm(50)
+  m <- jaba.ir::jaba_model({
+    mu ~ normal(0, 5)
+    u ~ normal(0, 1, dim = G) |> variational()
+    y ~ normal(mu + u[g], 1, observed = TRUE)
+  })
+  cm <- cond_model(m, d)
+  expect_error(cond_ecm(cm), "`u` is marked variational().*jaba.torch")
+  expect_error(cond_newton(cm), "`u` is marked variational().*jaba.torch")
+  expect_equal(dim(cond_gibbs(cm, n_iter = 5, n_burn = 5)$draws), c(5L, 11L))
+})
