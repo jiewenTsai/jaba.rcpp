@@ -18,6 +18,8 @@ ecm_leave_saddle <- function(cm, fit, fit_from, max_rivals = 3) {
     fit <- ecm_climb_on(cm, new, fit_from)
     fit$left_saddle <- fit$left_saddle + count
   }
+  # 斜率停在格點的起伏上、其實沒有極大點（R/steep.R）
+  fit$running_away <- union(fit$running_away, tryCatch(steep_away(fit), error = function(e) NULL))
   fit
 }
 
