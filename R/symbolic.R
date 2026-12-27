@@ -194,22 +194,35 @@ mixes_rows <- function(e, idx = character(), est = character()) {
 
 # 使用者的函數裡 ifelse() 的條件不隨列變，而且讀到參數（f(k, x[i]) 裡的 ifelse(k > 0.7, x, 0)）：條件只有一個值，
 # ifelse() 就只給第一列的值，抽幾列比對時可能剛好在另一邊。條件只讀資料時，比對一定看得到
-one_condition <- function(e, idx, est) {
+one_condition <- function(e, idx, est, seen = list()) {
   f <- get0(call_name(e), envir = cond_fun_env(), mode = "function")
   if (is.null(f) || is.primitive(f) || !"ifelse" %in% user_fun_heads(call_name(e))) return(FALSE)
   args <- tryCatch(as.list(match.call(f, e))[-1L], error = function(err) NULL)
   if (is.null(args)) return(TRUE)
   by_row <- names(args)[vapply(args, reads_any, logical(1), vars = idx)]
-  if (!any(vapply(args[setdiff(names(args), by_row)], reads_any, logical(1), vars = est))) return(FALSE)
-  # 函數裡面算出來的變數：讀到隨列變的，自己也隨列變
+  moving <- setdiff(names(args)[vapply(args, reads_any, logical(1), vars = est)], by_row)
+  if (length(moving) == 0L) return(FALSE)
   calls_to <- function(x, fns) {
     if (!is.call(x)) return(list())
     c(if (call_name(x) %in% fns) list(x), unlist(lapply(call_args(x), calls_to, fns = fns), recursive = FALSE))
   }
-  sets <- calls_to(body(f), c("<-", "="))
-  for (round in seq_along(sets)) for (s in sets) if (reads_any(s[[3L]], by_row)) by_row <- union(by_row, all.vars(s[[2L]]))
+  # 函數裡面算出來的變數：每一次放的值都讀到隨列變的，自己才隨列變。放過參數的（z <- x; z <- k）不算。
+  # 第二次起可以讀自己（z <- z * 2）。本來不隨列變的引數，另一個分支可能沒有重放，也不算
+  sets <- calls_to(body(f), c("<-", "=", "<<-"))
+  into <- vapply(sets, \(s) all.vars(s[[2L]])[1L], "")
+  again <- intersect(by_row, into)
+  by_row <- setdiff(by_row, into)
+  for (round in seq_along(sets)) for (v in setdiff(into, c(by_row, setdiff(names(args), again)))) {
+    mine <- sets[into == v]
+    ok <- vapply(seq_along(mine), \(j) reads_any(mine[[j]][[3L]], c(by_row, if (j > 1L || v %in% again) v)), logical(1))
+    if (all(ok)) by_row <- union(by_row, v)
+  }
+  moving <- setdiff(union(moving, into), by_row)
   tests <- calls_to(body(f), "ifelse")
-  length(tests) == 0 || !all(vapply(tests, \(x) reads_any(x[[2L]], by_row), logical(1)))
+  if (!all(vapply(tests, \(x) reads_any(x[[2L]], by_row), logical(1)))) return(TRUE)
+  # 它呼叫的使用者函數也一樣看
+  inner <- setdiff(calls_to(body(f), names(getOption("jaba.ir.custom_funs", list()))), seen)
+  any(vapply(inner, one_condition, logical(1), idx = by_row, est = moving, seen = c(seen, inner)))
 }
 
 # 使用者的函數（和它呼叫的使用者函數）裡用到的名稱
