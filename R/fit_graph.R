@@ -178,7 +178,9 @@ fit_worlds.jaba_cond_ecm <- function(f) {
   for (p in parts) if (length(f$values[[p$var]]) != nrow(weight) * length(p$cols)) {
     stop(sprintf("predict() is not available after ecm() when `%s` does not have one row per person yet. Use gibbs()", p$var), call. = FALSE)
   }
-  list(n = ncol(weight), weight = weight, values = \(i) {
+  unit <- lapply(parts, \(p) rep(seq_len(nrow(weight)), length(p$cols)))
+  names(unit) <- vapply(parts, `[[`, "", "var")
+  list(n = ncol(weight), weight = weight, unit = unit, values = \(i) {
     out <- f$values
     for (p in parts) out[[p$var]][] <- eta[row, i, p$cols]
     out
