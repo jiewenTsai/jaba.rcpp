@@ -369,3 +369,10 @@ test_that("a start with all coefficients of the integrated variable at 0 is trie
   expect_gt(last(fit), -146.9962)
   expect_equal(as.numeric(fit$values$a[1:2]), c(0, 0))
 })
+
+test_that("the sign of a coefficient that the data do not use is not tried", {
+  cm <- cond_model(model_cfa_q, c(sim_cfa(60), list(mk = c(1, 0, 0, 1, 0, 0))))
+  plan <- cond_plan(cm)
+  setup <- replace(ecm_setup(cm, plan, "map", NULL, TRUE), "adaptive", TRUE)
+  expect_null(attr(start_signs(cm, plan, setup, cond_start(cm, plan)), "rivals"))
+})

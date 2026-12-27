@@ -227,8 +227,18 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 6
   # 一樣高的是鏡像，結果也一樣
   close <- order(-seen$value)
   close <- close[seen$value[close] > top - rival_within & seen$value[close] < top - slack]
-  close <- utils::head(close[c(TRUE, -diff(seen$value[close]) > slack)[seq_along(close)]], max_rivals)
-  if (length(close) > 0) attr(out, "rivals") <- lapply(seen$signs[close], with_signs)
+  close <- close[c(TRUE, -diff(seen$value[close]) > slack)[seq_along(close)]]
+  if (length(close) == 0) return(out)
+  # 只有先驗不一樣（資料沒有用到的元素，像固定成 1 的負荷）的不必跑
+  setup$other_decls <- Filter(\(k) !cm$ir$decls[[k]]$target %in% cm$est_vars, setup$other_decls)
+  data <- value(out)
+  rivals <- list()
+  for (s in seen$signs[close]) {
+    if (length(rivals) == max_rivals) break
+    start <- with_signs(s)
+    if (abs(value(start) - data) > slack) rivals <- c(rivals, list(start))
+  }
+  if (length(rivals) > 0) attr(out, "rivals") <- rivals
   out
 }
 
