@@ -203,7 +203,7 @@ placeholder <- function(s, v, data) {
       }
       # 索引裡的索引：testlet[item] 的列數是 item 的
       parts <- if (identical(e[[1]], as.name("["))) as.list(e)[-(1:2)] else as.list(e)[-1]
-      for (p in parts) if (!identical(p, quote(expr = ))) walk(p)
+      for (i in seq_along(parts)) if (!identical(parts[[i]], quote(expr = ))) walk(parts[[i]])
     }
   }
   walk(e)

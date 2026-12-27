@@ -1501,6 +1501,10 @@ cond_distribution <- function(name, args, logd, rand = NULL, support = c(-Inf, I
   known_sup <- getOption("jaba.ir.custom_dists_support", list())
   known_sup[[name]] <- as.numeric(support)
   options(jaba.ir.custom_dists_support = known_sup)
+  # simulate() 在 jaba.ir 裡抽
+  known_rand <- getOption("jaba.ir.custom_rand", list())
+  known_rand[[name]] <- entry$rand
+  options(jaba.ir.custom_rand = known_rand)
   invisible(name)
 }
 

@@ -92,7 +92,9 @@ graph_cond_model <- function(g, integral) {
   plain <- lapply(jaba.ir::graph_integrals(g, integral), \(x) if (x$name == "laplace") jaba.ir::laplace() else jaba.ir::quadrature())
   model <- jaba.ir::graph_marked_model(g, if (length(plain) > 0L) plain)
   cml <- jaba.ir::graph_with(g, "condition_out")
-  cond_model(model, g$data, coords = g$coords, cml = if (length(cml) > 0L) cml)
+  # 拿掉幾列已經由 fit() 印過
+  withCallingHandlers(cond_model(model, g$data, coords = g$coords, cml = if (length(cml) > 0L) cml),
+    message = \(m) if (grepl("rows are left out", conditionMessage(m), fixed = TRUE)) invokeRestart("muffleMessage"))
 }
 
 graph_start <- function(cm, start) {
@@ -105,4 +107,18 @@ graph_start <- function(cm, start) {
     out[[v]][] <- start[[v]]
   }
   out
+}
+
+# simulate() 用的值：最大值是同一組，抽樣是隨機的 n 次
+fit_values.jaba_cond_ecm <- function(f, n = 1) rep(list(f$values), n)
+
+fit_values.jaba_cond_gibbs <- function(f, n = 1) {
+  index <- draw_index(f$cm, colnames(f$draws))
+  start <- enforce_fixed(f$cm, f$cm$values)
+  # 沒有記下來的變數不能用起始值代替
+  whole <- Filter(\(v) length(setdiff(seq_along(start[[v]]), c(index[[v]]$element, which(is.finite(f$cm$fixed[[v]]))))) == 0L, names(start))
+  lapply(sample.int(nrow(f$draws), n, replace = n > nrow(f$draws)), \(i) {
+    for (v in names(index)) start[[v]][index[[v]]$element] <- f$draws[i, index[[v]]$column]
+    start[whole]
+  })
 }
