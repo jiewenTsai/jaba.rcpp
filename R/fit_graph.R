@@ -150,13 +150,44 @@ graph_start <- function(cm, start) {
 # simulate() 用的值：最大值是同一組，抽樣是隨機的 n 次
 fit_values.jaba_cond_ecm <- function(f, n = 1) rep(list(f$values), n)
 
-fit_values.jaba_cond_gibbs <- function(f, n = 1) {
+fit_values.jaba_cond_gibbs <- function(f, n = 1) lapply(sample.int(nrow(f$draws), n, replace = n > nrow(f$draws)), draw_reader(f))
+
+# 第 i 次抽樣的所有變數。沒有記下來的變數不給，不能用起始值代替
+draw_reader <- function(f) {
   index <- draw_index(f$cm, colnames(f$draws))
   start <- enforce_fixed(f$cm, f$cm$values)
-  # 沒有記下來的變數不能用起始值代替
   whole <- Filter(\(v) length(setdiff(seq_along(start[[v]]), c(index[[v]]$element, which(is.finite(f$cm$fixed[[v]]))))) == 0L, names(start))
-  lapply(sample.int(nrow(f$draws), n, replace = n > nrow(f$draws)), \(i) {
+  function(i) {
     for (v in names(index)) start[[v]][index[[v]]$element] <- f$draws[i, index[[v]]$column]
     start[whole]
+  }
+}
+
+# predict() 用的值：每個積分節點是一組，權重是每個人在那個節點的後驗機率
+fit_worlds.jaba_cond_ecm <- function(f) {
+  s <- f$setup
+  if (is.null(s$latent)) return(list(n = 1L, values = \(i) f$values, weight = NULL))
+  if (!is.null(s$laplace)) stop("predict() needs the posterior of each person, and laplace() does not give it. Use quadrature()", call. = FALSE)
+  if (!is.null(s$bifactor) || !is.null(s$ctx)) stop("predict() is not available for this kind of model after ecm() yet. Use gibbs()", call. = FALSE)
+  weight <- if (is.null(f$posterior)) f$weights else unname(f$posterior)
+  eta <- node_values(s, if (is.null(s$freq)) nrow(weight) else max(s$pattern))
+  parts <- s$parts %||% list(list(var = s$latent, cols = seq_len(dim(eta)[3L])))
+  # 作答完全相同的人合成一列，拆回來
+  row <- s$pattern %||% seq_len(nrow(weight))
+  if (nrow(weight) != length(row)) weight <- weight[row, , drop = FALSE]
+  for (p in parts) if (length(f$values[[p$var]]) != nrow(weight) * length(p$cols)) {
+    stop(sprintf("predict() is not available after ecm() when `%s` does not have one row per person yet. Use gibbs()", p$var), call. = FALSE)
+  }
+  list(n = ncol(weight), weight = weight, values = \(i) {
+    out <- f$values
+    for (p in parts) out[[p$var]][] <- eta[row, i, p$cols]
+    out
   })
+}
+
+fit_worlds.jaba_cond_gibbs <- function(f) {
+  # 每一次抽樣都要順著圖算一次，所以平均取 1000 次
+  keep <- unique(round(seq(1, nrow(f$draws), length.out = min(1000, nrow(f$draws)))))
+  one <- draw_reader(f)
+  list(n = length(keep), values = \(i) one(keep[i]), weight = NULL)
 }
