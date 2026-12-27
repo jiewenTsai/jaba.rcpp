@@ -72,7 +72,9 @@
 #' @param tol Stop when the objective changes by less than `tol`.
 #' @param init Starting values: a named list with some or all variables, or a fit from
 #'   [cond_ecm()], [cond_newton()] or [cond_gibbs()] of the same model and data. By default
-#'   those of the model, improved by [cond_start()] when it applies.
+#'   those of the model, improved by [cond_start()] when it applies. A model can have several
+#'   local maxima, for example a DINA model with guessing above one minus slipping. With your
+#'   own starting values, compare the log-likelihood with that of the default start.
 #' @param accelerate Use SQUAREM.
 #' @param adaptive Adaptive Gauss–Hermite quadrature: each person's grid is centred at
 #'   the conditional mode with the curvature there, and the fit is rerun from the
@@ -188,6 +190,8 @@
 #' With a prior like `half_normal(1)` it can be exactly 0. The curve is then
 #' a straight line and the band ignores any bend. When the objective stops
 #' changing, the fit compares the SD with 0 and takes 0 when that is not lower.
+#' A weak curve can have two maxima, one above 0 and one at 0. ECM also runs from
+#' an SD of 0, and the higher of the two is kept (see `saddle`).
 #' With few data per bend the band is too narrow; see [jaba.ir::smooth_basis()].
 #'
 #' @section Quadrature check:

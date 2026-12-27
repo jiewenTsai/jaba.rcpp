@@ -196,6 +196,41 @@ test_that("an SD of 0 with laplace() is a straight line, and the fit says so", {
   expect_equal(diff(cv$curve)[1], diff(cv$curve)[2], tolerance = 1e-4)
 })
 
+test_that("a weak curve ends at an SD of 0 when a straight line is the higher maximum", {
+  # 剖面有兩座山：su 約 0.31（-155.3096）與 0（-154.6836），中間隔著低谷
+  hinge <- function(x, K) outer(x, seq(0.1, 0.9, length.out = K), \(a, b) pmax(a - b, 0))
+  m <- jaba.ir::jaba_model({
+    b0 ~ normal(0, 50)
+    b1 ~ normal(0, 50)
+    s ~ half_normal(9)
+    su ~ half_normal(20)
+    w ~ normal(0, su, dim = K) |> laplace()
+    y ~ normal(b0 + b1 * x + Z %*% w, s, observed = TRUE)
+  })
+  set.seed(312)
+  n <- 200
+  sample(3, 1)
+  x <- sort(runif(n))
+  Z <- hinge(x, 9)
+  tr <- sample(c(0, 0.1, 0.3, 1), 1)
+  y <- 1 + x + drop(Z %*% rnorm(9)) * tr + rnorm(n, 0, 0.5)
+  X <- cbind(1, x)
+  # 其他參數取最大之後，su / s 的精確概似
+  profile <- function(ratio) {
+    ch <- chol(diag(n) + ratio^2 * tcrossprod(Z))
+    r <- qr.resid(qr(backsolve(ch, X, transpose = TRUE)), backsolve(ch, y, transpose = TRUE))
+    -0.5 * (n * log(2 * pi * mean(r^2)) + n) - sum(log(diag(ch)))
+  }
+  inside <- optimize(profile, c(0.4, 1), maximum = TRUE)
+  expect_gt(profile(0), inside$objective + 0.5)
+  expect_lt(profile(0.3), inside$objective)
+  expect_message(f <- cond_ecm(cond_model(m, list(y = y, x = x, Z = Z, K = ncol(Z))), prior = "ml"),
+    "`su` is 0, so the curve is a straight line", fixed = TRUE)
+  expect_true(f$converged)
+  expect_equal(as.numeric(f$values$su), 0)
+  expect_equal(tail(f$objective, 1), profile(0), tolerance = 1e-8)
+})
+
 test_that("cond_ecm() stops when it cannot integrate the vector", {
   text <- "with laplace() only when it has a normal prior and enters normal, logit or probit rows through a sum such as Z %*%"
   stops <- function(code, dat, also = "cond_gibbs()") {
