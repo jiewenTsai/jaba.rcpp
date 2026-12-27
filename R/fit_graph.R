@@ -1,0 +1,106 @@
+# fit(圖, ecm()) 和 fit(圖, gibbs())：把圖轉成 cond_model()，再交給現有的演算法
+
+#' Methods of jaba for `fit()`
+#'
+#' `fit(g, ecm())` gives the posterior mode or the maximum of the likelihood of a graph, `fit(g, gibbs())` draws from its
+#' posterior. Both need a graph from [jaba.ir::jaba_graph()].
+#'
+#' `ecm()` maximises everything that was not integrated out. `gibbs()` draws everything that was not integrated out.
+#'
+#' @param objective `"map"` keeps the priors of the model. `"ml"` takes away the priors of the parameters that are
+#'   maximised; variables that were integrated out keep their distribution.
+#' @param integral How to integrate: `NULL` lets jaba choose, or one of [jaba.ir::quadrature()], [jaba.ir::grid()] and
+#'   [jaba.ir::laplace()], or a list with a name for each variable.
+#' @param start Named list of starting values, or a fit.
+#' @param max_iter Largest number of rounds.
+#' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.
+#' @param chains Number of chains.
+#' @param control Named list of other arguments of [cond_ecm()] or [cond_gibbs()].
+#' @return A method for `fit()`.
+#' @examples
+#' \donttest{
+#' library(jaba.ir)
+#' rasch <- jaba_model({
+#'   b ~ normal(0, 3, dim = J)
+#'   theta ~ normal(0, 1, dim = N)
+#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+#' })
+#' d <- expand.grid(person = 1:200, item = 1:5)
+#' d <- c(list(y = rbinom(1000, 1, .5), N = 200, J = 5), d)
+#' m <- jaba_graph(rasch, d) |> integrate_out(theta)
+#' fit(m, ecm())
+#' fit(m, ecm(objective = "ml", integral = quadrature(41)))
+#' }
+#' @name graph_methods
+NULL
+
+#' @rdname graph_methods
+#' @export
+ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_iter = 1000, control = list()) {
+  objective <- match.arg(objective)
+  jaba.ir::graph_method("ecm", objective, integral, list(start = start, max_iter = max_iter, control = check_control(control, cond_ecm, "ecm()", c("cm", "prior", "init", "max_iter", "n_nodes", "adaptive"))))
+}
+
+#' @rdname graph_methods
+#' @export
+gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list()) {
+  jaba.ir::graph_method("gibbs", NULL, integral, list(draws = draws, warmup = warmup, chains = chains, start = start,
+    control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))))
+}
+
+# control 只收現有函數的引數，而且不能重複設定已經有名稱的那幾個
+check_control <- function(control, f, name, taken) {
+  if (!is.list(control) || (length(control) > 0L && is.null(names(control)))) stop(sprintf("%s: `control` must be a list with names", name), call. = FALSE)
+  ok <- setdiff(names(formals(f)), taken)
+  bad <- setdiff(names(control), ok)
+  if (length(bad) > 0L) stop(sprintf("%s: `control` has no setting `%s`; it has %s", name, bad[1L], paste(ok, collapse = ", ")), call. = FALSE)
+  control
+}
+
+fit_graph.jaba_method_ecm <- function(method, g) {
+  how <- ecm_nodes(jaba.ir::graph_integrals(g, method$integral))
+  cm <- graph_cond_model(g, method$integral)
+  do.call(cond_ecm, c(list(cm, prior = method$objective, max_iter = method$args$max_iter), if (!is.null(method$args$start)) list(init = graph_start(cm, method$args$start)), how, method$args$control))
+}
+
+fit_graph.jaba_method_gibbs <- function(method, g) {
+  cm <- graph_cond_model(g, method$integral)
+  # 積掉的連續變數留在外面，只抽剩下的
+  collapse <- !all(vapply(jaba.ir::graph_with(g, "integrate_out"), is_discrete_var, NA, cm = cm))
+  cuts <- Filter(\(a) a$do == "cut_from", g$actions)
+  plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
+  how <- ecm_nodes(jaba.ir::graph_integrals(g, method$integral))
+  a <- method$args
+  do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = if (!is.null(a$start)) graph_start(cm, a$start), collapse = collapse),
+    plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
+}
+
+# 每人自己的節點（quadrature）或所有人同一組（grid）。jaba 一次擬合只能選一種
+ecm_nodes <- function(how) {
+  if (length(how) == 0L) return(list())
+  type <- vapply(how, `[[`, "", "name")
+  if (any(vapply(how, \(x) !is.null(x$nodes), NA))) stop("jaba: grid(nodes = ) is not available in ecm(); give the number of nodes: grid(61)", call. = FALSE)
+  if (all(c("grid", "quadrature") %in% type)) stop("jaba: ecm() uses one kind of nodes for all variables: write grid() or quadrature() for each", call. = FALSE)
+  n <- unlist(lapply(how, `[[`, "n"))
+  c(if (length(n) > 0L) list(n_nodes = n), if ("grid" %in% type) list(adaptive = FALSE))
+}
+
+graph_cond_model <- function(g, integral) {
+  # 節點數用引數給，模型的標記只寫種類
+  plain <- lapply(jaba.ir::graph_integrals(g, integral), \(x) if (x$name == "laplace") jaba.ir::laplace() else jaba.ir::quadrature())
+  model <- jaba.ir::graph_marked_model(g, if (length(plain) > 0L) plain)
+  cml <- jaba.ir::graph_with(g, "condition_out")
+  cond_model(model, g$data, coords = g$coords, cml = if (length(cml) > 0L) cml)
+}
+
+graph_start <- function(cm, start) {
+  if (inherits(start, "jaba_cond_ecm")) start <- start$values
+  bad <- setdiff(names(start), names(cm$values))
+  if (length(bad) > 0L) stop(sprintf("jaba: `start` names `%s`, which is not a variable of the model", bad[1L]), call. = FALSE)
+  out <- cm$values
+  for (v in names(start)) {
+    if (length(start[[v]]) != length(out[[v]])) stop(sprintf("jaba: `start$%s` must have %d values", v, length(out[[v]])), call. = FALSE)
+    out[[v]][] <- start[[v]]
+  }
+  out
+}
