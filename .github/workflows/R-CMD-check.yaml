@@ -1,0 +1,79 @@
+# R CMD check with the tests on Linux, macOS and Windows.
+#
+# The tests take about 25 minutes on one core of an Apple M4, and longer on a runner. So each platform has four jobs, and
+# each job runs one quarter of the test files (JABA_TEST_PART, read by tests/testthat.R).
+#
+# The suggested packages are listed here, because pgladder and jaba.code are not on CRAN. The tests that need a package
+# that is missing are skipped.
+name: R-CMD-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.config.os }} (R ${{ matrix.config.r }}), tests ${{ matrix.part }}/4
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: ubuntu-latest, r: release}
+          - {os: macos-latest, r: release}
+          - {os: windows-latest, r: release}
+          - {os: ubuntu-latest, r: oldrel-1}
+        part: [1, 2, 3, 4]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      NOT_CRAN: "true"
+      _R_CHECK_FORCE_SUGGESTS_: "false"
+      JABA_TEST_PART: ${{ matrix.part }}/4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          use-public-rspm: true
+
+      # jaba.ir and libjaba come from GitHub (Remotes in DESCRIPTION)
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: '"hard"'
+          extra-packages: |
+            any::rcmdcheck
+            any::coda
+            any::GDINA
+            any::knitr
+            any::lavaan
+            any::lme4
+            any::LNIRT
+            any::loo
+            any::mirt
+            any::posterior
+            any::psychotools
+            any::rmarkdown
+            any::sandwich
+            any::sirt
+            any::strucchange
+            any::TAM
+            any::testthat
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--no-manual")'
+          upload-snapshots: false

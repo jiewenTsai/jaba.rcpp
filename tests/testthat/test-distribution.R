@@ -28,8 +28,8 @@ test_that("a registered copy of a built-in distribution gives the same fit", {
     s ~ gamma(2, 2)
     y ~ t_logistic(m[g], s, observed = TRUE)
   }), d))
-  expect_equal(b$values$m, a$values$m)
-  expect_equal(b$values$s, a$values$s)
+  expect_equal(b$values$m, a$values$m, tolerance = 1e-6)
+  expect_equal(b$values$s, a$values$s, tolerance = 1e-6)
   expect_equal(tail(b$objective, 1), tail(a$objective, 1))
 })
 

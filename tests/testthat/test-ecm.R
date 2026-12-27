@@ -11,8 +11,8 @@ test_that("ECM for the 2PL (ML) is monotone and reaches the optim maximum", {
 
 test_that("SQUAREM reaches the plain ECM solution in fewer ECM steps, and stays monotone", {
   cm <- cond_model(model_2pl, sim_2pl(N = 300, J = 5, seed = 5))
-  plain <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = FALSE)
-  fast <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = TRUE)
+  plain <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = FALSE, adaptive = FALSE)
+  fast <- cond_ecm(cm, prior = "ml", tol = 1e-10, max_iter = 3000, accelerate = TRUE, adaptive = FALSE)
   expect_true(plain$converged)
   expect_true(fast$converged)
   expect_gt(min(diff(fast$objective)), -1e-8)
@@ -37,13 +37,11 @@ test_that("ECM with an MH block (lognormal a, probit) is monotone", {
 })
 
 test_that("2PL ML matches birtRcpp::ecm()", {
-  skip_if_not_installed("birtRcpp")
-  skip_on_cran()
   d <- sim_2pl(N = 300, J = 5, seed = 5)
   fit <- cond_ecm(cond_model(model_2pl, d), prior = "ml", n_nodes = 41, tol = 1e-11, max_iter = 3000)
-  ref <- birtRcpp::ecm(birtRcpp::input_data(matrix(d$y, d$N, d$J)), model = "irt", prior = "ml",
-    control = birtRcpp::ecm_control(nodes = 41, tol = 1e-12))
-  expect_equal(utils::tail(fit$objective, 1), as.numeric(stats::logLik(ref)), tolerance = 1e-6)
+  ref <- birt_ref("ecm")$sim_2pl
+  expect_equal(utils::tail(fit$objective, 1), ref$logLik, tolerance = 1e-6)
+  expect_close(c(fit$values$a, fit$values$b), unlist(ref$values), 1e-3)
 })
 
 test_that("ECM with gamma precision blocks (ML) reaches the optim maximum", {
@@ -70,11 +68,14 @@ test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
   d <- sim_poly(N = 400, J = 3, K = 3, type = "gpcm")
   d$zero <- matrix(c(0, NA, NA), 3, 3, byrow = TRUE)
   cm <- cond_model(model_nrm, d)
-  stuck <- cond_ecm(cm, saddle = FALSE)
+  # 預設的起始值不是 0；要從鞍點出發得自己給
+  zero <- cm$values
+  expect_true(all(cond_start(cm)$sl[2:3, ] != 0) || all(cond_start(cm)$sl[, 2:3] != 0))
+  stuck <- cond_ecm(cm, saddle = FALSE, init = zero)
   expect_true(stuck$converged)
   expect_lt(max(abs(stuck$values$sl)), 1e-6)
   expect_null(stuck$left_saddle)
-  fit <- cond_ecm(cm)
+  fit <- cond_ecm(cm, init = zero)
   expect_equal(fit$left_saddle, 1L)
   expect_true(fit$converged)
   expect_gt(tail(fit$objective, 1), tail(stuck$objective, 1) + 10)
@@ -82,13 +83,13 @@ test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
   expect_true(all(as.numeric(fit$values$sl)[4:9] > 0.3))
   expect_gt(cor(as.numeric(fit$eap), as.numeric(tapply(d$y, d$person, sum))), 0.9)
   # 新的解是眾數：再檢查一次沒有往上彎的方向
-  expect_null(ecm_downhill(fit))
+  expect_null(ecm_downhill(fit)$downhill)
   # ML 也一樣；cond_fit() 沒有自己的步驟與回呼時走同一條路
-  ml <- cond_ecm(cm, prior = "ml")
+  ml <- cond_ecm(cm, prior = "ml", init = zero)
   expect_equal(ml$left_saddle, 1L)
   expect_true(all(as.numeric(ml$values$sl)[4:9] > 0.3))
-  expect_equal(cond_fit(cond_setup(cm, "ecm"))$values, fit$values)
-  expect_lt(max(abs(cond_fit(cond_setup(cm, "ecm", saddle = FALSE))$values$sl)), 1e-6)
+  expect_equal(cond_fit(cond_setup(cm, "ecm", init = zero))$values, fit$values)
+  expect_lt(max(abs(cond_fit(cond_setup(cm, "ecm", saddle = FALSE, init = zero))$values$sl)), 1e-6)
   # 從鏡像的眾數附近出發的人，留在那個眾數（那不是鞍點）
   init <- fit$values
   init$sl <- -init$sl
@@ -115,10 +116,72 @@ test_that("the saddle check leaves other fits alone", {
 
 test_that("ECM leaves the saddle of a higher-order DINA model (higher-order slopes that start at 0)", {
   cm <- cond_model(model_hodina, sim_hodina())
-  stuck <- cond_ecm(cm, saddle = FALSE)
+  stuck <- cond_ecm(cm, saddle = FALSE, init = cm$values)
   expect_lt(max(abs(stuck$values$lam)), 1e-6)
-  fit <- cond_ecm(cm)
+  fit <- cond_ecm(cm, init = cm$values)
   expect_equal(fit$left_saddle, 1L)
   expect_true(all(fit$values$lam > 0.5))
   expect_gt(tail(fit$objective, 1), tail(stuck$objective, 1) + 10)
+  # 預設的起始值不在鞍點上，結果一樣
+  expect_equal(tail(cond_ecm(cm)$objective, 1), tail(fit$objective, 1), tolerance = 1e-6)
+})
+
+test_that("a slope that runs away between two nodes is not a solution", {
+  set.seed(5042)
+  z <- rnorm(200)
+  th <- 0.5 * z + rnorm(200)
+  p1 <- expand.grid(person = 1:200, item = 1:4)
+  p2 <- expand.grid(person = 1:200, item = 1:3)
+  p1 <- p1[runif(nrow(p1)) > 0.15, ]
+  p2 <- p2[runif(nrow(p2)) > 0.15, ]
+  k <- rbind(c(-1, 0.5), c(-0.5, 1), c(0, 1.3))
+  y <- rbinom(nrow(p1), 1, plogis(c(1, 0.7, 1.4, 1.1)[p1$item] * (th[p1$person] - c(-1, 0, 0.5, 1)[p1$item])))
+  u <- rlogis(nrow(p2)) + c(1, 1.5, 0.8)[p2$item] * th[p2$person]
+  d <- list(N = 200, J = 4, G = 3, z = z, person = p1$person, item = p1$item, y = y, pg = p2$person, ig = p2$item,
+    w = 1 + (u > k[cbind(p2$item, 1)]) + (u > k[cbind(p2$item, 2)]))
+  m <- jaba.ir::jaba_model({
+    a ~ normal(1, 1, dim = J, lower = 0)
+    b ~ normal(0, 3, dim = J)
+    al ~ normal(1, 1, dim = G, lower = 0)
+    k ~ normal(0, 3, dim = c(G, 2)) |> ordered()
+    g ~ normal(0, 1)
+    theta ~ normal(g * z, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+    w ~ ordered_logistic(eta = al[ig] * theta[pg], cutpoints = k[ig, ], observed = TRUE)
+  })
+  fit <- NULL
+  w <- capture_warnings(fit <- cond_ecm(cond_model(m, d), prior = "ml"))
+  if (abs(fit$grid_gap) > 1) {
+    expect_false(fit$converged)
+    expect_match(w, "a\\[3\\] goes to infinity.*bounds = list\\(a = c\\(0, 20\\)\\)", all = FALSE)
+    expect_warning(logLik(fit), "log-likelihood is not accurate")
+    expect_output(print(suppressWarnings(cond_fit_indices(fit))), "Do not use these values")
+  } else expect_equal(as.numeric(logLik(fit)), -898.123, tolerance = 1e-4)
+  inside <- cond_ecm(cond_model(m, d), prior = "ml", bounds = list(a = c(0, 50)))
+  expect_equal(as.numeric(logLik(inside)), -898.123, tolerance = 1e-5)
+})
+
+test_that("few persons that differ little: no crash, and a message that names rt_priors()", {
+  set.seed(15003)
+  N <- 15
+  p <- expand.grid(person = 1:N, item = 1:5)
+  th <- rnorm(N)
+  ze <- 0.3 * th + rnorm(N, 0, 0.3)
+  y <- rbinom(nrow(p), 1, plogis(th[p$person] - seq(-1, 1, length.out = 5)[p$item]))
+  d <- list(N = N, J = 5, person = p$person, item = p$item, y = y, person_t = p$person, item_t = p$item,
+    lt = 3 - ze[p$person] + rnorm(nrow(p), 0, 0.4))
+  w <- capture_warnings(fit <- cond_ecm(cond_model(rt_model("cross"), d)))
+  expect_false(fit$converged)
+  expect_match(w, "rt_priors\\(s.* = c\\(shape = 2, scale = 0.1\\)", all = FALSE)
+  expect_false(any(grepl("prior = \"map\"", w)))
+  good <- cond_ecm(cond_model(rt_model("cross", priors = rt_priors(speed = c(shape = 2, scale = 0.1), sigma = c(shape = 2, scale = 0.1))), d))
+  expect_true(good$converged)
+  expect_gt(good$values$v, 0.01)
+})
+
+test_that("what is given in the wrong place stops with what to write", {
+  cm <- cond_model(model_2pl, sim_2pl())
+  expect_error(cond_ecm(model_2pl), "from cond_model\\(\\).*cm <- cond_model\\(model, data\\)")
+  expect_error(cond_ecm(cm, "ml"), "second argument.*prior = \"ml\"")
+  expect_error(cond_gibbs(cm, 100), "second argument.*n_iter = ")
 })

@@ -28,7 +28,7 @@ Rcpp::List pg_normal_nodes(const arma::mat& c0, const arma::mat& c1, const arma:
     for (arma::uword i = 0; i < n; ++i) {
       const double a = c0(i, q), b = c1(i, q), w = W(i, q), s = size(i, q);
       // 事後權重極小的節點（每人權重和為 1）跳過，影響低於浮點精度
-      if (w < 1e-14 || b == 0.0) continue;
+      if (std::fabs(w) < 1e-14 || b == 0.0) continue;
       const double eta = a + b * x(i);
       const double omega = libjaba::pg_mean(eta, s);
       prec(i) += w * omega * b * b;
@@ -277,7 +277,7 @@ struct AffineNormalPart : public RcppParallel::Worker {
         const double w = W(u, q);
         if (w == 0.0 || c1 == 0.0) continue;
         if (kind == 0) {
-          if (w < 1e-14) continue;
+          if (std::fabs(w) < 1e-14) continue;
           const double omega = libjaba::pg_mean(c0 + c1 * x[r], s);
           pr += w * omega * c1 * c1;
           nm += w * c1 * ((y[r] - s / 2.0) - omega * c0);

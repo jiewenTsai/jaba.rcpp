@@ -45,15 +45,20 @@ bifactor_shape <- function(cm, plan, latent) {
 
 bifactor_setup <- function(cm, plan, bf, setup, n_nodes) {
   if (identical(n_nodes, "stroud7")) stop("jaba: n_nodes = \"stroud7\" is not available for bifactor models", call. = FALSE)
-  gh <- gauss_hermite(n_nodes %||% 21)
-  Q <- length(gh$nodes)
+  setup$kinks <- has_kinks(cm, bf$decls, c(bf$gen, bf$spec))
+  nn <- node_counts(n_nodes, stats::setNames(c(21L, 21L), c(bf$gen, bf$spec)), model_points(cm, c(bf$gen, bf$spec)))
+  setup$n_nodes <- nn$n
+  setup$n_nodes_user <- nn$user
+  setup$n_nodes_base <- nn$base
+  gh <- lapply(nn$n, gauss_hermite)
+  Q <- lengths(lapply(gh, `[[`, "nodes"))
   n_units <- length(bf$person)
-  # 權重與節點陣列是 單位 × Q^2
-  ecm_memory_check(cm, n_units, Q^2, 2, bf$decls)
+  # 權重與節點陣列是 單位 × 節點數（兩個變數的節點數相乘）
+  ecm_memory_check(cm, n_units, prod(Q), 2, bf$decls)
   ag <- decl_args(cm, plan[[bf$gen]]$prior_decl, cm$values)
   as <- decl_args(cm, plan[[bf$spec]]$prior_decl, cm$values)
-  # 節點順序同 expand.grid(g, s)：節點 k = q + (r - 1) Q
-  grid_z <- as.matrix(expand.grid(gh$nodes, gh$nodes))
+  # 節點順序同 expand.grid(g, s)：節點 k = q + (r - 1) Q[1]
+  grid_z <- as.matrix(expand.grid(gh[[1]]$nodes, gh[[2]]$nodes))
   nodes <- cbind(ag$mean[1] + ag$sd[1] * grid_z[, 1], as$mean[1] + as$sd[1] * grid_z[, 2])
   setup$joint <- TRUE
   setup$latent <- c(bf$gen, bf$spec)
@@ -75,34 +80,35 @@ bifactor_setup <- function(cm, plan, bf, setup, n_nodes) {
   setup$cont_cols <- 1:2
   setup$prior_varies <- FALSE
   setup$node_array <- array(rep(nodes, each = n_units), c(n_units, nrow(nodes), 2))
-  setup$shared_grid <- TRUE  # C++ 核心只讀 Q^2 × 2 的格點
+  setup$shared_grid <- TRUE  # C++ 核心只讀 節點 × 2 的格點
   setup$log_prior_nodes <- NULL
-  setup$bifactor <- list(Q = Q, logw = log(gh$weights), person = bf$person, n_person = bf$n_person)
+  setup$bifactor <- list(Q = Q, logw = lapply(gh, \(g) log(g$weights)), person = bf$person, n_person = bf$n_person)
   setup$params <- setdiff(cm$est_vars, setup$latent)
   setup
 }
 
-# l：單位 × Q^2 的對數概似。回傳邊際目標與單位 × 節點的權重
+# l：單位 × 節點的對數概似，節點是 g 的 Q[1] 個乘上 s 的 Q[2] 個。回傳邊際目標與單位 × 節點的權重
 bifactor_reduce <- function(setup, l, other, person_only = FALSE) {
   bf <- setup$bifactor
-  Q <- bf$Q
+  Qg <- bf$Q[1]
+  Qs <- bf$Q[2]
   n <- nrow(l)
   lse_cols <- row_logsumexp
-  # log L_ps(q)：對 r 做 logsumexp。l[, q + (r - 1) Q]
-  L <- array(l, c(n, Q, Q))
-  Lps <- matrix(0, n, Q)
-  for (q in seq_len(Q)) Lps[, q] <- lse_cols(sweep(matrix(L[, q, ], n), 2, bf$logw, "+"))
+  # log L_ps(q)：對 r 做 logsumexp。l[, q + (r - 1) Qg]
+  L <- array(l, c(n, Qg, Qs))
+  Lps <- matrix(0, n, Qg)
+  for (q in seq_len(Qg)) Lps[, q] <- lse_cols(sweep(matrix(L[, q, ], n), 2, bf$logw[[2]], "+"))
   A <- rowsum(Lps, bf$person, reorder = TRUE)
   A <- A[match(seq_len(bf$n_person), as.integer(rownames(A))), , drop = FALSE]
   A[is.na(A)] <- 0
-  Lp <- lse_cols(sweep(A, 2, bf$logw, "+"))
+  Lp <- lse_cols(sweep(A, 2, bf$logw[[1]], "+"))
   if (person_only) return(Lp)
   p <- bf$person
   # 權重：exp(W_q + A_p(q) - log L_p) * exp(W_r + l(q, r) - log L_ps(q))
-  outer_q <- exp(sweep(A[p, , drop = FALSE], 2, bf$logw, "+") - Lp[p])
-  w <- array(0, c(n, Q, Q))
-  for (r in seq_len(Q)) w[, , r] <- outer_q * exp(L[, , r] + bf$logw[r] - Lps)
+  outer_q <- exp(sweep(A[p, , drop = FALSE], 2, bf$logw[[1]], "+") - Lp[p])
+  w <- array(0, c(n, Qg, Qs))
+  for (r in seq_len(Qs)) w[, , r] <- outer_q * exp(L[, , r] + bf$logw[[2]][r] - Lps)
   # 某個單位在所有節點都不可能（Lps = -Inf）：權重是 NaN，改成 0
   w[is.nan(w)] <- 0
-  list(value = sum(Lp) + other, weights = matrix(w, n, Q * Q))
+  list(value = sum(Lp) + other, weights = matrix(w, n, Qg * Qs))
 }

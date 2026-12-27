@@ -56,7 +56,10 @@ grid_updates <- c("mh", "normal", "lasso", "gamma", "invgamma", "beta")
 # 沿最負的方向走出去，從那裡再跑一次 ECM，最多三次
 grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
   if (!is.null(init)) init <- grid_init(cm, init)
-  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, NULL, 6, NULL, FALSE, 1, TRUE)
+  # 先驗是常數時抽樣用固定的格點：節點不隨參數動，才能做格點上的資料擴充
+  adaptive <- if (moving_grid(cm, plan)) FALSE
+  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, adaptive, 6, NULL, FALSE, 1, TRUE,
+    report = FALSE)
   start <- NULL
   jittered <- FALSE
   escapes <- 0
@@ -123,11 +126,13 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
 
 # 使用者給的起始值：可以只給一部分變數，形狀照模型的，fix() 固定的元素不能改
 grid_init <- function(cm, init) {
+  init <- fit_values(cm, init)
   if (!is.list(init) || is.null(names(init)) || !all(names(init) %in% names(cm$values))) {
-    stop("jaba: `init` must be a named list of variables of the model, like `cm$values`", call. = FALSE)
+    stop("jaba: `init` must be a fit of this model, or a named list of its variables, like `cm$values`", call. = FALSE)
   }
   values <- cm$values
   for (v in names(init)) {
+    if (v %in% names(held_whole(cm))) next
     if (!v %in% cm$est_vars) {
       if (!identical(init[[v]], values[[v]])) {
         stop(sprintf("jaba: `init$%s` cannot change a data variable", v), call. = FALSE)
@@ -136,16 +141,29 @@ grid_init <- function(cm, init) {
     }
     x <- init[[v]]
     if (!is.numeric(x) || length(x) != length(values[[v]]) || !all(is.finite(x))) {
-      stop(sprintf("jaba: `init$%s` must be %d finite numbers", v, length(values[[v]])), call. = FALSE)
+      stop(sprintf("jaba: `init$%s` must be %d finite numbers. It has %d%s", v, length(values[[v]]), length(x),
+        if (is.numeric(x) && all(is.finite(x))) "" else ", and not all are finite numbers"), call. = FALSE)
     }
     attributes(x) <- attributes(values[[v]])
     values[[v]] <- x
   }
-  enforce_fixed(cm, values)
+  values <- enforce_fixed(cm, values)
+  check_start(cm, values, names(init), "`init` value")
+  values
 }
 
 gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL, verbose = FALSE, n_weights = NULL, init = NULL) {
   if (!is.null(cm$cml)) stop("jaba: collapse = TRUE is not for conditional likelihood models (they do not depend on the number of persons)", call. = FALSE)
+  if (length(cm$latent$laplace) > 0) {
+    stop(sprintf("jaba: collapse = TRUE does not integrate `%s`, which is marked laplace(). Use collapse = FALSE", cm$latent$laplace[1]), call. = FALSE)
+  }
+  # 分位數模型的概似對能力有折點，格點上的積分隨參數上下跳（一次抽樣差到兩個 log 單位），鏈會被拉到格點的假高點
+  bent <- vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && d$dist == "dald" && any(c(d$target, all.vars(d$rhs)) %in% cm$latent$quadrature), TRUE)
+  if (any(bent)) {
+    stop(sprintf(paste0("jaba: collapse = TRUE does not cover this quantile model: the asymmetric_laplace() rows of `%s` have kinks in `%s`, ",
+      "and an integral on a grid is too coarse for them. Use collapse = FALSE, which samples from the exact posterior"), cm$ir$decls[[which(bent)[1]]]$target,
+      intersect(c(all.vars(cm$ir$decls[[which(bent)[1]]]$rhs), cm$ir$decls[[which(bent)[1]]]$target), cm$latent$quadrature)[1]), call. = FALSE)
+  }
   # 掃描裡的擴充變數用平行亂數流（種子來自 R 的亂數，set.seed() 照樣重現），不看使用者的設定
   old <- options(jaba.rng = "stream")
   on.exit(options(old), add = TRUE)
@@ -156,6 +174,11 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   m <- st$m
   lap <- st$lap
   t1 <- st$t1
+  gap <- start$grid_check$change
+  if (isTRUE(abs(gap) > 0.1)) {
+    warn_as("jaba_coarse_grid", sprintf(paste0("the grid of collapse = TRUE is too coarse: at the starting point the log posterior moves by %.2g on a finer grid, ",
+      "so the draws can be wrong. Use more `n_nodes`, or collapse = FALSE"), gap))
+  }
   monitor <- monitor %||% setup$params
   if (!all(monitor %in% setup$params)) {
     stop("jaba: with collapse = TRUE only the parameters can be monitored; the quadrature variable is summarized in `eap` and `psd`", call. = FALSE)
@@ -168,7 +191,7 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   prop <- list(center = lap$mode, R = lap$R, adapted = FALSE, df = 4, share_t = 0.2)
   da <- grid_da(cm, plan, start, setup, m, cur, lap)
   values <- m$values_at(u)
-  col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(values[[v]]))))
+  col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(values[[v]]), cm)))
   draws <- matrix(NA_real_, n_iter, length(col_names), dimnames = list(NULL, col_names))
   size <- setup$freq %||% rep(1, nrow(cur$weights))
   # bifactor 的權重是「單位 × 節點平方」，不是一個人一列，這裡不整理能力
@@ -193,8 +216,13 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   rw <- 2.38 / sqrt(m$p)
   half <- floor(n_burn / 2)
   path <- matrix(NA_real_, half, m$p)
-  tune <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0)
-  count <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, da_tries = 0, slice_tries = 0)
+  tune <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, hmc_tries = 0)
+  count <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, da_tries = 0, slice_tries = 0, hmc_tries = 0, hmc_hits = 0)
+  # 每個人各自放格點的模型沒有掃描，參數一多，獨立提議與隨機漫步都走不動：六成改用哈密頓動作。
+  # 划不划算看求值次數（不看時間，同一個種子才有同樣的結果），一開始就決定，抽樣中不改。
+  # 隨機漫步每次求值大約得到 0.33 / p 個有效樣本，哈密頓動作要四個梯度，得到一個
+  p_hmc <- if (is.null(da) && m$adaptive && m$p > 5 && 1 / (4 * m$grad_evals) > 0.33 / m$p) 0.6 else 0
+  eps <- 0.6
   # 座標切片只在沒有掃描的模型做（測試用的開關把掃描關掉時不算）
   p_slice <- if (is.null(da) && length(m$slice) > 0 && !isTRUE(getOption("jaba.collapse_da") == 0)) 0.1 else 0
   # 留一部分自由尺度的抽樣值與它們的邊際後驗，給 cond_check_grid() 在較細的格點上重新加權
@@ -202,12 +230,21 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   free_u <- matrix(NA_real_, length(keep), m$p)
   free_lp <- numeric(length(keep))
   for (it in seq_len(n_burn + n_iter)) {
-    kind <- if (stats::runif(1) < p_da) "da" else if (p_slice > 0 && stats::runif(1) < p_slice) "slice" else if (stats::runif(1) < p_rw) "rw" else "indep"
+    kind <- if (stats::runif(1) < p_da) "da" else if (p_slice > 0 && stats::runif(1) < p_slice) "slice" else if (p_hmc > 0 && stats::runif(1) < p_hmc) "hmc" else if (stats::runif(1) < p_rw) "rw" else "indep"
     if (kind == "slice") {
       at <- grid_slice(m, u, cur, m$slice[ceiling(stats::runif(1) * length(m$slice))], sqrt(colSums(prop$R^2)))
       u <- at$u
       cur <- at$state
       ok <- TRUE
+    } else if (kind == "hmc") {
+      at <- grid_hmc(m, u, cur, prop$R, eps)
+      ok <- at$ok
+      # 步長在預燒期往接受率 0.8 調
+      if (it <= n_burn) eps <- min(1.5, eps * exp((at$accept - 0.8) / sqrt(1 + tune[["hmc_tries"]])))
+      if (ok) {
+        u <- at$u
+        cur <- at$state
+      }
     } else if (kind == "da") {
       da$state$it <- it
       da$state <- da$sweep(da$state, values, cur$weights)
@@ -237,8 +274,9 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
     }
     if (it > n_burn) {
       count[[paste0(kind, "_tries")]] <- count[[paste0(kind, "_tries")]] + 1
-      if (kind %in% c("rw", "indep")) count[[paste0(kind, "_hits")]] <- count[[paste0(kind, "_hits")]] + ok
+      if (kind %in% c("rw", "indep", "hmc")) count[[paste0(kind, "_hits")]] <- count[[paste0(kind, "_hits")]] + ok
     } else {
+      if (kind == "hmc") tune[["hmc_tries"]] <- tune[["hmc_tries"]] + 1
       if (kind == "rw" || (kind == "indep" && it > half)) {
         tune[[paste0(kind, "_tries")]] <- tune[[paste0(kind, "_tries")]] + 1
         tune[[paste0(kind, "_hits")]] <- tune[[paste0(kind, "_hits")]] + ok
@@ -287,9 +325,10 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   structure(list(draws = draws, accept = count[["indep_hits"]] / max(count[["indep_tries"]], 1),
     accept_rw = count[["rw_hits"]] / max(count[["rw_tries"]], 1), step_rw = rw,
     moves = c(independent = count[["indep_tries"]], random_walk = count[["rw_tries"]], augmentation = count[["da_tries"]],
-      slice = count[["slice_tries"]]) / n_moves,
+      slice = count[["slice_tries"]], hamiltonian = count[["hmc_tries"]]) / n_moves,
+    accept_hmc = if (p_hmc > 0) count[["hmc_hits"]] / max(count[["hmc_tries"]], 1),
     accept_da = if (!is.null(da)) da$accept(da$state), adapted = prop$adapted,
-    values = values, plan = plan,
+    values = values, plan = plan, cm = cm,
     eap = eap, psd = psd, n_patterns = if (!is.null(start$collapse)) setup$n_units,
     n_nodes = ncol(cur$weights), n_free = m$p, curvature = lap$method, start = start, seconds = c(ecm = t1 - t0, curvature = t2 - t1,
       sampling = proc.time()[[3]] - t2), proposal = proposal,
@@ -391,6 +430,28 @@ grid_slice <- function(m, u, cur, j, sd) {
   list(u = u, state = new)
 }
 
+# 哈密頓動作：在 u = u0 + R'x 的座標上走蛙跳法，總長大約是常態分配的四分之一圈，走完再用邊際後驗決定接不接受。
+# 蛙跳法可逆、保持體積，所以梯度的誤差只影響接受率，不影響平穩分配
+grid_hmc <- function(m, u, cur, R, eps) {
+  slope <- function(u) tryCatch(drop(R %*% m$grad(u)), error = function(e) NA_real_)
+  eps <- eps * stats::runif(1, 0.8, 1.2)
+  n <- min(8, max(1, ceiling(pi / 2 / eps)))
+  z0 <- stats::rnorm(m$p)
+  no <- list(ok = FALSE, accept = 0)
+  g <- slope(u)
+  if (!all(is.finite(g))) return(no)
+  z <- z0 + eps / 2 * g
+  for (i in seq_len(n)) {
+    u <- u + eps * drop(crossprod(R, z))
+    g <- slope(u)
+    if (!all(is.finite(g))) return(no)
+    z <- z + (if (i < n) eps else eps / 2) * g
+  }
+  new <- m$lp(u)
+  accept <- if (is.finite(new$value)) min(1, exp(new$value - cur$value - (sum(z^2) - sum(z0^2)) / 2)) else 0
+  list(ok = stats::runif(1) < accept, accept = accept, u = u, state = new)
+}
+
 grid_da <- function(cm, plan, start, setup, m, cur, lap) {
   share <- getOption("jaba.collapse_da")
   if (isTRUE(share == 0) || isTRUE(m$adaptive)) return(NULL)
@@ -451,29 +512,80 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
     })
 }
 
-#' Check the quadrature grid of a marginal sampler
+#' Check the quadrature grid
 #'
-#' Evaluates the marginal posterior again on a finer grid at some of the draws
-#' of `cond_gibbs(collapse = TRUE)` and reweights them. If the grid was fine
-#' enough, the weights are nearly equal and the posterior means do not move.
+#' For a [cond_ecm()] or [cond_newton()] fit: the objective at the estimates is
+#' computed again on a finer grid, and so is its gradient. One Newton step from
+#' the difference of the gradients says how far the estimates would move.
 #'
-#' @param fit The result of `cond_gibbs(collapse = TRUE)`.
-#' @param n_nodes Number of nodes per dimension of the finer grid. The default
-#'   is two times the number the fit used, plus one.
-#' @return A list with `n_nodes` (coarse and fine), `n_draws`, `ess` (the
+#' For the result of `cond_gibbs(collapse = TRUE)`: the marginal posterior is
+#' evaluated again on a finer grid at some of the draws, and the draws are
+#' reweighted. If the grid was fine enough, the weights are nearly equal and the
+#' posterior means do not move.
+#'
+#' @param fit A fit of [cond_ecm()] or [cond_newton()], or the result of
+#'   `cond_gibbs(collapse = TRUE)`.
+#' @param n_nodes Number of nodes per dimension of the finer grid (for a fit also
+#'   one number per variable, by name). The default is two times the number the fit
+#'   used, plus one; about half as many nodes more per dimension for a fit with
+#'   several integrated dimensions.
+#' @return For a fit, a list with `n_nodes` (`coarse` and `fine`),
+#'   `loglik_coarse` and `loglik_fine` (under `prior = "map"` with the log prior),
+#'   `gap` (their difference), `shift` (how far every free parameter would move, in
+#'   standard errors) and `max_shift` (its largest absolute value).
+#'
+#'   For draws, a list with `n_nodes`, `n_draws`, `ess` (the
 #'   effective share of the reweighted draws; 1 means the two grids agree),
 #'   `sd_log_weight`, and `shift`: for every monitored element, the
 #'   reweighted mean minus the mean of the same draws, in posterior standard
 #'   deviations. `max_shift` is its largest absolute value.
 #' @export
-cond_check_grid <- function(fit, n_nodes = NULL) {
+cond_check_grid <- function(fit, n_nodes = NULL) UseMethod("cond_check_grid")
+
+#' @export
+cond_check_grid.default <- function(fit, n_nodes = NULL) {
+  stop("jaba: cond_check_grid() needs a cond_ecm() fit or the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
+}
+
+#' @export
+cond_check_grid.jaba_cond_ecm <- function(fit, n_nodes = NULL) {
+  run <- fit$collapse %||% list(cm = fit$cm, plan = fit$plan, setup = fit$setup)
+  coarse <- fit$n_nodes
+  if (is.null(coarse)) stop("jaba: this fit has no quadrature() variable on a grid of nodes, so there is nothing to check", call. = FALSE)
+  setup <- run$setup
+  no_laplace(fit$cm, "cond_check_grid()", "Fit again with more `n_nodes`")
+  if (!is.null(setup$bifactor)) stop("jaba: cond_check_grid() is not available for the bifactor reduction; fit again with more `n_nodes`", call. = FALSE)
+  fine <- n_nodes %||% finer_nodes(coarse, length(setup$cont_cols))
+  grid <- keep_seed(ecm_setup(fit$cm, fit$plan, fit$prior, fine, fit$adaptive, length(setup$exact_vars) > 0))
+  frame <- function(s, place) {
+    s <- if (place) place_nodes(run$cm, s, fit$values) else s
+    s$stack_cache <- new.env(parent = emptyenv())
+    s$stack_init <- fit$values
+    s$adaptive <- FALSE
+    marginal_frame(run$cm, s, run$plan[s$params], fit$values, with_jacobian = FALSE)
+  }
+  a <- frame(setup, FALSE)
+  b <- frame(swap_grid(setup, grid), TRUE)
+  ll <- c(a$lp(a$u0)$value, b$lp(b$u0)$value)
+  shift <- numeric()
+  if (a$p > 0) {
+    H <- marginal_hessian_louis(a, a$u0) %||% marginal_hessian_dense(a, a$u0)
+    V <- tryCatch(solve(-H), error = function(e) matrix(NA_real_, a$p, a$p))
+    shift <- drop(V %*% (b$grad(b$u0) - a$grad(a$u0))) / sqrt(ifelse(diag(V) > 0, diag(V), NA))
+    blocks <- run$plan[setup$params]
+    names(shift) <- coordinate_names(blocks)[!is.na(unlist(a$index))]
+  }
+  list(n_nodes = list(coarse = coarse, fine = grid$n_nodes), loglik_coarse = ll[1], loglik_fine = ll[2], gap = ll[2] - ll[1],
+    shift = shift, max_shift = if (length(shift) > 0) max(abs(shift)) else 0)
+}
+
+#' @export
+cond_check_grid.jaba_cond_gibbs <- function(fit, n_nodes = NULL) {
   g <- fit$grid
   if (is.null(g) || is.null(fit$start)) stop("jaba: cond_check_grid() needs the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
-  coarse <- if (is.numeric(g$n_nodes)) g$n_nodes else round(fit$n_nodes^(1 / g$dims))
+  coarse <- fit$start$n_nodes
   if (is.null(n_nodes)) {
-    if (!is.numeric(coarse) || abs(coarse^g$dims - fit$n_nodes) > 0.5) {
-      stop("jaba: the grid of this fit is not a regular one; give `n_nodes` for the finer grid", call. = FALSE)
-    }
+    if (is.null(coarse)) stop("jaba: the grid of this fit is not a regular one; give `n_nodes` for the finer grid", call. = FALSE)
     n_nodes <- 2 * coarse + 1
   }
   fine <- suppressWarnings(ecm_fit(g$cm, g$plan, "map", n_nodes, 1, 1e-6, fit$start$values, FALSE, fit$start$adaptive, 1, NULL,
@@ -491,14 +603,22 @@ cond_check_grid <- function(fit, n_nodes = NULL) {
   w <- numeric(length(r))
   w[ok] <- exp(r[ok] - max(r[ok]))
   x <- fit$draws[g$index, , drop = FALSE]
-  shift <- (colSums(w * x) / sum(w) - colMeans(x)) / pmax(apply(fit$draws, 2, stats::sd), 1e-12)
-  list(n_nodes = c(coarse = coarse, fine = n_nodes), n_draws = length(r), ess = sum(w)^2 / (length(w) * sum(w^2)),
+  sd <- apply(fit$draws, 2, stats::sd)
+  # 固定的元素不動：抽樣的標準差只有捨入誤差
+  still <- sd <= 1e-12 * (1 + abs(fit$draws[1, ]))
+  shift <- ifelse(still, 0, (colSums(w * x) / sum(w) - colMeans(x)) / pmax(sd, 1e-12))
+  # 每個變數的節點數相同時各寫一個數
+  one <- \(n) if (length(unique(n)) == 1) unname(n[1]) else n
+  coarse <- one(coarse %||% round(fit$n_nodes^(1 / g$dims)))
+  counts <- if (length(coarse) == 1 && length(one(n_nodes)) == 1) c(coarse = coarse, fine = one(n_nodes)) else list(coarse = coarse, fine = n_nodes)
+  list(n_nodes = counts, n_draws = length(r), ess = sum(w)^2 / (length(w) * sum(w^2)),
     sd_log_weight = stats::sd(r[ok]), shift = shift, max_shift = max(abs(shift)))
 }
 
 # 自由尺度上的邊際後驗與它的梯度。u 是所有參數區塊接起來的自由向量，固定的元素不動。
-# with_jacobian = FALSE 時在無界座標上看原尺度目標（供 ecm_downhill() 檢查原尺度鞍點，排除邊界與 lasso 尖點）
-marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_jacobian = TRUE) {
+# with_jacobian = FALSE 時在無界座標上看原尺度目標（供 ecm_downhill() 檢查原尺度鞍點，排除邊界與 lasso 尖點）。
+# 給 free 時座標就用這些（fit_frame()）
+marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_jacobian = TRUE, free = NULL) {
   blocks <- lapply(blocks, ecm_filter_block, setup = setup)
   # 適應式格點跟著參數走。每個人的眾數從 ECM 結束時的眾數（格點的中心）出發找，所以放的位置只看參數
   adapt <- if (isTRUE(setup$adaptive) && !is.null(setup$node_array)) {
@@ -515,8 +635,11 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   # setup$stack_cache 存的是一個 ECM 階段裡不變的東西，其中節點的堆疊與算過的結果跟著節點走。
   # 重新放格點之後這些要重算；和節點無關的（式子是不是仿射、相依關係、索引）沿用
   cache <- setup$stack_cache
+  placed <- NULL
   setup_at <- function(vals) {
     if (is.null(adapt)) return(setup)
+    # lp() 與 grad() 常常接連用同一組值
+    if (identical(placed$vals, vals)) return(placed$at)
     at <- adapt(cm, setup, vals)
     if (!is.null(cache)) {
       fresh <- new.env(parent = emptyenv())
@@ -528,19 +651,21 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
       at$stack_cache <- fresh
       at$stack_init <- vals
     }
+    placed <<- list(vals = vals, at = at)
     at
   }
-  u_hat <- ecm_pack(blocks, values, ordered_free = TRUE)
-  n <- vapply(blocks, block_n_free, numeric(1))
-  offset <- cumsum(c(0, n))[seq_along(n)]
-  fixed_ok <- unlist(lapply(blocks, \(b) if (block_n_free(b) == b$n_elem) rep_len(b$free %||% TRUE, b$n_elem) else rep(TRUE, block_n_free(b))))
+  space <- free_space(blocks, values)
+  u_hat <- space$u
+  n <- space$n
+  offset <- space$offset
+  fixed_ok <- space$kept
   # ECM 把元素放在界上時（例如斜率的下界 0），自由尺度是無限大。這個元素還是要抽：
   # 從界內一點出發，marginal_laplace() 會把它移到自由尺度上的眾數
   # MH 區塊不會剛好停在界上，會停在 1e-100 這種值，自由尺度是 -230。這種「很遠」的值也可能是真的
   # （資料的單位很大或很小），所以先照原值找眾數，找不到才用 clamp_far 把它們當成在界上（見 grid_start()）
   bounded <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
-    rep(b$update %in% grid_updates && length(b$mvn_children) == 0 && any(is.finite(b$support)), block_n_free(b))
+    rep(b$update %in% grid_updates && length(b$mvn_children) == 0 & !sup_open(b$support), length.out = block_n_free(b))
   }))
   kink <- unlist(lapply(blocks, \(b) {
     if (b$update == "lasso" && isTRUE(setup$use_prior)) {
@@ -551,7 +676,9 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   }))
   far <- bounded & is.finite(u_hat) & abs(u_hat) > 30 & fixed_ok
   edge <- (!is.finite(u_hat) & fixed_ok) | (far & clamp_far)
-  if (with_jacobian) {
+  if (!is.null(free)) {
+    # 座標已經決定
+  } else if (with_jacobian) {
     edge_sign <- ifelse(is.nan(u_hat[edge]), 0, sign(u_hat[edge]))
     u_hat[edge] <- 4 * edge_sign
     free <- is.finite(u_hat) & fixed_ok
@@ -561,15 +688,11 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   # 可以做座標切片的元素：有界的參數（含 ordered 的對數差座標）、共變異數矩陣、機率向量
   soft <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
-    rep(b$update %in% c("invwishart", "wishart", "dirichlet") || any(is.finite(b$support)), block_n_free(b))
+    rep(b$update %in% c("invwishart", "wishart", "dirichlet") | !sup_open(b$support), length.out = block_n_free(b))
   }))
-  support <- lapply(blocks, \(b) b$support)
-  full <- function(v) {
-    u <- u_hat
-    u[free] <- v
-    u
-  }
-  values_at <- function(v) ecm_unpack(blocks, full(v), values, ordered_free = TRUE)
+  space <- free_space(blocks, values, u_hat, free)
+  full <- space$full
+  values_at <- space$values_at
   # 元素彼此獨立、有期望目標的區塊用 EM 恆等式算梯度；其他區塊（共變異數矩陣、機率向量、
   # 聯合抽的常態區塊）直接差分邊際後驗
   easy <- vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1))
@@ -633,16 +756,25 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     }
     g[free]
   }
-  free_of <- function(vals) ecm_pack(blocks, vals, ordered_free = TRUE)[free]
-  # 每個區塊的元素在自由參數向量裡的位置（固定的元素是 NA）
-  index <- stats::setNames(lapply(seq_along(blocks), \(k) {
-    e <- offset[k] + seq_len(n[k])
-    ifelse(free[e], cumsum(free)[e], NA_integer_)
-  }), vapply(blocks, `[[`, "", "var"))
-  list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, values_at = values_at, free_of = free_of, index = index,
+  # 完整資料分數在節點事後分配下的變異（Louis 公式的第二部分），走過資料一次就得到所有參數的分數
+  louis_part <- function(v, weights, h) {
+    if (!is.null(adapt) || !all(easy)) return(NULL)
+    u <- full(v)
+    at <- \(x) ecm_unpack(blocks, x, values, ordered_free = TRUE)
+    affine_louis_part(cm, setup, blocks, lapply(groups, \(gr) {
+      list(block = gr$block, unit = gr$unit, col = to_v[gr$index], up = at(replace(u, gr$index, u[gr$index] + h)), down = at(replace(u, gr$index, u[gr$index] - h)))
+    }), at(u), weights, h, sum(free))
+  }
+  list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, louis_part = louis_part, values_at = values_at, free_of = space$free_of, index = space$index,
     pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
-    freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
-    n_far = sum(far), slice = which(soft[free]))
+    free = free, freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
+    n_far = sum(far), slice = which(soft[free]),
+    # 算一次梯度要求值幾次、權重有幾個數（marginal_curve() 用來估計成本）
+    grad_cost = 2 * length(groups) + 2 * sum(free & rep(!easy, n)),
+    # 一次梯度等於算幾次邊際後驗：權重一次，沒有恆等式可用的元素（共變異數矩陣、multi_normal() 的平均）各兩次，
+    # 其餘一組兩次，節點不必重放，兩次加起來大約是七分之一
+    grad_evals = 1 + 2 * sum(free & rep(!easy, n)) + length(groups) / 7,
+    n_row = if (is.null(setup$latent)) NULL else as.numeric(latent_n(setup, values)) * nrow(setup$nodes))
 }
 
 # 期望完整資料對數概似（權重固定）的 Hessian 哪些位置可能不是 0：兩個元素出現在同一個宣告的同一列。
@@ -701,7 +833,8 @@ color_columns <- function(A) {
 # 邊際後驗的 Hessian（Louis 1982 的恆等式）：
 #   權重固定時期望完整資料對數概似的 Hessian（稀疏，照上面的分組差分梯度）
 #   加上每一類裡完整資料分數在節點事後分配下的變異（分數用對數權重的差分，類的常數不影響變異）
-marginal_hessian_louis <- function(m, u, h = 1e-4) {
+# central = TRUE：分數用中央差分（標準誤與檢定用，弱的方向才準），多一倍的目標函數
+marginal_hessian_louis <- function(m, u, h = 1e-4, central = FALSE) {
   if (is.null(m$pattern) || !isTRUE(m$plain)) return(NULL)
   o <- m$lp(u)
   W <- o$weights
@@ -736,19 +869,22 @@ marginal_hessian_louis <- function(m, u, h = 1e-4) {
     for (j in cols) H[A[, j], j] <- d[A[, j]]
   }
   for (j in which(hub)) H[, j] <- H[j, ] <- column(j)
+  fast <- m$louis_part(u, W, h)
+  if (!is.null(fast)) {
+    H <- H + fast
+    return((H + t(H)) / 2)
+  }
   live <- W > 0
   logW <- log(W)
   S <- matrix(0, length(W), m$p)
   for (j in seq_len(m$p)) {
     e <- replace(numeric(m$p), j, h)
-    s <- (log(m$lp(u + e)$weights) - logW) / h
+    up <- log(m$lp(u + e)$weights)
+    s <- if (central) (up - log(m$lp(u - e)$weights)) / (2 * h) else (up - logW) / h
     s[!live | !is.finite(s)] <- 0
     S[, j] <- s
   }
-  w <- as.numeric(W)
-  size <- m$freq %||% rep(1, nrow(W))
-  G <- rowsum(w * S, rep(seq_len(nrow(W)), ncol(W)), reorder = TRUE)
-  H <- H + crossprod(S, w * S) - crossprod(G, G / size)
+  H <- H + .louis_cross(S, dbl(W), dbl(m$freq %||% rep(1, nrow(W))))
   (H + t(H)) / 2
 }
 

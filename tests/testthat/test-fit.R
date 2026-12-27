@@ -50,10 +50,13 @@ test_that("callbacks that only look do not change the draws or the ECM path", {
   expect_identical(unlist(b$records$step), rep(steps, 80))
   expect_equal(b$records$a1[41:80], unname(b$draws[, "a[1]"]))
   # newton = FALSE：每 25 次迭代的 ECME 跳躍不是一輪 ECM，回呼看不到它
-  e0 <- cond_ecm(cm, prior = "ml", accelerate = FALSE, newton = FALSE)
-  e1 <- cond_fit(cond_setup(cm, "ecm", prior = "ml", accelerate = FALSE, newton = FALSE),
-    callbacks = cond_callback_history())
-  expect_identical(e0$values, e1$values)
+  for (ad in c(TRUE, FALSE)) {
+    e0 <- cond_ecm(cm, prior = "ml", accelerate = FALSE, newton = FALSE, adaptive = ad)
+    e1 <- cond_fit(cond_setup(cm, "ecm", prior = "ml", accelerate = FALSE, newton = FALSE, adaptive = ad),
+      callbacks = cond_callback_history())
+    expect_identical(e0$values, e1$values)
+  }
+  # 格點固定的這一個：只有一個階段
   # 每一輪記一次，目標函數就是 fit 的軌跡，而且不下降
   expect_equal(e1$records$objective, e1$objective[-1])
   expect_gt(min(diff(e1$records$objective)), -1e-8)
@@ -65,12 +68,12 @@ test_that("the printed steps follow the plan", {
   d <- sim_2pl(N = 60, J = 4, seed = 2)
   cm <- cond_model(model_2pl, d)
   g <- cond_steps(cond_setup(cm, "gibbs"))
-  expect_identical(g$step, c("(augment)", "a", "b", "theta", "(linked groups)", "(group moves)"))
+  expect_identical(g$step, c("a + b", "(augment)", "a", "b", "theta", "(linked groups)", "(group moves)"))
   expect_true(all(nzchar(g$about)))
   e <- cond_steps(cond_setup(cm, "ecm"))
   expect_identical(e$step, c("(E)", "a", "b"))
   expect_identical(e$update, c("E", "normal", "normal"))
-  expect_output(print(cond_setup(cm, "gibbs")), "one Gibbs sweep, 6 steps")
+  expect_output(print(cond_setup(cm, "gibbs")), "one Gibbs sweep, 7 steps")
   # 同一題的斜率與截距在 ECM 合成一步
   p <- sim_poly(N = 120, J = 4, K = 3, type = "gpcm")
   ep <- cond_steps(cond_setup(cond_model(model_gpcm, p), "ecm"))
@@ -200,4 +203,29 @@ test_that("ECM moves when a probability reaches 0 or 1 at some nodes", {
   expect_gt(fit$iterations, 3)
   expect_lt(max(abs(fit$values$b - b0)), 0.4)
   expect_lt(cond_check_ecm(fit)$gradient, 1e-2)
+})
+
+test_that("cond_fit() runs the chains asked for in cond_setup(), like cond_gibbs()", {
+  cm <- cond_model(model_2pl, sim_2pl(N = 30, J = 3))
+  run <- function(f) {
+    set.seed(4)
+    f()
+  }
+  a <- run(\() cond_fit(cond_setup(cm, "gibbs", chains = 2, monitor = "b"), n_iter = 40, n_burn = 60))
+  b <- run(\() cond_gibbs(cm, n_iter = 40, n_burn = 60, monitor = "b", chains = 2))
+  expect_identical(a$draws, b$draws)
+  expect_identical(a$chain, rep(1:2, each = 40))
+  expect_equal(a$n_chains, 2)
+  # 自己的步驟與回呼：每條鏈各一份紀錄
+  mine <- set_step(cond_setup(cm, "gibbs", chains = 2, monitor = "b"), "b", function(ctx) ctx$log("n", ctx$iter))
+  f <- cond_fit(mine, n_iter = 10, n_burn = 5)
+  expect_equal(nrow(f$draws), 20)
+  expect_equal(f$records, list(list(n = 1:15), list(n = 1:15)))
+  # 每條鏈自己的起始值
+  inits <- list(list(b = c(-1, 0, 1)), list(b = c(1, 0, -1)))
+  s <- cond_setup(cm, "gibbs", chains = 2, init = inits, monitor = "a")
+  expect_identical(run(\() cond_fit(s, n_iter = 20, n_burn = 20))$draws,
+    run(\() cond_gibbs(cm, n_iter = 20, n_burn = 20, chains = 2, init = inits, monitor = "a"))$draws)
+  expect_error(cond_fit(cond_setup(cm, "gibbs", chains = 0), n_iter = 5, n_burn = 5), "chains")
+  expect_error(cond_fit(cond_setup(cm, "gibbs", chains = 3, init = inits), n_iter = 5, n_burn = 5), "2 sets")
 })

@@ -98,12 +98,12 @@ ordinal_decl_simulate <- function(cm, k, values) {
   draw_rows_cat(ordinal_logp(d$dist, a$eta, a$cut, a$disc))
 }
 
-# ECM：所有節點上的對數概似（n_rows × Q）。cut、disc 不讀積分變數（不讀時節點間相同）
+# ECM：所有節點上的對數概似（n_rows × Q）。cut、disc 讀到積分變數時每個節點不同，回傳 NULL（逐節點迴圈）
 ordinal_loglik_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   a <- jaba.ir::ir_dist_args(d)
   vars <- names(stacked)
-  if (any(all.vars(c(a$cut, a$disc)) %in% vars)) return(NULL)
+  if (any(unlist(lapply(list(a$cut, a$disc), all.vars)) %in% vars)) return(NULL)
   eta <- eval_decl_nodes(cm, setup, k, a$eta, values, stacked)
   if (is.null(eta)) return(NULL)
   cut <- eval_decl_mat(cm, k, a$cut, values)
@@ -120,15 +120,20 @@ cat_loglik_nodes <- function(cm, setup, k, values, stacked) {
   v <- intersect(all.vars(z), names(stacked))
   if (length(v) != 1) return(NULL)
   ch <- Find(\(c) c$decl == k && identical(c$var, v), setup$latent_children)
-  if (is.null(ch) || anyNA(ch$elem)) return(NULL)
+  # 類別變數在索引裡（lg[item, z[person], ]），值只能是 1..K，沒有線性可言
+  if (is.null(ch) || anyNA(ch$elem) || is_discrete_var(cm, v)) return(NULL)
   at <- function(x) {
     values[[v]][] <- x
     eval_decl_mat(cm, k, z, values)
   }
   A <- at(0)
   B <- at(1) - A
-  if (max(abs(at(2) - (A + 2 * B))) > 1e-8 * (1 + max(abs(A), abs(B)))) return(NULL)
   Q <- nrow(setup$nodes)
+  if (!affine_in(z, v)) return(NULL)
+  # 係數在大數值上也要準
+  for (x in c(range(stacked[[v]]), -0.7, 2)) {
+    if (!isTRUE(max(abs(at(x) - (A + x * B))) <= 1e-8 * (1 + abs(x)) * (1 + max(abs(A), abs(B))))) return(NULL)
+  }
   th <- matrix(stacked[[v]], length(values[[v]]), Q)[ch$elem, , drop = FALSE]
   x <- decl_target(cm, k, values)
   n <- nrow(A)

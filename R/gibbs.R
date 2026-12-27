@@ -2,16 +2,23 @@
 
 #' Gibbs sampler built from the plan
 #'
+#' Draws from the posterior with the steps that [cond_plan()] chose for every
+#' variable.
+#'
+#' @details
 #' One sweep runs in this order:
 #'
 #' 0. every `"discrete"` block (a categorical or Bernoulli variable), from its
 #'    exact conditional over all its values; then every `"dirichlet"` and
 #'    `"beta"` block, from its conjugate conditional;
 #' 1. every `"mh"` block, with the augmentation variables integrated out
-#'    (the target is the exact conditional of the block);
+#'    (the target is the exact conditional of the block), and every scale
+#'    with an exact inverse gamma draw (`"scale"`, see [cond_plan()]); then the
+#'    item steps and your own steps;
 #' 2. the augmentation variables of every logit child (Pólya–Gamma) and probit
 #'    child (Albert–Chib) of a `"normal"` block, given everything;
-#' 3. every `"normal"` block, given the augmentation variables;
+#' 3. every `"normal"` block, given the augmentation variables, and the joint
+#'    and marginalized draws of [cond_plan()];
 #' 4. every `"gamma"` block (a precision with a gamma prior) and `"invgamma"`
 #'    block (a variance with an inverse gamma prior), from its exact conditional.
 #'
@@ -22,13 +29,44 @@
 #' MH steps work on an unconstrained scale (log or logit of the prior
 #' support), with the Jacobian; see `mh` for the proposals. During burn-in the
 #' random walk step of each element is tuned toward an acceptance rate of 0.44.
+#' The first step of an unlimited variable comes from the curvature of its log
+#' conditional density, and it is computed again while the acceptance rate is
+#' too low or too high, so the unit of the data does not matter. A warning
+#' names the elements whose acceptance rate after the burn-in is below 0.05 or
+#' above 0.9, those whose draws still move in one direction, and those with an
+#' effective sample size below 40 in 1000 draws or more. These checks look at
+#' the elements with Metropolis steps only.
+#'
+#' `flat()` and `half_flat()` say nothing about the size of a parameter. The
+#' starting values of such parameters come from the data, unless `init` gives
+#' them.
+#'
+#' Intercepts and slopes are strongly correlated when a covariate is far from
+#' 0, like a year. Coefficients with normal priors are then drawn together,
+#' and Metropolis steps use turned coordinates. With `flat()` priors, a random
+#' intercept and a covariate far from 0, the chain can still move very slowly.
+#' Center the covariate in that case.
+#'
+#' The sampler stops with an error, and does not return draws, when a log
+#' density is `NaN` at the starting values, when a draw is not finite, or when
+#' an element never moved in 200 or more proposals.
 #'
 #' @param cm A `jaba_cond` object.
 #' @param plan A plan from [cond_plan()].
 #' @param n_iter Number of kept sweeps.
 #' @param n_burn Number of burn-in sweeps.
-#' @param init Starting values (a named list like `cm$values`).
-#' @param monitor Variables to store.
+#' @param init Starting values: a named list with some or all variables; a fit
+#'   from [cond_ecm()], [cond_cavi()] or [cond_gibbs()] of the same model and data; or
+#'   `"random"`, the starting values of the model moved at random on the
+#'   unconstrained scale. From an ECM fit the chain starts at the estimates and,
+#'   for the integrated variables, at their posterior means; with more than one
+#'   chain every value is moved by its standard error times a normal number.
+#'   From Gibbs draws each chain starts at the last state of a chain. A fit
+#'   of other data or another model is refused. The default is `"random"` with
+#'   more than one chain, and the starting values of the model with one chain
+#'   or `collapse = TRUE`.
+#' @param monitor Variables to store. The default is all of them. A variable
+#'   held completely by `fix()` has constant columns.
 #' @param rng `"stream"` (default) draws the augmentation variables
 #'   (Polya-Gamma, probit) on several threads (see [cond_threads()]): the rows
 #'   are split into batches of 4096, each with its own xoshiro256++ stream
@@ -103,9 +141,9 @@
 #'   `rng`, `mh` and `moves` are not used; `monitor` can
 #'   only name parameters. The result also has `eap` and `psd` of the
 #'   quadrature variable for every person (averaged over the draws), `moves`
-#'   (the share of each move, the slice move below included), `accept` and
+#'   (the share of each move, the slice and Hamiltonian moves below included), `accept` and
 #'   `accept_rw` (the acceptance rates of the first two), `accept_da` (of the Metropolis steps inside the
-#'   sweep, if any; all three after the burn-in), `n_patterns`, `n_free`, `seconds` and `start` (the ECM
+#'   sweep, if any), `accept_hmc` (of the Hamiltonian moves; all four after the burn-in), `n_patterns`, `n_free`, `seconds` and `start` (the ECM
 #'   fit), and `proposal` (see `n_weights`). [cond_check_grid()] checks the
 #'   grid. When the prior of the quadrature variable has parameters (its
 #'   standard deviation or covariance matrix is estimated, or several
@@ -120,7 +158,16 @@
 #'   variables reduced as a bifactor model. In its place, one move in ten
 #'   is a slice sampling step (Neal, 2003) along one bounded parameter
 #'   (a standard deviation, a variance, an element of a covariance matrix),
-#'   which reaches the tail near the bound. When the ECM fit that starts
+#'   which reaches the tail near the bound. When every person has their own
+#'   grid, there are more than five free parameters and a gradient is cheap
+#'   (measured in evaluations of the posterior), about half of the
+#'   moves are Hamiltonian: a few steps along the gradient of the marginal
+#'   posterior, scaled by the curvature, then a Metropolis decision. One
+#'   costs several evaluations, but moves all parameters far. The gradient is not cheap
+#'   when many parameters need differences (an `inv_wishart()` covariance
+#'   matrix, for example); the other moves are then used alone. Data with
+#'   `asymmetric_laplace()` that read the integrated variable need a finer grid than this
+#'   sampler can use: it stops and says to use `collapse = FALSE`. When the ECM fit that starts
 #'   the sampler is not near a mode, it is run once more from perturbed
 #'   starting values (those of `init`, if given; this uses R's random
 #'   numbers, so `set.seed()` still fixes the result). The sampler stops
@@ -146,15 +193,28 @@
 #' @param chains Number of chains. They are run one after another with R's
 #'   random numbers, so `set.seed()` fixes all of them. With more than one,
 #'   `draws` holds the chains one after another, `chain` says which chain a
-#'   row comes from, and the R-hat of `summary()` compares the chains. All
-#'   chains start from `init` unless `init` is an unnamed list with one set of
-#'   starting values per chain; chains that start apart are what makes R-hat
-#'   able to show more than one mode.
+#'   row comes from, and the R-hat of `summary()` compares the chains. The
+#'   chains start apart by default (see `init`), which is what makes R-hat
+#'   able to show more than one mode. A named list in `init` is used by all
+#'   chains; an unnamed list holds one set of starting values per chain.
+#' @param thin Keep every `thin`-th sweep. `n_iter` counts all sweeps after
+#'   the burn-in, so `n_iter / thin` draws are kept.
+#' @param keep_mean Variables, such as `"theta"`, whose posterior mean and
+#'   standard deviation are computed during the run, from every sweep after the
+#'   burn-in, without storing the draws. They are in `fit$mean`. Leave the
+#'   variable out of `monitor` to save memory.
+#' @param keep_burn `TRUE` also stores the draws of the burn-in, in `fit$burn`. They are only
+#'   used by `plot(fit, "trace")`, which shows them on a grey background.
+#' @param progress Print the chain, the share done and the time left on the
+#'   standard error, at most once per second.
 #' @return A `jaba_cond_gibbs` object: a list with `draws` (a matrix, one
 #'   column per element), `accept` (MH acceptance rates by block), `values`
 #'   (the last state) and `plan`. `summary()` gives posterior means, standard
 #'   deviations, quantiles, effective sample sizes and split R-hat; see
-#'   [jaba-methods]. With `chains` above 1 also `chain` and `n_chains`;
+#'   [jaba-methods] and [cond_convergence()]. [cond_continue()] runs more
+#'   sweeps. Also `cm` (the model) and, with `keep_mean`, `mean`: a data frame
+#'   with `mean` and `sd` for each of these variables.
+#'   With `chains` above 1 also `chain` and `n_chains`;
 #'   `values`, `accept` and the other fields are those of the first chain,
 #'   except `eap` and `psd` (`collapse = TRUE`), which pool the chains.
 #' @examples
@@ -174,137 +234,223 @@
 #' summary(draws)
 #' @export
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
-                       init = cm$values, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
+                       init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
-                       chains = 1) {
-  if (!is.numeric(chains) || length(chains) != 1L || !is.finite(chains) || chains < 1 || chains != round(chains)) {
-    stop("jaba: `chains` must be one whole number, 1 or more", call. = FALSE)
-  }
-  # init 是每條鏈一組起始值：沒有名稱的 list，每個元素是具名 list
-  per_chain <- !missing(init) && is.list(init) && is.null(names(init)) && length(init) > 0L &&
-    all(vapply(init, is.list, logical(1)))
-  if (per_chain && length(init) != chains) {
-    stop(sprintf("jaba: `init` holds %d sets of starting values but `chains` is %d", length(init), chains), call. = FALSE)
-  }
-  if (chains > 1L || per_chain) {
-    args <- list(cm = cm, n_iter = n_iter, n_burn = n_burn, moves = moves, collapse = collapse, n_nodes = n_nodes,
-      n_weights = n_weights, chains = 1L)
-    if (!missing(plan)) args$plan <- plan
-    if (!missing(monitor)) args$monitor <- monitor
-    if (!missing(rng)) args$rng <- rng
-    if (!missing(mh)) args$mh <- mh
-    shared_init <- if (!missing(init) && !per_chain) list(init)
-    fits <- lapply(seq_len(chains), \(k) {
-      a_k <- args
-      if (per_chain) a_k$init <- init[[k]] else if (!is.null(shared_init)) a_k$init <- shared_init[[1]]
-      do.call(cond_gibbs, a_k)
-    })
-    return(gibbs_combine(fits))
-  }
+                       chains = 1, thin = 1, keep_mean = NULL, keep_burn = FALSE, progress = interactive()) {
+  chains <- check_count(chains)
   if (inherits(cm, c("jaba_cond_messages", "jaba_cond_rules"))) {
     if (!requireNamespace("jaba.code", quietly = TRUE)) {
       stop("jaba: install 'jaba.code' to run message graphs or rules", call. = FALSE)
     }
     # 沒改過的圖配內建的 "gibbs" 規則：就是套件引擎做的事，交給引擎（所有設定都適用）
     g <- jaba.code::code_graph_engine(cm, "gibbs")
-    if (is.null(g)) return(jaba.code::code_graph_fit(cm, "gibbs", n_iter = n_iter, n_burn = n_burn, init = if (missing(init)) list() else init))
+    if (is.null(g)) {
+      if (length(keep_mean) > 0) stop("jaba: `keep_mean` is not available for rules; the program is in `fit$code`", call. = FALSE)
+      if (!is.null(init) && !is.list(init)) stop("jaba: for rules `init` must be a list of starting values", call. = FALSE)
+      check_kept(n_iter, thin)
+      per_chain <- is_per_chain(init)
+      if (per_chain && length(init) != chains) {
+        stop(sprintf("jaba: `init` holds %d sets of starting values but `chains` is %d", length(init), chains), call. = FALSE)
+      }
+      fits <- lapply(seq_len(chains), \(k) thin_draws(jaba.code::code_graph_fit(cm, "gibbs", n_iter = n_iter, n_burn = n_burn,
+        init = (if (per_chain) init[[k]] else init) %||% list()), thin))
+      return(if (chains == 1L) fits[[1]] else gibbs_combine(fits))
+    }
     if (missing(plan)) plan <- g$plan
     cm <- g$cm
   }
-  if (isTRUE(collapse)) {
-    return(gibbs_grid(cm, plan, n_iter, n_burn, if (missing(monitor)) NULL else monitor, n_nodes, n_weights = n_weights,
-      init = if (missing(init)) NULL else init))
-  }
-  gibbs_run(cm, plan, n_iter, n_burn, init, monitor, match.arg(rng), match.arg(mh), moves)
+  check_engine(cm, "gibbs")
+  if (!is.list(plan)) stop("jaba: the second argument of cond_gibbs() is the plan, from cond_plan(cm). Write the others with their names, for example n_iter = 2000", call. = FALSE)
+  say_held(cm)
+  o <- list(thin = thin, monitor = if (!missing(monitor)) monitor, rng = match.arg(rng), mh = match.arg(mh), moves = moves,
+    keep_mean = keep_mean, keep_burn = keep_burn, progress = progress)
+  if (isTRUE(collapse)) return(gibbs_collapsed(cm, plan, n_iter, n_burn, init, chains, c(o, list(n_nodes = n_nodes, n_weights = n_weights))))
+  gibbs_chains(cm, plan, gibbs_settings(cm, o, n_iter, n_burn), init, chains)
 }
 
-# 幾條鏈合成一個結果：draws 一條接一條，chain 記每列是哪一條。其餘欄位用第一條的，
-# 只有逐人的 eap 與 psd 把各鏈合起來（psd 是鏈內變異的平均加上鏈間 eap 的變異）
-gibbs_combine <- function(fits) {
-  out <- fits[[1]]
-  n <- vapply(fits, \(f) nrow(f$draws), integer(1))
-  out$draws <- do.call(rbind, lapply(fits, \(f) f$draws))
-  out$chain <- rep(seq_along(fits), n)
-  out$n_chains <- length(fits)
-  if (length(fits) > 1L && is.numeric(out$eap) && is.numeric(out$psd) && all(n == n[1])) {
-    eap <- vapply(fits, \(f) as.vector(f$eap), numeric(length(out$eap)))
-    psd <- vapply(fits, \(f) as.vector(f$psd), numeric(length(out$psd)))
-    eap <- matrix(eap, ncol = length(fits))
-    psd <- matrix(psd, ncol = length(fits))
-    centre <- rowMeans(eap)
-    pooled <- sqrt(rowMeans(psd^2) + rowMeans((eap - centre)^2))
-    out$eap[] <- centre
-    out$psd[] <- pooled
+# collapse = TRUE：起點與格點來自 ECM
+gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
+  check_engine(cm, "ecm")
+  if (length(attr(plan, "cut")) > 0 || any(!vapply(attr(plan, "groups"), \(g) isTRUE(g$auto), logical(1)))) {
+    stop("jaba: `joint`, `marginalize` and `cut` in cond_plan() are not used with collapse = TRUE; use collapse = FALSE", call. = FALSE)
   }
-  out
+  if (length(o$keep_mean) > 0) {
+    stop("jaba: `keep_mean` is not available with collapse = TRUE; the result has `eap` and `psd` of the quadrature variable", call. = FALSE)
+  }
+  if (isTRUE(o$keep_burn)) stop("jaba: `keep_burn` is not available with collapse = TRUE", call. = FALSE)
+  thin <- o$thin %||% 1
+  # n_iter = 0 只跑燒入期，不留抽樣值
+  if (n_iter > 0) check_kept(n_iter, thin)
+  fit <- run_chains(cm, init, chains, random = FALSE, run = \(init, k) {
+    if (!is.null(init)) init <- init[intersect(names(init), setdiff(names(init), cm$latent$quadrature))]
+    thin_draws(gibbs_grid(cm, plan, n_iter, n_burn, o$monitor, o$n_nodes, n_weights = o$n_weights, init = init), thin)
+  })
+  # 走不動時摘要會差很多，不能只等使用者自己去看 cond_convergence()
+  if (NROW(fit$draws) >= 500) {
+    d <- draws_diagnostics(fit$draws, fit$chain)
+    ess <- pmin(d$ess_bulk, d$ess_tail)
+    if (any(ess < 50, na.rm = TRUE)) {
+      i <- which.min(ess)
+      warning(sprintf(paste0("jaba: the draws with collapse = TRUE move badly: `%s` has %.0f effective draws out of %d. ",
+        "The means and SDs are not reliable. Use collapse = FALSE, or a larger `n_iter`"), d$par[i], ess[i], nrow(fit$draws)), call. = FALSE)
+    }
+  }
+  fit
 }
 
-# cond_gibbs() 與 cond_fit() 共用的迴圈。custom：使用者的步驟（R/fit.R），callbacks：回呼。
-# 兩者都沒有時不建 ctx，和原本的迴圈完全相同
-gibbs_run <- function(cm, plan, n_iter, n_burn, init, monitor, rng, mh, moves, custom = list(), callbacks = list()) {
-  old <- options(jaba.rng = rng)
+# 一條鏈。custom：使用者的步驟（R/fit.R），callbacks：回呼。兩者都沒有時不建 ctx。
+# s 是 gibbs_settings() 的結果。which 是第幾條鏈與總數（只用來印進度）。
+# resume：接著跑的鏈（cond_continue()），不再有燒入期
+gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = list(), which = c(1, 1), resume = NULL) {
+  old <- options(jaba.rng = s$rng)
   on.exit(options(old), add = TRUE)
-  init <- if (is.null(init)) enforce_fixed(cm, cm$values) else if (identical(init, cm$values)) enforce_fixed(cm, init) else grid_init(cm, init)
+  shown <- plan
+  plan <- gibbs_plan(plan, s$mh)
   own <- own_blocks(plan, custom)
-  state <- gibbs_state(cm, own, init)
+  n_burn <- s$n_burn
+  n_iter <- s$n_iter
+  if (is.null(resume)) {
+    init <- if (is.null(init)) enforce_fixed(cm, cm$values) else if (identical(init, cm$values)) enforce_fixed(cm, init) else grid_init(cm, init)
+    check_density(cm, init)
+    state <- gibbs_state(cm, own, init)
+    if (s$moves) state <- add_moves(cm, plan, state)
+    if (s$mh == "newton" && n_burn >= 200) state$groups <- mh_groups(cm, own)
+    done <- 0L
+  } else {
+    state <- resume$state
+    n_burn <- 0L
+    done <- resume$kept
+  }
+  start <- state$it %||% 0L
   state$steps <- gibbs_steps(cm, plan, custom)
-  col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(init[[v]]))))
-  draws <- matrix(NA_real_, n_iter, length(col_names), dimnames = list(NULL, col_names))
-  if (moves) state <- add_moves(cm, plan, state)
-  if (mh == "newton" && n_burn >= 200) state$groups <- mh_groups(cm, own)
+  state$rescale <- keep_seed(rescale_pairs(cm, own))
+  col_names <- unlist(lapply(s$monitor, \(v) elem_names(v, length(state$values[[v]]), cm)))
+  # 接著跑時 thin 照原來的節奏數
+  n_keep <- (done + n_iter) %/% s$thin - done %/% s$thin
+  draws <- matrix(NA_real_, n_keep, length(col_names), dimnames = list(NULL, col_names))
+  burn <- if (isTRUE(s$keep_burn) && n_burn >= s$thin) matrix(NA_real_, n_burn %/% s$thin, length(col_names), dimnames = list(NULL, col_names))
+  mean_acc <- resume$mean_acc %||% mean_start(cm, s$keep_mean, state$values)
   ctx <- NULL
-  if (length(custom) > 0 || length(callbacks) > 0) {
+  if (any(vapply(custom, \(x) is.null(x$move), logical(1))) || length(callbacks) > 0) {
     ctx <- new_ctx(cm, plan, "gibbs", callbacks)
     ctx$n_iter <- n_iter
     ctx$n_burn <- n_burn
+    ctx$iter <- start
+    ctx$memory <- resume$memory %||% list()
     state$ctx <- ctx
   }
   state <- ctx_call(state, "on_fit_begin")
+  tell <- if (s$progress) progress_printer(which, n_burn + n_iter, n_burn)
   kept <- 0L
-  for (it in seq_len(n_burn + n_iter)) {
+  sweeps <- 0L
+  for (i in seq_len(n_burn + n_iter)) {
+    it <- start + i
     state$it <- it
     if (!is.null(ctx)) {
       ctx$iter <- it
-      ctx$burn <- it <= n_burn
+      ctx$burn <- i <= n_burn
     }
     state <- ctx_call(state, "on_iter_begin")
     state <- gibbs_sweep(cm, plan, state)
-    if (it <= n_burn) state <- link_learn(cm, newton_learn(cm, state, it, n_burn), it, n_burn)
-    if (it <= n_burn && it %% 50 == 0) state <- adapt_steps(state)
+    if (i <= n_burn) state <- link_learn(cm, newton_learn(cm, state, i, n_burn), i, n_burn)
+    if (i <= n_burn) state <- rescale_learn(cm, plan, steps_learn(cm, plan, state, i, n_burn), i, n_burn)
+    if (i <= n_burn && i %% 50 == 0) state <- adapt_steps(state)
+    if (i == n_burn) state <- steps_freeze(state)
+    if (it %% 50 == 0 || i == n_burn + n_iter) check_state(cm, state, it)
     state <- ctx_call(state, "on_iter_end")
-    if (it > n_burn) {
-      kept <- it - n_burn
-      if (length(col_names) > 0) draws[kept, ] <- unlist(state$values[monitor], use.names = FALSE)
+    if (!is.null(burn) && i <= n_burn && i %% s$thin == 0) burn[i %/% s$thin, ] <- unlist(state$values[s$monitor], use.names = FALSE)
+    if (i > n_burn) {
+      sweeps <- i - n_burn
+      if ((done + sweeps) %% s$thin == 0) {
+        kept <- kept + 1L
+        if (length(col_names) > 0) draws[kept, ] <- unlist(state$values[s$monitor], use.names = FALSE)
+      }
+      mean_acc <- mean_add(mean_acc, state$values)
     }
+    if (!is.null(tell)) tell(i)
     if (isTRUE(ctx$stop)) break
   }
+  check_moved(cm, state)
   accept <- vapply(names(state$tries), \(v) {
     tr <- sum(state$tries[[v]])
     if (tr > 0) sum(state$accepted[[v]]) / tr else NA_real_
   }, numeric(1))
-  out <- structure(list(draws = draws[seq_len(kept), , drop = FALSE], accept = accept, values = state$values, plan = plan),
-    class = "jaba_cond_gibbs")
+  if (length(state$together) > 0) accept <- c(accept, vapply(state$together, \(x) x[1] / x[2], numeric(1)))
+  out <- structure(list(draws = draws[seq_len(kept), , drop = FALSE], accept = accept, values = state$values, plan = shown,
+    cm = cm), class = "jaba_cond_gibbs")
+  if (!is.null(burn)) out$burn <- burn
+  if (!isTRUE(ctx$stop)) {
+    out$slow <- slow_steps(cm, state)
+    out[c("moving", "stuck", "few")] <- drifting_draws(cm, state, out$draws)[c("moving", "stuck", "few")]
+  }
+  if (length(s$keep_mean) > 0) out$mean <- mean_result(cm, mean_acc)
+  memory <- ctx$memory
   if (!is.null(ctx)) {
     ctx$fit <- out
     state <- ctx_call(state, "on_fit_end")
     out$records <- ctx_records(ctx)
   }
+  state$steps <- state$ctx <- state$rescale <- NULL
+  out$resume <- list(settings = s, custom = custom, callbacks = callbacks,
+    chains = list(list(state = state, kept = done + sweeps, mean_acc = mean_acc, memory = memory)))
   out
+}
+
+# 哪個宣告的對數密度不是數字（na）或不是有限的數，寫成一句話。都正常時是 NULL
+bad_density <- function(cm, values, na_only) {
+  for (k in seq_along(cm$ir$decls)) {
+    d <- cm$ir$decls[[k]]
+    if (d$type != "stoch") next
+    ll <- suppressWarnings(decl_loglik(cm, k, values))
+    bad <- which(if (na_only) is.na(ll) else !is.finite(ll))
+    if (length(bad) > 0) return(sprintf("the log density of `%s` is %s at row %d", d$target, format(ll[bad[1]]), bad[1]))
+  }
+  NULL
+}
+
+# 起始值上的密度是 NaN：之後的每個提議都會被拒絕，鏈停在原地。-Inf 可以：下一個有限的提議一定會接受
+check_density <- function(cm, values) {
+  if (!is.null(cm$cml)) return(invisible())
+  why <- keep_seed(bad_density(cm, values, na_only = TRUE))
+  if (!is.null(why)) stop(sprintf("jaba: %s at the starting values. Check the data, or give starting values in `init`", why), call. = FALSE)
+}
+
+check_state <- function(cm, state, it) {
+  for (v in cm$est_vars) {
+    x <- state$values[[v]]
+    if (!all(is.finite(x))) {
+      e <- which(!is.finite(x))[1]
+      stop(sprintf("jaba: the draw of `%s` is %s at sweep %d. The posterior may have no upper limit; check the priors and the data",
+        elem_names(v, length(x), cm)[e], format(x[e]), it), call. = FALSE)
+    }
+  }
+}
+
+# 試了很多次、一次也沒接受的元素：停下來，不把常數當成抽樣結果
+check_moved <- function(cm, state, min_tries = 200) {
+  for (v in names(state$tries)) {
+    tries <- state$tries[[v]]
+    stuck <- which(tries >= min_tries & state$accepted[[v]] == 0 & free_mask(cm, v, length(tries)))
+    if (length(stuck) == 0) next
+    why <- bad_density(cm, state$values, na_only = FALSE)
+    e <- stuck[1]
+    stop(sprintf("jaba: `%s` never moved: all %d proposals were rejected%s. %s", elem_names(v, length(tries), cm)[e], as.integer(tries[e]),
+      if (is.null(why)) "" else paste0(" (", why, ")"),
+      if (is.null(why)) "Use a longer burn-in, so that the step size can adapt, or other starting values in `init`" else
+        "Check the data and the priors, or give other starting values in `init`"), call. = FALSE)
+  }
 }
 
 # 平行亂數流的種子：由 R 的亂數決定，所以 set.seed() 照樣能重現
 stream_seed <- function() floor(stats::runif(1) * 2^31)
 
-elem_names <- function(v, n) if (n == 1) v else sprintf("%s[%d]", v, seq_len(n))
 
 gibbs_state <- function(cm, plan, values) {
-  mh <- Filter(\(b) b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate)), plan)
-  n <- vapply(mh, \(b) b$n_elem, numeric(1))
+  steps <- first_steps(cm, plan, values)
   for (b in Filter(\(b) b$update == "cml", plan)) {
-    n[b$vars] <- lengths(b$free)
+    steps[b$vars] <- lapply(b$free, \(x) rep(0.5, length(x)))
   }
-  steps <- lapply(n, \(k) rep(0.5, k))
-  zeros <- lapply(n, \(k) numeric(k))
+  zeros <- lapply(steps, \(x) numeric(length(x)))
   list(values = values, step = steps, accepted = zeros, tries = zeros,
     batch_accepted = zeros, batch_tries = zeros)
 }
@@ -336,6 +482,10 @@ gibbs_sweep <- function(cm, plan, state) {
 # 而且排在擴充變數之前：使用者的步驟不讀擴充變數，所以和 MH 區塊一樣要先做，掃描才保持不變分配
 gibbs_steps <- function(cm, plan, custom = list()) {
   own <- own_blocks(plan, custom)
+  groups <- plan_groups(plan, own)
+  normal_groups <- Filter(\(g) g$kind == "normal", groups)
+  # 合併步驟已經抽過的區塊不再有自己的步驟（題目步驟是額外的一步，a 與 b 照抽）
+  grouped <- unlist(lapply(normal_groups, \(g) c(g$vars, g$out)))
   steps <- list()
   add <- function(name, update, run, vars = name) {
     steps[[length(steps) + 1]] <<- list(name = name, update = update, vars = vars, run = run)
@@ -362,6 +512,7 @@ gibbs_steps <- function(cm, plan, custom = list()) {
     add("(joint proposals)", "newton", vars = names(mh), run = function(state) {
       newton <- if ((state$it %||% 1) %% 5 == 0) list() else Filter(\(g) !is.null(g$L), state$groups)
       for (g in newton) state <- newton_step(cm, g, state)
+      for (g in Filter(\(g) !is.null(g$A), state$groups)) state <- turned_step(cm, g, state)
       state$done <- unlist(lapply(newton, `[[`, "vars"))
       state
     })
@@ -373,9 +524,16 @@ gibbs_steps <- function(cm, plan, custom = list()) {
       if (b$update == "mh") add(b$var, "mh", \(state) skip(state, mh_step))
       if (is_unit_mh(b)) add(b$var, "mh", \(state) skip(state, mh_unit_step))
       if (b$update == "cml") add(b$var, "cml", \(state) cml_step(cm, b, state), vars = b$vars)
+      if (b$update == "scale") add(b$var, "scale", on_values(scale_draw, b))
     })
   }
-  for (s in custom) steps[[length(steps) + 1]] <- custom_gibbs_step(cm, plan, s)
+  for (g in Filter(\(g) g$kind == "item", groups)) {
+    local({
+      g <- g
+      add(g$name, "item", \(state) item_step(cm, plan, g, state), vars = g$vars)
+    })
+  }
+  for (s in custom) if (is.null(s$move)) steps[[length(steps) + 1]] <- custom_gibbs_step(cm, plan, s)
   if (length(augmented_decls(own)) > 0) {
     targets <- vapply(cm$ir$decls[augmented_decls(own)], `[[`, character(1), "target")
     add("(augment)", "augment", vars = unique(targets), run = function(state) {
@@ -383,16 +541,37 @@ gibbs_steps <- function(cm, plan, custom = list()) {
       state
     })
   }
-  for (b in own) {
+  # 有 cut 時先抽 cut 的區塊：讀到它的參數（迴歸係數）要配合這一次的值，
+  # 否則下一步的變異數看到的是舊係數配新的能力，會偏大
+  for (b in own[order(vapply(own, \(b) is.null(b$cut), logical(1)))]) {
     local({
       b <- b
+      if (b$var %in% grouped) {
+        # 整組一次抽，放在第一個變數的位置
+        lapply(Filter(\(g) identical(g$vars[1], b$var), normal_groups), \(g) {
+          add(g$name, if (is.null(g$out)) "joint" else "marginal", vars = c(g$vars, g$out), run = function(state) {
+            state$values <- group_draw(cm, plan, g, state$values, state$aug)
+            state
+          })
+        })
+        return(NULL)
+      }
       if (b$update == "normal") {
         add(b$var, "normal", function(state) {
           state$values <- enforce_fixed(cm, normal_draw(cm, b, state$values, state$aug))
           state
         })
       }
+      if (b$update == "coef") {
+        add(b$var, "coef", function(state) {
+          state$values <- coef_draw(cm, b, state$values, state$aug)
+          state
+        })
+      }
       if (b$update == "lasso") add(b$var, "lasso", \(state) lasso_draw(cm, b, state, state$aug))
+      if (b$update == "curve") {
+        add(b$var, "curve", \(state) curve_draw(cm, b, state), vars = unique(c(vapply(b$curve$joint, `[[`, "", "var"), b$var)))
+      }
       if (b$update == "mvnormal" && !isFALSE(b$conjugate)) {
         add(b$var, "mvnormal", function(state) {
           state$values <- mvn_draw(cm, b, state$values, state$aug)
@@ -405,6 +584,13 @@ gibbs_steps <- function(cm, plan, custom = list()) {
     if (b$update %in% c("gamma", "invgamma")) add(b$var, b$update, on_values(gamma_draw, b))
     if (b$update %in% c("invwishart", "wishart")) add(b$var, b$update, on_values(mat_draw, b))
   }
+  if (isTRUE(attr(plan, "resolved"))) lapply(keep_seed(rescale_pairs(cm, own)), \(r) {
+    add(r$name, "rescale", vars = c(r$scale, r$latent), run = function(state) {
+      # moves = FALSE 時不做
+      if (!is.null(state$moves) && !rescale_skip(state, r)) state$values <- rescale_draw(cm, r, state$values)
+      state
+    })
+  })
   add("(linked groups)", "link", vars = character(), run = function(state) {
     if (length(state$link$dirs) == 0) return(state)
     s <- link_step(cm, plan, state$link, state$values)
@@ -416,12 +602,18 @@ gibbs_steps <- function(cm, plan, custom = list()) {
     for (m in state$moves) state$values <- move_draw(cm, plan, m, state$values)
     state
   })
-  steps
+  for (s in custom) if (!is.null(s$move)) steps[[length(steps) + 1]] <- own_move_step(cm, plan, s)
+  order <- attr(custom, "order")
+  if (is.null(order)) return(steps)
+  if (any(!vapply(own, \(b) is.null(b$cut), logical(1)))) stop("jaba: the order of the steps cannot be changed in a plan with `cut`", call. = FALSE)
+  out <- put_in_order(steps, order)
+  check_order(steps, out)
+  out
 }
 
 # 使用者沒有取代的區塊
 own_blocks <- function(plan, custom = list()) {
-  plan[setdiff(names(plan), unlist(lapply(custom, `[[`, "replaces")))]
+  curve_own(plan[setdiff(names(plan), unlist(lapply(custom, `[[`, "replaces")))])
 }
 
 # ---- 精確度與變異數區塊（Gamma、逆 Gamma 共軛）-----------------------------------------------------
@@ -451,8 +643,9 @@ prior_gamma_part <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  shape <- numeric(b$n_elem)
-  rate <- numeric(b$n_elem)
+  # 固定的元素沒有先驗列：放 1，抽完由 enforce_fixed() 放回原值
+  shape <- rep(1, b$n_elem)
+  rate <- rep(1, b$n_elem)
   shape[e] <- a$shape
   rate[e] <- if (b$update == "gamma") 1 / a$scale else 1 / a$rate
   list(shape = shape, rate = rate)
@@ -483,11 +676,12 @@ gamma_logq <- function(b, part, x) {
 
 # ---- 擴充變數 -----------------------------------------------------------------
 
-# 需要擴充的宣告：常態區塊的 logit 或 probit 子宣告
+# 需要擴充的宣告：常態類區塊的 logit、probit 或 ALD 子宣告，與它自己的 ALD 先驗
 augmented_decls <- function(plan) {
   kids <- unlist(lapply(plan, \(b) {
-    if (!b$update %in% c("normal", "lasso", "mvnormal") || isFALSE(b$conjugate)) return(NULL)
-    vapply(Filter(\(ch) ch$type %in% c("logit", "probit", "ald"), b$children), `[[`, integer(1), "decl")
+    if (!b$update %in% c("normal", "lasso", "mvnormal", "coef", "curve") || isFALSE(b$conjugate)) return(NULL)
+    c(vapply(Filter(\(ch) ch$type %in% c("logit", "probit", "ald"), b$children), `[[`, integer(1), "decl"),
+      if (b$update == "normal" && identical(b$exact, "normal")) b$prior_decl)
   }))
   sort(unique(kids))
 }
@@ -544,8 +738,9 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
     values[[b$var]][] <- x
     values
   }
+  t <- affine_step(b, values)
   v0 <- at(0)
-  v1 <- at(1)
+  v1 <- at(t)
   fixed <- \(x) list(x = dbl(x), rows = length(x), cols = 1L)
   # C++ 迴圈的種類與每列的常數：logit 是 size，常態是變異數，ALD 化成平均平移後的常態。
   # 沒讀到區塊的列（elem 是 NA）在加總時略過
@@ -565,8 +760,10 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
     if (fam$log_response) y <- log(y)
     a1 <- fixed(eval_decl_short(cm, k, fam$scale, values)^2)
   }
-  .normal_part(kind, row_arg(cm, k, fam$eta, v0), row_arg(cm, k, fam$eta, v1), a1, v0, v1, dbl(y), aug_k,
+  p <- .normal_part(kind, row_arg(cm, k, fam$eta, v0), row_arg(cm, k, fam$eta, v1), a1, v0, v1, dbl(y), aug_k,
     dbl(if (length(weight) == 1) weight else rep_len(weight, n)), as.integer(child$elem), as.integer(b$n_elem))
+  if (t != 1) p[c("prec", "num")] <- list(p$prec / t^2, p$num / t)
+  p
 }
 
 # 讀到區塊的列。每列都讀到時給 NULL，pick() 就不複製
@@ -586,7 +783,8 @@ prior_normal_part <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  prec <- numeric(b$n_elem)
+  # 固定的元素沒有先驗列：精確度放 1，之後由 enforce_fixed() 放回原值
+  prec <- rep(1, b$n_elem)
   num <- numeric(b$n_elem)
   prec[e] <- 1 / a$sd^2
   num[e] <- a$mean / a$sd^2
@@ -601,7 +799,7 @@ laplace_args <- function(cm, b, values) {
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
   mu <- numeric(b$n_elem)
-  s <- numeric(b$n_elem)
+  s <- rep(1, b$n_elem)
   mu[e] <- a$mu
   s[e] <- 2 * a$sigma
   list(mu = mu, s = s)
@@ -621,13 +819,14 @@ lasso_draw <- function(cm, b, state, aug) {
 # lasso 的尺度變數 | 係數：1 / tau2 ~ 逆高斯(1 / (s |x - mu|), 1 / s^2)
 lasso_tau2_draw <- function(cm, b, values) {
   la <- laplace_args(cm, b, values)
-  d <- pmax(abs(values[[b$var]] - la$mu), 1e-12)
+  d <- pmax(abs(values[[b$var]] - la$mu), 1e-12 * la$s)
   1 / .draw_invgauss(1 / (la$s * d), rep_len(1 / la$s^2, b$n_elem))
 }
 
 # 區塊的條件常態：先驗加上每個子宣告的部分
 normal_conditional <- function(cm, b, values, aug, with_prior = TRUE) {
-  part <- if (with_prior) prior_normal_part(cm, b, values) else list(prec = numeric(b$n_elem), num = numeric(b$n_elem))
+  part <- if (with_prior && is_ald_prior(cm, b)) prior_ald_part(cm, b, values, aug) else
+    if (with_prior) prior_normal_part(cm, b, values) else list(prec = numeric(b$n_elem), num = numeric(b$n_elem))
   for (child in b$children) {
     p <- child_normal_part(cm, b, child, values, aug[[as.character(child$decl)]])
     part$prec <- part$prec + p$prec
@@ -652,20 +851,14 @@ add_mvn_mean_parts <- function(cm, b, values, part, part_fun = NULL) {
 normal_draw <- function(cm, b, values, aug) {
   part <- normal_conditional(cm, b, values, aug)
   if (!is.null(part$Q)) {
-    R <- chol(part$Q)
-    mean <- backsolve(R, forwardsolve(t(R), part$num))
-    values[[b$var]][] <- mean + backsolve(R, stats::rnorm(b$n_elem))
+    # 元素之間相關：固定的元素當成已知，其他的從給定它們的條件分配抽
+    values[[b$var]][] <- draw_given(part$Q, part$num, as.vector(values[[b$var]]), rep_len(b$free %||% TRUE, b$n_elem),
+      rep(-Inf, b$n_elem), rep(Inf, b$n_elem))
     return(values)
   }
-  k <- b$prior_decl
-  if (cm$ir$decls[[k]]$truncated) {
-    bounds <- decl_bounds(cm, k, values)
-    e <- cm$elem_of_row[[k]]
-    lower <- numeric(b$n_elem)
-    upper <- numeric(b$n_elem)
-    lower[e] <- bounds$lower
-    upper[e] <- bounds$upper
-    x <- .draw_tgauss(part$prec, part$num, lower, upper)
+  if (cm$ir$decls[[b$prior_decl]]$truncated) {
+    lim <- normal_limits(cm, b, values)
+    x <- .draw_tgauss(part$prec, part$num, lim$lower, lim$upper)
   } else {
     x <- .draw_gauss(part$prec, part$num)
   }
@@ -689,15 +882,67 @@ block_logtarget <- function(cm, b, values) {
   out
 }
 
-# 支撐 (lower, upper) 和無界尺度之間的轉換（直接委派 jaba.ir 0.6.0 統一雙射原語）
-to_free <- function(x, s) jaba.ir::ir_to_free(x, s)
+# 支撐 (lower, upper) 和無界尺度之間的轉換（直接委派 jaba.ir 0.6.0 統一雙射原語）。
+# s 是兩個數，或每個元素一列的矩陣（各元素的界不同，見 elem_support()）
+to_free <- function(x, s) if (is.matrix(s)) map_elem(jaba.ir::ir_to_free, x, s) else jaba.ir::ir_to_free(x, s)
 
-from_free <- function(u, s) jaba.ir::ir_from_free(u, s)
+from_free <- function(u, s) if (is.matrix(s)) map_elem(jaba.ir::ir_from_free, u, s) else jaba.ir::ir_from_free(u, s)
 
 # log |dx / du|
-log_jacobian <- function(u, s) jaba.ir::ir_log_jacobian(u, s)
+log_jacobian <- function(u, s) if (is.matrix(s)) map_elem(jaba.ir::ir_log_jacobian, u, s) else jaba.ir::ir_log_jacobian(u, s)
 
-in_open_support <- function(x, s) jaba.ir::ir_in_open_support(x, s)
+in_open_support <- function(x, s) if (is.matrix(s)) is.finite(x) & is.finite(to_free(x, s)) else jaba.ir::ir_in_open_support(x, s)
+
+# 每個元素用自己的界。界相同的元素一起算
+map_elem <- function(f, x, s) {
+  if (length(x) != nrow(s)) stop("jaba: internal error, one row of bounds per element is needed", call. = FALSE)
+  key <- match(s[, 1], s[, 1]) + (match(s[, 2], s[, 2]) - 1) * nrow(s)
+  for (e in split(seq_along(x), key)) x[e] <- f(x[e], s[e[1L], ])
+  x
+}
+
+# 支撐的一部分元素、其中一側、哪些元素沒有範圍
+sup_at <- function(s, e) if (is.matrix(s)) s[e, , drop = FALSE] else s
+sup_side <- function(s, side) if (is.matrix(s)) s[, side] else s[side]
+sup_open <- function(s) if (is.null(s)) TRUE else is.infinite(sup_side(s, 1)) & is.infinite(sup_side(s, 2))
+
+# 每個元素自己的界（下界與上界是資料向量時各不相同）。都一樣時就是 block_support()。讀到未知數的界不算
+elem_support <- function(cm, k) {
+  s <- block_support(cm, k)
+  d <- cm$ir$decls[[k]]
+  if (!d$dist %in% names(dist_table) || !(d$truncated || d$dist == "dunif")) return(s)
+  known <- \(e) !is.null(e) && !identical(e, quote(expr = )) && !any(all.vars(e) %in% cm$est_vars)
+  n <- length(cm$values[[d$target]])
+  e <- cm$elem_of_row[[k]]
+  out <- cbind(rep(s[1], n), rep(s[2], n))
+  if (d$dist == "dunif") {
+    args <- jaba.ir::ir_dist_args(d)
+    if (known(args$min)) out[e, 1] <- pmax(out[e, 1], eval_decl(cm, k, args$min, cm$values))
+    if (known(args$max)) out[e, 2] <- pmin(out[e, 2], eval_decl(cm, k, args$max, cm$values))
+  }
+  if (d$truncated) {
+    rhs <- as.list(d$rhs)
+    if (known(rhs$lower_)) out[e, 1] <- pmax(out[e, 1], eval_decl(cm, k, rhs$lower_, cm$values))
+    if (known(rhs$upper_)) out[e, 2] <- pmin(out[e, 2], eval_decl(cm, k, rhs$upper_, cm$values))
+  }
+  if (all(out[, 1] == out[1, 1]) && all(out[, 2] == out[1, 2])) return(out[1, ])
+  out
+}
+
+# ECM 與它的標準誤逐元素夾在界內，所以區塊的支撐換成每個元素自己的界。
+# Gibbs 用最寬的界：提議超出自己的界時密度是 0，不會被接受
+elem_boxes <- function(cm, plan) {
+  for (v in names(plan)) {
+    b <- plan[[v]]
+    if (!b$update %in% c("normal", "mh") || length(b$mvn_children) > 0 || is.matrix(b$support)) next
+    s <- elem_support(cm, b$prior_decl)
+    if (!is.matrix(s)) next
+    plan[[v]]$support <- s
+    # 次序的無界尺度只認得一個共同的下界
+    plan[[v]]$ordered_tr <- NULL
+  }
+  plan
+}
 
 mh_step <- function(cm, b, state) {
   if (!is.null(b$unit)) return(mh_unit_step(cm, b, state))
@@ -724,20 +969,6 @@ mh_step <- function(cm, b, state) {
   state$batch_tries[[v]][sel] <- state$batch_tries[[v]][sel] + 1
   state
 }
-
-# 每 50 次掃描調一次步長：接受率高於 0.44 就放大，低於就縮小。
-# 提議不到 20 次的元素先累積（Newton 提議開始後，隨機漫步只佔五分之一）
-adapt_steps <- function(state) {
-  for (v in names(state$step)) {
-    ready <- state$batch_tries[[v]] >= 20
-    rate <- state$batch_accepted[[v]][ready] / state$batch_tries[[v]][ready]
-    state$step[[v]][ready] <- state$step[[v]][ready] * exp(rate - 0.44)
-    state$batch_accepted[[v]][ready] <- 0
-    state$batch_tries[[v]][ready] <- 0
-  }
-  state
-}
-
 
 # 單位區塊的 MH：每次只提議每個單位的第 h 個元素，依單位的目標比接受。
 # 單位的目標只看自己的元素，所以拒絕的單位沿用舊目標、接受的單位換成新目標，

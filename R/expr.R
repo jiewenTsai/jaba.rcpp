@@ -90,12 +90,19 @@ expr_entry <- function(cm, k, expr, r_eval) {
   n <- d$n_rows
   used <- all.vars(expr)
   const <- !any(used %in% changing_vars(cm))
+  # 使用者的函數裡有 max(x, 1)、sum(x)、if：整欄一起算是另一個數，抽幾列比對時可能剛好相同
+  if (!const && any(used %in% d$index_names) && mixes_rows(expr, d$index_names, cm$est_vars)) return(list(kind = "rows"))
   # 沒有迴圈變數：整個式子只有一個值（或每列共用的一段），沒有逐列配對的問題
   if (!any(used %in% d$index_names)) {
+    # jitter_values() 自己也要算這種式子，所以這裡只把讀到的參數各加一點不同的量
+    values <- cm$values
+    for (v in intersect(used, cm$est_vars)) values[[v]][] <- values[[v]] + 0.1 + 0.2 * seq_along(values[[v]]) / length(values[[v]])
+    ref <- tryCatch(as.numeric(eval(expr, list(), eval_env(cm, values))), error = function(e) NULL)
+    if (!is.null(ref) && !same_values(tryCatch(r_eval(values), error = function(e) NULL), ref)) return(list(kind = "rows"))
     return(if (const) list(kind = "const", x = r_eval(cm$values)) else list(kind = "r"))
   }
-  # 起始值常是 0，看不出錯：在擾動後的值上比對
-  values <- jitter_values(cm, cm$values)
+  # 起始值常是 0，看不出錯：在擾動後的值上比對。只讀資料的式子不必擾動（截斷界也走這裡，擾動又要算截斷界）
+  values <- if (const) cm$values else jitter_values(cm, cm$values)
   out <- tryCatch(r_eval(values), error = function(e) NULL)
   rows <- unique(round(seq(1, n, length.out = min(n, 5))))
   by_row <- tryCatch(eval_rows_vec(cm, k, expr, values, rows), error = function(e) NULL)

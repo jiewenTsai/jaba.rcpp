@@ -21,18 +21,47 @@ test_that("vcov, confint and summary agree with cond_se", {
   se <- cond_se(fit)
   expect_equal(vcov(fit), se$vcov)
   s <- summary(fit)
-  expect_named(s, c("par", "estimate", "se", "lower", "upper"))
+  expect_named(s, c("par", "estimate", "se", "z", "p", "lower", "upper"))
   expect_equal(s$se, unname(se$se_vector))
-  ci <- confint(fit, level = 0.9)
+  ci <- confint(fit, level = 0.9, scale = "natural")
   expect_equal(unname(ci[, 2] - ci[, 1]), unname(2 * stats::qnorm(0.95) * se$se_vector))
   expect_equal(unname(confint(fit, "b[2]")[1, ]), c(s$lower[7], s$upper[7]))
   expect_true(all(is.na(summary(fit, se = FALSE)$se)))
+  # a 是正的：區間在 log 上，沒有「等於 0」的檢定
+  a <- fit$values$a
+  q <- stats::qnorm(0.975) * se$se$a / a
+  expect_equal(unname(confint(fit, "a")), unname(cbind(a * exp(-q), a * exp(q))), tolerance = 1e-10)
+  expect_true(all(is.na(s$z[1:5])))
+  expect_equal(s$z[6:10], unname(se$estimate / se$se_vector)[6:10])
+  expect_equal(s$p[6:10], 2 * stats::pnorm(-abs(s$z[6:10])))
+  expect_equal(summary(fit, pars = c("b", "a[2]"))$par, c(sprintf("b[%d]", 1:5), "a[2]"))
+  expect_equal(summary(fit, pars = "b", method = "xpd")$se, unname(cond_se(fit, "xpd")$se$b))
+  expect_error(summary(fit, pars = "bb"), "no parameter is called `bb`. Did you mean `b`")
+  expect_error(confint(fit, 20), "1 to 10")
+  expect_error(confint(fit, level = 95), "between 0 and 1")
+  expect_output(print(s), "Maximum likelihood, 95% intervals")
+})
+
+test_that("intervals of probabilities and covariance matrices stay inside their range", {
+  lims <- cbind(c(0, 0, -Inf, -1, -Inf), c(1, Inf, Inf, 1, 2))
+  x <- c(0.02, 0.1, 0.5, 0.95, 1.9)
+  se <- c(0.03, 0.2, 0.4, 0.1, 0.3)
+  ci <- wald_interval(x, se, lims)
+  expect_true(all(ci[, 1] > lims[, 1] & ci[, 2] < lims[, 2] & ci[, 1] < x & x < ci[, 2]))
+  z <- stats::qnorm(0.975)
+  expect_equal(ci[1, ], stats::plogis(stats::qlogis(0.02) + c(-1, 1) * z * 0.03 / (0.02 * 0.98)))
+  expect_equal(ci[4, ], tanh(atanh(0.95) + c(-1, 1) * z * 0.1 / (1 - 0.95^2)))
+  expect_equal(ci[3, ], 0.5 + c(-1, 1) * z * 0.4)
+  expect_equal(ci[5, ], 2 - 0.1 * exp(c(1, -1) * z * 3))
+  fit <- suppressWarnings(cond_ecm(cond_model(model_cfa_q, c(sim_cfa(N = 100), list(mk = rep(c(1, 0, 0), 2)))), n_nodes = 5))
+  l <- element_limits(fit)
+  expect_equal(l[grepl("^Phi", names(coef(fit))), 1], c(0, -Inf, -Inf, 0))
 })
 
 test_that("at a posterior mode logLik is the likelihood part, and AIC and BIC use it", {
   d <- sim_2pl(N = 80, J = 5, seed = 3)
   cm <- cond_model(model_2pl, d)
-  fit <- cond_ecm(cm, prior = "map")
+  fit <- cond_ecm(cm, prior = "map", adaptive = FALSE)
   ll <- logLik(fit)
   ref <- ecm_objective(cm, ecm_setup(cm, fit$plan, "ml", NULL), fit$values)$value
   expect_equal(as.numeric(ll), ref, tolerance = 1e-10)
@@ -99,6 +128,7 @@ test_that("a mixture left at the symmetric point is reported", {
   # 預設起始值兩類相同：停在對稱點，以前回報收斂而沒有任何訊息
   expect_warning(fit <- cond_ecm(cm, prior = "ml"), "classes are identical")
   expect_true(fit$identical_classes)
+  expect_false(fit$converged)
   expect_output(print(fit), "The classes are identical")
   init <- cm$values
   init$p <- rbind(rep(0.3, J), rep(0.7, J))
@@ -134,10 +164,12 @@ test_that("some classes that coincide are named, except when they are equal by d
   cm <- cond_model(lca, list(y = y, person = person, item = item, N = N, J = J))
   init <- cm$values
   init$p <- rbind(rep(0.3, J), rep(0.3, J), rep(0.7, J))
-  expect_warning(fit <- cond_ecm(cm, prior = "ml", init = init), "classes 1 and 2 have the same parameters")
+  expect_warning(fit <- cond_ecm(cm, prior = "ml", init = init, saddle = FALSE), "classes 1 and 2 have the same parameters")
   expect_equal(fit$same_classes, list(1:2))
   expect_false(fit$identical_classes)
   expect_output(print(fit), "Classes 1 and 2 have the same parameters")
+  # 有檢查時會離開兩類相同的點
+  expect_gt(utils::tail(cond_ecm(cm, prior = "ml", init = init)$objective, 1), utils::tail(fit$objective, 1) + 10)
   init$p <- rbind(rep(0.2, J), rep(c(0.7, 0.3), each = 3), rep(0.8, J))
   expect_no_warning(fit3 <- cond_ecm(cm, prior = "ml", init = init))
   expect_length(fit3$same_classes, 0)
@@ -195,10 +227,12 @@ test_that("cond_gibbs(chains = ) stacks the chains and is reproducible", {
   set.seed(4)
   g2 <- cond_gibbs(cm, n_iter = 150, n_burn = 100, monitor = c("a", "b"), chains = 3)
   expect_identical(g$draws, g2$draws)
-  # 一條鏈時結果與不給 chains 相同
+  # 起始值相同時，第一條鏈和只跑一條相同（預設是各鏈的起點不同）
   set.seed(4)
   one <- cond_gibbs(cm, n_iter = 150, n_burn = 100, monitor = c("a", "b"))
-  expect_identical(one$draws, g$draws[1:150, , drop = FALSE])
+  set.seed(4)
+  same <- cond_gibbs(cm, n_iter = 150, n_burn = 100, monitor = c("a", "b"), chains = 2, init = cm$values)
+  expect_identical(one$draws, same$draws[1:150, , drop = FALSE])
   expect_null(one$chain)
   # 每條鏈自己的起始值
   inits <- list(cm$values, cm$values)
@@ -214,4 +248,50 @@ test_that("cond_gibbs(chains = ) stacks the chains and is reproducible", {
   expect_equal(nrow(gc$draws), 200)
   expect_length(gc$eap, d$N)
   expect_true(all(gc$psd > 0))
+})
+
+test_that("nobs() counts the rows when nothing is integrated out, and BIC() equals that of lm()", {
+  set.seed(7)
+  x <- rnorm(25)
+  y <- 1 - 0.4 * x + rnorm(25)
+  m <- jaba.ir::jaba_model({
+    a ~ normal(0, 10)
+    b ~ normal(0, 10)
+    s ~ half_normal(5)
+    y ~ normal(a + b * x, s, observed = TRUE)
+  })
+  e <- cond_ecm(cond_model(m, list(x = x, y = y)), prior = "ml")
+  expect_equal(nobs(e), 25)
+  expect_equal(BIC(e), BIC(lm(y ~ x)), tolerance = 1e-6)
+})
+
+test_that("df with prior = \"ml\" counts the parameters that the likelihood reads", {
+  d <- sim_2pl(N = 60, J = 5)
+  m <- jaba.ir::jaba_model({
+    mu ~ normal(0, 2)
+    sb ~ half_normal(2)
+    b ~ normal(mu, sb, dim = J)
+    s ~ half_normal(2)
+    theta ~ normal(0, s, dim = N) |> quadrature()
+    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  })
+  # 自由的是 b[1:5] 與 theta 的標準差；mu、sb 只在 b 的先驗裡
+  e <- cond_ecm(cond_model(m, d), prior = "ml")
+  expect_equal(attr(logLik(e), "df"), 6)
+  # 沒有資料的題目不算
+  d$J <- 7
+  e <- cond_ecm(suppressMessages(cond_model(m, d)), prior = "ml")
+  expect_equal(attr(logLik(e), "df"), 6)
+  # 類別索引讀到的元素全部算：p 是 5 x 2，w 是一個自由的比例
+  lca <- jaba.ir::jaba_model({
+    w ~ dirichlet(c(1, 1))
+    p ~ beta(1, 1, dim = c(J, 2))
+    z ~ categorical(w, dim = N) |> enumerate()
+    y ~ bernoulli(p = p[item, z[person]], observed = TRUE)
+  })
+  d$J <- 5
+  set.seed(1)
+  cm <- cond_model(lca, d, inits = list(p = cbind(rep(0.3, 5), rep(0.7, 5))))
+  e <- suppressWarnings(cond_ecm(cm, prior = "ml"))
+  expect_equal(attr(suppressWarnings(logLik(e)), "df"), 11 - sum(e$values$p == 0 | e$values$p == 1))
 })

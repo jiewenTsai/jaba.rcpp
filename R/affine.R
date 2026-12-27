@@ -8,7 +8,7 @@
 # 在 C++ 的融合迴圈裡做（src/nodes.cpp 的 .affine_loglik、.affine_normal_part），
 # 對數密度來自 libjaba/dist.hpp。
 #
-# 仿射與否先以擾動過的參數值和非整數的積分變數值檢查一次（結果存在 stack_cache），
+# 仿射與否先看式子的結構（affine_in()），再以擾動過的參數值和非整數的積分變數值檢查一次（結果存在 stack_cache），
 # 不符合（例如 DINA 的乘積、LCA 的 mu[z]）就回傳 NULL，呼叫端退回原本的路徑。
 
 affine_available <- function(setup) {
@@ -66,30 +66,43 @@ near <- function(a, b) {
 identical_nonfinite <- function(a, b) (is.na(a) & is.na(b)) | (!is.na(a) & !is.na(b) & a == b)
 
 # 式子對積分變數的仿射係數：list(g0 = 長度 n_rows，G = n_rows × D)。求值失敗回傳 NULL
-latent_affine_coef <- function(cm, setup, k, expr, values) {
+# dims：只算這幾維（NULL 是式子讀到的每一維）
+latent_affine_coef <- function(cm, setup, k, expr, values, dims = NULL) {
   n_rows <- cm$ir$decls[[k]]$n_rows
   n <- affine_n_units(setup, values)
   D <- ncol(setup$nodes)
-  f <- function(Tm) rep_len(eval_decl(cm, k, expr, set_latent_units(setup, values, Tm)), n_rows)
+  f <- function(Tm) eta_rows(cm, setup, k, expr, set_latent_units(setup, values, Tm))
   tryCatch({
     z <- matrix(0, n, D)
     g0 <- f(z)
     G <- matrix(0, n_rows, D)
-    for (d in seq_len(D)) {
+    for (d in dims %||% read_by(cm, setup, k, expr, D)) {
       e <- z
       e[, d] <- 1
       G[, d] <- f(e) - g0
     }
-    list(g0 = g0, G = G)
+    list(g0 = dbl(g0), G = G)
   }, error = function(e) NULL)
+}
+
+# 式子讀到積分變數的哪幾維（反應是積分變數時也算）。其他維度的係數是 0
+read_by <- function(cm, setup, k, expr, D) {
+  if (!isTRUE(setup$joint)) return(seq_len(D))
+  vars <- c(all.vars(expr), cm$ir$decls[[k]]$target)
+  as.integer(unlist(lapply(setup$parts, \(p) if (p$var %in% vars) p$cols)))
+}
+
+# 預測式在每一列的值。反應是積分變數時減掉反應
+eta_rows <- function(cm, setup, k, expr, values) {
+  out <- eval_decl(cm, k, expr, values)
+  if (cm$ir$decls[[k]]$target %in% setup$latent) out <- out - decl_target(cm, k, values)
+  rep_len(out, cm$ir$decls[[k]]$n_rows)
 }
 
 # 式子是不是對積分變數仿射（擾動參數後，用兩組非整數的積分變數值檢查一次，結果快取）
 affine_verified <- function(cm, setup, k, expr, values, unit) {
   key <- paste0("aff:", k, ":", deparse1(expr))
-  cache <- setup$stack_cache
-  if (!is.null(cache[[key]])) return(cache[[key]])
-  ok <- keep_seed({
+  shape_memo(setup, key, \() affine_in(expr, setup$latent) && keep_seed({
     set.seed(20261222)
     vj <- jitter_values(cm, values)
     co <- latent_affine_coef(cm, setup, k, expr, vj)
@@ -102,25 +115,37 @@ affine_verified <- function(cm, setup, k, expr, values, unit) {
       Tm <- probe_units(n, D, s)
       # 聯合積分裡一個元素可以屬於好幾個單位（bifactor 的 g[人]）：用寫回後實際的值
       if (isTRUE(setup$joint)) Tm <- get_joint(setup, set_joint(setup, vj, Tm))
-      direct <- tryCatch(rep_len(eval_decl(cm, k, expr, set_latent_units(setup, vj, Tm)), n_rows), error = function(e) NULL)
+      direct <- tryCatch(eta_rows(cm, setup, k, expr, set_latent_units(setup, vj, Tm)), error = function(e) NULL)
       u <- ifelse(is.na(unit), 1L, unit)
       pred <- co$g0 + rowSums(co$G * Tm[u, , drop = FALSE])
       good <- !is.null(direct) && near(pred, direct)
     }
     good
-  })
-  cache[[key]] <- ok
-  ok
+  }))
 }
+
+# 式子的形狀（是不是仿射、斜率讀哪些參數）只看模型：成立時存在 setup$shape_cache，換了格點或階段都沿用。
+# 不成立可能只是參數值剛好不是有限的數，只記在這個階段的 stack_cache
+shape_memo <- function(setup, key, compute) {
+  hit <- setup$stack_cache[[key]]
+  if (!is.null(hit)) return(hit)
+  val <- setup$shape_cache[[key]] %||% compute()
+  if (!isFALSE(val) && !is.null(setup$shape_cache)) assign(key, val, envir = setup$shape_cache)
+  assign(key, val, envir = setup$stack_cache)
+  val
+}
+
 
 # 一個子宣告的分配資訊：kind（同 .affine_loglik）、線性預測式，以及不讀積分變数的其他參數
 affine_family <- function(cm, setup, k, values) {
   d <- cm$ir$decls[[k]]
-  # 反應本身是積分變數（SEM 的 eta2 ~ normal(beta * eta1, ...)）：在節點上反應也會變，不能當成固定資料
-  if (d$truncated || d$target %in% setup$latent) return(NULL)
+  if (d$truncated) return(NULL)
   lat <- setup$latent
+  # 反應本身是積分變數（zeta ~ normal(cc * theta, s)）：常態時把它移到右邊，預測式是平均減反應，資料是 0
+  own <- d$target %in% lat
+  if (own && !(cm$families[[k]]$type == "gauss" && !cm$families[[k]]$log_response && length(setup$disc_cols) == 0)) return(NULL)
   free_of_latent <- function(...) !any(unlist(lapply(list(...), all.vars)) %in% lat)
-  y <- decl_target(cm, k, values)
+  y <- if (own) numeric(d$n_rows) else decl_target(cm, k, values)
   none <- numeric(0)
   one <- matrix(0, 0, 0)
   if (is_ordinal_dist(d$dist)) {
@@ -179,8 +204,9 @@ affine_cat_family <- function(cm, setup, k, values, unit) {
 
 # z 對積分變數是不是仿射，以及 Z0、Z1 各依賴哪些估計的參數：
 # 優先呼叫 jaba.ir::ir_cat_deps() 做零亂數符號拆解（即使斜率起始值全為 0 也不漏判）；
-# 若含自訂函數或聯合潛在變數，再退回擾動探測
+# 若含自訂函數或聯合潛在變數，代兩組值確認是仿射，依賴哪些參數一樣看式子
 cat_affine_deps <- function(cm, setup, z, values, at) {
+  if (!affine_in(z, setup$latent)) return(FALSE)
   n_units <- affine_n_units(setup, values)
   at_vec <- function(v, tv) eval_decl_mat(cm, setup$cat_decl, z, set_latent_units(setup, v, matrix(tv, n_units, 1)))
   if (!isTRUE(setup$joint) && length(setup$latent) == 1L && all(expr_call_heads(z) %in% std_ast_funs)) {
@@ -218,35 +244,8 @@ cat_affine_deps <- function(cm, setup, z, values, at) {
       if (!all(is.finite(got)) || max(abs(got - pred)) > 1e-8 * (1 + max(abs(got)))) return(FALSE)
     }
   }
-  vj <- probes[[1]]
-  Z0 <- at(vj, 0)
-  Z1 <- at(vj, 1) - Z0
-  scale <- 1 + max(abs(Z0), abs(Z1))
-  vars <- expr_vars(z, vj, setup)
-  est <- intersect(vars, cm$est_vars)
-  dep0 <- dep1 <- setdiff(vars, est)
-  for (v in est) {
-    vp <- keep_seed({
-      set.seed(20261224 + match(v, est))
-      out <- vj
-      out[[v]] <- jitter_values(cm, vj)[[v]]
-      out
-    })
-    if (identical(vp[[v]], vj[[v]])) {
-      dep0 <- c(dep0, v)
-      dep1 <- c(dep1, v)
-      next
-    }
-    moved <- tryCatch({
-      P0 <- at(vp, 0)
-      P1 <- at(vp, 1) - P0
-      c(!all(is.finite(P0)) || max(abs(P0 - Z0)) > 1e-10 * scale,
-        !all(is.finite(P1)) || max(abs(P1 - Z1)) > 1e-10 * scale)
-    }, error = function(e) c(TRUE, TRUE))
-    if (moved[1]) dep0 <- c(dep0, v)
-    if (moved[2]) dep1 <- c(dep1, v)
-  }
-  list(z0 = dep0, z1 = dep1)
+  vars <- expr_vars(z, values, setup)
+  list(z0 = intersect(vars, offset_reads(z, setup$latent)), z1 = intersect(vars, slope_reads(z, setup$latent)))
 }
 
 # 子宣告 k 的對數概似。W 是 NULL 時回傳單位 × 節點的加總，否則回傳每列 sum_q W ll（長度 n_rows）。
@@ -255,10 +254,24 @@ affine_loglik <- function(cm, setup, k, values, unit, W = NULL) {
   unit <- as.integer(unit)
   fa <- affine_parts(cm, setup, k, values, unit)
   if (is.null(fa)) return(NULL)
-  Wm <- if (is.null(W)) matrix(0, 0, 0) else dbl(W)
-  out <- .affine_loglik(fa$kind, fa$y, fa$g0, fa$G, unit, affine_nodes(setup, values), fa$a1, fa$a2, fa$otype,
-    fa$cut, fa$disc, Wm, as.integer(affine_n_units(setup, values)), row_freq(setup, k) %||% numeric(0))
+  fast <- if (is.null(W)) fast_unit_loglik(cm, setup, k, values, unit, fa) else fast_row_loglik(cm, setup, k, values, unit, fa, W)
+  if (!is.null(fast)) return(fast)
+  out <- affine_direct(cm, setup, k, values, unit, fa, W)
   if (is.null(W)) out else as.vector(out)
+}
+
+# 逐列逐節點算。rows 只算這幾列
+affine_direct <- function(cm, setup, k, values, unit, fa, W = NULL, rows = NULL) {
+  freq <- row_freq(setup, k) %||% numeric(0)
+  if (!is.null(rows)) {
+    n <- length(unit)
+    pick <- \(x) if (is.matrix(x) && nrow(x) == n) x[rows, , drop = FALSE] else if (!is.matrix(x) && length(x) == n && n > 1) x[rows] else x
+    fa[c("y", "g0", "G", "a1", "a2", "cut", "disc")] <- lapply(fa[c("y", "g0", "G", "a1", "a2", "cut", "disc")], pick)
+    freq <- pick(freq)
+    unit <- unit[rows]
+  }
+  .affine_loglik(fa$kind, fa$y, fa$g0, fa$G, unit, affine_nodes(setup, values), fa$a1, fa$a2, fa$otype,
+    fa$cut, fa$disc, if (is.null(W)) matrix(0, 0, 0) else dbl(W), as.integer(affine_n_units(setup, values)), freq)
 }
 
 # 分配的資訊與線性預測式的係數。不適用時回傳 NULL
@@ -267,7 +280,7 @@ affine_parts <- function(cm, setup, k, values, unit) {
   # 依賴剪枝：分配的其他參數（切點、斜率）與線性預測式的係數各自依「式子讀到的變數」快取。
   # 牛頓步只改切點時，g0、G 不重算（反之亦然）
   d <- cm$ir$decls[[k]]
-  fa <- memo_by_vars(setup, paste0("fam:", k), decl_vars(cm, k, setup), values, \() {
+  fa <- memo_by_vars(setup, paste0("fam:", k), family_vars(cm, k, setup), values, \() {
     f <- affine_family(cm, setup, k, values)
     if (is.null(f)) f <- affine_cat_family(cm, setup, k, values, unit)
     f %||% FALSE
@@ -275,12 +288,15 @@ affine_parts <- function(cm, setup, k, values, unit) {
   if (isFALSE(fa)) return(NULL)
   if (is.null(fa$g0)) {
     if (!affine_verified(cm, setup, k, fa$eta, values, unit)) return(NULL)
-    co <- memo_by_vars(setup, paste0("coef:", k), expr_vars(fa$eta, values, setup), values, \() {
-      latent_affine_coef(cm, setup, k, fa$eta, values) %||% FALSE
-    })
-    if (isFALSE(co)) return(NULL)
-    fa$g0 <- dbl(co$g0)
-    fa$G <- dbl(co$G)
+    vars <- expr_vars(fa$eta, values, setup)
+    # 積分變數的係數 G 通常只讀一部分的參數（截距變了不用重算）
+    dep <- shape_memo(setup, paste0("load:", k, ":", deparse1(fa$eta)), \() intersect(vars, slope_reads(fa$eta, setup$latent)))
+    coef <- \(dims) latent_affine_coef(cm, setup, k, fa$eta, values, dims) %||% FALSE
+    zero <- memo_by_vars(setup, paste0("zero:", k), vars, values, \() coef(integer()))
+    load <- if (isFALSE(zero)) FALSE else memo_by_vars(setup, paste0("load:", k), dep, values, \() coef(NULL))
+    if (isFALSE(load)) return(NULL)
+    fa$g0 <- zero$g0
+    fa$G <- load$G
   }
   fa
 }
@@ -319,6 +335,8 @@ affine_score <- function(cm, setup, k, values, moved, h, unit, W, group, n, hess
     out
   })
   if (!ok) return(NULL)
+  fast <- if (score_kind(d$dist) == 5L) cum_logit_score(cm, setup, k, values, base, bumped, h, unit, W, group, n, hess)
+  if (!is.null(fast)) return(fast)
   .affine_score(score_kind(d$dist), base$y, base[c("g0", "G", "cut", "disc")], bumped, h, unit, affine_nodes(setup, values), dbl(W),
     hess, as.integer(group), as.integer(n), row_freq(setup, k) %||% numeric(0))
 }
@@ -329,8 +347,8 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
   if (!affine_available(setup) || isTRUE(child$dynamic) || b$var %in% setup$latent) return(NULL)
   k <- child$decl
   fam <- cm$families[[k]]
-  if (!fam$type %in% c("logit", "probit", "gauss") || cm$ir$decls[[k]]$truncated ||
-    cm$ir$decls[[k]]$target %in% setup$latent) {
+  own <- cm$ir$decls[[k]]$target %in% setup$latent
+  if (!fam$type %in% c("logit", "probit", "gauss") || cm$ir$decls[[k]]$truncated || (own && (fam$type != "gauss" || fam$log_response))) {
     return(NULL)
   }
   unit <- as.integer(latent_elem(setup, k))
@@ -341,29 +359,29 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
   n_rows <- cm$ir$decls[[k]]$n_rows
   f <- function(vals, x, Tm) {
     vals[[b$var]][] <- x
-    rep_len(eval_decl(cm, k, fam$eta, set_latent_units(setup, vals, Tm)), n_rows)
+    eta_rows(cm, setup, k, fam$eta, set_latent_units(setup, vals, Tm))
   }
-  coef <- function(vals) {
+  # 對區塊變數的斜率：B + sum_d D_d t_d
+  slopes <- function(vals, t1 = affine_step(b, values)) {
     z <- matrix(0, n, D)
-    A <- f(vals, 0, z)
-    Bc <- f(vals, 1, z) - A
-    C <- Dm <- matrix(0, n_rows, D)
-    for (d in seq_len(D)) {
+    B <- f(vals, t1, z) - f(vals, 0, z)
+    Dm <- matrix(0, n_rows, D)
+    for (d in read_by(cm, setup, k, fam$eta, D)) {
       e <- z
       e[, d] <- 1
-      C[, d] <- f(vals, 0, e) - A
-      Dm[, d] <- f(vals, 1, e) - A - Bc - C[, d]
+      Dm[, d] <- f(vals, t1, e) - f(vals, 0, e) - B
     }
-    list(A = A, B = Bc, C = C, D = Dm)
+    list(B = B / t1, D = Dm / t1)
   }
-  key <- paste0("bil:", k, ":", b$var)
-  cache <- setup$stack_cache
-  if (is.null(cache[[key]])) {
-    cache[[key]] <- keep_seed({
+  # 斜率讀到哪些參數（FALSE：不是雙線性）。大部分區塊的斜率不變，或只跟著一個參數走，不必每次重算
+  dep <- shape_memo(setup, paste0("bil:", k, ":", b$var), \() {
+    if (!affine_in(fam$eta, b$var) || !affine_in(fam$eta, setup$latent)) return(FALSE)
+    keep_seed({
       set.seed(20261222)
       vj <- jitter_values(cm, values)
-      co <- tryCatch(coef(vj), error = function(e) NULL)
-      good <- !is.null(co) && all(is.finite(unlist(co)))
+      s1 <- tryCatch(slopes(vj), error = function(e) NULL)
+      co <- tryCatch(latent_affine_coef(cm, setup, k, fam$eta, utils::modifyList(vj, stats::setNames(list(0 * vj[[b$var]]), b$var))), error = function(e) NULL)
+      good <- !is.null(s1) && !is.null(co) && all(is.finite(unlist(s1)), is.finite(unlist(co)))
       for (s in c(1, -2.3)) {
         if (!good) break
         Tm <- probe_units(n, D, s)
@@ -373,30 +391,23 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
         u <- ifelse(is.na(unit), 1L, unit)
         xe <- ifelse(rows, xr[ifelse(rows, child$elem, 1L)], 0)
         tt <- Tm[u, , drop = FALSE]
-        pred <- co$A + co$B * xe + rowSums((co$C + co$D * xe) * tt)
+        pred <- co$g0 + s1$B * xe + rowSums((co$G + s1$D * xe) * tt)
         good <- !is.null(direct) && near(pred[rows], direct[rows])
       }
-      good
+      if (!good) FALSE else intersect(expr_vars(fam$eta, values, setup), slope_reads(fam$eta, b$var))
     })
-  }
-  if (!isTRUE(cache[[key]])) return(NULL)
-  co <- tryCatch(coef(values), error = function(e) NULL)
-  if (is.null(co)) return(NULL)
-  y <- decl_target(cm, k, values)
-  kind <- c(logit = 0L, probit = 1L, gauss = 2L)[[fam$type]]
-  a1 <- if (fam$type == "logit") {
-    if (any(all.vars(fam$size) %in% setup$latent)) return(NULL)
-    rep_len(eval_decl(cm, k, fam$size, values), n_rows)
-  } else if (fam$type == "gauss") {
-    if (any(all.vars(fam$scale) %in% setup$latent)) return(NULL)
-    rep_len(eval_decl(cm, k, fam$scale, values), n_rows)
-  } else numeric(0)
-  if (fam$type == "gauss" && fam$log_response) y <- log(y)
+  })
+  if (isFALSE(dep)) return(NULL)
+  fa <- affine_parts(cm, setup, k, values, unit)
+  s <- if (!is.null(fa)) tryCatch(memo_by_vars(setup, paste0("slope:", k, ":", b$var), dep, values, \() slopes(values)), error = function(e) NULL)
+  if (is.null(s)) return(NULL)
   sel <- which(rows)
   x <- values[[b$var]][child$elem[sel]]
-  p <- .affine_normal_part(kind, dbl(co$A[sel]), dbl(co$B[sel]), dbl(co$C[sel, , drop = FALSE]),
-    dbl(co$D[sel, , drop = FALSE]), dbl(x), unit[sel], affine_nodes(setup, values), dbl(weights),
-    dbl(y[sel]), dbl(if (length(a1)) a1[sel] else 0))
+  # eta = g0 + G t = (A + C t) + (B + D t) x
+  p <- fast_normal_part(cm, setup, k, values, fa, s, x, sel, unit, weights)
+  if (is.null(p)) p <- .affine_normal_part(fa$kind, dbl(fa$g0[sel] - s$B[sel] * x), dbl(s$B[sel]), dbl(fa$G[sel, , drop = FALSE] - s$D[sel, , drop = FALSE] * x),
+    dbl(s$D[sel, , drop = FALSE]), dbl(x), unit[sel], affine_nodes(setup, values), dbl(weights),
+    dbl(fa$y[sel]), dbl(if (length(fa$a1) == 0) 0 else fa$a1[sel]))
   e <- child$elem[sel]
   f <- row_freq(setup, k)[sel] %||% 1
   list(prec = sum_by(as.vector(p$prec) * f, e, b$n_elem), num = sum_by(as.vector(p$num) * f, e, b$n_elem))
@@ -410,6 +421,17 @@ decl_vars <- function(cm, k, setup) {
   d <- cm$ir$decls[[k]]
   vars <- c(d$target, unlist(lapply(jaba.ir::ir_dist_args(d), all.vars)))
   setdiff(intersect(vars, names(cm$values)), setup$latent)
+}
+
+# affine_family() 讀到的變數：反應、size、標準差、切點、斜率，不含預測式
+family_vars <- function(cm, k, setup) {
+  d <- cm$ir$decls[[k]]
+  fam <- cm$families[[k]]
+  a <- jaba.ir::ir_dist_args(d)
+  read <- if (is_ordinal_dist(d$dist)) a[c("cut", "disc")] else
+    switch(fam$type %||% "", logit = fam["size"], probit = list(), gauss = fam["scale"])
+  if (is.null(read)) return(decl_vars(cm, k, setup))
+  setdiff(intersect(c(d$target, unlist(lapply(read, all.vars))), names(cm$values)), setup$latent)
 }
 
 # 這些變數的值和上次一樣就回傳上次的結果（存在這個 ECM 階段的 stack_cache）

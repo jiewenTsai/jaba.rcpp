@@ -56,7 +56,8 @@ test_that("an ordinary model passes the default check", {
   old <- options(jaba.memory_limit_gb = NULL)
   on.exit(options(old))
   cm <- cond_model(model_mirt_q, sim_cfa_bin_mem(N = 50))
-  fit <- cond_ecm(cm, prior = "ml", max_iter = 5)
+  # 只看記憶體：迭代 5 次的格點警告不管
+  fit <- suppressWarnings(cond_ecm(cm, prior = "ml", max_iter = 5))
   expect_true(all(is.finite(fit$objective)))
 })
 

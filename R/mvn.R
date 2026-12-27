@@ -36,11 +36,66 @@ mvn_prior <- function(cm, k, values) {
   is_cov <- !is.null(args$cov)
   one <- function(i) {
     m <- eval_mat(cm, k, expr, values, i)
-    if (is_cov) solve(m) else m
+    if (is_cov) inverse_cov(m) else m
   }
   shared <- !mat_depends_on_row(cm, k, expr)
+  free <- mvn_free(cm, k)
+  if (!is.null(free)) {
+    prec <- mvn_margin_prec(free, shared, \(i) {
+      m <- eval_mat(cm, k, expr, values, i)
+      if (is_cov) m else solve(m)
+    })
+    return(list(mean = mean, prec = prec, shared = FALSE, free = free))
+  }
   prec <- if (shared) list(one(1)) else lapply(seq_len(d$n_rows), one)
   list(mean = mean, prec = prec, shared = shared)
+}
+
+# fix() 只固定了某些列的一部分：每一列哪些元素自由（列 × D）。沒有這種列時是 NULL
+mvn_free <- function(cm, k) {
+  fx <- cm$fixed[[cm$ir$decls[[k]]$target]]
+  if (is.null(fx)) return(NULL)
+  free <- is.na(row_values(cm, k, stats::setNames(list(fx), cm$ir$decls[[k]]$target)))
+  if (all(free)) NULL else free
+}
+
+# 這種列的先驗是自由元素的邊際分配：精確度矩陣是「子共變異矩陣的反矩陣」，固定元素的列與行是 0
+mvn_margin_prec <- function(free, shared, cov_of) {
+  margin <- function(m, f) {
+    P <- matrix(0, length(f), length(f))
+    P[f, f] <- solve(m[f, f, drop = FALSE])
+    P
+  }
+  if (!shared) return(lapply(seq_len(nrow(free)), \(i) margin(cov_of(i), free[i, ])))
+  m <- cov_of(1)
+  key <- apply(free, 1, \(f) paste(which(f), collapse = " "))
+  first <- which(!duplicated(key))
+  lapply(first, \(i) margin(m, free[i, ]))[match(key, key[first])]
+}
+
+# 共變數矩陣的反矩陣。幾乎是奇異的時候 solve() 停下來，或結果兩邊不對稱：改從 Cholesky 算
+inverse_cov <- function(m) {
+  P <- tryCatch(solve(m), error = identity)
+  if (!inherits(P, "error") && !isTRUE(max(abs(P - t(P))) > 1e-10 * max(abs(P)))) return(P)
+  other <- tryCatch(chol2inv(chol((m + t(m)) / 2)), error = function(e) NULL)
+  other %||% if (inherits(P, "error")) stop(P) else P
+}
+
+# 下三角的 A，A A' 是精確度矩陣 Q 的反矩陣。共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）時，反矩陣的捨入誤差
+# 比最小的變異數大：chol() 停下來，或給一個錯的標準差，格點上的目標函數就錯了。那時從 Q 自己的 Cholesky 算
+inverse_root <- function(Q) {
+  A <- tryCatch(t(chol(solve(Q))), error = function(e) NULL)
+  if (!is.null(A) && max(abs(crossprod(A, Q %*% A) - diag(nrow(Q)))) < 1e-7) return(A)
+  s <- 1 / sqrt(diag(Q))
+  R <- Q * outer(s, s)
+  R <- (R + t(R)) / 2
+  U <- tryCatch(chol(R), error = function(e) NULL)
+  half <- s * if (!is.null(U)) backsolve(U, diag(nrow(Q))) else {
+    ev <- eigen(R, symmetric = TRUE)
+    sweep(ev$vectors, 2, sqrt(pmax(ev$values, 1e-14 * ev$values[1])), "/")
+  }
+  L <- qr.R(qr(t(half)))
+  t(L * ifelse(diag(L) < 0, -1, 1))
 }
 
 mvn_prec_of <- function(pr, i) if (pr$shared) pr$prec[[1]] else pr$prec[[i]]
@@ -70,8 +125,9 @@ mvn_loglik <- function(cm, k, values) {
   }
   vapply(seq_len(nrow(x)), \(i) {
     P <- mvn_prec_of(pr, i)
-    ld <- log_det_pd(P)
-    if (is.na(ld)) -Inf else as.numeric(0.5 * ld - D / 2 * log(2 * pi) - 0.5 * crossprod(r[i, ], P %*% r[i, ]))
+    f <- if (is.null(pr$free)) rep(TRUE, D) else pr$free[i, ]
+    ld <- log_det_pd(P[f, f, drop = FALSE])
+    if (is.na(ld)) -Inf else as.numeric(0.5 * ld - sum(f) / 2 * log(2 * pi) - 0.5 * crossprod(r[i, ], P %*% r[i, ]))
   }, numeric(1))
 }
 
@@ -119,7 +175,14 @@ mvn_decl_simulate <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "dmnorm") {
     pr <- mvn_prior(cm, k, values)
+    x <- if (!is.null(pr$free)) row_values(cm, k, values)
     out <- t(vapply(seq_len(d$n_rows), \(i) {
+      if (!is.null(x)) {
+        f <- pr$free[i, ]
+        L <- chol(mvn_prec_of(pr, i)[f, f, drop = FALSE])
+        x[i, f] <- pr$mean[i, f] + backsolve(L, stats::rnorm(sum(f)))
+        return(x[i, ])
+      }
       L <- chol(mvn_prec_of(pr, i))
       pr$mean[i, ] + backsolve(L, stats::rnorm(ncol(pr$mean)))
     }, numeric(ncol(pr$mean))))
@@ -148,7 +211,8 @@ unit_elems <- function(cm, k) do.call(rbind, cm$row_elems[[k]])
 mvn_children <- function(cm, v, prior_decl) {
   ir <- cm$ir
   U <- unit_elems(cm, prior_decl)
-  unit_of <- integer(length(cm$values[[v]]))
+  # 整列固定的不是單位（NA），讀到它的列和這個區塊無關
+  unit_of <- rep(NA_integer_, length(cm$values[[v]]))
   unit_of[as.vector(U)] <- as.vector(row(U))
   reads <- var_reads(cm, v)
   decl <- ir$row_decl[reads$row]
@@ -169,16 +233,17 @@ mvn_children <- function(cm, v, prior_decl) {
   })
 }
 
-# 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1
+# 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1（單位很大時是 affine_step()）
 mvn_coef <- function(cm, b, child, values) {
   fam <- cm$families[[child$decl]]
   U <- b$unit_elems
+  t <- affine_step(b, values)
   values[[b$var]][] <- 0
   c0 <- eval_decl(cm, child$decl, fam$eta, values)
   C <- sapply(seq_len(ncol(U)), \(j) {
     vj <- values
-    vj[[b$var]][U[, j]] <- 1
-    eval_decl(cm, child$decl, fam$eta, vj) - c0
+    vj[[b$var]][U[, j]] <- t
+    (eval_decl(cm, child$decl, fam$eta, vj) - c0) / t
   })
   list(c0 = c0, C = matrix(C, nrow = length(c0)))
 }
@@ -188,10 +253,11 @@ is_mvn_affine <- function(cm, b, child) {
   if (!fam$type %in% c("logit", "probit", "gauss")) return(FALSE)
   scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
   scales_free <- is.null(scale_expr) || !(b$var %in% all.vars(scale_expr))
+  if (!scales_free || !affine_in(fam$eta, b$var)) return(FALSE)
   if (all(expr_call_heads(fam$eta) %in% std_ast_funs) &&
       (is.null(scale_expr) || all(expr_call_heads(scale_expr) %in% std_ast_funs))) {
     lf <- jaba.ir::ir_linear_form(fam$eta, b$var, env = cm$input_env)
-    if (!scales_free || !lf$ok) return(FALSE)
+    if (!lf$ok) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_coef(cm, b, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)
   }
@@ -204,7 +270,7 @@ is_mvn_affine <- function(cm, b, child) {
     values_u[[b$var]][as.vector(b$unit_elems)] <- as.vector(u)
     eta_u <- eval_decl(cm, child$decl, fam$eta, values_u)[rows]
     pred <- co$c0[rows] + rowSums(co$C[rows, , drop = FALSE] * u[child$unit[rows], , drop = FALSE])
-    if (!all(is.finite(eta_u)) || max(abs(eta_u - pred)) > 1e-8 * (1 + max(abs(eta_u)))) return(FALSE)
+    if (!all(is.finite(eta_u)) || !same_eta(eta_u, pred, co$c0[rows])) return(FALSE)
     scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
     if (!is.null(scale_expr) && !is.numeric(scale_expr)) {
       if (max(abs(eval_decl(cm, child$decl, scale_expr, values) - eval_decl(cm, child$decl, scale_expr, values_u))) > 0) {
@@ -224,7 +290,8 @@ plan_mvn_block <- function(cm, v, prior_decl) {
   if (!ok) {
     # 子宣告不是共軛的形式（次序反應、部分給分等）：Gibbs 對每個單位的向量逐維做 MH
     # （同 plan_unit_block() 的單位區塊），ECM 照樣用乘積格點積分（R/affine.R 的快速路徑自己檢查仿射）
-    unit <- integer(b$n_elem)
+    # 整列固定的元素不會被提議，放在哪個單位都一樣
+    unit <- rep(1L, b$n_elem)
     unit[as.vector(U)] <- as.vector(row(U))
     pos <- integer(b$n_elem)
     pos[as.vector(U)] <- as.vector(col(U))
@@ -277,7 +344,8 @@ plan_mat_block <- function(cm, v, prior_decl) {
 
 # 子宣告對各單位精確度（D × D × 單位）與線性項（單位 × D）的貢獻。
 # h、t：logit 是 ω、κ - ω c0；probit 是 1、z - c0；常態是 1 / s²、(y - c0) / s²
-child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1) {
+# push：每列在右邊多加的量（laplace_row_slope()）
+child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1, push = 0) {
   fam <- cm$families[[child$decl]]
   rows <- !is.na(child$unit)
   co <- mvn_coef(cm, b, child, values)
@@ -293,6 +361,11 @@ child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1) {
   } else if (fam$type == "probit") {
     h <- w
     t <- w * (aug_k[rows] - c0)
+  } else if (fam$type == "ald") {
+    a <- lapply(ald_terms(cm, child$decl, values), `[`, rows)
+    v <- aug_k[rows]
+    h <- w / (a$k2 * a$sigma * v)
+    t <- h * (decl_target(cm, child$decl, values)[rows] - a$shift * v - c0)
   } else {
     resp <- decl_target(cm, child$decl, values)[rows]
     if (fam$log_response) resp <- log(resp)
@@ -300,6 +373,7 @@ child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1) {
     h <- w / s2
     t <- w * (resp - c0) / s2
   }
+  t <- t + rep_len(push, length(rows))[rows]
   unit <- child$unit[rows]
   D <- b$dim
   Q <- array(0, c(D, D, b$n_units))
@@ -334,14 +408,32 @@ mvn_conditional <- function(cm, b, values, aug, with_prior = TRUE, part_fun = NU
     Q <- Q + p$Q
     num <- num + p$num
   }
-  list(Q = Q, num = num)
+  mvn_hold(cm, b, values, list(Q = Q, num = num))
+}
+
+# 有固定元素的單位：給定它們的條件分配。固定元素的列與行換成單位矩陣，平均是固定值，所以抽樣與求解都不動它們
+mvn_hold <- function(cm, b, values, part) {
+  free <- mvn_free(cm, b$prior_decl)
+  if (is.null(free)) return(part)
+  x <- row_values(cm, b$prior_decl, values)
+  for (i in which(!apply(free, 1, all))) {
+    h <- !free[i, ]
+    Q <- matrix(part$Q[, , i], b$dim)
+    part$num[i, ] <- part$num[i, ] - Q[, h, drop = FALSE] %*% x[i, h]
+    part$num[i, h] <- x[i, h]
+    Q[h, ] <- 0
+    Q[, h] <- 0
+    Q[cbind(which(h), which(h))] <- 1
+    part$Q[, , i] <- Q
+  }
+  part
 }
 
 mvn_draw <- function(cm, b, values, aug) {
   part <- mvn_conditional(cm, b, values, aug)
   x <- mvn_draw_units(part$Q, part$num)
   values[[b$var]][as.vector(b$unit_elems)] <- as.vector(matrix(x, b$n_units))
-  values
+  enforce_fixed(cm, values)
 }
 
 # 每個單位抽 N(Q_i^-1 num_i, Q_i^-1)，回傳單位 × D。
@@ -364,32 +456,56 @@ mvn_draw_units_r <- function(Q, num) {
   }, numeric(D)))
 }
 
-# 共變數矩陣：Σ (x - m)(x - m)' 與個數
-child_mat_part <- function(cm, b, child, values, weight = 1) {
+# 共變數矩陣：Σ (x - m)(x - m)' 與個數。
+# 一列只有一部分自由時（fix()），先驗是自由元素的邊際分配，不是共軛的形式。把其他元素當成缺失的資料補上：
+# draw = TRUE 從給定自由元素的條件分配抽（Gibbs），FALSE 用條件期望（EM 的 E 步）。兩者的目標都是邊際分配
+child_mat_part <- function(cm, b, child, values, weight = 1, draw = FALSE) {
   d <- cm$ir$decls[[child$decl]]
   args <- jaba.ir::ir_dist_args(d)
   x <- row_values(cm, child$decl, values)
   m <- eval_rows_vec(cm, child$decl, args$mean, values)
   r <- x - m
   w <- rep_len(weight, nrow(r))
-  list(S = crossprod(r * sqrt(w)), n = sum(w))
+  extra <- 0
+  free <- mvn_free(cm, child$decl)
+  if (!is.null(free)) {
+    Phi <- mat_value(cm, b$var, values)
+    if (b$update == "wishart") Phi <- solve(Phi)
+    for (i in which(!apply(free, 1, all))) {
+      f <- free[i, ]
+      B <- Phi[!f, f, drop = FALSE] %*% solve(Phi[f, f, drop = FALSE])
+      V <- Phi[!f, !f, drop = FALSE] - B %*% Phi[f, !f, drop = FALSE]
+      r[i, !f] <- B %*% r[i, f]
+      if (draw) {
+        r[i, !f] <- r[i, !f] + drop(stats::rnorm(sum(!f)) %*% chol(V))
+      } else {
+        E <- matrix(0, b$dim, b$dim)
+        E[!f, !f] <- V
+        extra <- extra + w[i] * E
+      }
+    }
+  }
+  list(S = crossprod(r * sqrt(w)) + extra, n = sum(w), r = r)
 }
 
-mat_conditional <- function(cm, b, values, with_prior = TRUE) {
+mat_conditional <- function(cm, b, values, with_prior = TRUE, draw = TRUE) {
   a <- mat_prior(cm, b$prior_decl, values)
   S <- matrix(0, b$dim, b$dim)
   n <- 0
+  # 補上的殘差（cond_check_conditionals() 用）
+  fill <- list()
   for (child in b$children) {
-    p <- child_mat_part(cm, b, child, values)
+    p <- child_mat_part(cm, b, child, values, draw = draw)
     S <- S + p$S
     n <- n + p$n
+    fill[[as.character(child$decl)]] <- if (!is.null(mvn_free(cm, child$decl))) p$r
   }
   if (b$update == "invwishart") {
-    if (!with_prior) return(list(df = n, scale = S))
-    return(list(df = a$df + n, scale = a$scale + S))
+    if (!with_prior) return(list(df = n, scale = S, fill = fill))
+    return(list(df = a$df + n, scale = a$scale + S, fill = fill))
   }
-  if (!with_prior) return(list(df = n, scale = solve(S)))
-  list(df = a$df + n, scale = solve(solve(a$scale) + S))
+  if (!with_prior) return(list(df = n, scale = solve(S), fill = fill))
+  list(df = a$df + n, scale = solve(solve(a$scale) + S), fill = fill)
 }
 
 mat_draw <- function(cm, b, values) {
@@ -442,14 +558,16 @@ mvn_mean_children <- function(cm, v) {
 
 # 平均 = c0 + C x：c0 是 列 × D，C 是 列 × D × 元素（v 設成 0 與單位向量）
 mvn_mean_coef <- function(cm, v, child, values) {
+  x <- values
   values[[v]][] <- 0
   c0 <- mvn_prior(cm, child$decl, values)$mean
   n <- length(values[[v]])
   C <- array(0, c(nrow(c0), ncol(c0), n))
+  t <- affine_step(list(var = v, reach = prior_reach(cm, defining_decl(cm, v))), x)
   for (j in seq_len(n)) {
     vj <- values
-    vj[[v]][j] <- 1
-    C[, , j] <- mvn_prior(cm, child$decl, vj)$mean - c0
+    vj[[v]][j] <- t
+    C[, , j] <- (mvn_prior(cm, child$decl, vj)$mean - c0) / t
   }
   list(c0 = c0, C = C)
 }
@@ -484,7 +602,8 @@ is_mvn_mean_affine <- function(cm, v, child) {
   d_ch <- cm$ir$decls[[child$decl]]
   da <- jaba.ir::ir_dist_args(d_ch)
   cov_expr <- da$cov %||% da$prec
-  if (!(v %in% all.vars(cov_expr)) && all(expr_call_heads(da$mean) %in% std_ast_funs)) {
+  if (v %in% all.vars(cov_expr) || !affine_in(da$mean, v)) return(FALSE)
+  if (all(expr_call_heads(da$mean) %in% std_ast_funs)) {
     if (!is_vec_expr_linear(da$mean, v, cm$input_env)) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_mean_coef(cm, v, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)

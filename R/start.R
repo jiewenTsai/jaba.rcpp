@@ -17,18 +17,206 @@
 #' and then estimates the parameters of the ability prior with the
 #' difficulties held. An estimated slope counts as 1 in the first step.
 #'
-#' [cond_ecm()] calls it when `init` is not given. For Gibbs sampling pass the
+#' For other models with a `quadrature()` variable, the intercepts and the residual
+#' standard deviations start from the data: with the integrated variables at
+#' their prior means, an intercept of normal rows starts at the mean of its rows
+#' and an intercept of logit rows at the logit of the proportion.
+#'
+#' A coefficient of a random effect that would start at 0 (a loading, or `su` in
+#' `mu + su * z`) starts at a value above 0 instead: at 0 the objective has no
+#' slope in that coefficient, so ECM could not leave it. Coefficients of random effects and
+#' standard deviations that are more than 30 times too large or too small for the
+#' data start at the size that the data suggest. The other values are those in
+#' `cm$values`.
+#'
+#' [cond_ecm()] calls it when `init` is not given. It then also looks at the sign of
+#' the coefficients of a `quadrature()` variable that may be negative (`lam` in
+#' `xi + lam * theta[person]`). When other slopes are held above 0
+#' (`a ~ lognormal(0, 0.5)`), the two signs are not mirror images, and from the
+#' wrong side ECM can stop at a much lower maximum. The objective at the starting
+#' values decides. It compares all changes of one sign, and with 12 or fewer
+#' coefficients also of two signs together, and takes the best one until no
+#' change makes the objective higher. This does not prove that no higher maximum
+#' exists: [cond_check_ecm()] tries other starts. The sign
+#' of coefficients in `init`, `bounds` or the `inits` of [cond_model()] is not changed.
+#'
+#' For Gibbs sampling pass the
 #' result as `init`.
 #'
 #' @param cm A `jaba_cond` object.
 #' @param plan A plan from [cond_plan()].
 #' @param collapse Group persons with the same posterior, as in [cond_ecm()].
 #' @return Starting values in the form of `cm$values`; `cm$values` itself when
-#'   the model is outside this scope.
+#'   the model has no such parameters.
 #' @export
 cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
+  first <- if (is.null(cm$cml)) tryCatch(start_scale(cm, plan), error = function(e) NULL)
+  if (!is.null(first)) cm$values <- first
   out <- tryCatch(keep_seed(start_cml(cm, plan, collapse)), error = function(e) NULL)
+  out <- out %||% tryCatch(start_data(cm, plan), error = function(e) NULL)
   out %||% cm$values
+}
+
+# 截距與殘差變異數從資料開始：積分變數放在先驗平均，截距取使期望目標最大的值（常態的列是平均，logit 的列是
+# 答對率的 logit），再由殘差估標準差。從 0 出發時，資料的平均離 0 很遠的話（log 時間約 4），
+# EM 要先讓潛在變數吸收平均，再一步一步還給截距，格點也要跟著移動幾十次
+start_data <- function(cm, plan, n_pass = 5) {
+  latent <- cm$latent$quadrature
+  if (length(latent) == 0 || length(cm$latent$sum) > 0 || !is.null(cm$cml)) return(NULL)
+  observed <- user_data_decls(cm)
+  setup <- list(latent = NULL, weighted_decls = integer(), use_prior = TRUE)
+  usable <- function(b, updates) {
+    ok <- b$update %in% updates && !b$var %in% c(latent, names(cm$ordered)) && length(b$children) > 0 && length(b$mvn_children) == 0
+    ok && all(child_decls(b) %in% observed) && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic) || isTRUE(ch$multi), logical(1)))
+  }
+  gauss <- \(k) identical(cm$families[[k]]$type, "gauss")
+  # 截距：線性預測式對它的係數不含積分變數（斜率的係數含有，不算），而且它自己在模型的線性部分裡
+  shift <- Filter(\(b) usable(b, c("normal", "mh")) && all(is.infinite(b$support)) && all(vapply(child_decls(b), \(k) {
+    lf <- jaba.ir::ir_linear_form(cm$families[[k]]$eta, b$var, env = cm$input_env)
+    lf$ok && lf$single_elem && !any(latent %in% all.vars(lf$c1))
+  }, logical(1))), plan)
+  # 尺度：只出現在常態列的標準差裡
+  scale <- Filter(\(b) usable(b, c("gamma", "invgamma", "mh")) && identical(b$support, c(0, Inf)) && is.null(b$unit) &&
+    all(vapply(child_decls(b), \(k) gauss(k) && !b$var %in% all.vars(cm$families[[k]]$eta), logical(1))), plan)
+  # 其他分配（Poisson、Weibull、gamma）的截距與共變數係數：先當成沒有隨機效應估幾步
+  loads <- param_sizes(cm)$loads
+  rate <- Filter(\(b) usable(b, "mh") && all(is.infinite(b$support)) && !any(loads[[b$var]]) &&
+    all(vapply(child_decls(b), \(k) cm$ir$decls[[k]]$dist %in% c("dpois", "dgamma", "dweib", "dnegbin", "dexp"), logical(1))), plan)
+  rate <- with_units(rate, param_units(cm, plan, cm$values))
+  # t、logistic、非對稱 Laplace 的位置參數：同樣先當成沒有隨機效應。差分的步長用 0.1 個單位，尖點就被磨平
+  heavy <- \(k) !is.null(location_scale[[cm$ir$decls[[k]]$dist]]) && !gauss(k)
+  place <- Filter(\(b) usable(b, c("normal", "mh", "ald")) && all(is.infinite(b$support)) && is.null(b$unit) && !any(loads[[b$var]]) &&
+    all(vapply(child_decls(b), \(k) heavy(k) && b$var %in% all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[k]])[[location_scale[[cm$ir$decls[[k]]$dist]][1]]]),
+      logical(1))), plan)
+  place <- with_units(place, param_units(cm, plan, cm$values))
+  shift <- shift[setdiff(names(shift), names(place))]
+  # 積分變數的先驗平均裡的參數（u ~ normal(mu, su)）：每個單位先取資料自己的估計，平均再對它們取最大
+  means <- Filter(\(v) {
+    lb <- plan[[v]]
+    prior <- cm$ir$decls[[lb$prior_decl]]
+    lb$update == "normal" && prior$dist == "dnorm" && !prior$truncated && length(lb$mvn_children) == 0 && all(vapply(child_decls(lb), gauss, logical(1)))
+  }, latent)
+  center <- lapply(means, \(v) Filter(\(b) b$update %in% c("normal", "mh") && all(is.infinite(b$support)) && !b$var %in% names(cm$ordered) && length(b$mvn_children) == 0 &&
+    identical(as.integer(child_decls(b)), as.integer(plan[[v]]$prior_decl)) &&
+    b$var %in% all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean), plan))
+  means <- means[lengths(center) > 0]
+  center <- center[lengths(center) > 0]
+  if (length(shift) + length(scale) + length(rate) + length(place) + length(means) == 0) return(NULL)
+  values <- cm$values
+  # 平坦先驗的參數沒有條件常態可以用，走牛頓步
+  units <- param_units(cm, plan, cm$values)
+  climb <- \(b) as.numeric(cm_newton(cm, setup, with_units(list(b), units)[[1]], values, NULL, n_steps = 20)[[b$var]])
+  for (pass in seq_len(n_pass)) {
+    old <- values
+    for (b in shift) {
+      if (b$update == "mh") {
+        x <- climb(b)
+        values[[b$var]][is.finite(x)] <- x[is.finite(x)]
+        values <- enforce_fixed(cm, values)
+        next
+      }
+      data <- cm_normal(cm, setup, b, values, NULL, with_prior = FALSE, part_only = TRUE)
+      if (!is.null(data$Q)) next
+      x <- as.numeric(cm_normal(cm, setup, b, values, NULL)[[b$var]])
+      use <- data$prec > 0 & is.finite(x)
+      values[[b$var]][use] <- x[use]
+      values <- enforce_fixed(cm, values)
+    }
+    for (i in seq_along(means)) {
+      v <- means[i]
+      k <- plan[[v]]$prior_decl
+      data <- cm_normal(cm, setup, plan[[v]], values, NULL, with_prior = FALSE, part_only = TRUE)
+      if (!is.null(data$Q)) next
+      own <- data$num / data$prec
+      use <- data$prec > 0 & is.finite(own)
+      values[[v]][use] <- own[use]
+      for (b in center[[i]]) {
+        x <- if (b$update == "mh") climb(b) else as.numeric(cm_normal(cm, setup, b, values, NULL, with_prior = FALSE)[[b$var]])
+        values[[b$var]][is.finite(x)] <- x[is.finite(x)]
+        values <- enforce_fixed(cm, values)
+      }
+      values[[v]][cm$elem_of_row[[k]]] <- decl_args(cm, k, values)$mean
+      values <- enforce_fixed(cm, values)
+    }
+    for (b in scale) {
+      new <- if (b$update == "mh") cm_newton(cm, setup, b, values, NULL, n_steps = 10) else cm_gamma(cm, setup, b, values, NULL)
+      x <- as.numeric(new[[b$var]])
+      use <- is.finite(x) & x > 0
+      values[[b$var]][use] <- x[use]
+      values <- enforce_fixed(cm, values)
+    }
+    if (length(place) > 0) for (it in 1:10) {
+      last <- values
+      for (b in place) values <- enforce_fixed(cm, cm_newton(cm, setup, b, values, NULL, n_steps = 2, h = 0.1))
+      if (max(abs(unlist(lapply(place, \(b) elem_to_free(b, values[[b$var]]) - elem_to_free(b, last[[b$var]]))))) < 0.05) break
+    }
+    if (length(rate) > 0) for (it in 1:20) {
+      last <- values
+      for (b in rate) values <- enforce_fixed(cm, cm_newton(cm, setup, b, values, NULL, n_steps = 2))
+      moved <- unlist(lapply(rate, \(b) abs(elem_to_free(b, values[[b$var]]) - elem_to_free(b, last[[b$var]]))))
+      if (max(moved) < 0.1) break
+    }
+    if (max(abs(unlist(values[names(c(shift, scale))]) - unlist(old[names(c(shift, scale))])), 0) < 1e-3) break
+  }
+  if (all(is.finite(unlist(values[cm$est_vars])))) values
+}
+
+# 隨機效應的係數（lam * theta[person] 的 lam）從正的值出發。別的斜率限定是正的（a ~ lognormal()）時，theta 的方向已經定了，
+# lam 的正負不能靠 theta 變號來換：ECM 從錯的一邊走不過 0（那裡 theta 解釋不了任何一種資料，標準差縮到 0），停在一個真的、
+# 但是低很多的極大點。所以先在起始值上算兩邊的目標函數，取高的那一邊。
+# 所有係數一起變號時一樣高的是鏡像（沒有別的東西定方向），ECM 走得過 0，起始值不動。
+# 不是鏡像時：
+#   1. 其他的都放在 0，每個元素單獨比正負（theta 的方向由別的列決定時，這一步不受其他元素的符號影響，多長的向量都可以）
+#   2. 從最高的一組出發，比過所有「只換一個」的，取最高的，直到沒有更高的；再比兩個一起換的
+# 不能看到比較高的就接受：兩個共變數一正一負時，換錯的那個也會高一點點
+start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 66) {
+  if (is.null(setup$latent) || isTRUE(setup$discrete) || isTRUE(setup$kinks)) return(init)
+  on <- param_sizes(cm)$saddle
+  open <- \(v) !is.null(plan[[v]]) && all(is.infinite(plan[[v]]$support)) && !v %in% c(names(cm$ordered), cm$latent$laplace)
+  at <- lapply(stats::setNames(nm = Filter(open, setdiff(setup$params, skip))), \(v) which(on[[v]] & free_mask(cm, v, length(init[[v]])) & as.numeric(init[[v]]) != 0))
+  at <- at[lengths(at) > 0]
+  if (length(at) == 0) return(init)
+  value <- function(v) {
+    f <- tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) NA_real_)
+    if (is.finite(f)) f else -Inf
+  }
+  top <- value(init)
+  if (!is.finite(top)) return(init)
+  slack <- 1e-6 * (1 + abs(top))
+  # 積分變數先驗平均裡的係數也要一起變號
+  means <- unlist(lapply(setdiff(cm$latent$quadrature, cm$latent$sum), \(v) all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean)))
+  mirror <- init
+  for (v in union(names(at), Filter(open, intersect(means, setup$params)))) mirror[[v]][] <- -mirror[[v]]
+  if (abs(value(enforce_fixed(cm, mirror)) - top) <= slack) return(init)
+  # 一組正負號是 1、-1（或 0）的向量，每個元素一個
+  var <- rep(names(at), lengths(at))
+  elem <- unlist(at, use.names = FALSE)
+  n <- length(elem)
+  with_signs <- function(s) {
+    values <- init
+    for (i in seq_len(n)) values[[var[i]]][elem[i]] <- s[i] * values[[var[i]]][elem[i]]
+    values
+  }
+  now <- rep(1, n)
+  try_all <- function(signs) {
+    f <- vapply(signs, \(s) value(with_signs(s)), numeric(1))
+    better <- length(f) > 0 && max(f) > top + slack
+    if (better) {
+      now <<- signs[[which.max(f)]]
+      top <<- max(f)
+    }
+    better
+  }
+  alone <- vapply(seq_len(n), \(i) {
+    f <- vapply(c(1, -1), \(s) value(with_signs(replace(numeric(n), i, s))), numeric(1))
+    if (isTRUE(f[2] > f[1] + slack)) -1 else 1
+  }, numeric(1))
+  whole <- lapply(unique(var[duplicated(var)]), \(v) ifelse(var == v, -1, 1))
+  try_all(c(if (n > 1) list(alone), whole))
+  pairs <- if (n > 1 && choose(n, 2) <= max_pairs) utils::combn(n, 2, simplify = FALSE)
+  turn <- \(e) replace(now, e, -now[e])
+  while (try_all(lapply(seq_len(n), turn)) || try_all(lapply(pairs, turn))) NULL
+  with_signs(now)
 }
 
 start_cml <- function(cm, plan, collapse = TRUE) {
@@ -42,7 +230,7 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   free <- lapply(cml$item_vars, \(v) free_mask(cm, v, length(cm$values[[v]])))
   names(free) <- cml$item_vars
   # 只處理難度直接以加法進入、支撐是整條實數線的情況
-  if (!all(vapply(cml$support, \(s) identical(from_free(0.37, s), 0.37), logical(1)))) return(NULL)
+  if (!all(sup_open(do.call(rbind, cml$support)))) return(NULL)
   sizes <- vapply(free, sum, numeric(1))
   unpack <- function(u) {
     values <- cm$values
@@ -143,11 +331,29 @@ location_relax_impl <- function(cm, plan) {
     set.seed(20261222)
     jitter_values(cm, cm$values)
   })
+  # 式子裡有會變平的函數時，在一組值上總和不變說明不了別處：max(k - 5, 0) * theta 在 k 小的時候看不出來。拿掉外面的倍數，看裡面剩下的
+  # 那一段（moved_core()）變不變，裡面有會變平的函數就不用這一招
+  core_same <- function(values, moved_to, vars) {
+    for (k in check) for (e in jaba.ir::ir_dist_args(decls[[k]])) {
+      if (is.null(e) || !reads_any(e, vars) || length(bend_heads(e, cm$est_vars, flat_funs)) == 0) next
+      if (k == lb$prior_decl) return(FALSE)
+      e <- moved_core(e, vars)
+      if (length(bend_heads(e, cm$est_vars, flat_funs)) > 0) return(FALSE)
+      x <- eval_decl_mat(cm, k, e, values)
+      y <- eval_decl_mat(cm, k, e, moved_to)
+      if (!isTRUE(max(abs(x - y)) <= 1e-9 * (1 + max(abs(x))))) return(FALSE)
+    }
+    TRUE
+  }
   ll <- total(base)
+  # 步長要大到看得出能力動了（資料的單位很大時 0.731 動了也看不出來）
+  by <- 0.731
+  while (by < 1e20 && isTRUE(all.equal(total(replace(base, latent, list(base[[latent]] + by))), ll, tolerance = 1e-6))) by <- by * 10
   for (v in item_vars) {
-    if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !identical(from_free(0.37, plan[[v]]$support), 0.37)) next
+    if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !all(sup_open(plan[[v]]$support))) next
     for (sign in c(1, -1)) {
-      if (!isTRUE(all.equal(total(move(base, v, sign, 0.731)), ll, tolerance = 1e-10))) next
+      to <- move(base, v, sign, by)
+      if (!isTRUE(all.equal(total(to), ll, tolerance = 1e-10)) || !core_same(base, to, c(latent, mu, v))) next
       cm2 <- cm
       cm2$fixed[[mu]] <- NULL
       target <- cm$values[[mu]][at]

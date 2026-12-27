@@ -33,7 +33,7 @@ posterior_mean <- colMeans(fit_gibbs$draws)
 
 fit_ecm <- cond_ecm(cm, plan, prior = "ml")
 print(fit_ecm)
-print(unlist(cond_check_ecm(fit_ecm)))
+print(cond_check_ecm(fit_ecm, seed = 1))
 
 comparison <- data.frame(
   a_true = a_true,

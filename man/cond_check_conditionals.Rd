@@ -17,7 +17,7 @@ continuous variable perturbed, so that no child is degenerate).}
 \item{n_points}{Number of random points.}
 }
 \value{
-A named vector of spreads, one per normal, gamma, invgamma, beta or dirichlet block (about 1e-12 when correct).
+A named vector of spreads, one per block and one per step for several blocks (about 1e-12 when correct).
 }
 \description{
 \code{"beta"} and \code{"dirichlet"} blocks are checked against the prior plus the
@@ -32,6 +32,10 @@ A \code{"gamma"} block is checked the same way: its planned gamma log density
 minus the log full conditional computed from the declarations (prior plus
 every child's normal log density) must be constant.
 
+A \code{"curve"} block is checked at random values of the SD and the vector
+together: the planned log density of the SD (vector integrated out) plus the
+normal log density of the vector, against the full joint log density.
+
 For each \code{"normal"} block, draws the augmentation variables at the current
 values, then evaluates at random points both the planned normal density
 \verb{log q(x)} and the augmented log full conditional computed directly from
@@ -39,4 +43,10 @@ the declarations (prior plus \code{kappa * eta - omega * eta^2 / 2} for logit,
 \code{-(z - eta)^2 / 2} for probit, the normal log density for normal children).
 Their difference must be the same at every point. The returned spread is
 the largest range of that difference over the elements.
+
+Steps for several blocks are checked in the same way: an item step, whose
+target has the augmentation variables integrated out, against the change of the
+full log density, and a joint or marginalized draw, \verb{log q(x) + log q(z | x)},
+against the augmented log density. For a block with a \code{cut} in \code{\link[=cond_plan]{cond_plan()}}
+the density is the one without the declaration that is cut.
 }

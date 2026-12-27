@@ -1,24 +1,26 @@
 Package: jaba
 Title: Conditional Updates (Gibbs and ECM) Planned from the jaba.ir Graph
-Version: 0.10.0
+Version: 0.11.0
 Authors@R: person("Jie-Wen", "Tsai", email = "tsai.jiewen@gmail.com", role = c("aut", "cre", "cph"))
 Description: Reads the intermediate representation of a 'jaba.ir' model and
-    plans how each block of parameters is updated: exact normal draws through
-    Polya-Gamma (logit) or Albert-Chib (probit) augmentation, normal
-    likelihoods, and random-walk Metropolis-Hastings for the rest. The same
-    plan drives a Gibbs sampler and an ECM algorithm with Gauss-Hermite
-    quadrature for marginal maximum likelihood. Generic checks (constant
-    difference, Geweke, ECM monotonicity and gradient) test any planned model.
-    The C++ samplers and distribution kernels come from the header-only
-    'libjaba' (ported from 'birtRcpp').
+    plans how each block of parameters is updated: exact draws through
+    Polya-Gamma (logit) or Albert-Chib (probit) augmentation and conjugate
+    priors, and Metropolis-Hastings steps for the rest. The same plan drives a
+    Gibbs sampler, an ECM algorithm with Gauss-Hermite quadrature for the
+    posterior mode or marginal maximum likelihood, and variational inference.
+    Generic checks test any planned model. Includes ready-made joint models for
+    responses and response times, person scores and person fit, model comparison,
+    standard errors and score tests. The C++ samplers and distribution kernels
+    come from the header-only 'libjaba'.
 License: GPL (>= 3)
 Encoding: UTF-8
 Depends: R (>= 4.4.0)
-Imports: jaba.ir (>= 0.6.0), Rcpp, RcppParallel, stats, utils
+Imports: graphics, grDevices, jaba.ir (>= 0.7.0), Rcpp, RcppParallel, stats, utils
 LinkingTo: Rcpp, RcppArmadillo, RcppParallel, libjaba (>= 0.4.0)
-Suggests: testthat (>= 3.0.0), jaba.code, pgladder, birtRcpp, lavaan, lme4, mirt, TAM, GDINA, psychotools, sirt, knitr, rmarkdown
+Suggests: testthat (>= 3.0.0), coda, GDINA, jaba.code, knitr, lavaan, lme4, LNIRT, loo, mirt, pgladder, posterior,
+    psychotools, rmarkdown, sandwich, sirt, strucchange, TAM
 VignetteBuilder: knitr
-Remotes: jiewenTsai/jaba.ir, jiewenTsai/birtRcpp, jiewenTsai/libjaba
+Remotes: jiewenTsai/jaba.ir, jiewenTsai/libjaba
 SystemRequirements: GNU make
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

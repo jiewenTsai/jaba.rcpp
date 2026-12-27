@@ -15,7 +15,7 @@ cond_start(cm, plan = cond_plan(cm), collapse = TRUE)
 }
 \value{
 Starting values in the form of \code{cm$values}; \code{cm$values} itself when
-the model is outside this scope.
+the model has no such parameters.
 }
 \description{
 For a partial credit or Rasch-type model whose ability prior has estimated
@@ -28,6 +28,29 @@ and then estimates the parameters of the ability prior with the
 difficulties held. An estimated slope counts as 1 in the first step.
 }
 \details{
-\code{\link[=cond_ecm]{cond_ecm()}} calls it when \code{init} is not given. For Gibbs sampling pass the
+For other models with a \code{quadrature()} variable, the intercepts and the residual
+standard deviations start from the data: with the integrated variables at
+their prior means, an intercept of normal rows starts at the mean of its rows
+and an intercept of logit rows at the logit of the proportion.
+
+A coefficient of a random effect that would start at 0 (a loading, or \code{su} in
+\code{mu + su * z}) starts at a value above 0 instead: at 0 the objective has no
+slope in that coefficient, so ECM could not leave it. Coefficients of random effects and
+standard deviations that are more than 30 times too large or too small for the
+data start at the size that the data suggest. The other values are those in
+\code{cm$values}.
+
+\code{\link[=cond_ecm]{cond_ecm()}} calls it when \code{init} is not given. It then also looks at the sign of
+the coefficients of a \code{quadrature()} variable that may be negative (\code{lam} in
+\code{xi + lam * theta[person]}). When other slopes are held above 0
+(\code{a ~ lognormal(0, 0.5)}), the two signs are not mirror images, and from the
+wrong side ECM can stop at a much lower maximum. The objective at the starting
+values decides. It compares all changes of one sign, and with 12 or fewer
+coefficients also of two signs together, and takes the best one until no
+change makes the objective higher. This does not prove that no higher maximum
+exists: \code{\link[=cond_check_ecm]{cond_check_ecm()}} tries other starts. The sign
+of coefficients in \code{init}, \code{bounds} or the \code{inits} of \code{\link[=cond_model]{cond_model()}} is not changed.
+
+For Gibbs sampling pass the
 result as \code{init}.
 }

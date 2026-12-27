@@ -88,7 +88,10 @@ collapse_setup <- function(cm, plan, setup) {
   cm_c$ir$reads <- NULL
   unit_of <- \(k) units[[as.character(k)]]
   setup_c <- setup
+  setup_c$shape_cache <- new.env(parent = emptyenv())
   setup_c$n_units <- pat$n_patterns
+  setup_c$rep <- pat$rep
+  setup_c$n_rows_full <- vapply(ir$decls, `[[`, numeric(1), "n_rows")
   if (joint) {
     setup_c$parts[[1]]$unit_elems <- matrix(pat$rep)
     setup_c$row_unit <- units
@@ -127,6 +130,7 @@ collapse_child <- function(ch, keep, newpos) {
 expand_setup <- function(full, collapsed) {
   p <- collapsed$pattern
   if (!is.null(full$node_array)) full$node_array <- collapsed$node_array[p, , , drop = FALSE]
+  full$prior_varies <- collapsed$prior_varies
   if (is.matrix(collapsed$log_prior_nodes)) full$log_prior_nodes <- collapsed$log_prior_nodes[p, , drop = FALSE]
   full
 }
@@ -143,7 +147,8 @@ collapse_cached <- function(cm, v, kids, priors, N) {
   pat
 }
 
-# 確定性參數探測點（完全不呼叫亂數與 jitter_values，在自由尺度以確定性三角波微擾其他參數）
+# 確定性參數探測點（完全不呼叫亂數與 jitter_values，在自由尺度以確定性三角波微擾其他參數）。
+# 相位依變數而定：起始值相同的兩個純量係數，探測時也要不同。位移隨參數的大小放大
 det_probe_values <- function(cm, v, step_id) {
   vals <- cm$values
   if (step_id > 1L) {
@@ -154,18 +159,23 @@ det_probe_values <- function(cm, v, step_id) {
       if (is_discrete_var(cm, w) || d$dist %in% c("ddirch", mat_dists)) next
       sup <- block_support(cm, k)
       x <- vals[[w]]
+      phase <- 4.326 * match(w, cm$est_vars)
+      move <- function(u) {
+        u <- ifelse(is.finite(u), u, 0)
+        u + 0.25 * pmax(1, abs(u)) * wave_fn(seq_along(u) + phase)
+      }
       if (w %in% names(cm$ordered)) {
         tr_w <- cm$graph_plan$transforms[[w]]
         if (!is.null(tr_w) && identical(tr_w$kind, "ordered") && !is.finite(sup[2])) {
           ord_tr <- list(blocks = tr_w$info$blocks, lower = tr_w$info$lower %||% -Inf)
           uw <- ordered_to_free(x, ord_tr)
-          uw <- ifelse(is.finite(uw), uw, 0) + 0.25 * wave_fn(seq_along(uw))
+          uw <- move(uw)
           vals[[w]][] <- ordered_from_free(uw, ord_tr)
           next
         }
       }
       uw <- to_free(x, sup)
-      uw <- ifelse(is.finite(uw), uw, 0) + 0.25 * wave_fn(seq_along(uw))
+      uw <- move(uw)
       vals[[w]][] <- from_free(uw, sup)
     }
     vals <- enforce_fixed(cm, vals)
@@ -192,6 +202,11 @@ row_score <- function(cm, v, k, probes) {
   } else {
     return(NULL)
   }
+  # 總分只在整條直線上才是充分統計量：由式子的結構決定，不看代入的幾個點
+  if (!affine_in(eta, v)) return(NULL)
+  slope <- jaba.ir::ir_linear_form(eta, v, env = cm$input_env)
+  # 斜率要寫成「已知的數 × 所有列共用的一個數」。兩組參數值的比例相同說明不了別處（max(a[item], .5)、1 + ilogit(k[item])）
+  if (!slope$ok || !slope$single_elem || !shared_factor(cm, d, slope$c1) || !shared_factor(cm, d, args$disc)) return(NULL)
   # 符號快速判定：eta 對 v 為單一元素仿射，且斜率與 disc 完全不含自由估計參數時，無需多點探測
   if (all(expr_call_heads(eta) %in% std_ast_funs) &&
       (is.null(args$disc) || all(expr_call_heads(args$disc) %in% std_ast_funs))) {
@@ -217,6 +232,10 @@ row_score <- function(cm, v, k, probes) {
       return(if (pcm) list(score = cbind(0, A)[cbind(seq_along(y), y)], base = 1) else list(score = y * A[, 1], base = 0))
     }
   }
+  # 探測時不動的變數（離散、Dirichlet、矩陣值）進了斜率，比例不變就說明不了什麼
+  still <- Filter(\(w) is_discrete_var(cm, w) ||
+    cm$ir$decls[[defining_decl(cm, w)]]$dist %in% c("ddirch", mat_dists), setdiff(cm$est_vars, v))
+  if (any(still %in% c(all.vars(eta), all.vars(args$disc)))) return(NULL)
   # 每列每一類（基準類以外）的係數（共用純量斜率參數或含自訂函數時用兩組確定性探測點比對比例不變性）
   coefs <- lapply(probes[2:3], \(vals) {
     at <- function(t) {
@@ -243,6 +262,45 @@ row_score <- function(cm, v, k, probes) {
   if (pcm) list(score = cbind(0, A)[cbind(seq_along(y), y)], base = 1) else list(score = y * A[, 1], base = 0)
 }
 
+# 式子是不是「只讀資料的數 × 每一列都相同的數」
+shared_factor <- function(cm, d, e) {
+  if (is.null(e) || is.numeric(e)) return(TRUE)
+  est <- intersect(all.vars(e), cm$est_vars)
+  if (!any(vapply(est, \(w) is_discrete_var(cm, w) || any(free_mask(cm, w, length(cm$values[[w]]))), logical(1)))) return(TRUE)
+  if (is.name(e)) return(length(cm$values[[as.character(e)]]) == 1L)
+  a <- call_args(e)
+  fn <- call_name(e)
+  if (fn == "[") return(!any(all.vars(e) %in% d$index_names) && all(vapply(a[-1L], \(i) length(i) == 1L && is.numeric(i), logical(1))))
+  if (fn %in% c("(", "*", "/") || fn == "-" && length(a) == 1L) return(all(vapply(a, \(x) shared_factor(cm, d, x), logical(1))))
+  if (any(all.vars(e) %in% d$index_names)) return(FALSE)
+  all(vapply(a, \(x) shared_factor(cm, d, x), logical(1)))
+}
+
+# 宣告 k 每一列的鍵：右邊的式子除了估計的變數之外，每一段只讀資料的式子（共變數、a[item] 的 item）
+# 在這一列的值。各列的式子相同，所以這些值相同的兩列就是參數的同一個函數，不必代參數值去試。
+# 積分變數自己的索引不算（那是單位）。求值失敗回傳 NULL
+row_key <- function(cm, v, k) {
+  d <- cm$ir$decls[[k]]
+  parts <- list()
+  walk <- function(e) {
+    if (identical(e, quote(expr = ))) return(invisible())
+    used <- all.vars(e)
+    if (!any(used %in% cm$est_vars)) {
+      if (any(used %in% d$index_names)) parts[[length(parts) + 1]] <<- e
+      return(invisible())
+    }
+    if (!is.call(e)) return(invisible())
+    if (identical(e[[1]], as.name("[")) && identical(e[[2]], as.name(v))) return(invisible())
+    for (a in as.list(e)[-1]) walk(a)
+  }
+  walk(d$rhs)
+  tryCatch(unlist(lapply(unique(parts), \(e) {
+    M <- eval_decl_mat(cm, k, e, cm$values)
+    if (nrow(M) != d$n_rows) stop("shape")
+    lapply(seq_len(ncol(M)), \(j) M[, j])
+  }), recursive = FALSE) %||% list(), error = function(e) NULL)
+}
+
 # 每個人的類：pattern（長度 N，類的編號）、rep（每一類的代表人）、freq（人數）、rows（每個宣告留下的列
 # 與次數）、used（留下的列讀到的人）。鍵全部用整數碼向量化組合，不逐列、逐人呼叫 paste()。
 collapse_patterns <- function(cm, v, kids, priors, N) {
@@ -251,15 +309,7 @@ collapse_patterns <- function(cm, v, kids, priors, N) {
   if (is.null(ir$reads)) return(NULL)
   # 一列讀到積分變數的兩個元素（例如 theta[p] - theta[q]）不處理
   if (anyDuplicated(var_reads(cm, v)$row)) return(NULL)
-  # 三組確定性探測值（零 jitter_values、零亂數）：若 ir_graph_plan 已確認宣告不含數值共變數資料則只需 1 次基準求值
   probes <- lapply(1:3, \(s) det_probe_values(cm, v, s))
-  # 子宣告的列讀到的其他估計變數（同一列重複讀到也無妨：相同的式子重複的方式相同）
-  others <- lapply(setdiff(cm$est_vars, v), \(w) {
-    r <- var_reads(cm, w)
-    k <- ir$row_decl[r$row]
-    in_kids <- k %in% decls
-    list(var = w, decl = k[in_kids], row = r$row[in_kids], elem = r$elem[in_kids])
-  })
   unit <- integer()
   code <- numeric()
   offset <- 0
@@ -272,26 +322,9 @@ collapse_patterns <- function(cm, v, kids, priors, N) {
     suff <- if (!is_prior) tryCatch(row_score(cm, v, k, probes), error = function(e) NULL)
     if (!is.null(suff)) total <- c(total, list(round(sum_by(suff$score, ch$elem, N), 8)))
     cols <- if (is_prior || !is.null(suff)) list() else list(decl_target(cm, k, cm$values))
-    gp_k <- cm$graph_plan$decls[[k]]
-    rhs_args <- jaba.ir::ir_dist_args(d)
-    no_cov <- !is.null(gp_k) && length(gp_k$data_covariates) == 0L && !d$truncated &&
-      all(unlist(lapply(rhs_args, expr_call_heads)) %in% std_ast_funs) &&
-      !any(d$index_names %in% unlist(lapply(rhs_args, \(e) all.vars(if (is.call(e) && identical(e[[1L]], as.name("["))) e[[2L]] else e))))
-    # 注意：當無數值共變數且迴圈變數未直接當數值時，讀到相同估計變數元素的列具有完全相同的概似形式，只需 1 組基準求值
-    use_probes <- if (no_cov && !any(d$index_names %in% jaba.ir:::ir_value_vars(rhs_args))) probes[1L] else probes
-    for (vals in use_probes) {
-      if (!is.null(suff)) vals[[d$target]][] <- suff$base
-      ll <- tryCatch(decl_loglik(cm, k, vals), error = function(e) NULL)
-      if (is.null(ll) || length(ll) != d$n_rows) return(NULL)
-      cols <- c(cols, list(ll))
-    }
-    # 讀到的其他估計變數元素（例如 a[item]、d[item, 1:L]），每列排序後補 0 成矩陣
-    for (r in others) {
-      sel <- r$decl == k
-      if (!any(sel)) next
-      M <- ragged_matrix(r$row[sel] - ir$gid0[k], r$elem[sel], d$n_rows)
-      cols <- c(cols, lapply(seq_len(ncol(M)), \(j) M[, j]))
-    }
+    key <- row_key(cm, v, k)
+    if (is.null(key)) return(NULL)
+    cols <- c(list(rep(1, d$n_rows)), cols, key)
     kk <- combine_codes(do.call(cbind, cols))
     if (!is.null(suff)) by_score[[as.character(k)]] <- combine_codes(cbind(kk, decl_target(cm, k, cm$values)))
     # 不同宣告的列不會相同：碼加上位移

@@ -2,7 +2,7 @@
 
 # 計畫裡哪些更新有閉式（直接抽或直接取眾數），哪些要 Metropolis 或牛頓步
 viz_closed_updates <- c("normal", "mvnormal", "gamma", "invgamma", "wishart", "invwishart", "dirichlet", "beta",
-  "discrete", "discrete_joint", "lasso", "collapse")
+  "discrete", "discrete_joint", "lasso", "collapse", "curve")
 
 # 一個節點的顏色：閉式、沒有閉式、被加總掉、使用者自己的步驟
 viz_node_colour <- function(kind) {
@@ -19,6 +19,7 @@ model_graph_data <- function(cm, view = c("plan", "dag", "moral"), show_determ =
   view <- match.arg(view)
   gd <- jaba.ir::ir_graph_data(cm, view = if (view == "plan") "dag" else view, show_determ = show_determ)
   gd$title <- sprintf("jaba model (%s)", view)
+  gd <- graph_held(gd, cm)
   if (view != "plan") return(gd)
   plan <- tryCatch(cond_plan(cm), error = function(e) NULL)
   if (is.null(plan)) return(gd)
@@ -33,13 +34,46 @@ model_graph_data <- function(cm, view = c("plan", "dag", "moral"), show_determ =
     kind <- if (b$var %in% summed) "summed" else if (b$update %in% viz_closed_updates) "closed" else "open"
     col <- viz_node_colour(kind)
     nodes$role[i] <- if (kind == "summed") sprintf("%s, quadrature", b$update) else b$update
-    nodes$label[i] <- sprintf("%s [%s]\n%s%s", b$var, nodes$dim[i], b$update, if (kind == "summed") " (quadrature)" else "")
+    nodes$label[i] <- sprintf("%s [%s]\n%s%s%s", b$var, nodes$dim[i], b$update, held_label(cm, b$var), if (kind == "summed") " (quadrature)" else "")
     nodes$shape[i] <- "ellipse"
     nodes$fill[i] <- col[["fill"]]
     nodes$border[i] <- col[["border"]]
   }
   gd$nodes <- nodes
   gd$view <- "plan"
+  gd
+}
+
+# fix()：部分固定的變數標個數；整個固定的變數在引擎裡是資料，圖上照原來的名稱畫一個節點
+held_label <- function(cm, v) {
+  x <- cm$fixed[[v]]
+  if (is.null(x)) "" else sprintf(", %d of %d fixed", sum(!is.na(x)), length(x))
+}
+
+graph_held <- function(gd, cm) {
+  for (v in intersect(names(cm$fixed), gd$nodes$id)) {
+    i <- match(v, gd$nodes$id)
+    gd$nodes$label[i] <- paste0(gd$nodes$label[i], held_label(cm, v))
+    gd$nodes$n_fixed[i] <- sum(!is.na(cm$fixed[[v]]))
+  }
+  x <- held_whole(cm)
+  for (v in names(x)) {
+    to <- unique(unlist(lapply(cm$ir$decls, \(d) if (v %in% all.vars(d$rhs)) d$target)))
+    size <- paste(dim(x[[v]]) %||% length(x[[v]]), collapse = "x")
+    node <- gd$nodes[NA_integer_, ][1, ]
+    node[c("id", "label", "role", "dim")] <- list(v, sprintf("%s [%s]\nfixed", v, size), "determ", size)
+    if ("n_fixed" %in% names(node)) node$n_fixed <- length(x[[v]])
+    gd$nodes <- rbind(gd$nodes, node)
+    to <- intersect(to, gd$nodes$id)
+    if (length(to) == 0) next
+    edge <- gd$edges[rep(NA_integer_, length(to)), ]
+    edge$from <- v
+    edge$to <- to
+    edge$kind <- "dag"
+    gd$edges <- rbind(gd$edges, edge)
+  }
+  rownames(gd$nodes) <- NULL
+  rownames(gd$edges) <- NULL
   gd
 }
 
@@ -64,7 +98,9 @@ model_graph_data <- function(cm, view = c("plan", "dag", "moral"), show_determ =
 #' @param x A model, a message graph or rules.
 #' @param view For a model: `"plan"` (the default), `"dag"` (the variables
 #'   as declared) or `"moral"` (adds a dashed line between unknown variables
-#'   that meet in one declaration).
+#'   that meet in one declaration). Elements held by `fix()` are
+#'   counted in the label (`2 of 6 fixed`); a variable that is held completely
+#'   is a node of its own, marked `fixed`.
 #' @param show_determ For a model: keep the deterministic declarations as
 #'   nodes.
 #' @param ... `direction` (`"TD"` or `"LR"`) for `cond_mermaid()`, `rankdir`

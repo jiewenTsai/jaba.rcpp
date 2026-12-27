@@ -14,9 +14,10 @@ cond_setup(cm, method = c("gibbs", "ecm"), plan = cond_plan(cm), ...)
 \item{plan}{A plan from \code{\link[=cond_plan]{cond_plan()}}.}
 
 \item{...}{Settings of the method: any argument of \code{\link[=cond_gibbs]{cond_gibbs()}}
-(\code{init}, \code{monitor}, \code{rng}, \code{mh}, \code{moves}) or of \code{\link[=cond_ecm]{cond_ecm()}} (\code{prior},
+(\code{init}, \code{monitor}, \code{rng}, \code{mh}, \code{moves}, \code{collapse}, \code{chains}, \code{thin},
+\code{keep_mean}, \code{keep_burn}, \code{progress}) or of \code{\link[=cond_ecm]{cond_ecm()}} (\code{prior},
 \code{n_nodes}, \code{tol}, \code{init}, \code{accelerate}, \code{adaptive}, \code{max_phases},
-\code{bounds}, \code{newton}, \code{cm_steps}, \code{collapse}, \code{saddle}). The number of
+\code{bounds}, \code{newton}, \code{cm_steps}, \code{collapse}, \code{saddle}, \code{analytic}). The number of
 iterations goes to \code{\link[=cond_fit]{cond_fit()}}.}
 }
 \value{
@@ -25,14 +26,15 @@ An object of class \code{jaba_cond_setup}.
 \description{
 \code{\link[=cond_gibbs]{cond_gibbs()}} and \code{\link[=cond_ecm]{cond_ecm()}} run a fixed loop over steps that the plan
 decides. \code{cond_setup()} shows these steps and lets you change them, in the
-way \code{luz::setup()} and \code{luz::fit()} split a training loop:
+way \code{luz::setup()} and \code{luz::fit()} split a training loop.
 }
 \details{
+The parts are:
 \itemize{
 \item \code{print()} lists the steps of one Gibbs sweep, or of one ECM pass, in the
 order they run, with the conditional each one draws from or maximizes;
-\item \code{\link[=set_step]{set_step()}} replaces the step of a block with your own function, and
-\code{\link[=add_step]{add_step()}} adds one;
+\item \code{\link[=set_step]{set_step()}} replaces the step of a block with your own function,
+\code{\link[=add_step]{add_step()}} adds one, and \code{\link[=order_steps]{order_steps()}} changes the order;
 \item \code{\link[=cond_fit]{cond_fit()}} runs the loop and calls your callbacks (\code{\link[=cond_callback]{cond_callback()}})
 at fixed points.
 }

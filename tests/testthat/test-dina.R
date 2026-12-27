@@ -102,12 +102,17 @@ test_that("G-DINA (logit) ECM equals GDINA logitGDINA", {
   init <- cm$values
   init$b1[] <- 1
   init$b2[] <- 1
-  fit <- cond_ecm(cm, prior = "ml", tol = 1e-10, init = init, max_iter = 300)
+  expect_warning(fit <- cond_ecm(cm, prior = "ml", tol = 1e-10, init = init, max_iter = 300),
+    "no maximum inside the range for b0[3], b1[3], b2[3], b12[3]", fixed = TRUE)
   gd <- GDINA::GDINA(matrix(d$y, d$n, d$n_item), d$Q, model = "logitGDINA", att.dist = "independent", verbose = 0)
   # GDINA 停在機率 1e-4 的範圍內；第 3 題的 ML 在無窮遠，牛頓線搜尋沿聯合方向走下去，似然更高
   expect_true(fit$converged)
   expect_gt(tail(fit$objective, 1), GDINA::extract(gd, "logLik"))
-  expect_setequal(fit$toward_boundary, c("b0[3]", "b1[3]", "b2[3]", "b12[3]"))
+  # 四個係數一起往無窮遠跑：都很大，也沒有標準誤
+  far <- c("b0[3]", "b1[3]", "b2[3]", "b12[3]")
+  expect_true(all(abs(coef(fit)[far]) > 10))
+  expect_warning(s <- cond_se(fit), "no standard error for b0[3], b1[3], b2[3], b12[3]", fixed = TRUE)
+  expect_true(all(is.na(s$se_vector[far])))
   expect_lt(cond_check_ecm(fit)$optim_gain, 1e-6)
 })
 
@@ -187,5 +192,5 @@ test_that("bounds are checked", {
   expect_error(cond_ecm(cm, bounds = list(nope = c(-1, 1))), "not an estimated variable")
   expect_error(cond_ecm(cm, bounds = list(pk = c(0.1, 0.9))), "normal and MH blocks")
   expect_error(cond_ecm(cm, bounds = list(guess = c(1, -1))), "c\\(lower, upper\\)")
-  expect_error(cond_ecm(cm, bounds = list(guess = c(0.5, 1))), "strictly inside")
+  expect_error(cond_ecm(cm, bounds = list(guess = c(0.5, 1)), init = list(guess = 0 * cm$values$guess + 0.2)), "strictly inside")
 })

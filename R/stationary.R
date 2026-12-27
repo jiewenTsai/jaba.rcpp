@@ -1,0 +1,620 @@
+# 停下來的點是不是極大點 ------------------------------------------------------------------
+#
+# EM 停住時只知道這一步沒有讓目標函數變高。這裡在停下來的點算觀察資料目標函數的梯度與曲率（marginal_frame()，
+# 和 cond_newton() 同一套），問三件事，都和參數的單位無關：
+#   1. 有沒有往上彎的方向（鞍點）。看相關尺度上的負 Hessian：對角化成 1 之後的特徵值
+#   2. 走一步牛頓能讓目標函數增加多少（g' H^-1 g / 2）。增加得多就從那裡繼續
+#   3. 停在 0 的標準差或斜率，往裡面走一點目標函數會不會變高。那裡的導數是 0，所以直接試幾個點
+# 有更高的點就從那裡再跑一次。走不動、又還沒到頂的，converged = FALSE，並說是哪些元素
+
+ecm_leave_saddle <- function(cm, fit, fit_from, max_escapes = 2, max_more = 6) {
+  fit$left_saddle <- 0L
+  if (!isTRUE(fit$converged) && (isTRUE(fit$identical_classes) || isTRUE(fit$grid_check$collapsed) || length(fit$unbounded) > 0 ||
+    !is.finite(utils::tail(fit$objective, 1)))) return(fit)
+  more <- 0
+  # 概似有折點（asymmetric_laplace）時，格點上的目標函數本身就有 0.01 上下的鋸齒，曲率也沒有意義
+  kinks <- fit_has_kinks(fit)
+  small <- if (kinks) 1e-2 else 1e-6
+  repeat {
+    down <- tryCatch(ecm_downhill(fit), error = function(e) NULL)
+    fit$running_away <- down$away
+    fit$running_together <- down$together
+    fit$no_effect <- down$idle
+    fit$singular_cov <- down$singular
+    fit$at_zero <- down$at_zero
+    if (kinks || !really_rises(down)) down$downhill <- NULL
+    # laplace_downhill() 不看停在 0 的標準差往上走會不會更高，由 edge_better() 比
+    edge <- if (!is.null(fit$setup$laplace) && isTRUE(fit$converged)) edge_better(fit)
+    if ((is.null(down) || isTRUE(down$settled)) && is.null(edge) || !isTRUE(fit$converged)) break
+    top <- utils::tail(fit$objective, 1)
+    better <- function(f) is.finite(utils::tail(f$objective, 1)) && utils::tail(f$objective, 1) > top + max(1e-7, 1e-12 * abs(top))
+    go <- function(values) {
+      init <- cm$values
+      # laplace() 的 u 與節點也從那裡開始：積分變數的標準差很小時，u 要走很久
+      vars <- c(down$params %||% fit$setup$params, if (!is.null(fit$setup$laplace)) c(cm$latent$laplace, cm$latent$quadrature))
+      init[vars] <- values[vars]
+      tryCatch(fit_from(enforce_fixed(cm, init), fit), error = function(e) NULL)
+    }
+    # 往上彎的方向：兩邊都跑。一樣高（鏡像的眾數）時取參數值加起來比較大的，結果才不看捨入誤差
+    if (!is.null(down$downhill) && fit$left_saddle < max_escapes) {
+      fits <- Filter(\(f) !is.null(f) && better(f), lapply(grid_escape(down$m, down$downhill), go))
+      if (length(fits) > 0) {
+        tops <- vapply(fits, \(f) utils::tail(f$objective, 1), numeric(1))
+        near <- which(tops >= max(tops) - 1e-6 * (1 + abs(top)))
+        size <- vapply(fits[near], \(f) sum(unlist(f$values[down$params])), numeric(1))
+        count <- fit$left_saddle + 1L
+        fit <- fits[[near[which.max(size)]]]
+        fit$left_saddle <- count
+        next
+      }
+    }
+    more <- more + 1
+    if (more > max_more) break
+    # 停在平的一段上：折點的另一邊可能更高，那裡的梯度看不出來
+    over <- idle_better(down)
+    new <- if (!is.null(over)) go(over)
+    if (!is.null(new) && better(new)) {
+      new$left_saddle <- fit$left_saddle
+      fit <- new
+      next
+    }
+    from <- if (kinks && !is.null(down$m)) kink_climb(down$m, down$curve, latent = isTRUE(fit$setup$kinks)) else (if (is.null(fit$setup$laplace)) edge_better(fit) else edge) %||% edge_reached(down) %||% if (isTRUE(down$gain > small)) newton_climb(down$m, down$curve)
+    new <- if (!is.null(from)) go(from)
+    if (!is.null(new) && better(new)) {
+      new$left_saddle <- fit$left_saddle
+      fit <- new
+      next
+    }
+    # 說得出更高的點（from）、ECM 卻走不到，或停在鞍點
+    if (!is.null(from) && isTRUE(down$gain > if (kinks) 0.1 else 1e-3) || !is.null(down$downhill)) {
+      fit$converged <- FALSE
+      fit$not_stationary <- down$names
+    }
+    break
+  }
+  fit
+}
+
+# 沿著往上彎的方向走，兩邊都沒有比較高的點：曲率的正負只是捨入誤差
+really_rises <- function(down) {
+  d <- down$downhill
+  if (is.null(d)) return(FALSE)
+  top <- down$m$lp(d$at)$value
+  for (t in c(1, 0.25, 0.05) / sqrt(d$curv)) for (side in c(1, -1)) {
+    if (isTRUE(down$m$lp(d$at + side * t * d$dir)$value > top + 1e-12 * (1 + abs(top)))) return(TRUE)
+  }
+  FALSE
+}
+
+cm_is_gauss <- function(cm, k) identical(cm$families[[k]]$type, "gauss")
+
+# 停下來的那一點的梯度與曲率。downhill 是往上彎的方向（鞍點才有），gain 是一步牛頓的增加量，names 是增加量主要來自
+# 哪些元素，idle 是在平的一段上、對目標函數沒有作用的元素（R/crease.R），away 是還在往無限遠或範圍的邊上跑的元素：沿著無限遠的方向，梯度和曲率一起變成 0，牛頓步卻一直是同樣大小。
+# together 是合在一起才往無限遠跑的元素（run_together()）
+# 檢查不了的模型回 NULL
+ecm_downhill <- function(fit) {
+  setup <- fit$collapse$setup %||% fit$setup
+  if (is.null(setup) || !is.null(setup$bifactor)) return(NULL)
+  if (!is.null(setup$laplace)) return(laplace_downhill(fit))
+  ccm <- fit$collapse$cm %||% fit$cm
+  # 適應式的節點跟著參數重放：標準差很小的變數、截距與斜率互相抵消的方向上，參數走一點點就離開原來的節點，
+  # 停住的節點會量出不存在的上坡。曲率在放好的節點上用 Louis 的公式算，和 climb_moving() 一樣
+  move <- nodes_move(setup)
+  setup$adaptive <- move
+  cplan <- fit$collapse$plan %||% fit$plan
+  setup$stack_cache <- new.env(parent = emptyenv())
+  setup$stack_init <- fit$values
+  blocks <- with_units(cplan[setup$params], setup$unit)
+  m <- marginal_frame(ccm, setup, blocks, fit$values, with_jacobian = FALSE)
+  if (m$p == 0) return(NULL)
+  if (move && as.numeric(m$n_row) * m$p < 6e7) m$hessian <- \(u) frozen_hessian(ccm, setup, blocks, m, u, m$lp(u)$setup)
+  if (m$p <= 40 && narrow_latent(ccm, setup, fit$values)) m <- plain_differences(m, unlist(lapply(blocks, free_is_linear))[!is.na(unlist(m$index))])
+  curve <- if (fit_has_kinks(fit)) with_soft_kinks(0.1, marginal_curve(m, m$u0)) else marginal_curve(m, m$u0)
+  if (is.null(curve)) return(NULL)
+  h <- abs(diag(curve$H))
+  g <- curve$g
+  # 沒有範圍的位置參數；全是常態的列一定有極大點，不看
+  can_run <- unlist(lapply(blocks, \(b) rep_len(!sup_open(b$support) |
+    any(vapply(child_decls(b), \(k) !cm_is_gauss(ccm, k), logical(1))), block_n_free(b))))
+  used <- !is.na(unlist(m$index))
+  names <- coordinate_names(blocks)[used]
+  running <- which((h < 1e-4 | (h < 1e-2 & abs(g) > 0.2 * h)) & can_run[used])
+  # 往 0 走 step 個單位（對數尺度），目標函數幾乎不變
+  top <- m$lp(m$u0)$value
+  moved <- \(i, t) tryCatch(m$lp(replace(m$u0, i, m$u0[i] + t))$value, error = \(e) NA_real_)
+  level <- \(i, step = 3) isTRUE(abs(moved(i, -step) - top) < 0.01)
+  # 很小的標準差：H 的差分誤差（一個人 4e-4）比真正的曲率大，h 看不出是平的。直接用目標函數看：
+  # 往 0 走幾乎不變、也沒有變低（很小但不是 0 的標準差會變低），附近沒有曲率
+  small <- setdiff(which((toward_zero(blocks) & small_scale(fit, blocks))[used]), running)
+  best_at_0 <- \(i) isTRUE(moved(i, -3) - top > -1e-6) && level(i) && isTRUE(abs(moved(i, 0.1) + moved(i, -0.1) - 2 * top) < 1e-4)
+  running <- union(running, Filter(best_at_0, small))
+  # ML 的概似沒讀到的參數（只出現在先驗裡的超參數、沒有資料的題目）留在起始值，沒有在跑。
+  # 看合併之前的模型：依總分合併的人不是每一題都有列
+  if (!isTRUE(setup$use_prior)) {
+    running <- intersect(running, which(unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b)))[used]))
+  }
+  # 停在折點上的已經到頂了；在平的那一段上的（pmax(s, 0.6) 的 s 比 0.6 小很多）也沒有在跑
+  linear <- unlist(lapply(blocks, free_is_linear))[used]
+  still <- setup
+  still$adaptive <- FALSE
+  # 對概似沒有作用的元素，先驗有曲率時（MAP）也要說。先只看式子，沒有一列會變的才用目標函數確認
+  bendy <- if (!fit_has_kinks(fit)) bend_params(fit$cm, setup$params) else character()
+  idle <- which(names %in% unlist(lapply(bendy, \(v) flat_elements(fit, v))))
+  bent <- running[coordinate_vars(names[running]) %in% bendy]
+  # 不算 v 自己的先驗的目標函數
+  bare <- function(v, u) {
+    own <- vapply(ccm$ir$decls[still$other_decls], \(d) identical(d$target, v), logical(1))
+    still$other_decls <- still$other_decls[!own]
+    ecm_objective(ccm, still, m$values_at(u))$value
+  }
+  if (length(c(bent, idle)) > 0) {
+    one <- rep(1, m$p)
+    idle <- no_effect_here(bare, m$u0, coordinate_vars(names), union(bent, idle))
+    creased <- which(crease_coords(\(u) ecm_objective(ccm, still, m$values_at(u))$value, m$u0, one, linear, setdiff(bent, idle)))
+    running <- setdiff(running, c(idle, creased))
+  }
+  # 共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）：Cholesky 的對角往 0 走，目標函數幾乎不變。估計值在範圍的邊上，不是往無限遠跑。
+  # 只走一個單位：到 0 的差有 86% 在這裡，再走遠就算不出反矩陣
+  cov_diag <- unlist(lapply(blocks, \(b) rep(b$update %in% c("invwishart", "wishart"), block_n_free(b))))[used] & !linear
+  singular <- Filter(\(i) level(i, 1), which(cov_diag & (h < 1e-2 | seq_along(h) %in% running)))
+  # 對角是 0 的那一列的其他元素也跟著沒有曲率
+  if (length(singular) > 0) running <- setdiff(running, which(unlist(lapply(blocks, \(b) rep(b$update %in% c("invwishart", "wishart"), block_n_free(b))))[used]))
+  away <- names[running]
+  together <- if (!fit_has_kinks(fit) && length(singular) == 0 && curve$low >= -1e-3) run_together(m, curve, top, linear & can_run[used], running)
+  # 往 0 走的正參數（隨機效應的標準差）
+  at_zero <- names[Filter(level, running[toward_zero(blocks)[used][running] & (g[running] <= 0 | small_scale(fit, blocks)[used][running])])]
+  part <- abs(curve$step * g)
+  # 往範圍的邊上走的元素：牛頓步的方向上有一個有限的界
+  side <- do.call(cbind, lapply(blocks, \(b) {
+    limit <- is.null(b$ordered_tr) && !is.null(b$support)
+    vapply(1:2, \(s) limit & rep_len(is.finite(sup_side(b$support, s)), block_n_free(b)), logical(block_n_free(b))) |> matrix(ncol = 2) |> t()
+  }))[, used, drop = FALSE]
+  to_edge <- which(ifelse(g > 0, side[2, ], side[1, ]) & (names %in% away | part > 0.1 * max(part)) & g != 0)
+  o <- order(-part)
+  # 節點停住時的目標函數，給 edge_reached() 用：標準差是 0 的地方放不了節點
+  setup$adaptive <- FALSE
+  at_rest <- \(u) ecm_objective(ccm, setup, m$values_at(u))$value
+  out <- list(away = away, together = names[together], singular = names[singular], at_zero = at_zero, idle = names[idle], idle_at = idle, idle_vars = coordinate_vars(names)[idle], bare = bare, m = m, at_rest = at_rest, to_edge = to_edge, params = setup$params, curve = curve, gain = curve$gain, names = names[o[part[o] > 0.1 * max(part)]])
+  if (curve$low < -1e-3) {
+    out$downhill <- list(at = m$u0, dir = curve$dir, curv = curve$dir_curv)
+    out$names <- names[abs(curve$dir) > 0.3 * max(abs(curve$dir))]
+  }
+  out
+}
+
+# 幾個元素一起往無限遠跑（2 x 2 的 logit 有一格是空的）：每一個單獨看都有曲率，只有合起來的方向是平的。
+# 沿著那個方向的牛頓步走 1 與 2 個單位，目標函數還是變高、而且越來越慢，就是沒有極大點。資料分不出的方向
+# （共線的共變數）走多遠都一樣高，不算
+run_together <- function(m, curve, top, can_run, running) {
+  flat <- which(apply(abs(curve$basis), 2, max) > 10)
+  B <- curve$basis[, flat, drop = FALSE]
+  d <- drop(B %*% crossprod(B, curve$g))
+  if (length(flat) == 0 || !any(d != 0)) return(integer())
+  d <- d / max(abs(d))
+  who <- which(abs(d) > 0.1)
+  if (length(setdiff(who, running)) == 0 || !all(can_run[who])) return(integer())
+  rise <- diff(c(top, vapply(1:2, \(t) tryCatch(m$lp(m$u0 + t * d)$value, error = \(e) NA_real_), numeric(1))))
+  if (isTRUE(all(rise > 1e-9 * (1 + abs(top)))) && isTRUE(rise[2] < rise[1])) who else integer()
+}
+
+# 下界是 0、沒有上界的座標
+toward_zero <- function(blocks) unlist(lapply(blocks, \(b) rep_len(identical(as.numeric(b$support), c(0, Inf)), block_n_free(b))))
+
+# 值比典型大小（R/scale.R）小的座標。標準差很小時目標函數在那裡是平的，梯度只剩捨入誤差，正負看不出是往 0 還是往無限遠走
+small_scale <- function(fit, blocks) {
+  size <- param_sizes(fit$cm)$size
+  unlist(lapply(blocks, \(b) {
+    n <- block_n_free(b)
+    x <- as.numeric(fit$values[[b$var]])
+    if (length(x) != n) return(logical(n))
+    s <- rep_len(size[[b$var]], n)
+    abs(x) < 0.3 * ifelse(is.na(s), 1, s)
+  }))
+}
+
+# 梯度與曲率直接用目標函數的差分算。共變數矩陣幾乎是奇異的時候，先驗的對數密度除以很小的變異數，
+# EM 的恆等式兩邊幾乎抵消，只剩誤差；重放節點之後的目標函數還是準的。每個座標的步長看它的曲率（curve_step()）
+plain_differences <- function(m, linear) {
+  value <- \(u) m$lp(u)$value
+  f0 <- value(m$u0)
+  step <- vapply(seq_len(m$p), \(j) {
+    e <- \(t) replace(numeric(m$p), j, t)
+    s <- curve_step(\(t) list(up = value(m$u0 + e(t)), down = value(m$u0 - e(t))), f0, identity, 1e-3, linear[j], abs(m$u0[j]))
+    if (s$flat && linear[j]) 1e-3 else s$step
+  }, numeric(1))
+  move <- \(j) replace(numeric(m$p), j, step[j])
+  m$grad <- function(u, h = NULL, weights = NULL) vapply(seq_len(m$p), \(j) (value(u + move(j)) - value(u - move(j))) / (2 * step[j]), numeric(1))
+  m$hessian <- function(u) {
+    f <- value(u)
+    H <- diag(vapply(seq_len(m$p), \(j) (value(u + move(j)) - 2 * f + value(u - move(j))) / step[j]^2, numeric(1)), m$p)
+    for (i in seq_len(m$p)) for (j in seq_len(i - 1)) {
+      a <- move(i)
+      b <- move(j)
+      H[i, j] <- H[j, i] <- (value(u + a + b) - value(u + a - b) - value(u - a + b) + value(u - a - b)) / (4 * step[i] * step[j])
+    }
+    H
+  }
+  m
+}
+
+# 沿著方向 b 走牛頓步的一部分，目標函數有沒有照梯度說的變高（梯度是 0 / 0 時不會）
+climbs <- function(m, u, live, b, g) {
+  slope <- sum(b * g)
+  if (slope^2 / 2 < 1e-7) return(TRUE)
+  top <- m$lp(u)$value
+  for (t in c(1, 0.1, 0.01, 1e-3)) {
+    up <- m$lp(replace(u, live, u[live] + t * slope * b))$value - top
+    if (isTRUE(up > max(0.5 * t * slope^2, 1e-9 * (1 + abs(top))))) return(TRUE)
+  }
+  FALSE
+}
+
+# u 的梯度、Hessian、牛頓步與它的增加量。negative curvature 看相關尺度：S H S，S 讓對角變成 1。
+# 沒有中心化的共變數讓截距與斜率幾乎完全相關，差分的 Hessian 在那個方向上只剩誤差：
+# 換到特徵方向上再差分一次梯度（whitened），那裡的曲率都在 1 附近，準確得多。
+# m$hessian：換掉 Hessian 的算法
+marginal_curve <- function(m, u, max_eval = 3000) {
+  g <- m$grad(u)
+  H <- if (!is.null(m$hessian)) m$hessian(u) else if (is.null(m$n_row) || as.numeric(m$n_row) * m$p < 6e7) marginal_hessian_louis(m, u)
+  if (is.null(H)) {
+    if (m$p * m$grad_cost > max_eval) return(NULL)
+    H <- marginal_hessian_dense(m, u, 1e-4)
+  }
+  if (!all(is.finite(H)) || !all(is.finite(g))) return(NULL)
+  p <- m$p
+  d <- abs(diag(H))
+  # 幾乎沒有曲率的元素（縮到 1e-11 的猜測度）單獨看：放大到對角是 1 之後，正負只是捨入誤差
+  floor <- max(1e-5, 16 * .Machine$double.eps * abs(m$lp(u)$value) / 1e-8)
+  # 對角是 0、和別的元素卻有交叉項：一定有往上彎的方向（斜率全是 0 的 NRM）。用交叉項的大小當尺度
+  cross <- apply(abs(H - diag(diag(H), p)), 1, max)
+  d <- ifelse(d <= floor & cross > 100 * floor, cross, d)
+  live <- which(d > floor)
+  basis <- diag(1 / sqrt(floor), p)
+  dir <- numeric(p)
+  low <- 1
+  if (length(live) > 0) {
+    s <- 1 / sqrt(d[live])
+    ev <- eigen(-H[live, live, drop = FALSE] * outer(s, s), symmetric = TRUE)
+    low <- min(ev$values)
+    dir[live] <- s * ev$vectors[, length(live)]
+    dir <- dir / sqrt(sum(dir^2))
+    own <- sweep(s * ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-12)), "/")
+    if (min(abs(ev$values)) < 1e-4 && low > -1e-3 && length(live) * m$grad_cost <= max_eval) {
+      w <- whiten(\(t, h) m$grad(replace(u, live, t), h)[live], u[live], own, flat = which(abs(ev$values) < 1e-2))
+      if (is.null(w)) return(NULL)
+      # 曲率只剩捨入誤差的方向（平均和所有難度一起動）：那裡的牛頓步是 0 / 0，不走。幾乎共線的共變數（x 和 x^2、x 在 2005
+      # 附近）的曲率一樣小，但是真的還有路可走：照梯度走一點，目標函數跟著變高的就留著
+      own <- w$basis
+      for (j in which(w$sign == 0 | sqrt(colSums((own / s)^2)) > 2e5)) if (!climbs(m, u, live, own[, j], g[live])) own[, j] <- 0
+    }
+    basis[live, live] <- own
+  }
+  gb <- drop(crossprod(basis, g))
+  list(g = g, H = H, low = low, dir = dir, dir_curv = -sum(dir * (-H %*% dir)), basis = basis, step = drop(basis %*% gb), gain = sum(gb^2) / 2)
+}
+
+# 負 Hessian 在 basis 各方向上的值，用梯度的差分算，再換成讓它變成單位矩陣的 basis。最多四次：
+# 第一次的 basis 來自不夠準的 Hessian，最平的方向的尺度可能差很多。sign 是每個方向曲率的正負（0 是沒有曲率）。
+# flat：只有這幾個方向不準，其他方向在 basis 裡已經是單位矩陣。只差分這幾個，減掉它們與其他方向的交叉項
+whiten <- function(grad, u, basis, rounds = 4, flat = seq_len(ncol(basis))) {
+  rest <- setdiff(seq_len(ncol(basis)), flat)
+  B <- basis[, flat, drop = FALSE]
+  K <- basis[, rest, drop = FALSE]
+  p <- length(flat)
+  good <- FALSE
+  for (round in seq_len(rounds)) {
+    # 方向的尺度確定之後走遠一點：截距與斜率互相抵消時，走太近只看到捨入誤差
+    h <- if (good) 0.03 else 1e-3
+    D <- matrix(vapply(seq_len(p), \(j) {
+      e <- h * B[, j]
+      (grad(u - e, 1e-3) - grad(u + e, 1e-3)) / (2 * h)
+    }, numeric(length(u))), ncol = p)
+    R <- crossprod(B, D)
+    R <- (R + t(R)) / 2
+    if (length(rest) > 0) {
+      C <- crossprod(K, D)
+      R <- R - crossprod(C)
+      B <- B - K %*% C
+    }
+    if (!all(is.finite(R))) return(NULL)
+    ev <- eigen(R, symmetric = TRUE)
+    B <- sweep(B %*% ev$vectors, 2, sqrt(pmax(abs(ev$values), 1e-6)), "/")
+    if (good) break
+    good <- max(abs(ev$values)) < 10 * min(abs(ev$values))
+  }
+  sign <- rep(1, ncol(basis))
+  sign[flat] <- ifelse(abs(ev$values) > 1e-6, sign(ev$values), 0)
+  basis[, flat] <- B
+  list(basis = basis, sign = sign)
+}
+
+# 從停下來的點走牛頓步，只接受上升的。回傳參數值，沒有更高的點就是 NULL
+newton_climb <- function(m, curve = NULL, n = 8, max_eval = 3000, start = m$u0, tol = 1e-7, keep = FALSE) {
+  value <- function(u) {
+    f <- m$lp(u)$value
+    if (is.finite(f)) f else -Inf
+  }
+  u <- start
+  f <- first <- value(u)
+  for (i in seq_len(n)) {
+    # keep：曲率沿用給的那一份，只重算梯度
+    if (keep && !is.null(curve)) {
+      curve$g <- m$grad(u)
+      gb <- drop(crossprod(curve$basis, curve$g))
+      curve$step <- drop(curve$basis %*% gb)
+      curve$gain <- sum(gb^2) / 2
+    }
+    if (is.null(curve)) curve <- marginal_curve(m, u, max_eval)
+    if (is.null(curve) || curve$gain < tol) break
+    # 牛頓步走不動時（有一個方向的曲率只剩誤差），改走照對角曲率縮放的梯度
+    d <- abs(diag(curve$H))
+    plain <- ifelse(d > 0, curve$g / pmax(d, 1e-8), 0) / length(u)
+    for (step in list(curve$step, pmax(pmin(plain, 5), -5))) {
+      for (t in 2^-(0:14)) {
+        f1 <- value(u + t * step)
+        if (f1 > f) break
+      }
+      if (f1 > f) break
+    }
+    if (f1 <= f) break
+    u <- u + t * step
+    f <- f1
+    if (!keep) curve <- NULL
+  }
+  if (f > first) structure(m$values_at(u), at = u)
+}
+# 有折點的概似：逐個座標（或單邊的梯度）會停在尖點的稜線上。把 |u| 磨圓再走牛頓步，磨圓的寬度逐次變小，
+# 終點用原來的目標函數比
+kink_climb <- function(m, curve, latent) {
+  # 有潛在變數時積分已經磨平一部分，格點的鋸齒也有 0.01 上下：寬度少走幾個，也不追更小的差
+  small <- if (latent) 1e-2 else 1e-5
+  u <- m$u0
+  first <- m$lp(u)$value
+  best <- list(value = first + small, u = NULL)
+  for (width in if (latent) c(0.1, 0.01) else c(0.3, 0.03, 0.003, 5e-4)) {
+    u <- attr(with_soft_kinks(width, newton_climb(m, if (latent) curve, start = u, tol = small / 10, keep = latent)), "at") %||% u
+    f <- m$lp(u)$value
+    if (isTRUE(f > best$value)) best <- list(value = f, u = u)
+  }
+  if (!is.null(best$u)) m$values_at(best$u)
+}
+
+# 極大點在範圍的邊上時（猜測度是 0），ECM 在 logit 尺度上一直往那裡走、越來越慢。直接放到界上比較
+edge_reached <- function(down) {
+  if (length(down$to_edge) == 0) return(NULL)
+  m <- down$m
+  at <- \(j) replace(m$u0, j, sign(down$curve$g[j]) * Inf)
+  top <- down$at_rest(m$u0)
+  # 在極限上算出 NaN（0 * Inf）是常有的事，isTRUE() 會略過
+  for (j in c(list(down$to_edge), if (length(down$to_edge) > 1) as.list(utils::head(down$to_edge, 10)))) {
+    if (isTRUE(suppressWarnings(down$at_rest(at(j))) > top + 1e-7)) return(m$values_at(at(j)))
+  }
+  NULL
+}
+
+# 對概似沒有作用的元素（pmax(s, 20) 的 s 比 20 小）一次動一個，走到折點的另一邊，看目標函數有沒有變高。
+# 離折點多遠不知道，另一邊的山也可能很窄（exp(pmax(ls, 1)) 的 ls 差一點就差很多）：先找到開始有變化的地方，從那裡由近到遠試
+idle_better <- function(down, max_alone = 12) {
+  best <- NULL
+  if (length(down$idle_at) == 0) return(NULL)
+  u <- down$m$u0
+  safe <- function(expr) {
+    f <- tryCatch(suppressWarnings(expr), error = function(e) NA_real_)
+    if (is.finite(f)) f else -Inf
+  }
+  value <- \(x) safe(down$at_rest(x))
+  start <- value(u)
+  if (!is.finite(start)) return(NULL)
+  slack <- max(1e-6, 1e-12 * abs(start))
+  top <- start + slack
+  for (k in utils::head(seq_along(down$idle_at), max_alone)) for (side in c(1, -1)) {
+    j <- down$idle_at[k]
+    move <- \(t) replace(u, j, u[j] + side * t)
+    tried <- far <- c(0.1, 0.3, 1, 2, 3, 5, 10, 30)
+    at <- vapply(far, \(t) value(move(t)), numeric(1))
+    # 哪裡開始有變化：不算自己的先驗（MAP 時先驗在平的一段上也有斜率）
+    like <- \(t) safe(down$bare(down$idle_vars[k], move(t)))
+    flat <- like(0)
+    other <- \(t) abs(like(t) - flat) > slack
+    hit <- if (!any(at > top)) Position(other, far)
+    if (length(hit) == 1 && !is.na(hit)) {
+      lo <- c(0, far)[hit]
+      hi <- far[hit]
+      for (i in 1:30) {
+        mid <- (lo + hi) / 2
+        if (other(mid)) hi <- mid else lo <- mid
+      }
+      near <- lo + (far[hit] - lo) * 2^-(1:14)
+      tried <- c(far, near)
+      at <- c(at, vapply(near, \(t) value(move(t)), numeric(1)))
+    }
+    if (max(at) > top) {
+      top <- max(at)
+      best <- move(tried[which.max(at)])
+    }
+  }
+  if (!is.null(best)) down$m$values_at(best)
+}
+
+# 停在 0 附近的隨機效應標準差與斜率：往裡面走一點，重放格點，看目標函數有沒有變高
+edge_better <- function(fit, max_alone = 12) {
+  cm <- fit$collapse$cm %||% fit$cm
+  setup <- fit$collapse$setup %||% fit$setup
+  plan <- (fit$collapse$plan %||% fit$plan)[setup$params]
+  if (is.null(setup$latent) && is.null(setup$laplace)) return(NULL)
+  known <- param_sizes(fit$cm)
+  spread <- unique(c(unlist(lapply(setup$prior_list, \(p) all.vars(cm$ir$decls[[p$decl]]$rhs))), if (!is.null(setup$laplace)) laplace_sds(cm, setup$laplace)))
+  at <- list()
+  for (b in plan) {
+    if (!identical(as.numeric(b$support), c(0, Inf)) || !b$update %in% grid_updates) next
+    x <- as.numeric(fit$values[[b$var]])
+    s <- known$size[[b$var]]
+    e <- which(x < (if (is.null(setup$laplace)) 1e-3 else 0.05) * s & rep_len(b$free %||% TRUE, length(x)) & (known$loads[[b$var]] | b$var %in% spread))
+    if (length(e) > 0) at[[b$var]] <- list(var = b$var, elem = e, size = s[e])
+  }
+  # 寫成式子的標準差與係數（exp(lu)）：式子的值比資料看得出的大小小很多的那些元素
+  exprs <- lapply(Filter(\(a) isTRUE(a$latent) && !all(is.na(a$to)), known$start), \(a) {
+    v <- scale_leaf(fit$cm, a$arg, c(fit$cm$latent$quadrature, fit$cm$latent$sum, names(cm$ordered)))
+    if (is.null(v) || !v %in% setup$params || !all(sup_open(plan[[v]]$support))) return(NULL)
+    b <- fit$plan[[v]]
+    now <- tryCatch(abs(rep_len(eval_decl(fit$cm, a$decl, a$arg, fit$values), length(a$to))), error = function(e) NULL)
+    if (is.null(now)) return(NULL)
+    low <- which(tapply(now / a$to, factor(scale_rows(b, a$decl, fit$values[[v]], a$to), seq_along(fit$values[[v]])), stats::median, na.rm = TRUE) < 1e-3)
+    if (length(low) > 0) list(var = v, elem = low, move = \(frac) solve_scale(fit$cm, a$decl, a$arg, b, frac * a$to, fit$values)[[v]])
+  })
+  exprs <- Filter(Negate(is.null), exprs)
+  if (length(at) + length(exprs) == 0) return(NULL)
+  if (!is.null(setup$laplace)) setup$laplace$tol <- 1e-16
+  value <- function(v) tryCatch(ecm_objective(cm, place_nodes(cm, setup, v), v)$value, error = function(e) -Inf)
+  best <- NULL
+  top <- value(fit$values)
+  if (!is.finite(top)) return(NULL)
+  top <- top + max(1e-6, 1e-12 * abs(top))
+  try_at <- function(var, elem, put) for (frac in c(0.01, 0.1, 0.5)) {
+    v <- fit$values
+    x <- put(frac)
+    if (is.null(x)) next
+    v[[var]][elem] <- x
+    f <- value(v)
+    if (isTRUE(f > top)) {
+      top <<- f
+      best <<- v
+    }
+  }
+  larger <- \(a, x) if (any(x > as.numeric(fit$values[[a$var]])[a$elem])) x
+  for (a in at) {
+    try_at(a$var, a$elem, \(frac) larger(a, frac * a$size))
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (i in seq_along(a$elem)) {
+      one <- list(var = a$var, elem = a$elem[i], size = a$size[i])
+      try_at(one$var, one$elem, \(frac) larger(one, frac * one$size))
+    }
+  }
+  for (a in exprs) {
+    try_at(a$var, a$elem, \(frac) a$move(frac)[a$elem])
+    if (length(a$elem) > 1 && length(a$elem) <= max_alone) for (e in a$elem) try_at(a$var, e, \(frac) a$move(frac)[e])
+  }
+  best
+}
+
+# 觀測宣告每一列的寬度（標準差、尺度）、中心與 y，都在分配自己的尺度上（gamma、Weibull 是 log y）。
+# 只看寬度依參數而定的分配，其他的回 NULL
+decl_width <- function(cm, setup, k) {
+  d <- cm$ir$decls[[k]]
+  dist <- sub("^d_cens_", "", d$dist)
+  args <- jaba.ir::ir_dist_args(d)
+  reads <- function(nm) any(unlist(lapply(args[nm], all.vars)) %in% setup$params)
+  if (d$target %in% cm$est_vars) return(NULL)
+  nm <- location_scale[[dist]]
+  if (!is.null(nm)) {
+    if (!reads(nm[2])) return(NULL)
+    return(list(log = dist == "dlnorm", width = \(v) eval_decl(cm, k, args[[nm[2]]], v), center = \(v) eval_decl(cm, k, args[[nm[1]]], v),
+      expr = args[nm[2]]))
+  }
+  arg <- \(nm, v) eval_decl(cm, k, args[[nm]], v)
+  switch(dist,
+    dgamma = if (reads("shape")) list(log = TRUE, width = \(v) 1 / sqrt(arg("shape", v)), center = \(v) log(arg("shape", v) * arg("scale", v)), expr = args["shape"]),
+    dinvgamma = if (reads("shape")) list(log = TRUE, width = \(v) 1 / sqrt(arg("shape", v)), center = \(v) -log(arg("shape", v) * arg("rate", v)), expr = args["shape"]),
+    dweib = if (reads("shape")) list(log = TRUE, width = \(v) 1 / arg("shape", v), center = \(v) log(arg("scale", v)), expr = args["shape"]),
+    dbeta = if (reads(c("shape1", "shape2"))) list(log = FALSE, expr = args[c("shape1", "shape2")],
+      width = \(v) {
+        a <- arg("shape1", v)
+        b <- arg("shape2", v)
+        sqrt(a / (a + b) * (b / (a + b)) / (a + b + 1))
+      }, center = \(v) arg("shape1", v) / (arg("shape1", v) + arg("shape2", v))))
+}
+
+# 每個寬度依參數而定的觀測宣告：最小的寬度除以那一列資料的標準差
+scale_sizes <- function(cm, setup, values) {
+  out <- numeric()
+  for (k in setdiff(setup$active_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"))) {
+    w <- decl_width(cm, setup, k)
+    if (is.null(w)) next
+    r <- vapply(width_states(cm, setup, w, values), \(v) min(suppressWarnings(w$width(v)) / y_spread(cm, setup, k, w$log), na.rm = TRUE), numeric(1))
+    if (any(is.finite(r))) out[cm$ir$decls[[k]]$target] <- min(r)
+  }
+  out
+}
+
+# 寬度小到不必再走的程度。形狀參數的密度在 1e12 附近就只剩捨入誤差，寬度是 1e-6
+scale_floor <- function(cm, setup) {
+  k <- setdiff(setup$active_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"))
+  dist <- sub("^d_cens_", "", vapply(cm$ir$decls[k], \(d) d$dist %||% "", character(1)))
+  stats::setNames(ifelse(dist %in% c("dgamma", "dinvgamma", "dweib", "dbeta"), 2e-6, 1e-10), vapply(cm$ir$decls[k], `[[`, character(1), "target"))
+}
+
+# 寬度的式子讀到類別時，每個類別算一次
+width_states <- function(cm, setup, w, values) {
+  classes <- c(cm$latent$sum, cm$latent$quadrature)
+  if (is.null(setup$latent) || !any(unlist(lapply(w$expr, all.vars)) %in% classes)) return(list(values))
+  lapply(seq_len(nrow(setup$nodes)), \(q) set_node(setup, values, q))
+}
+
+y_spread <- function(cm, setup, k, log) {
+  key <- paste0("spread:", k)
+  if (!is.null(setup$sizes[[key]])) return(setup$sizes[[key]])
+  y <- decl_target(cm, k, cm$values)
+  if (log) y <- log(ifelse(y > 0, y, NA))
+  out <- row_sizes(cm, k, y, cm$est_vars, cm$latent$quadrature, cm$latent$sum)
+  if (is.environment(setup$sizes)) setup$sizes[[key]] <- out
+  out
+}
+
+# 概似沒有上界：寬度幾乎是 0，而且還想再縮小（混合模式的一類縮到一個人身上）。寬度很小本身不是問題：
+# 配適得很好的迴歸，殘差的平均平方等於寬度的平方；縮到一個點上的類別，殘差是 0。回傳那些宣告的名字
+zero_scales <- function(cm, setup, values, weights = NULL) {
+  size <- scale_sizes(cm, setup, values)
+  out <- names(size)[size < 1e-12]
+  # gamma 與 beta 的形狀參數大到 1e11 以上時，密度本身只剩捨入誤差
+  tiny <- 3e-6
+  for (k in setdiff(setup$active_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"))) {
+    name <- cm$ir$decls[[k]]$target
+    on_nodes <- k %in% setup$weighted_decls && is.matrix(weights)
+    # ML 而且一類一個尺度：那一類的資料全在一點上時沒有上限，尺度不必小到 1e-6 才算
+    by_class <- on_nodes && isTRUE(setup$discrete) && !isTRUE(setup$use_prior)
+    small <- if (by_class) 1e-3 else tiny
+    if (name %in% out || !isTRUE(size[name] < small)) next
+    w <- decl_width(cm, setup, k)
+    if (is.null(w)) next
+    y <- decl_target(cm, k, values)
+    if (w$log) y <- log(y)
+    push <- total <- width <- rel <- numeric(0)
+    for (q in if (on_nodes) seq_len(nrow(setup$nodes)) else 1L) {
+      v <- if (on_nodes) set_node(setup, values, q) else values
+      s <- w$width(v)
+      p <- if (on_nodes) node_weight(setup, weights, k, q) else rep(1, length(y))
+      use <- which(s / y_spread(cm, setup, k, w$log) < small & is.finite(y) & p > 0)
+      push <- c(push, sum(p[use] * (1 - pmin(((y[use] - w$center(v)[use]) / s[use])^2, 1e6))))
+      total <- c(total, sum(p[use]))
+      width <- c(width, min(s))
+      rel <- c(rel, min(s / y_spread(cm, setup, k, w$log)))
+    }
+    apart <- on_nodes && isTRUE(setup$discrete) && max(width) > min(width) * (1 + 1e-8)
+    need <- ifelse(rel < tiny, 0.5, 0.99)
+    if (isTRUE(if (apart) any(push > need * total & total > 0.5) else sum(push) > max(need) * sum(total))) out <- c(out, name)
+  }
+  out
+}
+
+# 積分變數的標準差縮到它的典型大小（R/scale.R）的千分之一以下，而且先驗密度在 0 是無限大（half_t_var()、形狀小於 1
+# 的 gamma()）：事後密度在 0 沒有上界，那裡不是估計值。沒有先驗時縮到 0 是正常的邊界解，不算
+sunk_scales <- function(cm, setup, values) {
+  if (!isTRUE(setup$use_prior)) return(character())
+  spiked <- character()
+  for (k in seq_along(cm$ir$decls)) {
+    d <- cm$ir$decls[[k]]
+    if (!d$target %in% setup$params) next
+    if (d$dist == "dgamma" && all(as.numeric(decl_args(cm, k, values)$shape) >= 1) || !d$dist %in% c("dgamma", "d_half_t_var")) next
+    spiked <- c(spiked, d$target)
+  }
+  if (length(spiked) == 0) return(character())
+  out <- character()
+  for (k in vapply(setup$prior_list, `[[`, integer(1), "decl")) {
+    d <- cm$ir$decls[[k]]
+    if (d$dist != "dnorm") next
+    e <- jaba.ir::ir_dist_args(d)$sd
+    if (!any(all.vars(e) %in% spiked)) next
+    now <- tryCatch(min(eval_decl(cm, k, e, values)), error = function(e) NA_real_)
+    if (isTRUE(now < 1e-3 * stats::median(param_sizes(cm)$size[[d$target]]))) out <- c(out, d$target)
+  }
+  out
+}

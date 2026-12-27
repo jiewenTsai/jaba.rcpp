@@ -12,7 +12,9 @@ cond_geweke(
   n_warmup = 1000,
   max_elem = 10,
   mh = c("newton", "rw"),
-  moves = TRUE
+  moves = TRUE,
+  simulate_from = NULL,
+  n_starts = 50
 )
 }
 \arguments{
@@ -22,7 +24,7 @@ steps included, with its \code{mh} and \code{moves} settings.}
 
 \item{plan}{A plan from \code{\link[=cond_plan]{cond_plan()}}.}
 
-\item{n_iter}{Length of the successive-conditional chain.}
+\item{n_iter}{Length of the successive-conditional chain, all parts together.}
 
 \item{n_forward}{Number of forward draws.}
 
@@ -31,9 +33,18 @@ steps included, with its \code{mh} and \code{moves} settings.}
 \item{max_elem}{Blocks larger than this are tested through their average.}
 
 \item{mh, moves}{As in \code{\link[=cond_gibbs]{cond_gibbs()}}.}
+
+\item{simulate_from}{Another model from \code{\link[=cond_model]{cond_model()}} with the same variables.
+The prior draws and the data then come from it, and the sampler is still that of
+\code{cm}. When the two models differ (another prior, another link) the test must
+fail: a check of the check.}
+
+\item{n_starts}{Number of parts, each with its own start from the prior.}
 }
 \value{
-A data frame of moments with their z statistics.
+A check (see \link{jaba-tables}) with one row per moment: \code{check},
+\code{forward}, \code{chain}, \code{ess}, \code{z}, \code{p.value}, \code{p.holm} and \code{passed}.
+\code{attr(x, "passed")} is \code{TRUE} when all passed.
 }
 \description{
 Compares the prior (forward draws) with the marginal of the
@@ -41,5 +52,36 @@ successive-conditional chain that alternates one \code{\link[=gibbs_sweep]{gibbs
 data set drawn given the parameters (Geweke, 2004). A correct sampler gives
 the prior, so the z statistics are standard normal. Moments tested: the mean
 and the mean square of every element (for blocks of up to \code{max_elem}
-elements) or of the block average (larger blocks).
+elements) or of the block average (larger blocks). An element whose prior has
+very heavy tails (a half-t variance) has no useful mean square; the moments
+are then those of its log, or of its inverse hyperbolic sine when it can be
+negative.
+}
+\details{
+The test passes when every p-value, after Holm's correction, is above 0.01.
+The chain is cut into \code{n_starts} parts, and each part starts from a new draw from
+the prior. The parts are then independent, and the standard error comes from the
+spread of their means. The p-values are right even when the chain moves
+slowly.
+
+A slow chain can still miss a wrong step, because it stays close to its correct starts.
+When \code{ess} (the effective sample size of the chain) is below 400, use a larger
+\code{n_iter} or narrower priors. A half-t prior on a variance makes the chain
+stay near 0 for long periods, and then a correct sampler still fails a little too often
+(3 of 80 tests in a simulation). Test the model with an inverse gamma prior, such
+as \code{inv_gamma(3, 1)}, on the variances.
+}
+\examples{
+# your own step for mu in a small normal model, tested with the rest of the sweep
+m <- jaba.ir::jaba_model({
+  mu ~ normal(0, 1)
+  y ~ normal(mu, 1, observed = TRUE)
+})
+cm <- cond_model(m, list(y = c(0.3, -0.5, 1.2, 0.8, 0.1)))
+s <- set_step(cond_setup(cm, "gibbs"), "mu", function(ctx) {
+  y <- ctx$values$y
+  ctx$values$mu <- rnorm(1, sum(y) / (length(y) + 1), 1 / sqrt(length(y) + 1))
+})
+set.seed(1)
+cond_geweke(s, n_iter = 2000, n_forward = 2000, n_warmup = 0)
 }

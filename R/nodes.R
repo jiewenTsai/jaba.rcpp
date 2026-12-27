@@ -69,6 +69,8 @@ eval_decl_nodes <- function(cm, setup, k, expr, values, stacked) {
   }
   e <- stack_expr(expr, vars)
   if (is.null(e)) return(NULL)
+  # 整欄求值和逐列求值不同的式子（例如使用者的函數裡有加總），整個節點矩陣一次求值也會錯
+  if (!is.null(cm$prog) && identical(row_entry(cm, k, expr, vector_eval(cm, k, expr))$kind, "rows")) return(NULL)
   key <- as.character(k)
   cache <- setup$stack_cache
   index <- if (!is.null(cache)) cache[[key]]
@@ -80,7 +82,7 @@ eval_decl_nodes <- function(cm, setup, k, expr, values, stacked) {
   env <- eval_env(cm, values)
   for (v in vars) assign(v, stacked[[v]], envir = env)
   out <- eval(matrix_index(e, c(d$index_names, ".q")), index, env)
-  if (length(out) == 1) out <- rep(out, d$n_rows * Q)
+  # 讀到積分變數的式子每列每節點要有一個值。長度不對（被化簡成一個數）時不循環補齊
   if (length(out) != d$n_rows * Q) return(NULL)
   attributes(out) <- NULL
   storage.mode(out) <- "double"
@@ -143,14 +145,15 @@ child_normal_part_nodes <- function(cm, setup, b, child, values, weights) {
   v0 <- values
   v0[[b$var]][] <- 0
   v1 <- values
-  v1[[b$var]][] <- 1
+  t <- affine_step(b, values)
+  v1[[b$var]][] <- t
   if (b$var %in% names(st)) return(NULL)
   eta0 <- eval_decl_nodes(cm, setup, child$decl, fam$eta, v0, st)
   eta1 <- eval_decl_nodes(cm, setup, child$decl, fam$eta, v1, st)
   if (is.null(eta0) || is.null(eta1)) return(NULL)
   all_rows <- all(rows)
   c0 <- if (all_rows) eta0 else eta0[rows, , drop = FALSE]
-  c1 <- (if (all_rows) eta1 else eta1[rows, , drop = FALSE]) - c0
+  c1 <- ((if (all_rows) eta1 else eta1[rows, , drop = FALSE]) - c0) / t
   e <- child$elem[rows]
   eta <- if (fam$type == "logit") NULL else c0 + c1 * values[[b$var]][e]
   W <- weights[latent_elem(setup, child$decl)[rows], , drop = FALSE]
@@ -191,4 +194,14 @@ stacked_of <- function(setup) {
     assign(".stacked", tryCatch(node_stack(setup, setup$stack_init), error = function(e) NULL), envir = cache)
   }
   get(".stacked", envir = cache, inherits = FALSE)
+}
+
+# 一起積分的變數單位數不同。多半是其中一個寫成人 × 組的矩陣（testlet 的 g[person, ts[item]]）
+stop_unit_mismatch <- function(cm, v1, n1, v2, n2) {
+  m <- Filter(\(v) length(dim(cm$values[[v]])) == 2, c(v2, v1))
+  tip <- if (length(m) > 0) sprintf(paste0(". `%s` is a matrix: write each column as its own variable with one value per person ",
+    "(%s1, %s2), and choose between them in the formula, like (k[item] == 1) * %s1[person] + (k[item] == 2) * %s2[person]"),
+    m[1], m[1], m[1], m[1], m[1])
+  stop(sprintf("jaba: variables integrated together need the same number of units (persons), but `%s` has %d and `%s` has %d",
+    v1, n1, v2, n2), tip, call. = FALSE)
 }

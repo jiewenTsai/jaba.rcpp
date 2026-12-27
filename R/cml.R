@@ -67,7 +67,7 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
     if (v %in% names(cm$ordered)) stop(sprintf("jaba: ordered() on `%s` is not supported with CML", v), call. = FALSE)
     kp <- which(vapply(decls, \(dd) dd$target == v && dd$type == "stoch", logical(1)))[1]
     if (!is.na(kp) && decls[[kp]]$dist %in% c("dcat", "dcatlogit", "dbern", "dbin", "dpois", "ddirch", mat_dists)) {
-      stop(sprintf("jaba: CML item parameter `%s` cannot have a %s prior", v, decls[[kp]]$dist), call. = FALSE)
+      stop(sprintf("jaba: CML item parameter `%s` cannot have a %s prior", v, dist_label(decls[[kp]]$dist)), call. = FALSE)
     }
   }
   supports <- lapply(item_vars, \(v) var_support(cm, v))
@@ -87,6 +87,11 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
   D1 <- cml_delta_rows(cm, out, wiggle(\(s) sin(1.7 * s)))
   D2 <- cml_delta_rows(cm, out, wiggle(\(s) cos(2.3 * s + 0.5)))
   item <- combine_codes(round(cbind(D1, D2), 8))
+  # 有會變平的函數（max(b[item], 0)）時，不同的題目可能剛好相同：再看這一列讀到的資料
+  if (length(bend_heads(pred, item_vars, flat_funs)) > 0 || length(bend_heads(cut, item_vars, flat_funs)) > 0) {
+    key <- row_key(cm, latent, k)
+    if (length(key) > 0) item <- combine_codes(cbind(item, do.call(cbind, key)))
+  }
   # LLTM 等設計矩陣模型可能讓兩道不同的題目有完全相同的 delta：同一人內按出現次序拆開
   if (ncol(d$grid) >= 2 || sum(lengths(cm$values[item_vars])) < max(tabulate(person))) {
     occ <- stats::ave(person, person, item, FUN = seq_along)
@@ -165,7 +170,7 @@ cml_logpost <- function(cm, values, prior = TRUE) {
 
 var_support <- function(cm, v) {
   k <- which(vapply(cm$ir$decls, \(d) d$target == v && d$type == "stoch", logical(1)))
-  block_support(cm, k)
+  elem_support(cm, k)
 }
 
 # Gibbs：題目參數逐元素的隨機漫步 MH，目標是 CL 乘上先驗
@@ -173,8 +178,8 @@ cml_step <- function(cm, b, state) {
   values <- state$values
   lp <- cml_logpost(cm, values)
   for (v in b$vars) {
-    s <- b$support[[v]]
     for (e in which(b$free[[v]])) {
+      s <- sup_at(b$support[[v]], e)
       u <- to_free(values[[v]][e], s)
       u_new <- u + state$step[[v]][e] * stats::rnorm(1)
       vn <- values
@@ -204,13 +209,13 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     stop(sprintf("jaba: cond_ecm() with cml cannot estimate the hyperparameter `%s`; use cond_gibbs()", hyper[1]), call. = FALSE)
   }
   init <- if (identical(init, cm$values)) enforce_fixed(cm, init) else grid_init(cm, init)
-  pack <- function(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], b$support[[v]])))
+  pack <- function(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], sup_at(b$support[[v]], b$free[[v]]))))
   unpack <- function(u) {
     values <- init
     at <- 0
     for (v in b$vars) {
       idx <- which(b$free[[v]])
-      values[[v]][idx] <- from_free(u[at + seq_along(idx)], b$support[[v]])
+      values[[v]][idx] <- from_free(u[at + seq_along(idx)], sup_at(b$support[[v]], idx))
       at <- at + length(idx)
     }
     values
@@ -225,11 +230,35 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
   values <- unpack(u)
   V <- tryCatch(solve(-H), error = function(e) matrix(NA_real_, length(u), length(u)))
   sd_u <- sqrt(ifelse(diag(V) < 0, NA, diag(V)))  # 非正定時給 NA，不靜默變成 0
+  # 有限的估計值在 0.02 個標準誤以內是拋物線；不是的話 ML 在無窮遠（每個人都答對的題），曲率不能當成資訊
+  f0 <- f(u)
+  open <- vapply(seq_along(u), \(k) {
+    if (is.na(sd_u[k]) || !isTRUE(H[k, k] < 0)) return(FALSE)
+    d <- vapply(c(1, 2), \(m) {
+      e <- replace(numeric(length(u)), k, m * 0.02 / sqrt(-H[k, k]))
+      2 * f0 - f(u + e) - f(u - e)
+    }, numeric(1))
+    !isTRUE(d[1] > 1e-4 && d[1] < 1.6e-3 && d[2] < 8 * d[1])
+  }, logical(1))
+  sd_u[open] <- NA
+  # 停在使用者給的界上的估計值是有限的，只是沒有標準誤
+  edge <- unlist(lapply(b$vars, \(v) {
+    x <- as.numeric(values[[v]])[b$free[[v]]]
+    s <- sup_at(b$support[[v]], b$free[[v]])
+    pmin(abs(x - sup_side(s, 1)), abs(x - sup_side(s, 2))) < 1e-3 * pmax(1, abs(x))
+  }))
+  if (any(open & !edge)) {
+    warn_infinite(unlist(lapply(b$vars, \(v) element_names(v, values[[v]], cm)[b$free[[v]]]))[open & !edge])
+  }
+  if (!isTRUE(fit$converged) && max_iter > 1) {
+    warning(sprintf("jaba: conditional ML has not converged after %d iterations (converged = FALSE). Use a larger `max_iter`",
+      as.integer(fit$iterations)), call. = FALSE)
+  }
   se <- list()
   at <- 0
   for (v in b$vars) {
     idx <- which(b$free[[v]])
-    s <- b$support[[v]]
+    s <- sup_at(b$support[[v]], idx)
     out <- array(0, dim(values[[v]]) %||% length(values[[v]]))
     out[idx] <- sd_u[at + seq_along(idx)] * exp(log_jacobian(u[at + seq_along(idx)], s))
     se[[v]] <- out
@@ -261,9 +290,9 @@ cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, 
       (delta(u + e) - delta(u - e)) / (2 * h)
     }, numeric(cml$J * cml$L))
   }
-  # delta 是不是 u 的一次式：兩個方向各走一大步，和一階展開比
+  # delta 是不是 u 的一次式：沒有轉折，而且兩個方向各走一大步，和一階展開比
   J <- matrix(jac(u), ncol = p)
-  linear <- all(vapply(c(0.7, -1.3), \(a) {
+  linear <- !bends(cml$pred, cml$item_vars) && !bends(cml$cut, cml$item_vars) && all(vapply(c(0.7, -1.3), \(a) {
     e <- a * sin(seq_len(p) * 1.7 + 0.4)
     isTRUE(all.equal(delta(u + e), delta(u) + as.vector(J %*% e), tolerance = 1e-7))
   }, logical(1)))
