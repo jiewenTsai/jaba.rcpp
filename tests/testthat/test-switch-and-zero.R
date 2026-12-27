@@ -477,3 +477,35 @@ test_that("a small SD of a laplace() vector that is not 0 is not named as 0", {
   expect_length(f$w, 0)
   expect_true(is.finite(cond_se(f$v)$se_vector[["su"]]))
 })
+
+test_that("a condition on a parameter is found inside a function that a function calls", {
+  gate <- function(k, x) ifelse(k > 0, x, 0)
+  bend <- function(x, k) ifelse(x > 0, x, 0) + gate(k, x)
+  swap <- function(x, k) { z <- x * 0; z <- k; ifelse(z > 0, x, 0) }
+  safe <- function(x, k) { z <- x - k; z <- z * 2; ifelse(z > 0, x, 0) }
+  outer <- function(x, k) ifelse(x > 0, x, 0) + safe(x, k)
+  withr::local_options(jaba.ir.custom_funs = list(gate = gate, bend = bend, swap = swap, safe = safe, outer = outer))
+  set.seed(5)
+  n <- 40
+  d <- list(x = rnorm(n), i = 1:n)
+  d$y <- 0.5 + 2 * d$x + rnorm(n, 0, 0.5)
+  for (f in c("bend", "swap", "safe", "outer")) {
+    cm <- cond_model(eval(bquote(jaba.ir::jaba_model({
+      h ~ normal(0, 5)
+      cp ~ normal(0.4, 0.3)
+      s ~ half_normal(2)
+      y ~ normal(h * .(as.name(f))(x[i], cp), s, observed = TRUE)
+    }))), d)
+    for (cp in c(0.4, -0.4)) {
+      v <- cm$values
+      v[c("h", "cp", "s")] <- list(2, cp, 0.5)
+      hand <- sum(dnorm(d$y, 2 * vapply(d$x, get(f), 1, cp), 0.5, log = TRUE))
+      expect_equal(sum(decl_loglik(cm, 4, v)), hand, tolerance = 1e-10, info = paste(f, cp))
+    }
+  }
+  # 條件隨列變的不必逐列算
+  expect_false(mixes_rows(quote(safe(x[i], cp)), "i", "cp"))
+  expect_false(mixes_rows(quote(outer(x[i], cp)), "i", "cp"))
+  expect_true(mixes_rows(quote(bend(x[i], cp)), "i", "cp"))
+  expect_true(mixes_rows(quote(swap(x[i], cp)), "i", "cp"))
+})
