@@ -50,7 +50,9 @@ See the section on the quadrature check.}
 
 \item{init}{Starting values: a named list with some or all variables, or a fit from
 \code{\link[=cond_ecm]{cond_ecm()}}, \code{\link[=cond_newton]{cond_newton()}} or \code{\link[=cond_gibbs]{cond_gibbs()}} of the same model and data. By default
-those of the model, improved by \code{\link[=cond_start]{cond_start()}} when it applies.}
+those of the model, improved by \code{\link[=cond_start]{cond_start()}} when it applies. A model can have several
+local maxima, for example a DINA model with guessing above one minus slipping. With your
+own starting values, compare the log-likelihood with that of the default start.}
 
 \item{accelerate}{Use SQUAREM.}
 

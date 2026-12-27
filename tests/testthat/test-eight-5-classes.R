@@ -72,8 +72,9 @@ test_that("LCA and DINA: maximum, standard errors, and starts (exact sum over th
   }
 })
 
-test_that("DINA: a start with guess above 1 - slip ends lower only with a warning", {
-  # 概似在猜對率高於有屬性時答對率的一邊有真的局部最大值，比最高點低 11.8。它是合法的答案，但要說
+test_that("DINA: the default start and starts with guess below 1 - slip reach the top; the others can end at a lower maximum", {
+  # 概似在猜對率高於有屬性時答對率的一邊有真的局部最大值，比最高點低 11.8。只有自己給那一邊的起點才會到那裡，
+  # 從那一點看不出別處更高，所以沒有警告。說明頁寫了自己給起點時要比較幾個起點
   set.seed(1504)
   N <- 150
   i <- 1:6
@@ -85,13 +86,19 @@ test_that("DINA: a start with guess above 1 - slip ends lower only with a warnin
   Y <- matrix(rbinom(N * 6, 1, c(t(t(M) * h + t(1 - M) * g))), N)
   cm <- cond_model(dina_model, c(eight_long(Y), list(Q = Q)))
   right <- cond_ecm(cm, prior = "ml")
-  low <- vapply(1:8, \(s) {
+  low <- function(s, ordered) {
     set.seed(s)
-    init <- utils::modifyList(cm$values, list(pk = runif(2), g = runif(6), h = runif(6)))
-    r <- eight_run(cond_ecm(cm, prior = "ml", init = init))
-    if (!r$value$converged || length(r$warnings) > 0) 0 else as.numeric(logLik(right)) - as.numeric(logLik(r$value))
-  }, 1)
-  expect_lt(max(low), 1e-4, label = sprintf("silent fits below the maximum (%s)", paste(round(low, 2), collapse = ", ")))
+    x <- list(pk = runif(2), g = runif(6), h = runif(6))
+    if (ordered) x[c("g", "h")] <- list(pmin(x$g, x$h), pmax(x$g, x$h))
+    r <- eight_run(cond_ecm(cm, prior = "ml", init = utils::modifyList(cm$values, x)))
+    c(as.numeric(logLik(right)) - as.numeric(logLik(r$value)), r$value$converged)
+  }
+  good <- vapply(1:8, low, numeric(2), ordered = TRUE)
+  expect_lt(max(good[1, ]), 1e-4)
+  free <- vapply(1:8, low, numeric(2), ordered = FALSE)
+  # 沒有一個起點比預設的高，而且低的那些是真的最大值（收斂）
+  expect_gt(min(free[1, ]), -1e-4)
+  expect_true(all(free[2, ] == 1))
 })
 
 test_that("LCA and DINA: the Gibbs sampler has the hand-written posterior", {

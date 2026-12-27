@@ -72,7 +72,9 @@
 #' @param tol Stop when the objective changes by less than `tol`.
 #' @param init Starting values: a named list with some or all variables, or a fit from
 #'   [cond_ecm()], [cond_newton()] or [cond_gibbs()] of the same model and data. By default
-#'   those of the model, improved by [cond_start()] when it applies.
+#'   those of the model, improved by [cond_start()] when it applies. A model can have several
+#'   local maxima, for example a DINA model with guessing above one minus slipping. With your
+#'   own starting values, compare the log-likelihood with that of the default start.
 #' @param accelerate Use SQUAREM.
 #' @param adaptive Adaptive Gauss–Hermite quadrature: each person's grid is centred at
 #'   the conditional mode with the curvature there, and the fit is rerun from the
