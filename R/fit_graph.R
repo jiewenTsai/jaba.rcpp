@@ -16,6 +16,7 @@
 #' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.
 #' @param chains Number of chains.
 #' @param control Named list of other arguments of [cond_ecm()] or [cond_gibbs()].
+#' @param ... Not used. `gibbs()` has no `objective`, and stops when you give one.
 #' @return A method for `fit()`.
 #' @examples
 #' \donttest{
@@ -43,7 +44,8 @@ ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_i
 
 #' @rdname graph_methods
 #' @export
-gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list()) {
+gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list(), ...) {
+  jaba.ir::graph_method_dots("gibbs", ...)
   jaba.ir::graph_method("gibbs", NULL, integral, list(draws = draws, warmup = warmup, chains = chains, start = start,
     control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))))
 }
