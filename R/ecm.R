@@ -188,6 +188,8 @@
 #' With a prior like `half_normal(1)` it can be exactly 0. The curve is then
 #' a straight line and the band ignores any bend. When the objective stops
 #' changing, the fit compares the SD with 0 and takes 0 when that is not lower.
+#' A weak curve can have two maxima, one above 0 and one at 0. ECM also runs from
+#' an SD of 0, and the higher of the two is kept (see `saddle`).
 #' With few data per bend the band is too narrow; see [jaba.ir::smooth_basis()].
 #'
 #' @section Quadrature check:

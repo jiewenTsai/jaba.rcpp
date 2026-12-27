@@ -15,6 +15,13 @@
 - The group moves of `cond_gibbs()` leave out the likelihood only when the model formula shows that the move cannot change
   it. Before, this was decided by trying numbers. Otherwise the likelihood is part of the acceptance rule, so the draws are right
   for every formula. The usual models give the same draws as before. `add_move()` works in the same way.
+- `cond_ecm()` with `laplace()`: when the data show only a weak curve, the objective can have two maxima, one with an SD above
+  0 and one with an SD of 0 (a straight line). ECM stopped at the first one, also when the second was higher, without a
+  message. Now it also runs from 0 and keeps the higher one.
+- `cond_ecm()` with one `quadrature()` variable: a slope without a finite maximum could stop on a ripple of the grid, and
+  the fit said nothing. When a response jumps from 0 to 1 between nodes, the fit now makes the slope larger on a dense grid.
+  If the objective does not go down, the usual warning "there is no maximum inside the range" names the slope, and it has
+  no standard error. The estimates are the same as before. Models with two or more integrated variables are not checked.
 
 ## Speed
 
