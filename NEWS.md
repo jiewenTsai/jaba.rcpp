@@ -29,6 +29,11 @@
   the fit said nothing. When a response jumps from 0 to 1 between nodes, the fit now makes the slope larger on a dense grid.
   If the objective does not go down, the usual warning "there is no maximum inside the range" names the slope, and it has
   no standard error. The estimates are the same as before. Models with two or more integrated variables are not checked.
+  If this check cannot be done, a message says so and gives the reason.
+- `cond_ecm()` compared the signs of the coefficients of a `quadrature()` variable only at the starting values. In small data
+  sets the best start could lead to the lower of two maxima, without a message. Now ECM also runs from the other signs
+  that start less than 4 below the best one (two at most), and from a start with all these coefficients at 0 when that is
+  as close, and keeps the highest result.
 
 - `cond_simulate(model, design)` works for models that read a whole row, such as `cp[item, ]`. It stopped with an error.
 

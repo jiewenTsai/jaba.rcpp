@@ -47,7 +47,10 @@ the coefficients of a \code{quadrature()} variable that may be negative (\code{l
 wrong side ECM can stop at a much lower maximum. The objective at the starting
 values decides. It compares all changes of one sign, and with 12 or fewer
 coefficients also of two signs together, and takes the best one until no
-change makes the objective higher. This does not prove that no higher maximum
+change makes the objective higher. The highest start does not always lead to the highest
+maximum. So ECM also runs from the best two of the other signs whose starting objective is
+less than 4 lower, and keeps the highest result. With more data the signs usually differ by much
+more than 4, and there is no extra run. This does not prove that no higher maximum
 exists: \code{\link[=cond_check_ecm]{cond_check_ecm()}} tries other starts. The sign
 of coefficients in \code{init}, \code{bounds} or the \code{inits} of \code{\link[=cond_model]{cond_model()}} is not changed.
 

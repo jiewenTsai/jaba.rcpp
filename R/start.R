@@ -36,7 +36,10 @@
 #' wrong side ECM can stop at a much lower maximum. The objective at the starting
 #' values decides. It compares all changes of one sign, and with 12 or fewer
 #' coefficients also of two signs together, and takes the best one until no
-#' change makes the objective higher. This does not prove that no higher maximum
+#' change makes the objective higher. The highest start does not always lead to the highest
+#' maximum. So ECM also runs from the best two of the other signs whose starting objective is
+#' less than 4 lower, and keeps the highest result. With more data the signs usually differ by much
+#' more than 4, and there is no extra run. This does not prove that no higher maximum
 #' exists: [cond_check_ecm()] tries other starts. The sign
 #' of coefficients in `init`, `bounds` or the `inits` of [cond_model()] is not changed.
 #'
@@ -169,7 +172,8 @@ start_data <- function(cm, plan, n_pass = 5) {
 #   1. 其他的都放在 0，每個元素單獨比正負（theta 的方向由別的列決定時，這一步不受其他元素的符號影響，多長的向量都可以）
 #   2. 從最高的一組出發，比過所有「只換一個」的，取最高的，直到沒有更高的；再比兩個一起換的
 # 不能看到比較高的就接受：兩個共變數一正一負時，換錯的那個也會高一點點
-start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 66) {
+# 起點最高的不一定終點最高：和最高的差 rival_within 以內的另外幾組放在屬性 rivals，擬合之後也各跑一次（higher_rival()）
+start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 66, max_rivals = 2) {
   if (is.null(setup$latent) || isTRUE(setup$discrete) || isTRUE(setup$kinks)) return(init)
   on <- param_sizes(cm)$saddle
   open <- \(v) !is.null(plan[[v]]) && all(is.infinite(plan[[v]]$support)) && !v %in% c(names(cm$ordered), cm$latent$laplace)
@@ -198,8 +202,11 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 6
     values
   }
   now <- rep(1, n)
+  # 比過的每一組，最後挑出和最高的差不多的
+  seen <- list(signs = list(now), value = top)
   try_all <- function(signs) {
     f <- vapply(signs, \(s) value(with_signs(s)), numeric(1))
+    seen <<- list(signs = c(seen$signs, signs), value = c(seen$value, f))
     better <- length(f) > 0 && max(f) > top + slack
     if (better) {
       now <<- signs[[which.max(f)]]
@@ -216,7 +223,13 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 6
   pairs <- if (n > 1 && choose(n, 2) <= max_pairs) utils::combn(n, 2, simplify = FALSE)
   turn <- \(e) replace(now, e, -now[e])
   while (try_all(lapply(seq_len(n), turn)) || try_all(lapply(pairs, turn))) NULL
-  with_signs(now)
+  out <- with_signs(now)
+  # 一樣高的是鏡像，結果也一樣
+  close <- order(-seen$value)
+  close <- close[seen$value[close] > top - rival_within & seen$value[close] < top - slack]
+  close <- utils::head(close[c(TRUE, -diff(seen$value[close]) > slack)[seq_along(close)]], max_rivals)
+  if (length(close) > 0) attr(out, "rivals") <- lapply(seen$signs[close], with_signs)
+  out
 }
 
 start_cml <- function(cm, plan, collapse = TRUE) {

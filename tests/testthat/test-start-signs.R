@@ -305,3 +305,67 @@ test_that("the objective is smooth when the SD of theta is small", {
   f <- vapply((0:30) * 1e-7, value, numeric(1))
   expect_lt(max(abs(diff(f))), 1e-5)
 })
+
+test_that("signs that start almost as high as the best ones are tried as well", {
+  set.seed(540016)
+  N <- 40
+  J <- 4
+  G <- 5
+  g <- rep_len(1:G, N)
+  th <- rnorm(G, 0, 0.7)[g] + rnorm(N, 0, 0.8)
+  d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N), one = 1:N, G = G, X = outer(g, 1:G, `==`) * 1)
+  a <- runif(J, 0.5, 1.5)
+  b <- rnorm(J)
+  d$y <- rbinom(N * J, 1, plogis(a[d$item] * th[d$person] - b[d$item]))
+  lam <- sample(c(-1, 1), 3, TRUE) * runif(3, 0.3, 0.9)
+  for (k in 1:3) d[[paste0("r", k)]] <- rnorm(N, 1 + lam[k] * th, 0.6)
+  cm <- cond_model(jaba.ir::jaba_model({
+    a ~ lognormal(0, 0.5, dim = J)
+    b ~ normal(0, 2, dim = J)
+    l1 ~ normal(0, 1)
+    x1 ~ normal(0, 2)
+    s1 ~ half_normal(1)
+    l2 ~ normal(0, 1)
+    x2 ~ normal(0, 2)
+    s2 ~ half_normal(1)
+    l3 ~ normal(0, 1)
+    x3 ~ normal(0, 2)
+    s3 ~ half_normal(1)
+    s ~ gamma(2, 2)
+    u ~ normal(0, s, dim = G) |> laplace()
+    ts ~ half_normal(1)
+    theta ~ normal(X %*% u, ts, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    r1 ~ normal(x1 + l1 * theta[one], s1, observed = TRUE)
+    r2 ~ normal(x2 + l2 * theta[one], s2, observed = TRUE)
+    r3 ~ normal(x3 + l3 * theta[one], s3, observed = TRUE)
+  }), d)
+  # the best start ends at -237.002, a start that is 3.4 lower at -236.698
+  fit <- suppressMessages(cond_ecm(cm))
+  expect_true(fit$converged)
+  expect_gt(last(fit), -236.6978)
+})
+
+test_that("a start with all coefficients of the integrated variable at 0 is tried when the data are weak", {
+  set.seed(30)
+  N <- 40
+  J <- 3
+  d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N), one = 1:N)
+  th <- rnorm(N)
+  d$y <- rbinom(N * J, 1, plogis(0.5 * th[d$person]))
+  d$r <- rnorm(N, 0.2 * th)
+  cm <- cond_model(jaba.ir::jaba_model({
+    a ~ half_normal(1, dim = J)
+    b ~ normal(0, 2, dim = J)
+    l ~ normal(0, 1)
+    x ~ normal(0, 2)
+    sig ~ half_normal(1)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    r ~ normal(x + l * theta[one], sig, observed = TRUE)
+  }), d)
+  # with the starts above 0 only, the fit ends at -147.107
+  fit <- suppressWarnings(suppressMessages(cond_ecm(cm)))
+  expect_gt(last(fit), -146.9962)
+  expect_equal(as.numeric(fit$values$a[1:2]), c(0, 0))
+})

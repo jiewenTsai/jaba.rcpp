@@ -38,7 +38,7 @@ steep_away <- function(fit, jump = 0.9, slack = 1e-3, max_tried = 5, max_others 
   # 斜率最大的先看
   at <- utils::head(at[order(-vapply(at, \(a) abs(as.numeric(fit$values[[a$var]])[a$elem]), numeric(1)))], max_tried)
   dense <- dense_grid(fit)
-  if (is.null(dense)) return(character())
+  if (is.null(dense)) stop("the dense grid would be too large", call. = FALSE)
   value <- \(v) tryCatch(ecm_objective(dense$cm, dense$setup, v)$value, error = function(e) -Inf)
   runs <- vapply(at, \(a) {
     mine <- reads[[a$var]]$row[reads[[a$var]]$elem == a$elem]

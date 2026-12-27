@@ -307,6 +307,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
                     cm_steps, collapse, custom = list(), callbacks = list(), report = TRUE, analytic = TRUE, algorithm = "ecm", like = NULL,
                     signs = is.null(init)) {
   force(signs)
+  rivals <- NULL
   hooked <- length(custom) > 0 || !is.null(attr(custom, "order")) || length(callbacks) > 0
   if (length(attr(plan, "cut")) > 0) {
     stop("jaba: a plan with `cut` has no objective function to maximize; use cond_gibbs(cm, plan)", call. = FALSE)
@@ -338,6 +339,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     first <- ecm_fit(px$cm, px$plan, "ml", n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, NULL, newton,
       cm_steps, collapse, report = FALSE, analytic = analytic, algorithm = algorithm, like = like, signs = signs)
     init <- px$back(first$values)
+    rivals <- lapply(first$rival_starts, px$back)
     signs <- FALSE
   }
   plan <- ald_blocks_numeric(plan, cm)
@@ -401,6 +403,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   if (!is.null(col)) col$setup$ctx <- ctx
   run <- col %||% list(cm = cm, plan = plan, setup = setup)
   if (signs && max_iter > 1) init <- start_signs(run$cm, run$plan, run$setup, init, skip = c(names(cm$source$inits), names(bounds)))
+  # 目標函數差不多高的其他正負號：跑完之後由 ecm_leave_saddle() 也各跑一次
+  rivals <- attr(init, "rivals") %||% rivals
+  attr(init, "rivals") <- NULL
   from <- first_init <- init
   grown <- list()
   n_place <- 0
@@ -434,6 +439,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
       if (isTRUE(abs(fixed$grid_check$change) < slack * abs(chk$change)) || (!is.null(fixed) && !is.finite(chk$change %||% NA))) {
         # 適應式剛試過、比較差，警告裡不要再建議它
         if (!is.null(fixed$grid_check)) fixed$grid_check$can_adapt <- FALSE
+        fixed$rival_starts <- rivals
         if (report) ecm_report(fixed)
         return(fixed)
       }
@@ -480,6 +486,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     fit$setup$ctx <- NULL
     if (!is.null(fit$collapse)) fit$collapse$setup$ctx <- NULL
   }
+  fit$rival_starts <- rivals
   fit$zero_sd <- zero_sd_vectors(cm, plan, setup, fit$values)
   fit$grid_gap <- fit$grid_check$change
   if (length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || length(fit$zero_sd$zero) > 0 || isTRUE(fit$grid_check$collapsed) || !is.finite(utils::tail(fit$objective, 1))) fit$converged <- FALSE
@@ -573,6 +580,9 @@ ecm_report <- function(fit) {
     warn_as("jaba_boundary", "there is no maximum inside the range for ", some(away), ": the objective goes up, more and more ",
       "slowly, as the value moves to its limit or to infinity. The value depends on `tol`, and its standard error means nothing. ",
       if (map) tighter(fit, away) else "Use prior = \"map\"")
+  }
+  if (!is.null(fit$steep_unchecked)) {
+    message("jaba: the slopes were not checked for a missing maximum: ", fit$steep_unchecked)
   }
   if (length(fit$singular_cov) > 0) {
     v <- unique(sub("^chol\\((.*)\\)\\[.*$", "\\1", fit$singular_cov))

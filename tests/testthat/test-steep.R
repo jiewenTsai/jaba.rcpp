@@ -115,3 +115,9 @@ test_that("the check of steep slopes covers graded items and a slope written as 
   expect_gt(max(r$fit$values$a), 15)
   expect_match(r$w, "there is no maximum inside the range for a[", fixed = TRUE, all = FALSE)
 })
+
+test_that("a check of the slopes that fails is not silent", {
+  local_mocked_bindings(steep_away = function(...) stop("no memory"), .package = "jaba")
+  expect_message(fit <- cond_ecm(cond_model(model_2pl, sim_2pl())), "the slopes were not checked for a missing maximum: no memory")
+  expect_true(fit$converged)
+})

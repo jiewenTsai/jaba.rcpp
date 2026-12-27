@@ -8,18 +8,23 @@
 # 有更高的點就從那裡再跑一次。走不動、又還沒到頂的，converged = FALSE，並說是哪些元素
 
 ecm_leave_saddle <- function(cm, fit, fit_from, max_rivals = 3) {
+  starts <- fit$rival_starts
+  fit$rival_starts <- NULL
   fit <- ecm_climb_on(cm, fit, fit_from)
   # 局部的檢查看不到別的山。從隔著低谷的另一邊再跑一次，留下比較高的
   for (i in seq_len(max_rivals)) {
     if (!isTRUE(fit$converged)) break
-    new <- higher_rival(cm, fit, fit_from)
+    new <- higher_rival(cm, fit, fit_from, if (i == 1) starts)
     if (is.null(new)) break
     count <- fit$left_saddle
     fit <- ecm_climb_on(cm, new, fit_from)
     fit$left_saddle <- fit$left_saddle + count
   }
   # 斜率停在格點的起伏上、其實沒有極大點（R/steep.R）
-  fit$running_away <- union(fit$running_away, tryCatch(steep_away(fit), error = function(e) NULL))
+  steep <- tryCatch(list(away = steep_away(fit)), error = function(e) list(failed = conditionMessage(e)))
+  fit$running_away <- union(fit$running_away, steep$away)
+  # 沒檢查成的由 ecm_report() 說
+  fit$steep_unchecked <- steep$failed
   fit
 }
 
@@ -38,14 +43,34 @@ refit_at <- function(cm, fit, fit_from, values, params = fit$setup$params) {
   tryCatch(fit_from(enforce_fixed(cm, init), fit), error = function(e) NULL)
 }
 
-# 另一邊的起點各跑一次，回傳其中最高的擬合；沒有比 fit 高的是 NULL
-higher_rival <- function(cm, fit, fit_from) {
+# 起點的目標函數比最高的低這麼多以內，才值得另外跑一次。模擬裡需要另外跑的，起點低 1.0 到 3.4；
+# 資料多一點時差距遠大於這個數，不會多跑
+rival_within <- 4
+
+# 另一邊的起點各跑一次，回傳其中最高的擬合；沒有比 fit 高的是 NULL。
+# starts：start_signs() 比過、目標函數和最高的那一組差不多的正負號。起點最高的不一定終點最高
+higher_rival <- function(cm, fit, fit_from, starts = NULL) {
   best <- NULL
-  for (values in rivals_at_zero(fit)) {
-    new <- refit_at(cm, fit, fit_from, values)
-    if (is_higher(new, best %||% fit, 1e-6)) best <- new
-  }
+  keep <- function(new) if (is_higher(new, best %||% fit, 1e-6)) best <<- new
+  for (init in starts) keep(tryCatch(fit_from(init), error = function(e) NULL))
+  for (values in c(rivals_at_zero(fit), latent_off(fit))) keep(refit_at(cm, fit, fit_from, values))
   best
+}
+
+# 積分變數的係數全部放在 0（它解釋不了任何一種資料）也可能是一座山：資料很弱、係數的先驗又把它們拉向 0 時。
+# 係數由 param_sizes() 從式子看；有一個不能是 0 的（lognormal(0, 0.5)）就不必試
+latent_off <- function(fit) {
+  cm <- fit$cm
+  setup <- fit$setup
+  if (is.null(setup$latent)) return(NULL)
+  on <- param_sizes(cm)$saddle
+  at <- lapply(stats::setNames(nm = intersect(names(on)[vapply(on, any, NA)], setup$params)), \(v) which(on[[v]] & free_mask(cm, v, length(on[[v]]))))
+  at <- at[lengths(at) > 0]
+  values <- fit$values
+  for (v in names(at)) values[[v]][at[[v]]] <- 0
+  if (identical(values, fit$values)) return(NULL)
+  f <- tryCatch(ecm_objective(cm, place_nodes(cm, setup, values), values)$value, error = function(e) NA_real_)
+  if (isTRUE(f > utils::tail(fit$objective, 1) - rival_within)) list(values)
 }
 
 # laplace() 向量的標準差停在正的值：0（直線）也可能是一座山，中間隔著低谷，而且可能比較高。資料裡的曲線很弱時會這樣。
