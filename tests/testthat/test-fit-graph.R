@@ -45,3 +45,21 @@ test_that("fit(graph, gibbs()) gives the draws of cond_gibbs()", {
     run(cond_gibbs(plain, plan = cond_plan(plain, cut = list(theta = "y")), n_iter = 60, n_burn = 20, chains = 1))$draws)
   expect_error(gibbs(objective = "ml"), "gibbs() has no `objective`", fixed = TRUE)
 })
+
+test_that("fit() says when all persons share one grid, and its messages use the names of fit()", {
+  set.seed(1)
+  d <- c(list(N = 60, J = 3, al = c(1, 1), t = rnorm(180), y = rbinom(180, 1, .5)), as.list(expand.grid(person = 1:60, item = 1:3)))
+  both <- jaba.ir::jaba_model({
+    p ~ dirichlet(al)
+    b ~ normal(0, 1, dim = c(J, 2))
+    z ~ categorical(p, dim = N)
+    theta ~ normal(0, 1, dim = N)
+    y ~ bernoulli(logit = theta[person] - b[item, z[person]], observed = TRUE)
+  })
+  start <- list(b = cbind(rep(-1, 3), rep(1, 3)))
+  g <- jaba.ir::jaba_graph(both, d) |> jaba.ir::integrate_out(z, theta)
+  expect_message(suppressWarnings(jaba.ir::fit(g, ecm(start = start, max_iter = 3))), "discrete and continuous variables are summed out together", fixed = TRUE)
+  expect_error(in_new_words(stop("Use cond_gibbs() or n_nodes = c(theta = 41)", call. = FALSE)), "Use gibbs() or integral = list(theta = grid(41))", fixed = TRUE)
+  expect_warning(in_new_words(warning("Give `init`")), "Give `start`", fixed = TRUE)
+  expect_message(in_new_words(message("cond_ecm()")), "^ecm\\(\\)\n$")
+})
