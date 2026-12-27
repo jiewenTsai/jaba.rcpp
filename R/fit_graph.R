@@ -39,15 +39,43 @@ NULL
 #' @export
 ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_iter = 1000, control = list()) {
   objective <- match.arg(objective)
-  jaba.ir::graph_method("ecm", objective, integral, list(start = start, max_iter = max_iter, control = check_control(control, cond_ecm, "ecm()", c("cm", "prior", "init", "max_iter", "n_nodes", "adaptive"))))
+  jaba.ir::graph_method(
+    "ecm", objective, integral,
+    list(start = start, max_iter = max_iter, control = check_control(control, cond_ecm, "ecm()", c("cm", "prior", "init", "max_iter", "n_nodes", "adaptive"))),
+    capabilities = list(
+      mode = "point",
+      supports_actions = c("integrate_out", "profile_out", "condition_out"),
+      supports_crossed_mixed = FALSE,
+      requires_gllvam = FALSE,
+      max_d_theta = Inf,
+      max_C = Inf,
+      max_dim_h = Inf,
+      supports_fix_integrated = FALSE,
+      has_marginal_lik = TRUE
+    )
+  )
 }
 
 #' @rdname graph_methods
 #' @export
 gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list(), ...) {
   jaba.ir::graph_method_dots("gibbs", ...)
-  jaba.ir::graph_method("gibbs", NULL, integral, list(draws = draws, warmup = warmup, chains = chains, start = start,
-    control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))))
+  jaba.ir::graph_method(
+    "gibbs", NULL, integral,
+    list(draws = draws, warmup = warmup, chains = chains, start = start,
+         control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))),
+    capabilities = list(
+      mode = "mcmc",
+      supports_actions = c("integrate_out", "condition_out", "cut_from"),
+      supports_crossed_mixed = TRUE,
+      requires_gllvam = FALSE,
+      max_d_theta = Inf,
+      max_C = Inf,
+      max_dim_h = Inf,
+      supports_fix_integrated = TRUE,
+      has_marginal_lik = FALSE
+    )
+  )
 }
 
 # control 只收現有函數的引數，而且不能重複設定已經有名稱的那幾個
