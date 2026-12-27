@@ -47,7 +47,7 @@ support_table <- local({
     row("lkj_corr", "", "no", "no", paste0("give the covariance matrix an inv_wishart() prior, or ", other)),
     row("ar1", "", "no", "no", other),
     row("random_walk", "", "no", "no", other),
-    row("markov", "", "no", "no", "use jaba.rtmb"),
+    row("markov", "", "no", "no", "write the chain as its own rows, z[t] ~ categorical(P[z[t - 1], ]), or use jaba.rtmb::jaba()"),
     row("mixture", "", "no", "no", paste0("write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or ", other)),
     row("loglik", "dloglik", "no", "no", paste0("register the density with cond_distribution(), or ", other))
   )
