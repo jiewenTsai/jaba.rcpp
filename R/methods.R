@@ -552,6 +552,9 @@ print.jaba_cond_gibbs <- function(x, ...) {
         if (n_chains > 1L) "the chains or their halves differ" else "the two halves of the chain differ", drift))
     }
   }
+  if (!is.null(x$alignment) && (x$alignment$n_swapped_draws %||% 0L) > 0L) {
+    cat(sprintf("alignment: %s\n", x$alignment$summary))
+  }
   print_held(x$cm)
   invisible(x)
 }

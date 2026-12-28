@@ -63,3 +63,31 @@ test_that("fit() says when all persons share one grid, and its messages use the 
   expect_warning(in_new_words(warning("Give `init`")), "Give `start`", fixed = TRUE)
   expect_message(in_new_words(message("cond_ecm()")), "^ecm\\(\\)\n$")
 })
+
+test_that("fit(graph, gibbs(align = TRUE)) aligns multi-chain label-switching", {
+  set.seed(11)
+  N <- 80L; J <- 6L
+  z_true <- rep(1:2, each = N / 2L)
+  p_true <- cbind(rep(0.15, J), rep(0.85, J))
+  d <- c(list(N = N, J = J, al = c(1, 1)), as.list(expand.grid(person = seq_len(N), item = seq_len(J))))
+  d$y <- rbinom(N * J, 1L, p_true[cbind(d$item, z_true[d$person])])
+  m_lca <- jaba.ir::jaba_model({
+    w ~ dirichlet(al)
+    p ~ beta(1, 1, dim = c(J, 2))
+    z ~ categorical(w, dim = N)
+    y ~ bernoulli(p = p[item, z[person]], observed = TRUE)
+  })
+  g <- jaba.ir::jaba_graph(m_lca, d)
+  s1 <- list(w = c(0.5, 0.5), p = cbind(rep(0.2, J), rep(0.8, J)))
+  s2 <- list(w = c(0.5, 0.5), p = cbind(rep(0.8, J), rep(0.2, J)))
+  f_al <- suppressWarnings(jaba.ir::fit(g, gibbs(draws = 200, warmup = 100, chains = 2, align = TRUE,
+    start = NULL, control = list(mh = "rw"))))
+  expect_true(is.list(f_al$alignment))
+  expect_equal(f_al$alignment$n_groups, 1L)
+  p_cols <- grep("^(w|p)\\[", colnames(f_al$draws))
+  s <- summary(f_al, diagnostics = "rank")
+  expect_lt(max(s$rhat[p_cols], na.rm = TRUE), 1.1)
+  # align = FALSE leaves alignment NULL
+  f_no <- suppressWarnings(jaba.ir::fit(g, gibbs(draws = 60, warmup = 30, chains = 2, align = FALSE)))
+  expect_null(f_no$alignment)
+})

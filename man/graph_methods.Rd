@@ -21,6 +21,7 @@ gibbs(
   start = NULL,
   integral = NULL,
   control = list(),
+  align = TRUE,
   ...
 )
 }
@@ -40,6 +41,9 @@ maximised; variables that were integrated out keep their distribution.}
 \item{draws, warmup}{Number of draws that are kept and that are thrown away first, for every chain.}
 
 \item{chains}{Number of chains.}
+
+\item{align}{Logical; if \code{TRUE} (default), automatically aligns draws across detected posterior symmetries
+(label-switching, orthogonal rotation, and factor sign-flipping) via \code{\link[jaba.ir:graph_symmetries]{jaba.ir::align_draws()}}.}
 
 \item{...}{Not used. \code{gibbs()} has no \code{objective}, and stops when you give one.}
 }

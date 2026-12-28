@@ -16,6 +16,8 @@
 #' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.
 #' @param chains Number of chains.
 #' @param control Named list of other arguments of [cond_ecm()] or [cond_gibbs()].
+#' @param align Logical; if `TRUE` (default), automatically aligns draws across detected posterior symmetries
+#'   (label-switching, orthogonal rotation, and factor sign-flipping) via [jaba.ir::align_draws()].
 #' @param ... Not used. `gibbs()` has no `objective`, and stops when you give one.
 #' @return A method for `fit()`.
 #' @examples
@@ -58,11 +60,11 @@ ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_i
 
 #' @rdname graph_methods
 #' @export
-gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list(), ...) {
+gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list(), align = TRUE, ...) {
   jaba.ir::graph_method_dots("gibbs", ...)
   jaba.ir::graph_method(
     "gibbs", NULL, integral,
-    list(draws = draws, warmup = warmup, chains = chains, start = start,
+    list(draws = draws, warmup = warmup, chains = chains, start = start, align = isTRUE(align),
          control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))),
     capabilities = list(
       mode = "mcmc",
@@ -139,8 +141,17 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
   how <- ecm_nodes(jaba.ir::graph_integrals(g, method$integral))
   a <- method$args
-  do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = if (!is.null(a$start)) graph_start(cm, a$start), collapse = collapse),
+  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = if (!is.null(a$start)) graph_start(cm, a$start), collapse = collapse),
     plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
+  if (isTRUE(a$align) && !is.null(fit$draws) && nrow(fit$draws) > 0L && ncol(fit$draws) > 0L) {
+    chain_arg <- if (!is.null(fit$chain)) fit$chain else (fit$n_chains %||% 1L)
+    aligned <- jaba.ir::align_draws(g, fit$draws, chains = chain_arg)
+    al <- attr(aligned, "alignment")
+    attr(aligned, "alignment") <- NULL
+    fit$draws <- aligned
+    fit$alignment <- al
+  }
+  fit
 })
 
 # 每人自己的節點（quadrature）或所有人同一組（grid）。jaba 一次擬合只能選一種
