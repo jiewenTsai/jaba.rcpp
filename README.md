@@ -39,8 +39,8 @@ You need R 4.4 or later and a C++ compiler (Rtools on Windows).
 
 ```r
 # install.packages("remotes")
-remotes::install_github("jiewenTsai/jaba.ir", ref = "refactor/gllvam-2026-12-28")
-remotes::install_github("jiewenTsai/jaba", ref = "refactor/gllvam-2026-12-28")
+remotes::install_github("jiewenTsai/jaba.ir")
+remotes::install_github("jiewenTsai/jaba")
 ```
 
 `jaba` is self-contained: its minimal C++ sampler and distribution kernels are vendored directly under `src/libjaba/` (zero external `libjaba` dependency).
