@@ -39,23 +39,22 @@ You need R 4.4 or later and a C++ compiler (Rtools on Windows).
 
 ```r
 # install.packages("remotes")
-remotes::install_github("jiewenTsai/jaba")
+remotes::install_github("jiewenTsai/jaba.ir", ref = "refactor/gllvam-2026-12-28")
+remotes::install_github("jiewenTsai/jaba", ref = "refactor/gllvam-2026-12-28")
 ```
 
-This also installs jaba.ir (the model language) and libjaba (the C++ headers).
+`jaba` is self-contained: its minimal C++ sampler and distribution kernels are vendored directly under `src/libjaba/` (zero external `libjaba` dependency).
 
-## Related packages
+## The `jaba` Big 5 Ecosystem
 
-| Package | What it does |
-|---|---|
-| jaba.ir | The model language `jaba_model()`, the graph intermediate representation, the transforms and the declaration-level graph plan. Every other package reads it |
-| jaba.rtmb | The RTMB engine: each unknown gets its own integration method (quadrature, grid, sum, Laplace); the outer layer is fitted by ML, ELGM or MCMC |
-| jaba.torch | The R torch engine. Writes a model as a lumos functional model: MML, MAP, Laplace, variational inference and sampling |
-| lumos | Float64 torch primitives, bijectors, quadrature and batched engines under jaba.torch |
-| jaba | This package. Conditional updates planned from the graph: Gibbs sampling and ECM, with a C++ core |
-| jaba.code | Writes a jaba model's sampler or ECM as plain R code; the message graph and the rules can be edited |
-| libjaba | Header-only C++ core (Polya-Gamma, truncated normal, ordinal responses, elementary symmetric functions) that jaba links to |
-| [jw.tutor](https://github.com/jiewenTsai/jw.tutor) | Tutorials for jaba in English and in Chinese |
+| Package | Language | Role |
+|---|---|---|
+| **[jaba.ir](https://github.com/jiewenTsai/jaba.ir)** | R | Shared model DSL, `jaba_graph()`, 5-slot GLLVAM view/spec exporter, and post-processing generics. |
+| **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`cvb`, `gva`, `iwvi`), `jaba.ir`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
+| **[jaba.torch](https://github.com/jiewenTsai/jaba.torch)** | R | Thin R bridge (`cmdstanr`-style) running a fork-safe persistent Python worker synced from `pyjaba` (`cvb()`, `gva()`, `iwvi()`). |
+| **[jaba.nuts](https://github.com/jiewenTsai/jaba.nuts)** | R | Lightweight direct `jaba_graph()` → `RTMB` → `tmbstan` HMC/NUTS backend (`laplace = FALSE/TRUE`) covering both GLLVAM and general models. |
+| **[jaba](https://github.com/jiewenTsai/jaba)** | R / Rcpp | **This package.** Self-contained C++ `gibbs()` (universal MCMC fallback) and `ecm()` (MAP/ML/CML) engine planned from the graph, plus psychometric scoring, SE, and diagnostic tools. |
+| **[jw.tutor](https://github.com/jiewenTsai/jw.tutor)** | R | Tutorials for `jaba` in English and in Chinese. |
 
 ## Quick start
 
@@ -767,7 +766,7 @@ The tests are in `tests/testthat/`. Some of them compare with other packages (mi
 
 ## Sources
 
-The samplers (Pólya–Gamma, truncated normal, inverse Gaussian and others) are in `rng.hpp` of libjaba. The Pólya–Gamma sampler is translated from the Julia package PolyaGammaSamplers.jl (MIT), which in turn follows BayesLogit. The pure C++ `pnorm` and `qnorm` are ported from R's nmath. The notices are in `inst/COPYRIGHTS` of libjaba.
+The C++ samplers (Pólya–Gamma, truncated normal, inverse Gaussian, elementary symmetric functions, and ordinal log-likelihoods) are vendored directly under `src/libjaba/`. The Pólya–Gamma sampler is translated from the Julia package PolyaGammaSamplers.jl (MIT), which in turn follows BayesLogit. The pure C++ `pnorm` and `qnorm` are ported from R's nmath. Full notices are in [inst/COPYRIGHTS](inst/COPYRIGHTS).
 
 ## Citation
 
@@ -794,4 +793,4 @@ citation("jaba")
 
 jaba is free software under the GNU General Public License, version 3 or later (GPL (>= 3)); see [LICENSE.md](LICENSE.md). Copyright (C) 2026 Jie-Wen Tsai.
 
-jaba links to libjaba (GPL (>= 3)). libjaba contains parts adapted from R's nmath, PolyaGammaSamplers.jl and BayesLogit; the notices are in `inst/COPYRIGHTS` of libjaba. jaba also calls, but does not include, Rcpp, RcppArmadillo and RcppParallel.
+The vendored C++ kernels in `src/libjaba/` include parts adapted from R's nmath, PolyaGammaSamplers.jl, and BayesLogit; full notices are in [inst/COPYRIGHTS](inst/COPYRIGHTS). jaba also calls, but does not include, Rcpp, RcppArmadillo, and RcppParallel.
