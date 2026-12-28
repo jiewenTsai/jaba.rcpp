@@ -5,8 +5,8 @@
 // [[Rcpp::depends(RcppParallel)]]
 #include <RcppParallel.h>
 #include <cmath>
-#include <libjaba.hpp>
-#include <libjaba/backend_r.hpp>
+#include "libjaba/libjaba.hpp"
+#include "libjaba/backend_r.hpp"
 
 using B = libjaba::RBackend;
 // 多緒 worker 裡只用純 C++ 的分配函數（libjaba/math_pure.hpp），不呼叫 R 的 Rmath

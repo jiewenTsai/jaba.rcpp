@@ -1,8 +1,8 @@
 // 條件概似（Rasch 家族）的值、梯度與資訊矩陣：多執行緒調度層（核心演算法位於 libjaba/esf.hpp）。
-// [[Rcpp::depends(RcppArmadillo, RcppParallel, libjaba)]]
+// [[Rcpp::depends(RcppArmadillo, RcppParallel)]]
 #include <RcppArmadillo.h>
 #include <RcppParallel.h>
-#include <libjaba/esf.hpp>
+#include "libjaba/esf.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <vector>

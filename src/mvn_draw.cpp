@@ -4,8 +4,8 @@
 // 演算法和 R 版（mvn_draw_units_r()）相同，亂數順序也相同。
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
-#include <libjaba/backend_r.hpp>
-#include <libjaba/mvn.hpp>
+#include "libjaba/backend_r.hpp"
+#include "libjaba/mvn.hpp"
 
 // Q：D × D × 單位的精確度，num：單位 × D 的線性項。回傳單位 × D
 // [[Rcpp::export(.mvn_draw_prec)]]

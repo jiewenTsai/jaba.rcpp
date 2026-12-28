@@ -10,7 +10,7 @@
 #include <RcppParallel.h>
 #include <cmath>
 #include <vector>
-#include <libjaba.hpp>
+#include "libjaba/libjaba.hpp"
 #include "fastmath.h"
 
 using arma::uword;

@@ -5,7 +5,7 @@
 #include <RcppArmadillo.h>
 #include <RcppParallel.h>
 #include <cmath>
-#include <libjaba.hpp>
+#include "libjaba/libjaba.hpp"
 
 using PM = libjaba::PureMath;
 

@@ -11,16 +11,16 @@ Description: Reads the intermediate representation of a 'jaba.ir' model and
     Generic checks test any planned model. Includes ready-made joint models for
     responses and response times, person scores and person fit, model comparison,
     standard errors and score tests. The C++ samplers and distribution kernels
-    come from the header-only 'libjaba'.
+    are vendored directly under 'src/libjaba/'.
 License: GPL (>= 3)
 Encoding: UTF-8
 Depends: R (>= 4.4.0)
 Imports: graphics, grDevices, jaba.ir (>= 0.8.0), Rcpp, RcppParallel, stats, utils
-LinkingTo: Rcpp, RcppArmadillo, RcppParallel, libjaba (>= 0.4.0)
+LinkingTo: Rcpp, RcppArmadillo, RcppParallel
 Suggests: testthat (>= 3.0.0), coda, GDINA, jaba.code, knitr, lavaan, lme4, LNIRT, loo, mirt, pgladder, posterior,
     psychotools, rmarkdown, sandwich, sirt, strucchange, TAM
 VignetteBuilder: knitr
-Remotes: jiewenTsai/jaba.ir, jiewenTsai/libjaba
+Remotes: jiewenTsai/jaba.ir
 SystemRequirements: GNU make
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

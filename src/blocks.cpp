@@ -3,8 +3,8 @@
 // 抽樣器本身在 libjaba（header-only，LinkingTo），這裡只是逐元素的迴圈。
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
-#include <libjaba.hpp>
-#include <libjaba/backend_r.hpp>
+#include "libjaba/libjaba.hpp"
+#include "libjaba/backend_r.hpp"
 
 using B = libjaba::RBackend;
 
@@ -87,7 +87,7 @@ arma::vec draw_invgamma(const arma::vec& shape, const arma::vec& scale) {
 // 列分成固定大小的批（4096 列），第 c 批用 (種子, c) 的 xoshiro256++ 亂數流，由某一個執行緒從頭
 // 抽到尾。結果只由種子決定，和執行緒數無關；和 R 亂數的 .draw_pg() 抽到的值不同。
 #include <RcppParallel.h>
-#include <libjaba/backend_stream.hpp>
+#include "libjaba/backend_stream.hpp"
 using SB = libjaba::StreamBackend<libjaba::PureMath>;  // worker 不碰 R
 
 static const std::size_t stream_chunk = 4096;
