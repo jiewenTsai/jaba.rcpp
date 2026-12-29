@@ -13,6 +13,9 @@
 
 ## Fixes that change numbers
 
+- `order_steps()` accepted a step between `(augment)` and a `curve` block that reads its variables, and the draws were then wrong.
+- `cond_continue()` after `fit(graph, gibbs())` appended draws that were not aligned to draws that were. All draws are aligned again.
+- `cond_geweke()` uses 500 starts from the prior instead of 50. With 50 it could fail a correct sampler that moves slowly.
 - A `dirichlet()` vector read by `categorical()` in a changed form, such as `categorical(pmax(p, 0.2))`, now always stops.
   jaba compared the two at one random vector, so with some seeds it took the form for `p` itself and gave a posterior that
   is too narrow, without a message. Only `p`, `p[row, ]` and `ifelse()` between such rows are accepted.

@@ -202,7 +202,7 @@ check_order <- function(before, after) {
     if (length(early) > 0) fail(early[1], "must run after `(joint proposals)`")
   }
   if (!"(augment)" %in% b) return(invisible())
-  uses <- a[vapply(before, \(s) s$update %in% c("normal", "coef", "lasso", "mvnormal", "joint", "marginal"), TRUE)]
+  uses <- a[vapply(before, \(s) s$update %in% c("normal", "coef", "lasso", "mvnormal", "curve", "joint", "marginal"), TRUE)]
   start <- match("(augment)", b)
   early <- uses[match(uses, b) < start]
   if (length(early) > 0) fail(early[1], "reads the augmentation variables, so it must run after `(augment)`")

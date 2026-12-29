@@ -321,7 +321,11 @@ cond_continue <- function(fit, n_iter, progress = interactive()) {
     more
   })
   fits <- warn_slow(fits)
-  if (n == 1) fits[[1]] else gibbs_combine(fits)
+  out <- if (n == 1) fits[[1]] else gibbs_combine(fits)
+  g <- attr(fit, "jaba_graph")
+  if (is.null(g)) return(out)
+  if (!is.null(fit$alignment)) out <- align_fit(out, g)
+  structure(out, class = class(fit), jaba_graph = g)
 }
 
 append_records <- function(a, b) {

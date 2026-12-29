@@ -50,8 +50,8 @@ remotes::install_github("jiewenTsai/jaba.rcpp")
 | Package | Language | Role |
 |---|---|---|
 | **[jaba.graph](https://github.com/jiewenTsai/jaba.graph)** | R | Shared model DSL, `jaba_graph()`, 5-slot GLLVAM view/spec exporter, and post-processing generics. |
-| **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`cvb`, `gva`, `iwvi`), `jaba.graph`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
-| **[jaba.torch](https://github.com/jiewenTsai/jaba.torch)** | R | Thin R bridge (`cmdstanr`-style) running a fork-safe persistent Python worker synced from `pyjaba` (`cvb()`, `gva()`, `iwvi()`). |
+| **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`cvb`, `iwvi`), `jaba.graph`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
+| **[jaba.torch](https://github.com/jiewenTsai/jaba.torch)** | R | Thin R bridge (`cmdstanr`-style) running a fork-safe persistent Python worker synced from `pyjaba` (`cvb()`, `iwvi()`). |
 | **[jaba.nuts](https://github.com/jiewenTsai/jaba.nuts)** | R | Lightweight direct `jaba_graph()` → `RTMB` → `tmbstan` HMC/NUTS backend (`laplace = FALSE/TRUE`) covering both GLLVAM and general models. |
 | **[jaba](https://github.com/jiewenTsai/jaba.rcpp)** | R / Rcpp | **This package.** Self-contained C++ `gibbs()` (universal MCMC fallback) and `ecm()` (MAP/ML/CML) engine planned from the graph, plus psychometric scoring, SE, and diagnostic tools. |
 | **[jw.tutor](https://github.com/jiewenTsai/jw.tutor)** | R | Tutorials for `jaba` in English and in Chinese. |
@@ -686,7 +686,7 @@ cond_check_ecm(fit_ecm, seed = 1)
 - The row-by-row reduction (`prod(alpha[person, ]^Q[item, ])`) is cached with the values of the variables it reads as the key. It is reused only when the input is the same, so it cannot return a wrong value.
 - After all nodes are evaluated at once, the arithmetic of fixed shape runs in C++ (`src/nodes.cpp`): the Pólya–Gamma expected contributions of logit child declarations to normal blocks (fused into one loop; nodes with a posterior weight below 1e-14 are skipped) and the logit likelihood. The expressions themselves are still evaluated in R.
 - When the predictor is linear in the integrated variables, normal, logit and `ordered_logistic()` rows have their own kernels (`src/local.cpp`). A normal row needs only the moments of the nodes of its person. A logit row whose predictor moved by less than 0.02 is computed from an expansion around the last full pass. The node placement and the scores for the standard errors use exact derivatives. The tests compare all of them with the general path.
-- The samplers and the distribution kernels are in the header-only libjaba (`LinkingTo: libjaba`). The `src` of jaba keeps only the element-wise loops and the kernels that stack the nodes.
+- The samplers and the distribution kernels are in the header-only libjaba, a copy of which is in `src/libjaba`. The `src` of jaba keeps only the element-wise loops and the kernels that stack the nodes.
 
 Seconds on an Apple M4 (R 4.5.3, 2 threads), the better of two runs, on a computer that also did other work. The data are simulated. RT is `rt_model("cross")`, responses and times with an ability and a speed.
 
@@ -756,7 +756,7 @@ The tests are in `tests/testthat/`. Some of them compare with other packages (mi
 ## Known limitations
 
 - A variable can be defined by one declaration only. A second definition is rejected when `cond_model()` translates the model (`jaba_model: defined more than once`).
-- ECM for a mixture model needs asymmetric starting values from you (for two classes, one high and one low `p`, for example). Symmetric starting values stop at the point where the classes are identical (2-class LCA, 150 persons, 6 items: the mean of `p` is 0.44 in both classes). `cond_ecm()` then warns and gives `converged = FALSE`, and it names the classes when only some of them coincide, but it does not choose other starting values itself. Gibbs has the label switching problem, and nothing is done about it at present.
+- ECM for a mixture model needs asymmetric starting values from you (for two classes, one high and one low `p`, for example). Symmetric starting values stop at the point where the classes are identical (2-class LCA, 150 persons, 6 items: the mean of `p` is 0.44 in both classes). `cond_ecm()` then warns and gives `converged = FALSE`, and it names the classes when only some of them coincide, but it does not choose other starting values itself. `cond_gibbs()` does nothing about label switching. `fit(graph, gibbs())` puts the chains on one labelling when the relabelled model has the same posterior (`align = TRUE`).
 - The chains of `cond_gibbs(chains = )` run one after another, not in parallel. The random starting values are near the values of the model, not in every mode of the posterior.
 - A model that is not identified is not stopped when it is fitted. `cond_se()` marks the elements that are not identified as `NA`, and you have to look at them.
 - The default grid is a product grid, so in high dimension the number of nodes is the number of points per dimension to the power D. (`n_nodes = "stroud7"` gives a smaller grid for a 3- to 6-dimensional `multi_normal()` variable. It is coarse without adaptation and is not the default. Bifactor models are reduced in dimension automatically.) Without integration ECM finds the joint posterior mode, and the Phi of a CFA shrinks towards 0 (diagonal about 0.03 with N = 100). This is the degeneracy of the joint mode of a hierarchical model, not marginal ML, so mark the factors with `quadrature()` to estimate Phi.

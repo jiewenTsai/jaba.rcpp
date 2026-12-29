@@ -721,7 +721,7 @@ cond_check_ecm(fit_ecm, seed = 1)
 - 逐列的化簡（`prod(alpha[person, ]^Q[item, ])`）會快取，以讀到的變數值為鍵。輸入相同才重用，所以不會給錯的值。
 - 形狀固定的算術用 C++（`src/nodes.cpp`）：logit 子宣告對常態區塊的 Pólya–Gamma 期望貢獻（事後權重小於 1e-14 的節點跳過），以及 logit 概似。式子本身仍由 R 求值。
 - 預測式在積分變數上是線性時，常態、logit 與 `ordered_logistic()` 的列有自己的核心（`src/local.cpp`）。常態的列只需要這個人的節點的動差。logit 的列在預測式只動了不到 0.02 時，用上一次完整計算的展開式。放節點與標準誤的分數都用精確的導數。測試拿它們和一般的路徑比較。
-- 抽樣器與分配的核心在只有標頭的 libjaba（`LinkingTo: libjaba`）。
+- 抽樣器與分配的核心在只有標頭的 libjaba，套件裡有一份，在 `src/libjaba`。
 
 下表是秒數，在 Apple M4（R 4.5.3、2 條執行緒）上跑兩次取較快的一次。當時電腦還在做別的事。資料是模擬的。RT 是 `rt_model("cross")`，作答與時間，有能力與速度。
 
@@ -793,7 +793,7 @@ c(jaba = fit_rasch$values$sigma, glmer = sqrt(lme4::VarCorr(fit_glmer)$person[1]
 ## 目前的限制
 
 - 一個變數只能由一個宣告定義。重複定義時 `cond_model()` 會停下來（`jaba_model: defined more than once`）。
-- 混合模型的 ECM 要自己給不對稱的起始值，例如兩類的 `p` 一高一低。對稱的起始值會停在兩類完全相同的點（兩類的 LCA、150 人、6 題：兩類的 `p` 平均都是 0.44）。這時 `cond_ecm()` 會給警告與 `converged = FALSE`，但不會自己換起始值。只有幾類相同時，警告會說是哪幾類。Gibbs 有標籤交換的問題，目前沒有處理。
+- 混合模型的 ECM 要自己給不對稱的起始值，例如兩類的 `p` 一高一低。對稱的起始值會停在兩類完全相同的點（兩類的 LCA、150 人、6 題：兩類的 `p` 平均都是 0.44）。這時 `cond_ecm()` 會給警告與 `converged = FALSE`，但不會自己換起始值。只有幾類相同時，警告會說是哪幾類。`cond_gibbs()` 不處理標籤交換。`fit(graph, gibbs())` 會把各鏈換到同一組標籤，前提是換標籤後事後分配不變（`align = TRUE`）。
 - `cond_gibbs(chains = )` 的鏈一條接一條跑，沒有平行。亂數起始點在模型起始值的附近，不保證每個眾數都有鏈。
 - 不可識別的模型不會在擬合時被擋下。`cond_se()` 把不可識別的元素標成 `NA`，要自己看。
 - 預設是乘積格點，節點數是每維點數的 D 次方，維度高時很大。`n_nodes = "stroud7"` 給 3 到 6 維的 `multi_normal()` 變數較小的格點，沒有適應時偏粗，所以不是預設。bifactor 模型會自動降低維度。

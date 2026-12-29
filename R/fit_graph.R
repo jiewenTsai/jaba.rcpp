@@ -143,16 +143,18 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   a <- method$args
   fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = if (!is.null(a$start)) graph_start(cm, a$start), collapse = collapse),
     plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
-  if (isTRUE(a$align) && !is.null(fit$draws) && nrow(fit$draws) > 0L && ncol(fit$draws) > 0L) {
-    chain_arg <- if (!is.null(fit$chain)) fit$chain else (fit$n_chains %||% 1L)
-    aligned <- jaba.graph::align_draws(g, fit$draws, chains = chain_arg)
-    al <- attr(aligned, "alignment")
-    attr(aligned, "alignment") <- NULL
-    fit$draws <- aligned
-    fit$alignment <- al
-  }
-  fit
+  if (isTRUE(a$align)) align_fit(fit, g) else fit
 })
+
+# 各鏈的抽樣翻到同一邊；cond_continue() 接上新的抽樣之後再做一次
+align_fit <- function(fit, g) {
+  if (length(fit$draws) == 0L) return(fit)
+  aligned <- jaba.graph::align_draws(g, fit$draws, chains = fit$chain %||% 1L)
+  fit$alignment <- attr(aligned, "alignment")
+  attr(aligned, "alignment") <- NULL
+  fit$draws <- aligned
+  fit
+}
 
 # 每人自己的節點（quadrature）或所有人同一組（grid）。jaba 一次擬合只能選一種
 ecm_nodes <- function(how) {

@@ -336,8 +336,8 @@ order_total_penalty <- function(cm, values) {
 #' The test passes when every p-value, after Holm's correction, is above 0.01.
 #' The chain is cut into `n_starts` parts, and each part starts from a new draw from
 #' the prior. The parts are then independent, and the standard error comes from the
-#' spread of their means. The p-values are right even when the chain moves
-#' slowly.
+#' spread of their means. With few parts and a chain that moves slowly these means are skewed, and
+#' a correct sampler can fail; more parts help.
 #'
 #' A slow chain can still miss a wrong step, because it stays close to its correct starts.
 #' When `ess` (the effective sample size of the chain) is below 400, use a larger
@@ -351,7 +351,7 @@ order_total_penalty <- function(cm, values) {
 #'   steps included, with its `mh` and `moves` settings.
 #' @param plan A plan from [cond_plan()].
 #' @param n_iter Length of the successive-conditional chain, all parts together.
-#' @param n_starts Number of parts, each with its own start from the prior.
+#' @param n_starts Number of parts, each with its own start from the prior; `n_iter` must be at least 10 times as large.
 #' @param n_forward Number of forward draws.
 #' @param n_warmup Sweeps used to tune the MH steps before the chain starts.
 #' @param max_elem Blocks larger than this are tested through their average.
@@ -378,7 +378,7 @@ order_total_penalty <- function(cm, values) {
 #' cond_geweke(s, n_iter = 2000, n_forward = 2000, n_warmup = 0)
 #' @export
 cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20000,
-                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL, n_starts = 50) {
+                        n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL, n_starts = max(50, min(500, n_iter %/% 10))) {
   check_whole(n_starts, "n_starts", 5)
   custom <- list()
   if (inherits(cm, "jaba_cond_setup")) {

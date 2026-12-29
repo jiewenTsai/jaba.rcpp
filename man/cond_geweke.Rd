@@ -14,7 +14,7 @@ cond_geweke(
   mh = c("newton", "rw"),
   moves = TRUE,
   simulate_from = NULL,
-  n_starts = 50
+  n_starts = max(50, min(500, n_iter\%/\%10))
 )
 }
 \arguments{
@@ -39,7 +39,7 @@ The prior draws and the data then come from it, and the sampler is still that of
 \code{cm}. When the two models differ (another prior, another link) the test must
 fail: a check of the check.}
 
-\item{n_starts}{Number of parts, each with its own start from the prior.}
+\item{n_starts}{Number of parts, each with its own start from the prior; \code{n_iter} must be at least 10 times as large.}
 }
 \value{
 A check (see \link{jaba-tables}) with one row per moment: \code{check},
@@ -61,8 +61,8 @@ negative.
 The test passes when every p-value, after Holm's correction, is above 0.01.
 The chain is cut into \code{n_starts} parts, and each part starts from a new draw from
 the prior. The parts are then independent, and the standard error comes from the
-spread of their means. The p-values are right even when the chain moves
-slowly.
+spread of their means. With few parts and a chain that moves slowly these means are skewed, and
+a correct sampler can fail; more parts help.
 
 A slow chain can still miss a wrong step, because it stays close to its correct starts.
 When \code{ess} (the effective sample size of the chain) is below 400, use a larger
