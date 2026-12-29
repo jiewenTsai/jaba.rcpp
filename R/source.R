@@ -1,7 +1,7 @@
 # 同一個模型再建一次：資料換掉一部分，或式子多一項。cond_model() 把收到的東西留在 cm$source。
 
 # 管線裡的修飾詞：dist(...) |> fix(...) 的 dist(...) 是它們的第一個參數
-dsl_modifiers <- c("fix", "tie", "ordered", "cut", "censor", "quadrature", "grid", "laplace", "enumerate", "vi", "latent", "integrate")
+dsl_modifiers <- c("fix", "tie", "ordered", "cut", "censor", "manifest", "quadrature", "grid", "laplace", "enumerate", "vi", "latent", "integrate")
 
 # data 蓋過原來的資料（NULL 拿掉一項）。model 是新的模型，或由舊模型得到新模型的函數。
 # values 給起始值：名稱與長度都對得上的變數才用

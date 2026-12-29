@@ -162,7 +162,7 @@ eq_context <- function(model, data, coords, labels, F) {
     p <- if (random) peel_statement(s[[3]]) else list(call = s[[3]], verbs = character())
     target <- if (is.name(s[[2]])) as.character(s[[2]]) else if (is.call(s[[2]]) && identical(s[[2]][[1]], as.name("["))) as.character(s[[2]][[2]]) else deparse1(s[[2]])
     list(target = target, lhs = s[[2]], random = random, call = p$call, verbs = p$verbs, dim = if (is.call(p$call)) p$call$dim,
-      observed = random && is.call(p$call) && isTRUE(p$call$observed), latent = any(p$verbs %in% latent_verbs))
+      observed = random && ((is.call(p$call) && isTRUE(p$call$observed)) || "manifest" %in% p$verbs), latent = any(p$verbs %in% latent_verbs))
   })
   names(st) <- vapply(st, `[[`, "", "target")
   # 每一軸一個鍵；同一軸的鍵併成一組（union-find）

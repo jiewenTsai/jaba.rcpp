@@ -133,7 +133,7 @@ support_sections <- function() {
 
 # ---- 模型敘述的檢查（翻譯之前，看得到使用者寫的名稱）---------------------------------------------
 
-pipe_verbs <- c("fix", "tie", "ordered", "cut", "censor", "quadrature", "laplace", "enumerate", "grid", "latent",
+pipe_verbs <- c("fix", "tie", "ordered", "cut", "censor", "manifest", "quadrature", "laplace", "enumerate", "grid", "latent",
   "variational", "vi", "integrate")
 
 # 一個敘述右邊拆成 list(call = 分配的呼叫, verbs = 修飾子的名稱)

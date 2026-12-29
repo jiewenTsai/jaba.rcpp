@@ -79,7 +79,7 @@ model <- jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 
 cm <- cond_model(model, data)
@@ -190,7 +190,7 @@ lca <- jaba_model({
   w ~ dirichlet(rep(1, K))
   p ~ beta(1, 1, dim = c(J, K))
   cls ~ categorical(w, dim = N) |> enumerate()
-  y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+  y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
 })
 cm_lca <- cond_model(lca, lca_data)
 
