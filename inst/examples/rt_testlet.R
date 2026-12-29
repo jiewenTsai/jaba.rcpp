@@ -1,8 +1,8 @@
 # The testlet model (Bradlow, Wainer & Wang, 1999; logistic: Wang, Bradlow & Wainer, 2002).
 #   logit P(y_ij = 1) = a_i (theta_j - b_i - gamma_jd),  gamma_jd ~ N(0, s_d^2),  item i in testlet d
 # The 2PL without gamma ignores the dependence inside a testlet: its posterior SDs of ability are too small.
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 testlet_model <- jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)

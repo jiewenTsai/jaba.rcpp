@@ -14,7 +14,7 @@ test_that("marginal log-likelihood, DIC, loo and waic work with fix(as_data = TR
   set.seed(1)
   d <- list(J = 6, g = rep(1:6, each = 5), fu = c(1, NA, NA, 0.5, NA, NA))
   d$y <- rnorm(30, rnorm(6)[d$g], 0.5)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     v ~ inv_gamma(3, 2)
     s ~ half_normal(1)
@@ -41,7 +41,7 @@ test_that("anova() stops when the fixed values are data in one fit only, or diff
   N <- 60
   d <- list(N = N, J = 5, person = rep(1:N, 5), item = rep(1:5, each = N), fb = c(0, 0.05, 0.1, NA, NA), fc = c(0, 0.05, 0.2, NA, NA))
   d$y <- rbinom(N * 5, 1, plogis(rnorm(N)[d$person] - c(0, 0.1, 0.4, 1, -0.3)[d$item]))
-  fit <- function(values, as_data) quietly(cond_ecm(cond_model(eval(bquote(jaba.ir::jaba_model({
+  fit <- function(values, as_data) quietly(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
     mb ~ normal(0, 1)
     b ~ normal(mb, 0.1, dim = J) |> fix(.(as.name(values)), as_data = .(as_data))
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -61,7 +61,7 @@ test_that("prior = \"ml\": hyperparameters that the likelihood does not read giv
   N <- 100
   d <- list(N = N, J = 5, person = rep(1:N, 5), item = rep(1:5, each = N))
   d$y <- rbinom(N * 5, 1, plogis(rnorm(N)[d$person] - seq(-1, 1, length = 5)[d$item]))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     mb ~ normal(0, 1)
     vb ~ inv_gamma(3, 2)
     b ~ normal(mb, sqrt(vb), dim = J)
@@ -84,14 +84,14 @@ test_that("cond_se(): an estimate on a bend of a parameter has no standard error
   J <- 4
   d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N))
   d$y <- rbinom(N * J, 1, plogis(1.1 * rnorm(N)[d$person] + c(-1, 0, 0.5, 1)[d$item]))
-  known <- quietly(cond_ecm(cond_model(jaba.ir::jaba_model({
+  known <- quietly(cond_ecm(cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] + b[item], observed = TRUE)
   }), d)))
   right <- cond_se(known)$se$b
   for (slope in expression(pmin(a, 1), ifelse(a < 1, a, 1), 1 - abs(a - 0.7))) {
-    fit <- quietly(cond_ecm(cond_model(eval(bquote(jaba.ir::jaba_model({
+    fit <- quietly(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       a ~ normal(0.4, 1)
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -115,7 +115,7 @@ test_that("cond_se(): away from the bend nothing changes", {
   d <- list(N = N, J = 4, person = rep(1:N, 4), item = rep(1:4, each = N))
   d$y <- rbinom(N * 4, 1, plogis(0.8 * rnorm(N)[d$person] + c(-1, 0, 0.5, 1)[d$item]))
   se <- lapply(expression(a, pmin(a, 3), abs(a)), \(slope) {
-    s <- caught(cond_se(quietly(cond_ecm(cond_model(eval(bquote(jaba.ir::jaba_model({
+    s <- caught(cond_se(quietly(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       a ~ normal(0.4, 1)
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -145,7 +145,7 @@ test_that("cond_se(): a bend inside the step of the differences is seen, one fur
   set.seed(1)
   y <- rnorm(50)
   se <- function(off) {
-    fit <- cond_ecm(cond_model(eval(bquote(jaba.ir::jaba_model({
+    fit <- cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       a ~ normal(0.4, 0.6)
       k ~ normal(0, 1)
       y ~ normal(k + pmax(a, .(0.4 + 0.6 * off)), 1, observed = TRUE)
@@ -170,7 +170,7 @@ test_that("a parameter at its maximum on a bend is not said to run away", {
   x <- rnorm(n) * 1e-6
   d <- list(n = n, x = x, cut = 0.3e6)
   d$y <- rbinom(n, 1, plogis(0.4e6 * x))
-  r <- caught(cond_ecm(cond_model(jaba.ir::jaba_model({
+  r <- caught(cond_ecm(cond_model(jaba.graph::jaba_model({
     a ~ normal(0, 2)
     e ~ normal(0, 3e6)
     y ~ bernoulli(logit = a + ifelse(e < cut, e, cut) * x, observed = TRUE)
@@ -181,7 +181,7 @@ test_that("a parameter at its maximum on a bend is not said to run away", {
 test_that("a scale on the flat side of pmax() starts from the size of the data", {
   set.seed(6)
   y <- 500 + 60 * rnorm(200)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 5000)
     s ~ half_normal(500)
     y ~ normal(mu, pmax(s, 20), observed = TRUE)
@@ -201,17 +201,17 @@ test_that("the messages for ordered() and quadrature() with fix() say what to wr
   J <- 4
   d <- list(N = N, J = J, K = 2, person = rep(1:N, J), item = rep(1:J, each = N), fk = rbind(c(-1, 1), NA, NA, NA), ft = c(0.5, rep(NA, N - 1)))
   d$y <- 1L + rbinom(N * J, 2, plogis(rnorm(N)[d$person]))
-  expect_error(cond_model(jaba.ir::jaba_model({
+  expect_error(cond_model(jaba.graph::jaba_model({
     k ~ normal(0, 2, dim = c(J, K)) |> ordered() |> fix(fk)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ ordered_logistic(eta = theta[person], cutpoints = k[item, ], observed = TRUE)
   }), d), "`k` cannot have both ordered() and fix(). Leave ordered() out", fixed = TRUE)
-  expect_error(cond_model(jaba.ir::jaba_model({
+  expect_error(cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> fix(ft) |> quadrature()
     y ~ normal(theta[person] - b[item], 1, observed = TRUE)
   }), d), "leave the integration out and use cond_gibbs()", fixed = TRUE)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     k ~ normal(0, 2, dim = c(J, K)) |> fix(fk)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ ordered_logistic(eta = theta[person], cutpoints = k[item, ], observed = TRUE)

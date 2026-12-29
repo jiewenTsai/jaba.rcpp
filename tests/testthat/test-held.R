@@ -1,7 +1,7 @@
 # fix()：固定的元素預設不是先驗的資料，as_data = TRUE 才算。對照手推的條件分配與數值積分的邊際概似
 
 held_model <- function(as_data) {
-  eval(bquote(jaba.ir::jaba_model({
+  eval(bquote(jaba.graph::jaba_model({
     mu ~ normal(0, 2)
     s2 ~ inv_gamma(3, 2)
     b ~ normal(mu, sqrt(s2), dim = J) |> fix(fb, as_data = .(as_data))
@@ -119,7 +119,7 @@ test_that("tests of a fit: score tests stop with as_data = TRUE, the Lagrange mu
 test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameters", {
   # 沒有作答資料時只剩先驗：固定的元素不算資料，(mu, s2) 就是先驗；算資料時是兩個觀測值的事後分配
   d <- held_data
-  m <- function(as_data) eval(bquote(jaba.ir::jaba_model({
+  m <- function(as_data) eval(bquote(jaba.graph::jaba_model({
     mu ~ normal(0, 2)
     b ~ normal(mu, 0.5, dim = J) |> fix(fb, as_data = .(as_data))
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -162,7 +162,7 @@ test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameter
 })
 
 test_that("a variable with all elements fixed keeps its name in tables, draws and derived quantities", {
-  m <- function(as_data) eval(bquote(jaba.ir::jaba_model({
+  m <- function(as_data) eval(bquote(jaba.graph::jaba_model({
     la ~ normal(0, 1)
     a ~ lognormal(la, 0.5, dim = J) |> fix(a0, as_data = .(as_data))
     b ~ normal(0, 2, dim = J)
@@ -271,7 +271,7 @@ test_that("multi_normal(): some elements of a row are fixed", {
   fx[5:6, ] <- stats::rnorm(6)
   y <- stats::rnorm(n * 3)
   d <- list(N = n, i = rep(1:n, 3), k = rep(1:3, each = n), R0 = R0, fx = fx, y = y)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 3)
     x ~ multi_normal(mu, R0, dim = N) |> fix(fx)
     y ~ normal(x[i, k], 0.8, observed = TRUE)
@@ -320,7 +320,7 @@ test_that("classes and probability vectors: fixed elements", {
     pf = rbind(c(0.6, 0.3, 0.1), NA))
   d$y <- vapply(z, \(k) sample(3, 1, prob = rbind(c(0.6, 0.3, 0.1), c(0.1, 0.2, 0.7))[k, ]), 1L)
   for (as_data in c(FALSE, TRUE)) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       w ~ dirichlet(a)
       p ~ dirichlet(cc, dim = 2) |> fix(pf, as_data = .(as_data))
       z ~ categorical(w, dim = N) |> fix(zf, as_data = .(as_data))
@@ -343,7 +343,7 @@ test_that("one free element: the SD of the prior goes to 0 and the fit says so",
   set.seed(13)
   d <- list(x = stats::rnorm(40), fb = c(NA, 0.5))
   d$y <- 1 + 0.5 * d$x + stats::rnorm(40)
-  m <- function(as_data) eval(bquote(jaba.ir::jaba_model({
+  m <- function(as_data) eval(bquote(jaba.graph::jaba_model({
     m ~ normal(0, 1)
     tb ~ half_t(3, 1)
     b ~ normal(m, tb, dim = 2) |> fix(fb, as_data = .(as_data))
@@ -355,7 +355,7 @@ test_that("one free element: the SD of the prior goes to 0 and the fit says so",
 
 test_that("the drawing of a model shows the fixed elements", {
   d <- list(N = 4, J = 3, person = rep(1:4, 3), item = rep(1:3, each = 4), y = rep(0:1, 6), fa = c(1, 1, 1.5), fb = c(0, NA, NA))
-  m <- function(as_data) eval(bquote(jaba.ir::jaba_model({
+  m <- function(as_data) eval(bquote(jaba.graph::jaba_model({
     m ~ normal(0, 1)
     a ~ lognormal(m, 0.5, dim = J) |> fix(fa, as_data = .(as_data))
     b ~ normal(0, 1.5, dim = J) |> fix(fb)

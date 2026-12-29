@@ -118,7 +118,7 @@ test_that("a mixture left at the symmetric point is reported", {
   z <- stats::rbinom(N, 1, 0.5) + 1
   p_true <- rbind(rep(0.2, J), rep(0.8, J))
   y <- stats::rbinom(N * J, 1, p_true[cbind(z[person], item)])
-  lca <- jaba.ir::jaba_model({
+  lca <- jaba.graph::jaba_model({
     p ~ beta(1, 1, dim = c(2, J))
     w ~ dirichlet(c(1, 1))
     z ~ categorical(w, dim = N) |> enumerate()
@@ -155,7 +155,7 @@ test_that("some classes that coincide are named, except when they are equal by d
   p_true <- rbind(rep(0.15, J), rep(c(0.85, 0.2), each = 3), rep(0.85, J))
   z <- sample(3, N, TRUE)
   y <- stats::rbinom(N * J, 1, p_true[cbind(z[person], item)])
-  lca <- jaba.ir::jaba_model({
+  lca <- jaba.graph::jaba_model({
     p ~ beta(1, 1, dim = c(3, J))
     w ~ dirichlet(c(1, 1, 1))
     z ~ categorical(w, dim = N) |> enumerate()
@@ -176,7 +176,7 @@ test_that("some classes that coincide are named, except when they are equal by d
   expect_gt(utils::tail(fit3$objective, 1), utils::tail(fit$objective, 1) + 10)
 
   # classes 1 and 3, and 2 and 4, use the same item probabilities by construction
-  tied <- jaba.ir::jaba_model({
+  tied <- jaba.graph::jaba_model({
     p ~ beta(1, 1, dim = c(2, J))
     w ~ dirichlet(c(1, 1, 1, 1))
     z ~ categorical(w, dim = N) |> enumerate()
@@ -254,7 +254,7 @@ test_that("nobs() counts the rows when nothing is integrated out, and BIC() equa
   set.seed(7)
   x <- rnorm(25)
   y <- 1 - 0.4 * x + rnorm(25)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(0, 10)
     b ~ normal(0, 10)
     s ~ half_normal(5)
@@ -267,7 +267,7 @@ test_that("nobs() counts the rows when nothing is integrated out, and BIC() equa
 
 test_that("df with prior = \"ml\" counts the parameters that the likelihood reads", {
   d <- sim_2pl(N = 60, J = 5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 2)
     sb ~ half_normal(2)
     b ~ normal(mu, sb, dim = J)
@@ -283,7 +283,7 @@ test_that("df with prior = \"ml\" counts the parameters that the likelihood read
   e <- cond_ecm(suppressMessages(cond_model(m, d)), prior = "ml")
   expect_equal(attr(logLik(e), "df"), 6)
   # 類別索引讀到的元素全部算：p 是 5 x 2，w 是一個自由的比例
-  lca <- jaba.ir::jaba_model({
+  lca <- jaba.graph::jaba_model({
     w ~ dirichlet(c(1, 1))
     p ~ beta(1, 1, dim = c(J, 2))
     z ~ categorical(w, dim = N) |> enumerate()

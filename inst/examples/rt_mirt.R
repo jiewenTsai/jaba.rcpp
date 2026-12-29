@@ -2,8 +2,8 @@
 #   logit P(y_ij = 1) = a1_i theta1_j + a2_i theta2_j + d_i       a loading is 0 where the item does not load
 #   log t_ij ~ N(lambda_i - zeta_j, sigma_i^2)
 #   cor(theta1, theta2) = r,  zeta_j ~ N(c1 theta1_j + c2 theta2_j, v),  (d_i, lambda_i) ~ N(mu, SI)
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 mirt_rt_model <- jaba_model({
   a1 ~ normal(1, 1, dim = J, lower = 0)

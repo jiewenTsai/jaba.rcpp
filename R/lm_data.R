@@ -71,7 +71,7 @@ row_indexes <- function(cm, target) {
     }
     for (a in as.list(e)) if (!missing(a)) walk(a)
   }
-  for (d in cm$ir$decls) if (identical(d$type, "stoch") && d$target == target) for (a in jaba.ir::ir_dist_args(d)) walk(a)
+  for (d in cm$ir$decls) if (identical(d$type, "stoch") && d$target == target) for (a in jaba.graph::ir_dist_args(d)) walk(a)
   Filter(\(v) length(data[[v]]) > 1, out)
 }
 
@@ -129,7 +129,7 @@ pair_rows <- function(cm, target, term, data) {
 # model = m1：使用者自己寫的項也要對得起來。只檢查，不改
 check_pairs <- function(cm, small) {
   for (target in observed_vars(cm)) {
-    reads <- \(m) unlist(lapply(m$ir$decls, \(d) if (identical(d$type, "stoch") && d$target == target) lapply(jaba.ir::ir_dist_args(d), bare_names, loop = d$index_names %||% "i")))
+    reads <- \(m) unlist(lapply(m$ir$decls, \(d) if (identical(d$type, "stoch") && d$target == target) lapply(jaba.graph::ir_dist_args(d), bare_names, loop = d$index_names %||% "i")))
     for (o in setdiff(intersect(reads(cm), observed_vars(cm)), c(target, reads(small)))) {
       own <- row_indexes(small, target)
       theirs <- row_indexes(small, o)
@@ -185,7 +185,7 @@ check_covariates <- function(cm) {
   # 沒有索引的 z：theta ~ normal(g * z, 1, dim = N)，一個元素一個值
   for (d in cm$ir$decls) {
     if (!identical(d$type, "stoch") || !d$target %in% cm$est_vars || is.null(cm$labels[[d$target]])) next
-    for (v in setdiff(intersect(unlist(lapply(jaba.ir::ir_dist_args(d), bare_names)), names(data)), seen)) {
+    for (v in setdiff(intersect(unlist(lapply(jaba.graph::ir_dist_args(d), bare_names)), names(data)), seen)) {
       if (is.null(dim(data[[v]])) && length(data[[v]]) == length(cm$values[[d$target]])) wrong_order(cm, data[[v]], v, d$target, 1L)
     }
   }

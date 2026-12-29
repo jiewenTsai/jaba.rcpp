@@ -16,7 +16,7 @@ cond_simstudy(
 )
 }
 \arguments{
-\item{model}{A model from \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}} or \code{\link[=rt_model]{rt_model()}}.}
+\item{model}{A model from \code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}} or \code{\link[=rt_model]{rt_model()}}.}
 
 \item{data}{The design, as for \code{\link[=cond_simulate]{cond_simulate()}}.}
 

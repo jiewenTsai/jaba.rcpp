@@ -1,6 +1,6 @@
 # cond_equations()：每一行固定的寫法（兩種格式），以及 LaTeX 的跳脫
 
-M <- jaba.ir::jaba_model
+M <- jaba.graph::jaba_model
 lines_of <- function(...) trimws(unclass(cond_equations(...)))
 has_lines <- function(x, ...) for (l in c(...)) expect_true(l %in% as.character(x), info = paste(l, "|", paste(x, collapse = "\n")))
 
@@ -89,7 +89,7 @@ test_that("subtraction, division and powers keep their brackets", {
 })
 
 test_that("every distribution of the language is written", {
-  table <- jaba.ir::dsl_dist_table()
+  table <- jaba.graph::dsl_dist_table()
   for (d in setdiff(names(table), c("mixture"))) {
     args <- table[[d]]$args
     call <- as.call(c(as.name(d), rep(list(0.5), min(length(args), 3))))

@@ -24,16 +24,16 @@ test_that("anova() equals that of glm()", {
   set.seed(2)
   d <- list(x = rnorm(80), z = rnorm(80))
   d$y <- rbinom(80, 1, plogis(0.5 * d$x))
-  m0 <- jaba.ir::jaba_model({
+  m0 <- jaba.graph::jaba_model({
     a ~ normal(0, 10)
     y ~ bernoulli(logit = a, observed = TRUE)
   })
-  m1 <- jaba.ir::jaba_model({
+  m1 <- jaba.graph::jaba_model({
     a ~ normal(0, 10)
     b ~ normal(0, 10)
     y ~ bernoulli(logit = a + b * x, observed = TRUE)
   })
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     a ~ normal(0, 10)
     b ~ normal(0, 10)
     g ~ normal(0, 10)

@@ -53,7 +53,7 @@ fit_quiet <- function(expr) {
 }
 
 test_that("a slope that goes to infinity is reported when the fit stops on a ripple of the grid", {
-  m <- do.call(jaba.ir::jaba_model, list(steep_2pl))
+  m <- do.call(jaba.graph::jaba_model, list(steep_2pl))
   for (seed in c(9, 13)) {
     d <- steep_data(seed)
     r <- fit_quiet(cond_ecm(cond_model(m, d), prior = "ml"))
@@ -68,7 +68,7 @@ test_that("a slope that goes to infinity is reported when the fit stops on a rip
 })
 
 test_that("a steep slope with a finite maximum gives no such warning", {
-  m <- do.call(jaba.ir::jaba_model, list(steep_2pl))
+  m <- do.call(jaba.graph::jaba_model, list(steep_2pl))
   for (seed in c(28, 30)) {
     d <- steep_data(seed)
     r <- fit_quiet(cond_ecm(cond_model(m, d), prior = "ml"))
@@ -87,7 +87,7 @@ test_that("a steep slope with a finite maximum gives no such warning", {
 
 test_that("the check of steep slopes covers graded items and a slope written as exp()", {
   d <- steep_data(13)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     la ~ normal(0, 0.5, dim = J)
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -105,7 +105,7 @@ test_that("the check of steep slopes covers graded items and a slope written as 
   item <- rep(1:J, each = N)
   e <- c(0.01, 1, 1, 1)[item] * rlogis(N * J)
   y <- 1 + (theta[person] + e > -0.5) + (theta[person] + e > 0.6)
-  g <- jaba.ir::jaba_model({
+  g <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     cut ~ normal(0, 3, dim = c(J, 2)) |> ordered()
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -117,7 +117,7 @@ test_that("the check of steep slopes covers graded items and a slope written as 
 })
 
 test_that("a check of the slopes that fails is not silent", {
-  local_mocked_bindings(steep_away = function(...) stop("no memory"), .package = "jaba")
+  local_mocked_bindings(steep_away = function(...) stop("no memory"), .package = "jaba.rcpp")
   expect_message(fit <- cond_ecm(cond_model(model_2pl, sim_2pl())), "the slopes were not checked for a missing maximum: no memory")
   expect_true(fit$converged)
 })

@@ -67,7 +67,7 @@ test_that("callbacks: log-likelihood and person fit of every draw; keep_burn kee
   cm <- cond_model(rt_model("cross", priors = p), d)
   s <- cond_setup(cm, "gibbs", monitor = c("a", "b", "lambda", "rho", "sigma2", "v", "theta", "zeta"), keep_burn = TRUE)
   f <- cond_fit(s, 60, 30, list(cond_callback_loglik(), cond_callback_person_fit()))
-  v <- jaba:::values_from_draw(cm, f, 7, jaba:::draw_index(cm, colnames(f$draws)))
+  v <- jaba.rcpp:::values_from_draw(cm, f, 7, jaba.rcpp:::draw_index(cm, colnames(f$draws)))
   hand <- sum(dnorm(v$theta, log = TRUE), dnorm(v$zeta, 0, sqrt(v$v), log = TRUE),
     dbinom(d$y, 1, plogis(v$a[d$item] * (v$theta[d$person] - v$b[d$item])), log = TRUE),
     dnorm(d$lt, v$lambda[d$item_t] - v$zeta[d$person_t] - v$rho[d$item_t] * v$theta[d$person_t], sqrt(v$sigma2[d$item_t]), log = TRUE))

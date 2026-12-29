@@ -27,7 +27,7 @@ steep_away <- function(fit, jump = 0.9, slack = 1e-3, max_tried = 5, max_others 
   reads <- reads[vapply(names(reads), \(v) !is.null(fit$plan[[v]]) && fit$plan[[v]]$update %in% grid_updates, logical(1))]
   exprs <- unlist(lapply(unique(cm$ir$row_decl[rows]), \(k) {
     eta <- cm$families[[k]]$eta
-    if (is.null(eta)) jaba.ir::ir_dist_args(cm$ir$decls[[k]]) else list(eta)
+    if (is.null(eta)) jaba.graph::ir_dist_args(cm$ir$decls[[k]]) else list(eta)
   }), recursive = FALSE)
   exprs <- Filter(\(e) is.language(e) && reads_any(e, setup$latent), exprs)
   slopes <- setdiff(intersect(names(reads), unlist(lapply(exprs, slope_reads, vars = setup$latent))), names(cm$ordered))

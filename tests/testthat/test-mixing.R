@@ -1,6 +1,6 @@
 # Newton 提議的 MH 與概似不變的群移動（R/mixing.R）
 
-m_cut <- jaba.ir::jaba_model({
+m_cut <- jaba.graph::jaba_model({
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
   y ~ ordered_logistic(eta = x, cutpoints = cc[item, ], observed = TRUE)
 })
@@ -73,7 +73,7 @@ test_that("blocks with the same units share one proposal, and the moves are foun
 
 test_that("Geweke test of the GRM with Newton proposals and moves", {
   skip_on_cran()
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.4, dim = J)
     cc ~ normal(0, 1.5, dim = c(J, L)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N)
@@ -101,7 +101,7 @@ test_that("Newton proposals with moves mix better than the random walk", {
   expect_lt(max(abs(z)), z_max)
 })
 
-model_groups <- jaba.ir::jaba_model({
+model_groups <- jaba.graph::jaba_model({
   mu ~ normal(0, 1, dim = G) |> fix(fixmu)
   s2 ~ inv_gamma(4, 3, dim = G)
   d ~ normal(0, 1, dim = c(J, L))

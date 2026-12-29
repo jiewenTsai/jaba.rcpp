@@ -29,8 +29,8 @@ gibbs(
 \item{objective}{\code{"map"} keeps the priors of the model. \code{"ml"} takes away the priors of the parameters that are
 maximised; variables that were integrated out keep their distribution.}
 
-\item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.ir:integrals]{jaba.ir::quadrature()}}, \code{\link[jaba.ir:integrals]{jaba.ir::grid()}} and
-\code{\link[jaba.ir:integrals]{jaba.ir::laplace()}}, or a list with a name for each variable.}
+\item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.graph:integrals]{jaba.graph::quadrature()}}, \code{\link[jaba.graph:integrals]{jaba.graph::grid()}} and
+\code{\link[jaba.graph:integrals]{jaba.graph::laplace()}}, or a list with a name for each variable.}
 
 \item{start}{Named list of starting values, or a fit.}
 
@@ -43,7 +43,7 @@ maximised; variables that were integrated out keep their distribution.}
 \item{chains}{Number of chains.}
 
 \item{align}{Logical; if \code{TRUE} (default), automatically aligns draws across detected posterior symmetries
-(label-switching, orthogonal rotation, and factor sign-flipping) via \code{\link[jaba.ir:graph_symmetries]{jaba.ir::align_draws()}}.}
+(label-switching, orthogonal rotation, and factor sign-flipping) via \code{\link[jaba.graph:graph_symmetries]{jaba.graph::align_draws()}}.}
 
 \item{...}{Not used. \code{gibbs()} has no \code{objective}, and stops when you give one.}
 }
@@ -52,14 +52,14 @@ A method for \code{fit()}.
 }
 \description{
 \code{fit(g, ecm())} gives the posterior mode or the maximum of the likelihood of a graph, \code{fit(g, gibbs())} draws from its
-posterior. Both need a graph from \code{\link[jaba.ir:jaba_graph]{jaba.ir::jaba_graph()}}.
+posterior. Both need a graph from \code{\link[jaba.graph:jaba_graph]{jaba.graph::jaba_graph()}}.
 }
 \details{
 \code{ecm()} maximises everything that was not integrated out. \code{gibbs()} draws everything that was not integrated out.
 }
 \examples{
 \donttest{
-library(jaba.ir)
+library(jaba.graph)
 rasch <- jaba_model({
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)

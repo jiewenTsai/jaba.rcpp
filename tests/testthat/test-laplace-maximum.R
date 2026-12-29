@@ -81,7 +81,7 @@ at_the_top <- function(fit, f, prior) {
 test_that("rows that read the ability and the raters: the fit is the maximum", {
   d <- rater_data()
   Z <- -outer(d$rater, 1:6, `==`) * 1
-  model <- function(link) do.call(jaba.ir::jaba_model, list(bquote({
+  model <- function(link) do.call(jaba.graph::jaba_model, list(bquote({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     s ~ half_normal(1)
@@ -106,7 +106,7 @@ test_that("a group effect in the mean of the ability: logit and Poisson rows", {
   k <- d
   k$y <- rpois(4 * N, exp(0.4 * th[d$person] + 0.2))
   own <- outer(d$group[d$person], 1:8, `==`) * 1
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     s ~ half_normal(1)
@@ -116,7 +116,7 @@ test_that("a group effect in the mean of the ability: logit and Poisson rows", {
   }), d)
   prior <- \(x) item_prior(x[1:4], x[5:8]) + half_normal(x[9])
   at_the_top(cond_ecm(cm), \(x) hand_laplace(d$y, d$person, x[d$item], -(x[1:4] * x[5:8])[d$item], x[d$item] * own, x[9]) + prior(x), prior)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     s ~ half_normal(1)
@@ -132,7 +132,7 @@ test_that("a coefficient in the prior mean of the vector, and coefficients drawn
   d$x <- c(-1, 0.4, 1.3, -0.2, 0.6, -1.1)
   Z <- -outer(d$rater, 1:6, `==`) * 1
   # u = g x + e：g 換到預測式裡
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     g ~ normal(0, 1)
     s ~ half_normal(1)
@@ -144,7 +144,7 @@ test_that("a coefficient in the prior mean of the vector, and coefficients drawn
   one <- rep(1, length(d$y))
   at_the_top(cond_ecm(cm), \(x) hand_laplace(d$y, d$person, one, -x[d$item] - x[5] * d$x[d$rater], Z, x[6]) + prior(x), prior)
   d <- c(d[setdiff(names(d), "x")], list(X = outer(d$item, 1:4, `==`) * 1, m0 = rep(0, 4), S0 = diag(4, 4)))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     beta ~ multi_normal(m0, S0)
     s ~ half_normal(1)
     u ~ normal(0, s, dim = R) |> laplace()
@@ -156,7 +156,7 @@ test_that("a coefficient in the prior mean of the vector, and coefficients drawn
 })
 
 test_that("the end point is compared with the objective itself, not with the steps", {
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     u ~ normal(0, 0.7, dim = R) |> laplace()
@@ -164,14 +164,14 @@ test_that("the end point is compared with the objective itself, not with the ste
     y ~ bernoulli(logit = a[item] * (theta[person] - b[item]) - u[rater], observed = TRUE)
   }), rater_data())
   expect_no_warning(good <- cond_ecm(cm))
-  full <- jaba:::laplace_tilt
+  full <- jaba.rcpp:::laplace_tilt
   # 拿掉 log det(H) 的導數：停的地方低一點，要說出來
   local_mocked_bindings(laplace_tilt = function(cm, setup, values, weights, V, g_plain) {
     out <- full(cm, setup, values, weights, V, g_plain)
     out$tilt <- weights
     for (w in c("var", "kappa")) out[[w]] <- lapply(out[[w]], `*`, 0)
     out
-  }, .package = "jaba")
+  }, .package = "jaba.rcpp")
   expect_warning(low <- cond_ecm(cm), "`init`, a smaller `tol` or more `n_nodes`, or use cond_gibbs()", class = "jaba_not_converged", fixed = TRUE)
   expect_false(low$converged)
   expect_gt(length(low$not_stationary), 0)
@@ -183,7 +183,7 @@ test_that("on a fixed grid that is too coarse the advice is more nodes", {
   set.seed(5)
   d$y <- c(1.3, 0.8, 1, 1.6)[d$item] * (rnorm(d$N)[d$person] - c(-1, -0.3, 0.4, 1)[d$item]) -
     c(-0.9, 0.7, 0.2, -0.4, 1.1, -0.6)[d$rater] + rnorm(length(d$y), 0, 0.8)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     sig ~ half_normal(1)
@@ -218,7 +218,7 @@ test_that("a trial step from a point without a finite objective is not made", {
   r <- rep_len(sample(R), N * 8)
   x <- rnorm(N * 8)
   y <- rbinom(N * 8, 1, plogis(0.4 + 0.5 * x + 0 * rnorm(R)[r] + 0 * rnorm(N)[g]))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     st ~ half_normal(2)
@@ -240,7 +240,7 @@ test_that("the extra term of normal rows is the sum over the nodes", {
   d <- rater_data()
   set.seed(5)
   d$v <- 0.4 + 0.7 * rnorm(d$N)[d$person] + rnorm(length(d$y), 0, 0.8)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     m ~ normal(0, 2)
     a ~ normal(0, 2)

@@ -6,7 +6,7 @@ test_that("categorical(logit = X %*% g) has the hand-written density", {
   set.seed(1)
   X <- cbind(c(0, 1, 1), c(0, -1, 2))
   d <- list(X = X, z = sample(3, 12, TRUE))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     g ~ normal(0, 1, dim = 2)
     lw <- X %*% g
     z ~ categorical(logit = lw, observed = TRUE)
@@ -24,7 +24,7 @@ test_that("the posterior mode with categorical(logit = X %*% g) is the one found
   set.seed(2)
   X <- cbind(c(0, 1, 1), c(0, -1, 2))
   z <- sample(3, 400, TRUE, exp(drop(X %*% c(0.8, -0.6))))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     g ~ normal(0, 1, dim = 2)
     lw <- X %*% g
     z ~ categorical(logit = lw, observed = TRUE)
@@ -45,7 +45,7 @@ test_that("a rating scale model with contrast steps has the hand-written density
   C <- rbind(c(1, 0), c(0, 1), c(-1, -1))
   d <- list(C = C, person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J)
   d$y <- sample(4, N * J, TRUE)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     tau ~ normal(0, 1, dim = 2)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -81,7 +81,7 @@ test_that("latent class weights by regression have the hand-written density", {
   N <- 10; J <- 4
   d <- list(X = cbind(c(0, 1, 0), c(0, 0, 1), c(0, 1, 2)), N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N))
   d$y <- rbinom(N * J, 1, 0.5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     g ~ normal(0, 1, dim = 3)
     lw <- X %*% g
     p ~ beta(1, 1, dim = c(J, 3))
@@ -104,7 +104,7 @@ test_that("the same reading holds for dirichlet() and for steps that also depend
   set.seed(6)
   X <- cbind(1, c(-1, 0, 1))
   d <- list(X = X, z = sample(3, 9, TRUE), x = rnorm(9), k = c(0, 1, 2))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     g ~ normal(0, 1, dim = 2)
     al <- exp(X %*% g)
     w ~ dirichlet(al)
@@ -117,7 +117,7 @@ test_that("the same reading holds for dirichlet() and for steps that also depend
   a <- drop(exp(X %*% v$g))
   hand <- sum(dnorm(v$g, log = TRUE)) + lgamma(sum(a)) - sum(lgamma(a)) + sum((a - 1) * log(v$w)) + sum(log(v$w[d$z]))
   expect_equal(full_logjoint(cm, v), hand, tolerance = 1e-10)
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     g ~ normal(0, 1, dim = 2)
     b ~ normal(0, 1)
     lw <- X %*% g

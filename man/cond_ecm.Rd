@@ -197,7 +197,7 @@ turns the check off.
 
 \code{w ~ normal(0, curve_sd, dim = K) |> laplace()} says that the vector \code{w} is
 integrated out before the other parameters are estimated. This is needed
-for the weights of a smooth curve (\code{\link[jaba.ir:smooth_basis]{jaba.ir::smooth_basis()}}): estimated
+for the weights of a smooth curve (\code{\link[jaba.graph:smooth_basis]{jaba.graph::smooth_basis()}}): estimated
 together with \code{curve_sd}, they pull it toward 0. The fit is the mode of all
 other parameters after \code{w} is integrated out with the Laplace
 approximation. The parameters themselves (items, level, slope) are not
@@ -238,7 +238,7 @@ took 110 seconds, and \code{\link[=cond_gibbs]{cond_gibbs()}} 11 seconds.
 
 \code{coef()}, \code{vcov()} and \code{summary()} list \code{w} after the parameters, and its
 covariance contains the uncertainty of the parameters.
-\code{\link[jaba.ir:smooth_curve]{jaba.ir::smooth_curve()}} gives the curve with its band. The band uses a
+\code{\link[jaba.graph:smooth_curve]{jaba.graph::smooth_curve()}} gives the curve with its band. The band uses a
 normal approximation at the mode, so it is a little narrower than the band
 from \code{\link[=cond_gibbs]{cond_gibbs()}}. With \code{curve_sd ~ gamma(2, 2)} the SD stays above 0.
 With a prior like \code{half_normal(1)} it can be exactly 0. The curve is then
@@ -246,7 +246,7 @@ a straight line and the band ignores any bend. When the objective stops
 changing, the fit compares the SD with 0 and takes 0 when that is not lower.
 A weak curve can have two maxima, one above 0 and one at 0. ECM also runs from
 an SD of 0, and the higher of the two is kept (see \code{saddle}).
-With few data per bend the band is too narrow; see \code{\link[jaba.ir:smooth_basis]{jaba.ir::smooth_basis()}}.
+With few data per bend the band is too narrow; see \code{\link[jaba.graph:smooth_basis]{jaba.graph::smooth_basis()}}.
 }
 
 \section{Quadrature check}{
@@ -319,7 +319,7 @@ already: it is run as \code{cond_ecm(cm, ...)}, with all settings.
 set.seed(1)
 d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
 d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   sigma ~ half_normal(2)
   theta ~ normal(0, sigma, dim = N) |> quadrature()

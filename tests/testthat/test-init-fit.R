@@ -85,7 +85,7 @@ test_that("cond_ecm(): a slope that depends on a covariate starts from the value
   th <- rnorm(80)
   d$x <- rnorm(80)
   d$y <- rbinom(480, 1, plogis(1.2 * th[d$person] - seq(-1, 1, length.out = 6)[d$item]))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ normal(1, 1)
     dd ~ normal(0, 1)
     b ~ normal(0, 2, dim = J)

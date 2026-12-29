@@ -1,6 +1,6 @@
 # cond_fit_set()：同一個模型、幾個常數
 
-set_model <- jaba.ir::jaba_model({
+set_model <- jaba.graph::jaba_model({
   b ~ normal(0, prior_sd, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -29,7 +29,7 @@ test_that("every fit equals a separate fit; coef, summary, print, plot", {
 })
 
 test_that("a grid of two names, a function of your own, Gibbs", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(m0, s0)
     y ~ normal(mu, 1, observed = TRUE)
   })

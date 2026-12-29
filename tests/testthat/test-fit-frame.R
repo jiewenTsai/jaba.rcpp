@@ -54,7 +54,7 @@ test_that("a regression without latent variables: units are the rows", {
   set.seed(3)
   x <- rnorm(50)
   y <- 0.5 + 0.8 * x + rnorm(50, 0, 1.2)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     s ~ half_normal(5)
@@ -71,7 +71,7 @@ test_that("a regression without latent variables: units are the rows", {
 })
 
 test_that("fixed elements are not coordinates", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0) |> fix(fa)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -109,7 +109,7 @@ test_that("covariance matrices, class probabilities, adaptive nodes and the bifa
   growth <- cond_ecm(cond_model(model_growth_q, sim_growth(N = 60)), n_nodes = 7) |> suppressWarnings()
   expect_true(growth$adaptive)
   check(growth)
-  two <- jaba.ir::jaba_model({
+  two <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     h ~ normal(1, 1, dim = J, lower = 0)
@@ -148,7 +148,7 @@ test_that("a posterior draw goes back into the values of the model", {
 })
 
 test_that("draws with numbered names fit a model with labels, and fixed elements stay", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J) |> fix(fb)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

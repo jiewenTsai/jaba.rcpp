@@ -32,7 +32,7 @@ test_that("which SDs are drawn with the weights", {
       w ~ .(prior)
       y ~ normal(wiggle %*% w, .(also %||% quote(0.5)), observed = TRUE)
     })
-    joint(do.call(jaba.ir::jaba_model, list(code)), data)
+    joint(do.call(jaba.graph::jaba_model, list(code)), data)
   }
   `%||%` <- \(a, b) if (is.null(a)) b else a
   expect_equal(with_prior(quote(normal(0, s, dim = K))), 1)
@@ -52,7 +52,7 @@ test_that("the planned density of a curve block is the model's", {
   }
   # probit、平均不是 0、Z 乘上另一個未知數、標準差有係數
   d <- smooth_dataB(80)
-  cm <- smooth_cm(jaba.ir::jaba_model({
+  cm <- smooth_cm(jaba.graph::jaba_model({
     m ~ normal(0, 1)
     s ~ lognormal(0, 1)
     b ~ normal(1, 1)
@@ -69,12 +69,12 @@ test_that("the joint draw leaves the posterior unchanged", {
   d <- smooth_data2(N = 60, J = 5)
   cm <- smooth_cm(smooth_m2, d)
   plan <- cond_plan(cm)
-  own <- jaba:::own_blocks(plan)
-  steps <- jaba:::gibbs_steps(cm, plan)
+  own <- jaba.rcpp:::own_blocks(plan)
+  steps <- jaba.rcpp:::gibbs_steps(cm, plan)
   set.seed(12)
   out <- t(replicate(1000, {
     v <- cond_simulate(cm, cm$values, "all")
-    st <- jaba:::gibbs_state(cm, own, v)
+    st <- jaba.rcpp:::gibbs_state(cm, own, v)
     st$steps <- steps
     for (i in 1:5) {
       st$it <- i
@@ -98,8 +98,8 @@ test_that("the SDs of two curves mix well, and smooth_curve() reads the draws", 
   sds <- s[startsWith(s$par, "curve_sd"), ]
   expect_equal(sds$mean, c(0.60, 0.21), tolerance = 0.05 / 0.4)
   expect_gt(min(sds$ess), 1000)
-  cv <- jaba.ir::smooth_curve(g, d$basis, at = c(7, 10, 13))
+  cv <- jaba.graph::smooth_curve(g, d$basis, at = c(7, 10, 13))
   expect_equal(cv$by, rep(1:2, each = 3))
-  expect_equal(cv$curve, jaba.ir::smooth_curve(as.matrix(g), d$basis, at = c(7, 10, 13))$curve)
+  expect_equal(cv$curve, jaba.graph::smooth_curve(as.matrix(g), d$basis, at = c(7, 10, 13))$curve)
   expect_true(all(cv$lower < cv$curve & cv$curve < cv$upper))
 })

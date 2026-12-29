@@ -3,8 +3,8 @@
 #   log t_ij ~ N(lambda_i - zeta_j, sigma_i^2),  theta_j ~ N(0, 1),  zeta_j ~ N(c theta_j, v)
 # r > 0: slower than expected for this person and this item. phi > 0: slow responses are more often
 # correct. This is the intercept part of their model, with the residual not standardized.
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 dependence_model <- jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)

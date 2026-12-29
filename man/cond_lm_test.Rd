@@ -20,7 +20,7 @@ cond_lm_test(
 
 \item{data}{A named list with data that the model does not have yet.}
 
-\item{model}{The larger model, from \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}}. Not together with
+\item{model}{The larger model, from \code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}}. Not together with
 \code{add}.}
 
 \item{null}{For \code{model}: the values of its new parameters under the null
@@ -109,7 +109,7 @@ item <- rep(1:5, each = N)
 z <- rbinom(N, 1, 0.5)
 eta <- rnorm(N)[person] - c(-1, -0.5, 0, 0.5, 1)[item]
 y <- rbinom(N * 5, 1, plogis(eta + (item == 2) * z[person]))
-model <- jaba.ir::jaba_model({
+model <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

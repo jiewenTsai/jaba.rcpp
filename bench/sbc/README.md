@@ -198,7 +198,7 @@ the independence proposal after the burn-in was between 0.131 and 0.529 (median 
 
 ## Running it again
 
-From the package root, with jaba and jaba.ir installed:
+From the package root, with jaba and jaba.graph installed:
 
 ```sh
 Rscript bench/sbc/sbc_gibbs_lca.R 500 6

@@ -50,7 +50,7 @@ dif_data <- function(N = 300, J = 5, dif = 0, impact = 0, seed = 1) {
   d
 }
 
-rasch <- jaba.ir::jaba_model({
+rasch <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -84,7 +84,7 @@ test_that("a moderator that is related to ability gives a message, until it is i
   d <- dif_data(impact = 1)
   fit <- cond_ecm(cond_model(rasch, d[names(d) != "z"]), prior = "ml")
   expect_message(cond_score_test(fit, d$z, pars = "b"), "related to `theta`.*theta ~ normal\\(g \\* z")
-  with_mean <- jaba.ir::jaba_model({
+  with_mean <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     g ~ normal(0, 1)
     theta ~ normal(g * z, 1, dim = N) |> quadrature()

@@ -5,8 +5,8 @@
 #   Lambda_s: speed on the compromised items against speed on the others
 #   L_s:      signed likelihood ratio of two abilities against one
 #   chi_pf:   person fit of all log times
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 if (!requireNamespace("LNIRT", quietly = TRUE)) stop("this example uses the data of the LNIRT package")
 data("CredentialForm1", package = "LNIRT")

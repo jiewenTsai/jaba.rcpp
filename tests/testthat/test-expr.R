@@ -44,15 +44,15 @@ test_that("matrix products and inprod() are taken row by row", {
   b <- c(0.5, -1, 2)
   ref <- dnorm(d$y, c(d$X %*% b), 1, log = TRUE)
   forms <- list(
-    jaba.ir::jaba_model({
+    jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
       y ~ normal(X %*% b, 1, observed = TRUE)
     }),
-    jaba.ir::jaba_model({
+    jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
       y ~ normal(inprod(X[row, ], b[1:3]), 1, observed = TRUE)
     }),
-    jaba.ir::jaba_model({
+    jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
       y ~ normal(sum(X[row, ] * b[1:3]), 1, observed = TRUE)
     })
@@ -76,7 +76,7 @@ test_that("a regression written as X %*% b samples the closed-form posterior", {
   N <- 80
   X <- cbind(1, rnorm(N), rnorm(N))
   y <- c(X %*% c(0.5, -1, 0.8)) + rnorm(N)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = 3)
     y ~ normal(X %*% b, 1, observed = TRUE)
   })

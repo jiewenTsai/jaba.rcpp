@@ -3,7 +3,7 @@
 # 每個預設 k 的基底都有 18 欄，欄數一樣不代表是同一條曲線。這裡拿模型裡乘在 slope 與 w 上的資料和基底對：
 # line 換回 x、再算一次 wiggle，要和資料裡的矩陣相同。資料少了幾列或多了新的 x 都不影響。
 
-#' @importFrom jaba.ir smooth_curve
+#' @importFrom jaba.graph smooth_curve
 #' @export
 smooth_curve.jaba_cond_gibbs <- function(fit, basis, slope = "slope", w = "w", at = NULL, level = 0.95, ...) {
   check_basis(fit$plan[[w]]$basis, basis, slope, w)

@@ -377,7 +377,7 @@ expr_reads_free_est <- function(cm, exprs) {
 
 # dald 的 tau 恆為 0.5，而且 mu、sigma 不讀未固定的估計變數（目前的 lasso 只收常數的先驗）
 is_laplace_prior <- function(cm, k) {
-  da <- jaba.ir::ir_dist_args(cm$ir$decls[[k]])
+  da <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])
   if (expr_reads_free_est(cm, da)) return(FALSE)
   a <- decl_args(cm, k, cm$values)
   all(a$tau == 0.5)
@@ -385,7 +385,7 @@ is_laplace_prior <- function(cm, k) {
 
 # 精確度與變異數區塊：子宣告是常態，平均不依賴 v，而且 sd^power = c * v[elem]（c 不依賴 v）。
 # power = -2：精確度（gamma 先驗）。power = 2：變異數（inv_gamma 先驗）。
-# 由 jaba.ir::ir_scale_trait() 看式子的結構；含自訂 R 函數或動態索引時再加數值檢查
+# 由 jaba.graph::ir_scale_trait() 看式子的結構；含自訂 R 函數或動態索引時再加數值檢查
 is_scale_linear <- function(cm, v, child, power) {
   fam <- cm$families[[child$decl]]
   # power = 1（標準差、ALD 的尺度）：ir_scale_trait() 只認得變異數與精確度，看式子是不是 v 的一次式，再加數值檢查
@@ -393,7 +393,7 @@ is_scale_linear <- function(cm, v, child, power) {
   if (power == 1) {
     if (!affine_in(fam$scale, v) || !zero_with(fam$scale, v)) return(FALSE)
   } else {
-    st <- jaba.ir::ir_scale_trait(fam$scale, v)
+    st <- jaba.graph::ir_scale_trait(fam$scale, v)
     if (!st$ok || !identical(st$kind, if (power == -2) "precision" else "variance")) return(FALSE)
   }
   if (!isTRUE(child$dynamic) && power != 1) {
@@ -468,7 +468,7 @@ child_maps <- function(cm, v, skip = integer()) {
   out
 }
 
-# 先驗的支撐（MH 轉換用）：優先讀取 jaba.ir::ir_graph_plan() 預算好的靜態支撐域（含截斷界交集與動態界防護）
+# 先驗的支撐（MH 轉換用）：優先讀取 jaba.graph::ir_graph_plan() 預算好的靜態支撐域（含截斷界交集與動態界防護）
 block_support <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "ddirch") return(c(0, 1))
@@ -480,7 +480,7 @@ block_support <- function(cm, k) {
   lo <- if (is.na(base[1])) -Inf else base[1]
   hi <- if (is.na(base[2])) Inf else base[2]
   if (d$dist == "dunif") {
-    args <- jaba.ir::ir_dist_args(d)
+    args <- jaba.graph::ir_dist_args(d)
     a <- decl_args(cm, k, cm$values)
     if (!any(all.vars(args$min) %in% cm$est_vars)) lo <- max(lo, min(a$min))
     if (!any(all.vars(args$max) %in% cm$est_vars)) hi <- min(hi, max(a$max))
@@ -495,14 +495,14 @@ block_support <- function(cm, k) {
 }
 
 # 線性預測式在 v 上是不是仿射，而且尺度（sd、size）不依賴 v
-# 由式子的結構決定（affine_in()、jaba.ir::ir_linear_form()）；含自訂 R 函數或動態索引時再加數值檢查
+# 由式子的結構決定（affine_in()、jaba.graph::ir_linear_form()）；含自訂 R 函數或動態索引時再加數值檢查
 is_affine <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
   scale_exprs <- Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))
   scales_free <- !any(vapply(scale_exprs, \(se) v %in% all.vars(se), logical(1)))
   if (!scales_free || !affine_in(fam$eta, v)) return(FALSE)
   if (!isTRUE(child$dynamic)) {
-    lf <- jaba.ir::ir_linear_form(fam$eta, v, env = cm$input_env)
+    lf <- jaba.graph::ir_linear_form(fam$eta, v, env = cm$input_env)
     if (scales_free && lf$ok && lf$single_elem && all(expr_call_heads(fam$eta) %in% std_ast_funs)) {
       coef0 <- suppressWarnings(tryCatch(affine_coef(cm, v, child, cm$values), error = function(e) NULL))
       if (!is.null(coef0) && all(is.finite(coef0$c0)) && all(is.finite(coef0$c1))) {

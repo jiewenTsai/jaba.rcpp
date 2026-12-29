@@ -225,7 +225,7 @@ censor_bounds <- function(e) {
   unique(c(own, unlist(lapply(as.list(e)[-1], censor_bounds))))
 }
 
-# jaba.ir 不收有缺失值的設限反應，也不收缺失的索引，即使那一列的反應缺失、之後會拿掉。翻譯時先把這些列
+# jaba.graph 不收有缺失值的設限反應，也不收缺失的索引，即使那一列的反應缺失、之後會拿掉。翻譯時先把這些列
 # 填成同一個變數的其他值；join_censored() 與 drop_missing() 用的是原來的資料。別的敘述也讀的變數不填
 fill_missing <- function(model, data) {
   stmts <- model_statements(model)
@@ -254,7 +254,7 @@ check_censor <- function(v, fn, ir, arg_names) {
   }
 }
 
-# jaba.ir 把設限寫成兩個宣告：y（設限的值換成 NA）與 y_cens[i] ~ dinterval(y[i], y_limits[i, 1:2])。
+# jaba.graph 把設限寫成兩個宣告：y（設限的值換成 NA）與 y_cens[i] ~ dinterval(y[i], y_limits[i, 1:2])。
 # 這裡合成一個：y[i] ~ d_cens_dnorm(..., cens_lo = , cens_hi = )，y 是原來的資料。
 # 在界上或界外的列，密度換成 P(Y <= lo) 或 P(Y >= hi)
 join_censored <- function(code, data, ir_data) {
@@ -300,13 +300,13 @@ join_censored <- function(code, data, ir_data) {
   list(code = code, data = ir_data, dists = dists)
 }
 
-# 在 jaba.ir 認得這些名稱的情況下執行 expr
+# 在 jaba.graph 認得這些名稱的情況下執行 expr
 with_censored <- function(dists, expr) {
   if (length(dists) == 0) return(expr)
   sup <- lapply(dists, \(a) NULL)
   for (nm in names(dists)) sup[[nm]] <- dist_table[[sub("^cens_", "", nm)]]$support
-  old <- options(jaba.ir.custom_dists = c(getOption("jaba.ir.custom_dists", list()), dists),
-    jaba.ir.custom_dists_support = c(getOption("jaba.ir.custom_dists_support", list()), sup))
+  old <- options(jaba.graph.custom_dists = c(getOption("jaba.graph.custom_dists", list()), dists),
+    jaba.graph.custom_dists_support = c(getOption("jaba.graph.custom_dists_support", list()), sup))
   on.exit(options(old))
   expr
 }
@@ -381,7 +381,7 @@ drop_missing <- function(code, ir_data) {
   parts <- lapply(stmts, unloop)
   tilde <- vapply(parts, \(u) identical(u$stmt[[1]], as.name("~")), logical(1))
   target <- vapply(parts, \(u) lhs_name(u$stmt[[2]]), character(1))
-  env <- list2env(ir_data, parent = jaba.ir::ir_fun_env())
+  env <- list2env(ir_data, parent = jaba.graph::ir_fun_env())
   partial <- character()
   dropped <- list()
   for (v in intersect(has_na, target[tilde])) {
@@ -454,7 +454,7 @@ stop_partly <- function(v, row, n_na, n) {
 # fixed：fix() 固定了一部分的變數，自己的敘述只有自由的元素，維度照固定值的形狀
 check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
   parts <- lapply(as.list(code)[-1], unloop)
-  env <- list2env(ir_data, parent = jaba.ir::ir_fun_env())
+  env <- list2env(ir_data, parent = jaba.graph::ir_fun_env())
   grids <- lapply(parts, loop_values, env = env)
   target <- vapply(parts, \(u) lhs_name(u$stmt[[2]]), character(1))
   # 變數的維度：自己的敘述定義到的最大索引；資料照資料
@@ -610,7 +610,7 @@ gibbs_only_reasons <- function(cm, partial) {
   # uniform() 的兩端是未知數：目標函數在參數上有跳躍，極大點在邊緣，或根本沒有上界
   for (d in cm$ir$decls) {
     if (d$type != "stoch" || d$dist != "dunif") next
-    args <- jaba.ir::ir_dist_args(d)
+    args <- jaba.graph::ir_dist_args(d)
     end <- intersect(c(all.vars(args$min), all.vars(args$max)), cm$est_vars)
     if (length(end) > 0) {
       out <- c(out, sprintf("the ends of the uniform() of `%s` depend on the unknown `%s`, so the objective jumps", d$target, end[1]))

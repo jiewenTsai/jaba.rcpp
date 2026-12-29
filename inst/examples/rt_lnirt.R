@@ -6,8 +6,8 @@
 # The scales of ability and speed must be fixed in the model, because the priors depend on them. LNIRT
 # sets prod(a) = prod(phi) = 1. Here the item means are held at E(a) = E(phi) = 1 (sd0), and the small
 # rest is removed from the draws.
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 lnirt_model <- jaba_model({
   mu ~ normal(mu0, sd0, dim = 4)

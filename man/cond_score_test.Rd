@@ -102,7 +102,7 @@ item <- rep(1:5, each = N)
 group <- rep(c("a", "b"), length.out = N)
 eta <- rnorm(N)[person] - c(-1, -0.5, 0, 0.5, 1)[item]
 y <- rbinom(N * 5, 1, plogis(eta + (item == 2 & group[person] == "b")))
-model <- jaba.ir::jaba_model({
+model <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

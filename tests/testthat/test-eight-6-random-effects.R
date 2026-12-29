@@ -3,7 +3,7 @@
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 school_models <- list(
-  normal = jaba.ir::jaba_model({
+  normal = jaba.graph::jaba_model({
     m ~ normal(0, 2)
     b ~ normal(0, 1)
     w ~ normal(0, 1)
@@ -12,7 +12,7 @@ school_models <- list(
     u ~ normal(m + w * z, t, dim = K) |> quadrature()
     y ~ normal(u[k] + b * x, s, observed = TRUE)
   }),
-  logit = jaba.ir::jaba_model({
+  logit = jaba.graph::jaba_model({
     m ~ normal(0, 2)
     b ~ normal(0, 1)
     w ~ normal(0, 1)
@@ -93,7 +93,7 @@ test_that("schools: both Gibbs samplers have the hand-written posterior", {
 })
 
 # 每個人由兩位評分者評分，人與評分者交叉
-rated <- jaba.ir::jaba_model({
+rated <- jaba.graph::jaba_model({
   b ~ normal(0, 1, dim = J)
   sr ~ lognormal(-0.5, 0.5)
   r ~ normal(0, sr, dim = R) |> laplace()
@@ -127,7 +127,7 @@ test_that("crossed raters: the Gibbs sampler has the posterior of a sum over the
   # 三位評分者：效果的三維積分用格點直接加總，人的積分也是。b 固定成已知，只剩 sr 一個參數
   d <- rated_data(N = 50, J = 2, R = 3, seed = 35)
   d$b0 <- c(-0.8, 0.8)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     sr ~ lognormal(-0.5, 0.5)
     r ~ normal(0, sr, dim = R)
     theta ~ normal(0, 1, dim = N)
@@ -163,7 +163,7 @@ test_that("Geweke: school and crossed rater effects reproduce the prior", {
   skip_on_cran()
   set.seed(36)
   d <- list(y = rnorm(12), x = rnorm(12), z = c(-1, 0, 1), k = rep(1:3, 4), K = 3)
-  schools <- jaba.ir::jaba_model({
+  schools <- jaba.graph::jaba_model({
     m ~ normal(0, 1)
     b ~ normal(0, 1)
     w ~ normal(0, 1)

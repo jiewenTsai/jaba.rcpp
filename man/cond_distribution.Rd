@@ -42,13 +42,13 @@ numerical Newton step in ECM.
 }
 \details{
 The registration lasts for the R session. It sets the option
-\code{jaba.ir.custom_dists}, which is how \code{jaba.ir::jaba_model()} learns the name.
+\code{jaba.graph.custom_dists}, which is how \code{jaba.graph::jaba_model()} learns the name.
 
 jaba registers two distributions when it loads. \code{half_t(df, scale)} is the
 prior of a standard deviation. \code{half_t_var(df, scale)} is the same prior
 written for the variance: \code{v ~ half_t_var(3, 1)} says that \code{sqrt(v)} is
 half-t with 3 degrees of freedom and scale 1. Load jaba before you write a
-\code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}} that uses them.
+\code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}} that uses them.
 }
 \examples{
 cond_distribution("gumbel", c("mu", "beta"),

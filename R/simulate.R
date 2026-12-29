@@ -4,7 +4,7 @@
 #'
 #' Draws data from a model. There are two ways to call it.
 #'
-#' With a model from [jaba.ir::jaba_model()] or [rt_model()], and `data` with the
+#' With a model from [jaba.graph::jaba_model()] or [rt_model()], and `data` with the
 #' design (sizes, index vectors, covariates), it returns the data with the observed
 #' variables filled in. `at` gives the true parameter values. A variable that is not
 #' in `at` is drawn from its prior, so the persons are new in every call. The
@@ -35,7 +35,7 @@
 #'   included; [cond_recovery()] reads it.
 #' @examples
 #' set.seed(1)
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 1, dim = J)
 #'   theta ~ normal(0, 1, dim = N) |> quadrature()
 #'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

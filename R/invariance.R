@@ -128,7 +128,7 @@ decl_invariant <- function(cm, move, k) {
     a <- as.list(d$rhs)[-1L]
     # 只讀到兩個引數的差：累積 logit 是 cut - eta，部分給分是 disc * (eta - cut)
     if (is_ordinal_dist(d$dist)) {
-      own <- jaba.ir::ir_dist_args(d)
+      own <- jaba.graph::ir_dist_args(d)
       a <- a[!names(a) %in% c("eta", "cut", "disc")]
       step <- call("-", own$eta, own$cut)
       a <- c(a, list(if (is.null(own$disc)) step else call("*", own$disc, step)))

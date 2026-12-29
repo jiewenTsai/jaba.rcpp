@@ -1,4 +1,4 @@
-# Step 3: jaba <-> jaba.ir 0.6.0 統一計算圖計畫與雙射原語整合測試
+# Step 3: jaba <-> jaba.graph 0.6.0 統一計算圖計畫與雙射原語整合測試
 
 test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_values() probing", {
   # 1. 2PL + precision/variance conjugate blocks + Laplace lasso block
@@ -9,7 +9,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     y = rep_len(c(1L, 0L, 1L, 1L, 0L, 0L), 36L),
     z_cont = seq(-1.5, 1.5, length.out = 36L)
   )
-  m_conj <- jaba.ir::jaba_model({
+  m_conj <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     beta_lasso ~ double_exponential(0, 1)
     tau ~ gamma(2, 2)
@@ -25,7 +25,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
   cm_conj <- cond_model(m_conj, dat_conj)
   expect_s3_class(cm_conj$graph_plan, "jaba_ir_graph_plan")
 
-  orig_jitter <- jaba:::jitter_values
+  orig_jitter <- jaba.rcpp:::jitter_values
   local({
     testthat::local_mocked_bindings(
       jitter_values = function(...) {
@@ -41,7 +41,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
         }
         orig_jitter(...)
       },
-      .package = "jaba"
+      .package = "jaba.rcpp"
     )
     pl <- cond_plan(cm_conj)
     expect_equal(pl$b$update, "normal")
@@ -55,7 +55,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     expect_false(su_ml$contract$has_discrete)
 
     # 2. CML Rasch check & 2PL rejection at initial a == 1 without jitter_values()
-    m_rasch <- jaba.ir::jaba_model({
+    m_rasch <- jaba.graph::jaba_model({
       b ~ normal(0, 2, dim = J) |> fix(c(0, NA, NA))
       theta ~ normal(0, 1, dim = N)
       y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -63,7 +63,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     cm_cml <- cond_model(m_rasch, dat_irt, cml = "theta")
     expect_equal(cm_cml$cml$item_vars, "b")
 
-    m_2pl <- jaba.ir::jaba_model({
+    m_2pl <- jaba.graph::jaba_model({
       a ~ lognormal(0, 0.5, dim = J)
       b ~ normal(0, 2, dim = J) |> fix(c(0, NA, NA))
       theta ~ normal(0, 1, dim = N)
@@ -76,7 +76,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
 
     # 3. Bifactor detection without jitter_values()
     dat_bf <- c(dat_irt, list(S = 2L, sub = c(1L, 1L, 2L)[dat_irt$item]))
-    m_bf <- jaba.ir::jaba_model({
+    m_bf <- jaba.graph::jaba_model({
       b ~ normal(0, 2, dim = J)
       g ~ normal(0, 1, dim = N) |> quadrature(points = 5)
       s ~ normal(0, 1, dim = c(N, S)) |> quadrature(points = 5)
@@ -95,7 +95,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
       item = rep(1:2, times = 10L),
       y = rep_len(1:3, 20L)
     )
-    m_nrm <- jaba.ir::jaba_model({
+    m_nrm <- jaba.graph::jaba_model({
       sl ~ normal(0, 1, dim = c(J, K)) |> fix(matrix(c(0, NA, NA, 0, NA, NA), 2, 3, byrow = TRUE))
       ic ~ normal(0, 1, dim = c(J, K)) |> fix(matrix(c(0, NA, NA, 0, NA, NA), 2, 3, byrow = TRUE))
       theta ~ normal(0, 1, dim = N) |> quadrature(points = 7)
@@ -107,18 +107,18 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
   })
 })
 
-test_that("constraint bijections delegate cleanly to jaba.ir 0.6.0", {
+test_that("constraint bijections delegate cleanly to jaba.graph 0.6.0", {
   for (sup in list(c(-Inf, Inf), c(0, Inf), c(-Inf, 3), c(-2, 5))) {
     u <- c(-12, -1.5, 0, 2.3, 15)
     x <- from_free(u, sup)
-    expect_equal(x, jaba.ir::ir_from_free(u, sup))
-    expect_equal(to_free(x, sup), jaba.ir::ir_to_free(x, sup))
-    expect_equal(log_jacobian(u, sup), jaba.ir::ir_log_jacobian(u, sup))
-    expect_equal(in_open_support(x, sup), jaba.ir::ir_in_open_support(x, sup))
+    expect_equal(x, jaba.graph::ir_from_free(u, sup))
+    expect_equal(to_free(x, sup), jaba.graph::ir_to_free(x, sup))
+    expect_equal(log_jacobian(u, sup), jaba.graph::ir_log_jacobian(u, sup))
+    expect_equal(in_open_support(x, sup), jaba.graph::ir_in_open_support(x, sup))
   }
 })
 
-test_that("3-backend ML parity holds across jaba, jaba.rtmb, and jaba.torch on jaba.ir 0.6.0", {
+test_that("3-backend ML parity holds across jaba, jaba.rtmb, and jaba.torch on jaba.graph 0.6.0", {
   skip_if_not_installed("jaba.rtmb")
   skip_if_not_installed("jaba.torch")
   set.seed(101)
@@ -130,7 +130,7 @@ test_that("3-backend ML parity holds across jaba, jaba.rtmb, and jaba.torch on j
   item <- rep(seq_len(J), times = N)
   y <- stats::rbinom(N * J, 1L, stats::plogis(th[person] - b_true[item]))
   dat <- list(N = N, J = J, person = person, item = item, y = y)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature(points = 21)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -162,7 +162,7 @@ test_that("ordered() unconstrained bijection gives finite SE and exact EM-identi
   y <- vapply(seq_len(N * J), \(r) sample.int(3L, 1L, prob = pmax(probs[r, ], 1e-12)), integer(1))
   # Force at least 1 category-2 observation on item 1, or test directly at tight cutpoint values
   dat <- list(N = N, J = J, person = person, item = item, y = y)
-  m_grm <- jaba.ir::jaba_model({
+  m_grm <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     kap ~ normal(0, 2, dim = c(J, 2)) |> ordered()
     theta ~ normal(0, 1, dim = N) |> quadrature(points = 11)
@@ -182,7 +182,7 @@ test_that("ordered() unconstrained bijection gives finite SE and exact EM-identi
   setup <- fit_tight$setup
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- fit_tight$values
-  mf <- jaba:::marginal_frame(cm, setup, plan[setup$params], fit_tight$values, with_jacobian = TRUE)
+  mf <- jaba.rcpp:::marginal_frame(cm, setup, plan[setup$params], fit_tight$values, with_jacobian = TRUE)
   g_em <- mf$grad(mf$u0, h = 1e-5)
   eps <- 1e-5
   g_fd <- vapply(seq_len(mf$p), \(i) {
@@ -193,7 +193,7 @@ test_that("ordered() unconstrained bijection gives finite SE and exact EM-identi
 })
 
 test_that("collapse_patterns, is_prob_identity, is_mvn_affine, and is_mvn_mean_affine use zero jitter_values()", {
-  orig_jitter <- jaba:::jitter_values
+  orig_jitter <- jaba.rcpp:::jitter_values
   local({
     testthat::local_mocked_bindings(
       jitter_values = function(...) {
@@ -208,13 +208,13 @@ test_that("collapse_patterns, is_prob_identity, is_mvn_affine, and is_mvn_mean_a
         }
         orig_jitter(...)
       },
-      .package = "jaba"
+      .package = "jaba.rcpp"
     )
 
     # 1. collapse_patterns on Rasch
     dat_r <- list(N = 20L, J = 3L, person = rep(1:20, each = 3L), item = rep(1:3, times = 20L),
                   y = rep_len(c(0L, 1L, 1L, 0L, 1L, 0L), 60L))
-    m_r <- jaba.ir::jaba_model({
+    m_r <- jaba.graph::jaba_model({
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature(points = 9)
       y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -223,7 +223,7 @@ test_that("collapse_patterns, is_prob_identity, is_mvn_affine, and is_mvn_mean_a
     expect_true(!is.null(f_r$collapse))
 
     # 2. Beta conjugate block (is_prob_identity)
-    m_beta <- jaba.ir::jaba_model({
+    m_beta <- jaba.graph::jaba_model({
       p ~ beta(2, 2, dim = J)
       y ~ bernoulli(p = p[item], observed = TRUE)
     })
@@ -232,7 +232,7 @@ test_that("collapse_patterns, is_prob_identity, is_mvn_affine, and is_mvn_mean_a
 
     # 3. 2D multi_normal + mvn_mean_children (is_mvn_affine + is_mvn_mean_affine)
     dat_m <- c(dat_r, list(P0 = diag(2), z_mvn = seq(-1, 1, length.out = 60L)))
-    m_mvn <- jaba.ir::jaba_model({
+    m_mvn <- jaba.graph::jaba_model({
       mu ~ normal(0, 2, dim = 2)
       eta ~ multi_normal(mu, prec = P0, dim = N) |> quadrature(points = 5)
       z_mvn ~ normal(eta[person, 1] + 0.5 * eta[person, 2], 1, observed = TRUE)

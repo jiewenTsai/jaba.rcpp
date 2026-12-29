@@ -3,10 +3,10 @@
 `%|na|%` <- function(a, b) if (is.na(a)) b else unname(a)
 
 without_fused <- function(code) {
-  testthat::local_mocked_bindings(has_score = function(cm, k) FALSE, .package = "jaba")
+  testthat::local_mocked_bindings(has_score = function(cm, k) FALSE, .package = "jaba.rcpp")
   code
 }
-model_grm_probit <- jaba.ir::jaba_model({
+model_grm_probit <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
   theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -60,7 +60,7 @@ test_that("fused scores do not depend on the number of threads", {
 
 test_that("multi-group PCM: the latent prior can have estimated means and variances (TAM)", {
   skip_if_not_installed("TAM")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10, dim = G) |> fix(fixmu)
     s2 ~ inv_gamma(1, 1, dim = G)
     d ~ normal(0, 10, dim = c(J, L))

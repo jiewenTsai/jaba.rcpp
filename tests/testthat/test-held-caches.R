@@ -17,7 +17,7 @@ test_that("a slope that is flat at the start is updated when some elements are f
     sum(most + log(rowSums(exp(m - most))))
   }
   for (as_data in c(FALSE, TRUE)) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       m ~ normal(0, 1)
       s ~ lognormal(0, 0.5)
       a ~ normal(0.4, 1, dim = J) |> fix(fa, as_data = .(as_data))
@@ -45,7 +45,7 @@ test_that("cond_gibbs(): a prior that is flat in s, read by the free elements an
   d$y <- c(0.4, -0.3, 1.8, -1.5)[d$g] + rnorm(20, 0, 0.5)
   bar <- tapply(d$y, d$g, mean)[1:2]
   for (as_data in c(FALSE, TRUE)) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       m ~ normal(0, 1)
       s ~ half_normal(1)
       b ~ normal(pmin(m, 0.5), pmax(s, 0.6), dim = G) |> fix(fb, as_data = .(as_data))
@@ -76,7 +76,7 @@ test_that("cond_se() names what is not identified, also with fixed values that c
   d <- list(person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J, fm = c(0.1, NA, NA, NA, NA, -0.1))
   d$y <- as.vector(cbind(rnorm(N), rnorm(N)) %*% t(L) + matrix(rnorm(N * J, 0, 0.6), N))
   for (as_data in c(FALSE, TRUE)) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       c0 ~ normal(0, 1)
       mu ~ normal(c0, 0.5, dim = J) |> fix(fm, as_data = .(as_data))
       l1 ~ normal(0, 1, dim = J)
@@ -103,7 +103,7 @@ test_that("bounds hold for the free elements only", {
   J <- 5
   d <- list(y = rbinom(N * J, 1, plogis(rnorm(N)[rep(1:N, J)] - rep(c(-2, 0, 0.5, 1.5, 0), each = N))), person = rep(1:N, J), item = rep(1:J, each = N),
     N = N, J = J, fb = c(-2, NA, NA, NA, 0))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J) |> fix(fb)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

@@ -38,7 +38,7 @@ test_that("negative_binomial() as the distribution of data", {
   set.seed(1)
   x <- rnorm(40)
   d <- list(y = rnbinom(40, size = 1.5, mu = exp(0.5 + 0.4 * x)), x = x)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     phi ~ exponential(1)
     y ~ negative_binomial(log = 0.5 + b * x, phi = phi, observed = TRUE)
@@ -51,7 +51,7 @@ test_that("negative_binomial() as the distribution of data", {
 test_that("zero_inflated_poisson() as the distribution of data", {
   set.seed(2)
   d <- list(y = ifelse(runif(50) < 0.3, 0, rpois(50, 2)))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     zi ~ beta(1, 1)
     y ~ zero_inflated_poisson(log = b, zi = zi, observed = TRUE)
@@ -65,7 +65,7 @@ test_that("weibull() as the distribution of data, with and without censoring", {
   set.seed(3)
   x <- rnorm(40)
   t <- rweibull(40, 1.4, exp(0.3 + 0.5 * x))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     k ~ exponential(1)
     y ~ weibull(k, exp(b * x), observed = TRUE)
@@ -73,7 +73,7 @@ test_that("weibull() as the distribution of data, with and without censoring", {
   f <- \(b, k) dnorm(b, log = TRUE) + dexp(k, log = TRUE) + sum(dweibull(t, k, exp(b * x), log = TRUE))
   check_two_par(m, list(y = t, x = x), f, a = seq(-0.5, 1.5, 0.02), b = seq(0.4, 2.6, 0.02))
   y <- pmin(t, 1.5)
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     k ~ exponential(1)
     y ~ weibull(k, exp(b * x), observed = TRUE) |> censor(upper = 1.5)
@@ -90,7 +90,7 @@ test_that("censored exponential and normal data", {
   t <- rexp(40, exp(-0.2 + 0.4 * x))
   C <- rep(c(0.8, 2), 20)
   d <- list(y = pmin(t, C), x = x, C = C)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     b ~ normal(0, 1)
     y ~ exponential(exp(a + b * x), observed = TRUE) |> censor(upper = C)
@@ -102,7 +102,7 @@ test_that("censored exponential and normal data", {
   check_two_par(m, d, f, lower = c(-Inf, -Inf), a = seq(-1.6, 1.2, 0.03), b = seq(-0.8, 1.6, 0.03))
   # 兩邊都設限
   y <- pmin(pmax(rnorm(50, 0.4, 0.8), -0.5), 1)
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     s ~ exponential(1)
     y ~ normal(a, s, observed = TRUE) |> censor(lower = -0.5, upper = 1)
@@ -117,7 +117,7 @@ test_that("censoring with a quadrature() variable gives the marginal likelihood"
   N <- 12
   d <- list(id = rep(1:N, 3), N = N)
   d$y <- pmin(rweibull(36, 1.5, exp(0.6 * rnorm(N))[d$id]), 1.2)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     s ~ half_normal(1)
     u ~ normal(0, 1, dim = N) |> quadrature()
@@ -136,7 +136,7 @@ test_that("censoring with a quadrature() variable gives the marginal likelihood"
 
 test_that("the sweep with censored data leaves the prior invariant (Geweke)", {
   set.seed(6)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     s ~ lognormal(0, 0.5)
     y ~ normal(a, s, observed = TRUE) |> censor(upper = 0.7)
@@ -146,7 +146,7 @@ test_that("the sweep with censored data leaves the prior invariant (Geweke)", {
 })
 
 test_that("shash(), pc_sd() and pc_prec() have their published densities", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     s ~ pc_sd(1, 0.05)
     p ~ pc_prec(2, 0.1)

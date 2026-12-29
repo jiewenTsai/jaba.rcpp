@@ -5,14 +5,14 @@ n <- 120
 x0 <- rnorm(n)
 y0 <- 3 + 0.8 * x0 + rnorm(n)
 
-m_flat <- jaba.ir::jaba_model({
+m_flat <- jaba.graph::jaba_model({
   mu ~ flat()
   b ~ flat()
   se ~ half_flat()
   y ~ normal(mu + b * x, se, observed = TRUE)
 })
 
-m_t <- jaba.ir::jaba_model({
+m_t <- jaba.graph::jaba_model({
   mu ~ normal(0, 10 * sy)
   b ~ normal(0, 5 * r)
   se ~ half_normal(3 * sy)
@@ -76,7 +76,7 @@ test_that("starting values with flat() priors come from the data, and init keeps
 })
 
 test_that("an intercept and the slope of a covariate far from 0 are drawn together", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1e6)
     b ~ normal(0, 5)
     y ~ normal(mu + b * x, 1, observed = TRUE)
@@ -152,12 +152,12 @@ test_that("cond_gradient() and cond_step_mala() follow the units", {
 })
 
 test_that("moves = FALSE stays FALSE during the burn-in", {
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 10)
     s ~ half_normal(1)
     y ~ normal(b * x, s, observed = TRUE)
   }), list(x = 1:20 / 10, y = 1:20 / 5 + sin(1:20)))
-  plan <- jaba:::gibbs_plan(cond_plan(cm), "rw")
-  state <- jaba:::gibbs_state(cm, plan, cm$values)
-  expect_null(jaba:::steps_learn(cm, plan, state, 20, 100)$moves)
+  plan <- jaba.rcpp:::gibbs_plan(cond_plan(cm), "rw")
+  state <- jaba.rcpp:::gibbs_state(cm, plan, cm$values)
+  expect_null(jaba.rcpp:::steps_learn(cm, plan, state, 20, 100)$moves)
 })

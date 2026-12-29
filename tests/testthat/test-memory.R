@@ -32,7 +32,7 @@ test_that("a tiny limit stops cond_ecm() with a clear message", {
   # 一維、聯合積分與 bifactor 的路徑也檢查
   expect_error(cond_ecm(cond_model(model_2pl, sim_2pl(N = 40)), max_iter = 2), "memory_limit_gb")
   expect_error(cond_ecm(cond_model(model_sem_q, sim_sem(N = 40)), max_iter = 2), "memory_limit_gb")
-  m_bf <- jaba.ir::jaba_model({
+  m_bf <- jaba.graph::jaba_model({
     ag ~ normal(1, 1, dim = J, lower = 0)
     as ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
@@ -66,7 +66,7 @@ test_that("a model far above physical memory stops before any allocation", {
   old <- options(jaba.memory_limit_gb = NULL)
   on.exit(options(old))
   # 50 人、21^6 個節點的乘積格點：節點陣列遠超過實體記憶體
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     theta ~ multi_normal(zero, cov = I6, dim = N) |> quadrature()
     b ~ normal(0, 1.5, dim = J)
     y ~ bernoulli(logit = theta[person, fac[item]] - b[item], observed = TRUE)

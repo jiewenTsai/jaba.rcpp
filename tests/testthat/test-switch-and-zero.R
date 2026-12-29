@@ -9,7 +9,7 @@ caught <- function(expr) {
   list(v = v, w = w)
 }
 ml <- \(m, d, ...) caught(cond_ecm(cond_model(m, d), prior = "ml", ...))
-jm <- jaba.ir::jaba_model
+jm <- jaba.graph::jaba_model
 df_of <- \(f) attr(logLik(f), "df")
 
 test_that("a parameter times ifelse() with one condition for all rows counts", {
@@ -61,7 +61,7 @@ test_that("ifelse() whose condition is one estimated number", {
 })
 
 test_that("a user function with ifelse() on one estimated number is computed row by row", {
-  old <- options(jaba.ir.custom_funs = list(part = TRUE, near = TRUE, late = TRUE))
+  old <- options(jaba.graph.custom_funs = list(part = TRUE, near = TRUE, late = TRUE))
   on.exit(options(old))
   part <- function(k, a) ifelse(k > 0.7, a, 0.5)
   near <- function(k, a) ifelse(a > k, a, k)
@@ -484,13 +484,13 @@ test_that("a condition on a parameter is found inside a function that a function
   swap <- function(x, k) { z <- x * 0; z <- k; ifelse(z > 0, x, 0) }
   safe <- function(x, k) { z <- x - k; z <- z * 2; ifelse(z > 0, x, 0) }
   outer <- function(x, k) ifelse(x > 0, x, 0) + safe(x, k)
-  withr::local_options(jaba.ir.custom_funs = list(gate = gate, bend = bend, swap = swap, safe = safe, outer = outer))
+  withr::local_options(jaba.graph.custom_funs = list(gate = gate, bend = bend, swap = swap, safe = safe, outer = outer))
   set.seed(5)
   n <- 40
   d <- list(x = rnorm(n), i = 1:n)
   d$y <- 0.5 + 2 * d$x + rnorm(n, 0, 0.5)
   for (f in c("bend", "swap", "safe", "outer")) {
-    cm <- cond_model(eval(bquote(jaba.ir::jaba_model({
+    cm <- cond_model(eval(bquote(jaba.graph::jaba_model({
       h ~ normal(0, 5)
       cp ~ normal(0.4, 0.3)
       s ~ half_normal(2)

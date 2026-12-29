@@ -3,26 +3,26 @@
 #' Methods of jaba for `fit()`
 #'
 #' `fit(g, ecm())` gives the posterior mode or the maximum of the likelihood of a graph, `fit(g, gibbs())` draws from its
-#' posterior. Both need a graph from [jaba.ir::jaba_graph()].
+#' posterior. Both need a graph from [jaba.graph::jaba_graph()].
 #'
 #' `ecm()` maximises everything that was not integrated out. `gibbs()` draws everything that was not integrated out.
 #'
 #' @param objective `"map"` keeps the priors of the model. `"ml"` takes away the priors of the parameters that are
 #'   maximised; variables that were integrated out keep their distribution.
-#' @param integral How to integrate: `NULL` lets jaba choose, or one of [jaba.ir::quadrature()], [jaba.ir::grid()] and
-#'   [jaba.ir::laplace()], or a list with a name for each variable.
+#' @param integral How to integrate: `NULL` lets jaba choose, or one of [jaba.graph::quadrature()], [jaba.graph::grid()] and
+#'   [jaba.graph::laplace()], or a list with a name for each variable.
 #' @param start Named list of starting values, or a fit.
 #' @param max_iter Largest number of rounds.
 #' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.
 #' @param chains Number of chains.
 #' @param control Named list of other arguments of [cond_ecm()] or [cond_gibbs()].
 #' @param align Logical; if `TRUE` (default), automatically aligns draws across detected posterior symmetries
-#'   (label-switching, orthogonal rotation, and factor sign-flipping) via [jaba.ir::align_draws()].
+#'   (label-switching, orthogonal rotation, and factor sign-flipping) via [jaba.graph::align_draws()].
 #' @param ... Not used. `gibbs()` has no `objective`, and stops when you give one.
 #' @return A method for `fit()`.
 #' @examples
 #' \donttest{
-#' library(jaba.ir)
+#' library(jaba.graph)
 #' rasch <- jaba_model({
 #'   b ~ normal(0, 3, dim = J)
 #'   theta ~ normal(0, 1, dim = N)
@@ -41,7 +41,7 @@ NULL
 #' @export
 ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_iter = 1000, control = list()) {
   objective <- match.arg(objective)
-  jaba.ir::graph_method(
+  jaba.graph::graph_method(
     "ecm", objective, integral,
     list(start = start, max_iter = max_iter, control = check_control(control, cond_ecm, "ecm()", c("cm", "prior", "init", "max_iter", "n_nodes", "adaptive"))),
     capabilities = list(
@@ -61,8 +61,8 @@ ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_i
 #' @rdname graph_methods
 #' @export
 gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list(), align = TRUE, ...) {
-  jaba.ir::graph_method_dots("gibbs", ...)
-  jaba.ir::graph_method(
+  jaba.graph::graph_method_dots("gibbs", ...)
+  jaba.graph::graph_method(
     "gibbs", NULL, integral,
     list(draws = draws, warmup = warmup, chains = chains, start = start, align = isTRUE(align),
          control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))),
@@ -90,7 +90,7 @@ check_control <- function(control, f, name, taken) {
 }
 
 fit_graph.jaba_method_ecm <- function(method, g) in_new_words({
-  how <- ecm_nodes(jaba.ir::graph_integrals(g, method$integral))
+  how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
   cm <- graph_cond_model(g, method$integral)
   fit <- do.call(cond_ecm, c(list(cm, prior = method$objective, max_iter = method$args$max_iter),
     if (!is.null(method$args$start)) list(init = graph_start(cm, method$args$start)), how, method$args$control))
@@ -100,7 +100,7 @@ fit_graph.jaba_method_ecm <- function(method, g) in_new_words({
 
 # 沒寫積分方法，而 cond_ecm() 用了所有人同一組節點：說出來和原因
 say_grid <- function(fit, g) {
-  out <- jaba.ir::graph_with(g, "integrate_out")
+  out <- jaba.graph::graph_with(g, "integrate_out")
   whole <- vapply(out, is_discrete_var, NA, cm = fit$cm)
   if (isTRUE(fit$setup$adaptive) || is.null(fit$setup$n_nodes) || all(whole)) return(invisible())
   why <- if (isTRUE(fit$setup$kinks)) "because the likelihood has a kink" else if (!is.null(fit$setup$bifactor)) "because one variable is inside the other (a bifactor or two-level model)" else
@@ -136,16 +136,16 @@ in_new_words <- function(run) {
 fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   cm <- graph_cond_model(g, method$integral)
   # 積掉的連續變數留在外面，只抽剩下的
-  collapse <- !all(vapply(jaba.ir::graph_with(g, "integrate_out"), is_discrete_var, NA, cm = cm))
+  collapse <- !all(vapply(jaba.graph::graph_with(g, "integrate_out"), is_discrete_var, NA, cm = cm))
   cuts <- Filter(\(a) a$do == "cut_from", g$actions)
   plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
-  how <- ecm_nodes(jaba.ir::graph_integrals(g, method$integral))
+  how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
   a <- method$args
   fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = if (!is.null(a$start)) graph_start(cm, a$start), collapse = collapse),
     plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
   if (isTRUE(a$align) && !is.null(fit$draws) && nrow(fit$draws) > 0L && ncol(fit$draws) > 0L) {
     chain_arg <- if (!is.null(fit$chain)) fit$chain else (fit$n_chains %||% 1L)
-    aligned <- jaba.ir::align_draws(g, fit$draws, chains = chain_arg)
+    aligned <- jaba.graph::align_draws(g, fit$draws, chains = chain_arg)
     al <- attr(aligned, "alignment")
     attr(aligned, "alignment") <- NULL
     fit$draws <- aligned
@@ -166,9 +166,9 @@ ecm_nodes <- function(how) {
 
 graph_cond_model <- function(g, integral) {
   # 節點數用引數給，模型的標記只寫種類
-  plain <- lapply(jaba.ir::graph_integrals(g, integral), \(x) if (x$name == "laplace") jaba.ir::laplace() else jaba.ir::quadrature())
-  model <- jaba.ir::graph_marked_model(g, if (length(plain) > 0L) plain)
-  cml <- jaba.ir::graph_with(g, "condition_out")
+  plain <- lapply(jaba.graph::graph_integrals(g, integral), \(x) if (x$name == "laplace") jaba.graph::laplace() else jaba.graph::quadrature())
+  model <- jaba.graph::graph_marked_model(g, if (length(plain) > 0L) plain)
+  cml <- jaba.graph::graph_with(g, "condition_out")
   # 拿掉幾列已經由 fit() 印過
   withCallingHandlers(cond_model(model, g$data, coords = g$coords, cml = if (length(cml) > 0L) cml),
     message = \(m) if (grepl("rows are left out", conditionMessage(m), fixed = TRUE)) invokeRestart("muffleMessage"))

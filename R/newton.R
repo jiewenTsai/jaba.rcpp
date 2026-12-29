@@ -37,7 +37,7 @@
 #' set.seed(1)
 #' d <- list(person = rep(1:200, 5), item = rep(1:5, each = 200), N = 200, J = 5)
 #' d$y <- rbinom(1000, 1, plogis(rnorm(200)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   sigma ~ half_normal(2)
 #'   theta ~ normal(0, sigma, dim = N) |> quadrature()

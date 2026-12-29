@@ -186,7 +186,7 @@ mixes_rows <- function(e, idx = character(), est = character()) {
   if (!is.call(e)) return(FALSE)
   fn <- call_name(e)
   a <- call_args(e)
-  if (!fn %in% c(smooth_funs, bend_funs, "", ":") && fn %in% names(getOption("jaba.ir.custom_funs", list()))) {
+  if (!fn %in% c(smooth_funs, bend_funs, "", ":") && fn %in% names(getOption("jaba.graph.custom_funs", list()))) {
     if (user_fun_mixes(fn) || one_condition(e, idx, est)) return(TRUE)
   }
   any(vapply(a, mixes_rows, logical(1), idx = idx, est = est))
@@ -221,14 +221,14 @@ one_condition <- function(e, idx, est, seen = list()) {
   tests <- calls_to(body(f), "ifelse")
   if (!all(vapply(tests, \(x) reads_any(x[[2L]], by_row), logical(1)))) return(TRUE)
   # 它呼叫的使用者函數也一樣看
-  inner <- setdiff(calls_to(body(f), names(getOption("jaba.ir.custom_funs", list()))), seen)
+  inner <- setdiff(calls_to(body(f), names(getOption("jaba.graph.custom_funs", list()))), seen)
   any(vapply(inner, one_condition, logical(1), idx = by_row, est = moving, seen = c(seen, inner)))
 }
 
 # 使用者的函數（和它呼叫的使用者函數）裡用到的名稱
 user_fun_heads <- function(fn, seen = character()) {
   used <- all.names(body(get0(fn, envir = cond_fun_env(), mode = "function")))
-  own <- setdiff(intersect(used, names(getOption("jaba.ir.custom_funs", list()))), c(seen, fn))
+  own <- setdiff(intersect(used, names(getOption("jaba.graph.custom_funs", list()))), c(seen, fn))
   unique(c(used, unlist(lapply(own, user_fun_heads, seen = c(seen, fn)))))
 }
 
@@ -237,7 +237,7 @@ user_fun_mixes <- function(fn, seen = character()) {
   if (is.null(f) || is.primitive(f)) return(FALSE)
   used <- all.names(body(f))
   if (any(used %in% column_funs)) return(TRUE)
-  own <- setdiff(intersect(used, names(getOption("jaba.ir.custom_funs", list()))), c(seen, fn))
+  own <- setdiff(intersect(used, names(getOption("jaba.graph.custom_funs", list()))), c(seen, fn))
   any(vapply(own, user_fun_mixes, logical(1), seen = c(seen, fn)))
 }
 
@@ -252,7 +252,7 @@ moving_vars <- function(cm, except = character()) {
 decl_exprs <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   rhs <- as.list(d$rhs)
-  Filter(Negate(is.null), c(jaba.ir::ir_dist_args(d), list(rhs$lower_, rhs$upper_)))
+  Filter(Negate(is.null), c(jaba.graph::ir_dist_args(d), list(rhs$lower_, rhs$upper_)))
 }
 
 # decls 在積分變數上有折點的函數名稱（給訊息用），沒有就是 character()。有折點時適應式格點不準，要用密的固定格點
@@ -275,7 +275,7 @@ check_jumps <- function(cm, decls, latent) {
   for (k in decls) {
     d <- cm$ir$decls[[k]]
     rhs <- as.list(d$rhs)
-    ends <- c(list(rhs$lower_, rhs$upper_), if (d$dist == "dunif") jaba.ir::ir_dist_args(d))
+    ends <- c(list(rhs$lower_, rhs$upper_), if (d$dist == "dunif") jaba.graph::ir_dist_args(d))
     edge <- intersect(latent, unlist(lapply(ends, all.vars)))
     if (length(edge) > 0) {
       stop(sprintf("jaba: the range of `%s` depends on `%s`, so its density jumps to 0 where `%s` changes. ", d$target, edge[1], edge[1]),
@@ -355,7 +355,7 @@ stop_truncated_latent <- function(cm, v, k) {
   d <- cm$ir$decls[[k]]
   if (!isTRUE(d$truncated)) return(invisible())
   rhs <- as.list(d$rhs)
-  a <- jaba.ir::ir_dist_args(d)
+  a <- jaba.graph::ir_dist_args(d)
   has <- c(lower = !is.null(rhs$lower_), upper = !is.null(rhs$upper_))
   txt <- \(e) paste(deparse(e), collapse = "")
   msg <- sprintf("jaba: `%s` is integrated by quadrature and its prior has %s. cond_ecm() can only integrate a normal prior without bounds. Use cond_gibbs()",

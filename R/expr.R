@@ -74,7 +74,7 @@ loglik_by <- function(cm, k, values, group, n) {
     if (fam$log_response) return(sum_by(decl_loglik(cm, k, values), group, n))
     list(arg(fam$eta), arg(fam$scale))
   } else {
-    a <- jaba.ir::ir_dist_args(d)
+    a <- jaba.graph::ir_dist_args(d)
     if (kind == 4) {
       list(arg(a$z, TRUE))
     } else {
@@ -232,7 +232,7 @@ score_kind <- function(dist) if (dist == "dcatlogit") 4L else c(3L, 5L, 6L)[ordi
 score_by <- function(cm, k, values, moved, h, group, n) {
   d <- cm$ir$decls[[k]]
   if (length(group) != d$n_rows) return(NULL)
-  a <- jaba.ir::ir_dist_args(d)
+  a <- jaba.graph::ir_dist_args(d)
   exprs <- if (d$dist == "dcatlogit") list(a$z) else list(a$eta, a$cut, a$disc)
   vector <- if (d$dist == "dcatlogit") TRUE else c(FALSE, TRUE, TRUE)
   if (d$dist != "dcatlogit" && length(exprs) < 3) exprs[3] <- list(NULL)

@@ -1,6 +1,6 @@
 # cond_lm_test() 的資料：共變數的長度與順序、兩個觀測變數的列怎麼對、期望資訊
 
-irt <- jaba.ir::jaba_model({
+irt <- jaba.graph::jaba_model({
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -33,7 +33,7 @@ test_that("a covariate of the persons needs one value per person, in the order o
   named <- setNames(z, raw$id)[-5]
   expect_equal(test(rev(named))$statistic, right$statistic)
   expect_error(test(setNames(z[-5], c("nobody", raw$id[-(1:2)]))), "names of `z` are not the labels of `person`")
-  larger <- jaba.ir::jaba_model({
+  larger <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     delta ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -73,7 +73,7 @@ test_that("rows that cannot be paired are refused", {
   d <- suppressMessages(rt_long(raw))
   names(d)[names(d) == "person_t"] <- "who"
   names(d)[names(d) == "item_t"] <- "task"
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     lam ~ normal(0, 10, dim = J)
     s2 ~ inv_gamma(2, 1, dim = J)
@@ -85,7 +85,7 @@ test_that("rows that cannot be paired are refused", {
   })
   fit <- cond_ecm(cond_model(m, unclass(d)), prior = "ml")
   expect_error(cond_lm_test(fit, add = lt ~ delta[task] * y), "cannot tell which belong together")
-  larger <- jaba.ir::jaba_model({
+  larger <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     lam ~ normal(0, 10, dim = J)
     s2 ~ inv_gamma(2, 1, dim = J)
@@ -142,7 +142,7 @@ test_that("the expected information is the sum over all response patterns", {
   exact <- drop(U %*% solve(I, U))
   expect_equal(x$statistic[1], exact, tolerance = 0.05)
   # 接近概似比
-  larger <- jaba.ir::jaba_model({
+  larger <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     delta ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -155,7 +155,7 @@ test_that("the expected information is the sum over all response patterns", {
 test_that("cond_model() checks the names and the length of a covariate", {
   raw <- rt_set()
   d <- rt_long(raw)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     g ~ normal(0, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()

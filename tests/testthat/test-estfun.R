@@ -59,7 +59,7 @@ test_that("a regression without latent variables: scores of glm(), and a Huber-W
   set.seed(4)
   x <- rnorm(120)
   y <- rbinom(120, 1, plogis(0.3 + 0.8 * x))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     y ~ bernoulli(logit = b0 + b1 * x, observed = TRUE)
@@ -74,7 +74,7 @@ test_that("a regression without latent variables: scores of glm(), and a Huber-W
 
 test_that("parameters that the likelihood does not read have no column", {
   skip_if_not_installed("sandwich")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 2)
     b ~ normal(mu, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -99,7 +99,7 @@ test_that("scores refuse a posterior mode, a fit that did not converge and kinks
   expect_error(bread.jaba_cond_ecm(short), "converged.*max_iter")
   g <- cond_gibbs(cm, n_iter = 5, n_burn = 5)
   expect_error(estfun.jaba_cond_ecm(g), "not posterior draws")
-  q <- jaba.ir::jaba_model({
+  q <- jaba.graph::jaba_model({
     m ~ normal(0, 10)
     s ~ half_normal(5)
     y ~ asymmetric_laplace(m, s, 0.25, observed = TRUE)

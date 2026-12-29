@@ -18,7 +18,7 @@ make_case <- function(kind, n) {
     g <- rep(seq_len(n), each = 5)
     t <- rep(0:4, n)
     y <- 1 + rnorm(n)[g] + (0.5 + rnorm(n, 0, 0.4)[g]) * t + rnorm(5 * n)
-    spec <- jaba.ir::jaba_model({
+    spec <- jaba.graph::jaba_model({
       b0 ~ normal(0, 10)
       b1 ~ normal(0, 10)
       s0 ~ half_normal(2)
@@ -41,7 +41,7 @@ make_case <- function(kind, n) {
     p <- cbind(1, exp(eta + 0.5), exp(2 * eta))
     p <- p / rowSums(p)
     d$y <- 1L + (u > p[, 1]) + (u > p[, 1] + p[, 2])
-    spec <- jaba.ir::jaba_model({
+    spec <- jaba.graph::jaba_model({
       a ~ lognormal(0, 0.5, dim = J)
       d ~ normal(0, 3, dim = c(J, 2))
       th ~ normal(0, 1, dim = N) |> quadrature()
@@ -51,7 +51,7 @@ make_case <- function(kind, n) {
     z <- sample(1:2, n, TRUE, c(0.4, 0.6))
     pr <- cbind(runif(J, 0.1, 0.4), runif(J, 0.6, 0.9))
     d$y <- as.integer(u < pr[cbind(item, z[id])])
-    spec <- jaba.ir::jaba_model({
+    spec <- jaba.graph::jaba_model({
       w ~ dirichlet(c(1, 1))
       p ~ beta(1, 1, dim = c(J, 2))
       z ~ categorical(w, dim = N) |> enumerate()
@@ -59,7 +59,7 @@ make_case <- function(kind, n) {
     })
   } else if (kind == "2pl_joint") {
     d$y <- as.integer(u < plogis(eta))
-    spec <- jaba.ir::jaba_model({
+    spec <- jaba.graph::jaba_model({
       a ~ lognormal(0, 0.5, dim = J)
       b ~ normal(0, 3, dim = J)
       th ~ normal(0, 1, dim = N)
@@ -67,7 +67,7 @@ make_case <- function(kind, n) {
     })
   } else {
     d$y <- as.integer(u < plogis(eta))
-    spec <- jaba.ir::jaba_model({
+    spec <- jaba.graph::jaba_model({
       a ~ lognormal(0, 0.5, dim = J)
       b ~ normal(0, 3, dim = J)
       th ~ normal(0, 1, dim = N) |> quadrature()
@@ -78,7 +78,7 @@ make_case <- function(kind, n) {
 }
 
 run_case <- function(kind, n, file) {
-  suppressPackageStartupMessages(library(jaba))
+  suppressPackageStartupMessages(library(jaba.rcpp))
   x <- make_case(kind, n)
   quiet <- function(e) suppressWarnings(suppressMessages(e))
   sec <- c(

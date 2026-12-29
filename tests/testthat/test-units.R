@@ -27,7 +27,7 @@ ri_data <- function(S = 1, noise = rnorm) {
 
 test_that("a random intercept gives the same fit in every unit (lme4)", {
   skip_if_not_installed("lme4")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10 * S)
     b ~ normal(0, 10 * S)
     se ~ half_normal(5 * S)
@@ -51,7 +51,7 @@ test_that("a random intercept gives the same fit in every unit (lme4)", {
 })
 
 test_that("Newton steps and the adaptive grid do not depend on the unit (Student t, brute force)", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10 * S)
     b ~ normal(0, 10 * S)
     se ~ half_normal(5 * S)
@@ -75,7 +75,7 @@ test_that("Newton steps and the adaptive grid do not depend on the unit (Student
 })
 
 test_that("Gibbs and ECM: a response in units of 1e8 and a covariate in units of 1e-8", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 5 * sy / sx)
     se ~ half_normal(3 * sy)
     mu ~ normal(0, 10 * sy)

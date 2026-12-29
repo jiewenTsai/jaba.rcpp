@@ -48,7 +48,7 @@ list of expressions that a ready-made model can carry, with the limits in
 set.seed(1)
 x <- rnorm(100)
 y <- 0.5 * x + rnorm(100)
-model <- jaba.ir::jaba_model({
+model <- jaba.graph::jaba_model({
   b ~ normal(0, 10)
   v ~ half_t_var(3, 1)
   y ~ normal(b * x, sqrt(v), observed = TRUE)

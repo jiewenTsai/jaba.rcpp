@@ -29,14 +29,14 @@ ecm_at <- function(m, d = na_d, inits = NULL, ...) {
 val <- \(f) suppressWarnings(as.numeric(logLik(f)))
 
 test_that("a latent variable inside the thresholds of an ordinal response is integrated over", {
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     k ~ normal(0, 1, dim = c(J, 2))
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ partial_credit(0, k[item, ] - theta[person], observed = TRUE)
   })))
   expect_equal(val(f), marginal(\(t, z) pcm_ll(na_d$y, t, f$values$k[na_d$item, ])), tolerance = 1e-6)
   # disc 讀到 theta
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     k ~ normal(0, 1, dim = c(J, 2))
     h ~ normal(0.3, 0.1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -47,7 +47,7 @@ test_that("a latent variable inside the thresholds of an ordinal response is int
 
 test_that("a class inside the thresholds or the discrimination is summed over", {
   ini <- list(k = rbind(c(-1, 0.5), c(0, 1)))
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     w ~ dirichlet(a2)
     k ~ normal(0, 1, dim = c(2, 2))
     z ~ categorical(w, dim = N) |> enumerate()
@@ -55,7 +55,7 @@ test_that("a class inside the thresholds or the discrimination is summed over", 
   }), inits = ini))
   v <- f$values
   expect_equal(val(f), class_marginal(\(z) pcm_ll(na_d$y, 0, v$k[rep(z, length(na_d$y)), ]), v$w))
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     w ~ dirichlet(a2)
     k1 ~ normal(0, 1, dim = 2)
     k2 ~ normal(0, 1, dim = 2)
@@ -67,7 +67,7 @@ test_that("a class inside the thresholds or the discrimination is summed over", 
   v <- f$values
   K <- rbind(v$k1, v$k2)
   expect_equal(val(f), marginal(\(t, z) pcm_ll(na_d$y, t, K[rep(z, length(na_d$y)), ], v$a[z]), v$w), tolerance = 1e-5)
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     w ~ dirichlet(a2)
     k ~ normal(0, 1, dim = c(2, 2)) |> ordered()
     z ~ categorical(w, dim = N) |> enumerate()
@@ -78,7 +78,7 @@ test_that("a class inside the thresholds or the discrimination is summed over", 
 })
 
 test_that("a class or a kinked function of theta in categorical logits is integrated correctly", {
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     w ~ dirichlet(a2)
     lg ~ normal(0, 1, dim = c(J, 2, n_cat))
     z ~ categorical(w, dim = N) |> enumerate()
@@ -89,7 +89,7 @@ test_that("a class or a kinked function of theta in categorical logits is integr
   cat_ll <- function(Z) Z[cbind(seq_len(n), na_d$y)] - log(rowSums(exp(Z)))
   expect_equal(val(f), class_marginal(\(z) cat_ll(v$lg[, z, ][na_d$item, ]), v$w))
   # 0、1、2 看不出 pmax() 的轉折
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     a ~ normal(0, 1, dim = c(J, n_cat))
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ categorical(logit = a[item, ] * pmax(theta[person], 0), observed = TRUE)
@@ -100,7 +100,7 @@ test_that("a class or a kinked function of theta in categorical logits is integr
 
 test_that("max() and min() with several arguments work row by row over the nodes", {
   bern <- \(eta) stats::dbinom(na_d$x, 1, stats::plogis(eta), log = TRUE)
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     x ~ bernoulli(logit = max(theta[person] - b[item], -0.5), observed = TRUE)
@@ -109,7 +109,7 @@ test_that("max() and min() with several arguments work row by row over the nodes
     tolerance = 1e-3)
   # DINO：類別是兩個屬性
   d <- c(na_d, list(Q = cbind(c(1, 0, 1, 1, 0), c(0, 1, 1, 0, 1))))
-  f <- suppressWarnings(ecm_at(jaba.ir::jaba_model({
+  f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     pa ~ beta(2, 2, dim = 2)
     al ~ bernoulli(pa, dim = c(N, 2)) |> enumerate()
     d0 ~ normal(-1, 1, dim = J)
@@ -128,7 +128,7 @@ test_that("max() and min() with several arguments work row by row over the nodes
 })
 
 test_that("a node matrix is never filled up from one number", {
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     x ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -143,7 +143,7 @@ test_that("a node matrix is never filled up from one number", {
 
 test_that("a bound with one value per element, also when it reads a parameter, does not recurse", {
   d <- c(na_d, list(lo = c(-3, -4, -3, -4, -3)))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, lower = lo, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     x ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -155,7 +155,7 @@ test_that("a bound with one value per element, also when it reads a parameter, d
   set.seed(1)
   g <- cond_gibbs(cm, n_iter = 200)
   expect_true(all(is.finite(g$draws)))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     s ~ half_normal(1)
     b ~ normal(0, 2, lower = s * lo, dim = J)
     theta ~ normal(0, 1, dim = N)
@@ -168,13 +168,13 @@ test_that("a bound with one value per element, also when it reads a parameter, d
 
 test_that("a latent matrix stops with how to write it, and that way of writing works", {
   d <- c(na_d, list(ts = c(1, 1, 2, 2, 2)))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     th ~ normal(0, 1, dim = c(N, 2)) |> quadrature()
     x ~ bernoulli(logit = th[person, 1] + 0.5 * th[person, 2] - b[item], observed = TRUE)
   })
   expect_error(cond_ecm(cond_model(m, d)), "write each column as its own variable, like th1 ~ normal")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     th ~ normal(0, 1, dim = N) |> quadrature()
     s ~ half_normal(1)
@@ -182,7 +182,7 @@ test_that("a latent matrix stops with how to write it, and that way of writing w
     x ~ bernoulli(logit = th[person] + g[person, ts[item]] - b[item], observed = TRUE)
   })
   expect_error(cond_ecm(cond_model(m, d)), "`th` has 30 and `g` has 60. `g` is a matrix.*k\\[item\\] == 1\\) \\* g1\\[person\\]")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     th ~ normal(0, 1, dim = N) |> quadrature()
     g1 ~ normal(0, 0.5, dim = N) |> quadrature()

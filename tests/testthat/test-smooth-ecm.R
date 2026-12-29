@@ -36,7 +36,7 @@ test_that("a curve on a normal response is at the mode with the weights integrat
   V <- solve(crossprod(X) / v$sigma^2 + diag(1 / c(5, 1, rep(v$curve_sd, 18))^2))
   A <- cbind(d$line, d$wiggle)[1:20, ]
   given_sd <- sqrt(rowSums((A %*% V[-1, -1]) * A))
-  cv <- jaba.ir::smooth_curve(f, d$basis, at = NULL)
+  cv <- jaba.graph::smooth_curve(f, d$basis, at = NULL)
   expect_equal(nrow(cv), 101)
   C <- vcov(f)
   j <- c("slope", sprintf("w[%d]", 1:18))
@@ -57,8 +57,8 @@ test_that("a curve in the mean of an ability", {
   set.seed(2)
   draws <- cond_gibbs(smooth_cm(smooth_m2, d), n_iter = 3000, n_burn = 1000)
   at <- seq(6, 18, length.out = 41)
-  e <- jaba.ir::smooth_curve(f, d$basis, at = at)
-  b <- jaba.ir::smooth_curve(draws, d$basis, at = at)
+  e <- jaba.graph::smooth_curve(f, d$basis, at = at)
+  b <- jaba.graph::smooth_curve(draws, d$basis, at = at)
   expect_lt(sqrt(mean((e$curve - b$curve)^2)), 0.03)
   expect_gt(mean(e$se) / mean(b$se), 0.85)
   expect_lt(mean(e$se) / mean(b$se), 1.05)
@@ -79,26 +79,26 @@ test_that("one curve per group, a curve on a logit, two curves", {
 
 # L 的差分，和 CM 步用的期望目標（含 x_r）的差分
 gradients <- function(cm, vars, move = \(v) v) {
-  plan <- jaba:::ald_blocks_numeric(cond_plan(cm))
-  setup <- jaba:::ecm_setup(cm, plan, "map", NULL)
+  plan <- jaba.rcpp:::ald_blocks_numeric(cond_plan(cm))
+  setup <- jaba.rcpp:::ecm_setup(cm, plan, "map", NULL)
   values <- move(cm$values)
   if (!is.null(setup$grid_z)) {
     # 先解出 u，再放格點
     for (i in 1:3) {
-      setup <- jaba:::adapt_setup_numeric(cm, setup, values)
-      values <- jaba:::ecm_objective(cm, setup, values)$values
+      setup <- jaba.rcpp:::adapt_setup_numeric(cm, setup, values)
+      values <- jaba.rcpp:::ecm_objective(cm, setup, values)$values
     }
   }
   setup$laplace$tol <- 1e-16
-  o <- jaba:::ecm_objective(cm, setup, values)
-  jaba:::laplace_use(setup, o)
+  o <- jaba.rcpp:::ecm_objective(cm, setup, values)
+  jaba.rcpp:::laplace_use(setup, o)
   sapply(vars, \(v) {
     b <- plan[[v]]
     h <- 1e-4 * max(1, abs(o$values[[v]][1]))
     at <- function(d) replace(o$values, v, list(replace(o$values[[v]], 1, o$values[[v]][1] + d)))
-    L <- \(d) jaba:::ecm_objective(cm, setup, at(d))$value
-    Q <- \(d) if (is.null(b$unit)) jaba:::expected_block_target(cm, setup, b, at(d), o$weights)[1] else
-      jaba:::expected_unit_target(cm, setup, b, at(d), o$weights)[1]
+    L <- \(d) jaba.rcpp:::ecm_objective(cm, setup, at(d))$value
+    Q <- \(d) if (is.null(b$unit)) jaba.rcpp:::expected_block_target(cm, setup, b, at(d), o$weights)[1] else
+      jaba.rcpp:::expected_unit_target(cm, setup, b, at(d), o$weights)[1]
     c(L = (L(h) - L(-h)) / (2 * h), Q = (Q(h) - Q(-h)) / (2 * h))
   })
 }
@@ -115,11 +115,11 @@ test_that("the CM steps climb the objective: every term for the uncertainty of t
   set.seed(3)
   N <- 120
   age <- runif(N, 6, 18)
-  b <- jaba.ir::smooth_basis(age, k = 10)
+  b <- jaba.graph::smooth_basis(age, k = 10)
   th <- smooth_wave(age) + rnorm(N)
   dat <- list(N = N, J = 4, person = rep(1:N, 4), item = rep(1:4, each = N), line = b$line, wiggle = b$wiggle, K = b$K)
   dat$y <- c(0.6, 1, 0.8, 1.2)[dat$item] * th[dat$person] + rnorm(4 * N, 0, 0.7)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(1, 0.5, dim = J)
     nu ~ normal(0, 2, dim = J)
     s ~ half_normal(1, dim = J)
@@ -141,19 +141,19 @@ test_that("the CM steps climb the objective: every term for the uncertainty of t
 
 test_that("the closed form and the loop over the nodes agree", {
   cm <- smooth_cm(smooth_mC, smooth_dataC(40, 6))
-  setup <- jaba:::ecm_setup(cm, jaba:::ald_blocks_numeric(cond_plan(cm)), "map", 21)
-  setup <- jaba:::adapt_setup_numeric(cm, setup, cm$values)
-  a <- jaba:::ecm_objective(cm, setup, cm$values)
+  setup <- jaba.rcpp:::ecm_setup(cm, jaba.rcpp:::ald_blocks_numeric(cond_plan(cm)), "map", 21)
+  setup <- jaba.rcpp:::adapt_setup_numeric(cm, setup, cm$values)
+  a <- jaba.rcpp:::ecm_objective(cm, setup, cm$values)
   expect_true(setup$laplace$closed)
   setup$laplace$closed <- FALSE
-  b <- jaba:::ecm_objective(cm, setup, cm$values)
+  b <- jaba.rcpp:::ecm_objective(cm, setup, cm$values)
   expect_equal(a$value, b$value, tolerance = 1e-9)
   expect_equal(a$x, b$x, tolerance = 1e-6)
 })
 
 test_that("without laplace() the fit says that the SD is not an estimate", {
   d <- smooth_data1()
-  plain <- do.call(jaba.ir::jaba_model, list(quote({
+  plain <- do.call(jaba.graph::jaba_model, list(quote({
     level ~ normal(0, 5)
     slope ~ normal(0, 1)
     curve_sd ~ gamma(2, 2)
@@ -167,7 +167,7 @@ test_that("without laplace() the fit says that the SD is not an estimate", {
   # 一般的階層先驗：標準差掉到 0
   set.seed(1)
   g <- list(y = rnorm(60, 0, 1), id = rep(1:12, 5), G = 12)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     sg ~ half_normal(1)
     s ~ half_normal(1)
@@ -179,7 +179,7 @@ test_that("without laplace() the fit says that the SD is not an estimate", {
 })
 
 test_that("an SD of 0 with laplace() is a straight line, and the fit says so", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     level ~ normal(0, 5)
     slope ~ normal(0, 1)
     curve_sd ~ half_normal(1)
@@ -191,7 +191,7 @@ test_that("an SD of 0 with laplace() is a straight line, and the fit says so", {
   expect_message(f <- cond_ecm(smooth_cm(m, d)), "`curve_sd` is 0, so the curve is a straight line", fixed = TRUE)
   expect_true(f$converged)
   expect_equal(as.numeric(f$values$curve_sd), 0)
-  cv <- jaba.ir::smooth_curve(f, d$basis, at = c(7, 12, 17))
+  cv <- jaba.graph::smooth_curve(f, d$basis, at = c(7, 12, 17))
   expect_true(all(is.finite(cv$se)))
   expect_equal(diff(cv$curve)[1], diff(cv$curve)[2], tolerance = 1e-4)
 })
@@ -199,7 +199,7 @@ test_that("an SD of 0 with laplace() is a straight line, and the fit says so", {
 test_that("a weak curve ends at an SD of 0 when a straight line is the higher maximum", {
   # 剖面有兩座山：su 約 0.31（-155.3096）與 0（-154.6836），中間隔著低谷
   hinge <- function(x, K) outer(x, seq(0.1, 0.9, length.out = K), \(a, b) pmax(a - b, 0))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 50)
     b1 ~ normal(0, 50)
     s ~ half_normal(9)
@@ -234,14 +234,14 @@ test_that("a weak curve ends at an SD of 0 when a straight line is the higher ma
 test_that("cond_ecm() stops when it cannot integrate the vector", {
   text <- "with laplace() only when it has a normal prior and enters normal, logit or probit rows through a sum such as Z %*%"
   stops <- function(code, dat, also = "cond_gibbs()") {
-    cm <- cond_model(do.call(jaba.ir::jaba_model, list(code)), dat)
+    cm <- cond_model(do.call(jaba.graph::jaba_model, list(code)), dat)
     err <- suppressWarnings(tryCatch(cond_ecm(cm), error = conditionMessage))
     expect_match(err, text, fixed = TRUE)
     expect_match(err, also, fixed = TRUE)
   }
   set.seed(1)
   n <- 60
-  b <- jaba.ir::smooth_basis(runif(n), k = 6)
+  b <- jaba.graph::smooth_basis(runif(n), k = 6)
   d <- list(n = n, line = b$line, wiggle = b$wiggle, K = b$K, id = rep(1:4, 15), G = 4, y = rnorm(n), k = rpois(n, 2), z = rbinom(n, 1, 0.5))
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); k ~ poisson(exp(wiggle %*% w), observed = TRUE) }), d)
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); y ~ normal(0, exp(wiggle %*% w), observed = TRUE) }), d)

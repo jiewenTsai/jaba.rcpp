@@ -3,19 +3,19 @@
 test_that("coefficient vectors, half-t scales and asymmetric Laplace parts are drawn exactly", {
   set.seed(1)
   d <- list(X = matrix(stats::rnorm(120), 40), z = stats::rnorm(40), P = 3, N = 40, y = stats::rnorm(40), k = stats::rbinom(40, 1, 0.5))
-  m1 <- jaba.ir::jaba_model({
+  m1 <- jaba.graph::jaba_model({
     beta ~ normal(0, 1, dim = P)
     s ~ half_t(3, 1)
     y ~ normal(X %*% beta + z, s, observed = TRUE)
   })
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     beta ~ normal(0, 1, dim = P, lower = -0.2)
     v ~ inv_gamma(3, 2)
     x ~ asymmetric_laplace(X %*% beta, v, 0.3, dim = N)
     y ~ asymmetric_laplace(x, 0.5 * v, 0.7, observed = TRUE)
     k ~ bernoulli(logit = x, observed = TRUE)
   })
-  m3 <- jaba.ir::jaba_model({
+  m3 <- jaba.graph::jaba_model({
     beta ~ normal(0, 1, dim = P)
     k ~ bernoulli(probit = X %*% beta, observed = TRUE)
   })
@@ -34,7 +34,7 @@ test_that("a linear regression has the closed-form posterior", {
   set.seed(2)
   X <- matrix(stats::rnorm(90), 30)
   y <- drop(X %*% c(1, -1, 0.5)) + stats::rnorm(30, 0, 0.7)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     beta ~ normal(0, 2, dim = P)
     y ~ normal(X %*% beta, 0.7, observed = TRUE)
   })
@@ -50,7 +50,7 @@ test_that("a linear regression has the closed-form posterior", {
 test_that("the scale of an asymmetric Laplace sample has the posterior of a grid", {
   set.seed(5)
   y <- c(stats::rexp(15), -stats::rexp(10, 3))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     s ~ half_t(3, 1)
     y ~ asymmetric_laplace(0, s, 0.4, observed = TRUE)
   })
@@ -70,7 +70,7 @@ test_that("the scale of an asymmetric Laplace sample has the posterior of a grid
 test_that("Geweke: regression of a latent quantile, with the rescaling step", {
   skip_on_cran()
   # y 的雜訊大、v 的先驗窄：鏈走得快，檢定才有檢定力
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     g ~ normal(0, 0.5)
     v ~ inv_gamma(10, 4)
     z ~ asymmetric_laplace(g * x, v, 0.3, dim = N)
@@ -90,7 +90,7 @@ test_that("Geweke: regression of a latent quantile, with the rescaling step", {
 test_that("random draws at the edges of the parameter space", {
   set.seed(1)
   # 平均是形狀的一百萬倍：形狀 / x 接近自由度 1 的卡方
-  x <- 1 / jaba:::.draw_invgauss(rep(1e6, 2e5), rep(1, 2e5))
+  x <- 1 / jaba.rcpp:::.draw_invgauss(rep(1e6, 2e5), rep(1, 2e5))
   expect_equal(unname(stats::quantile(x, c(0.1, 0.5, 0.9))), stats::qchisq(c(0.1, 0.5, 0.9), 1), tolerance = 0.03)
   # 離平均 8 個標準差以外的截斷常態
   z <- cond_draw_tnorm(rep(0, 1e5), 1, lower = 8)

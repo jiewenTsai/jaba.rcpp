@@ -32,7 +32,7 @@ test_that("the grid follows the draws, not the starting values", {
   N <- 20
   d <- list(person = rep(1:N, 4), item = rep(1:4, each = N), N = N, J = 4)
   d$y <- rbinom(4 * N, 1, plogis(3 * rnorm(N)[d$person] - c(-1, 0, 0, 1)[d$item]))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     sg ~ half_normal(5)
     theta ~ normal(0, sg, dim = N) |> quadrature()
@@ -52,7 +52,7 @@ test_that("classes are summed out, and data outside the persons get their own co
   N <- 30
   d <- list(person = rep(1:N, 3), item = rep(1:3, each = N), N = N, J = 3, w = rnorm(5, 2))
   d$y <- rbinom(3 * N, 1, 0.5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     p ~ dirichlet(c(1, 1))
     q ~ beta(1, 1, dim = c(J, 2))
     z ~ categorical(p, dim = N) |> enumerate()
@@ -91,7 +91,7 @@ test_that("a coarse grid warns, and draws are evenly spaced", {
 
 test_that("models without a mark: a message, and rows as units", {
   d <- sim_2pl(N = 20, J = 3)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

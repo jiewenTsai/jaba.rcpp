@@ -2,13 +2,13 @@
 # 標準誤、多個起點、Gibbs 對手寫後驗、Geweke
 source(test_path("test-eight-tools.R"), local = TRUE)
 
-lca_model <- jaba.ir::jaba_model({
+lca_model <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(2, 2))
   p ~ beta(2, 2, dim = c(J, 2))
   z ~ categorical(w, dim = N) |> enumerate()
   y ~ bernoulli(p = p[item, z[person]], observed = TRUE)
 })
-dina_model <- jaba.ir::jaba_model({
+dina_model <- jaba.graph::jaba_model({
   pk ~ beta(2, 2, dim = 2)
   al ~ enumerate(bernoulli(p = pk, dim = c(N, 2)))
   g ~ beta(2, 5, dim = J)

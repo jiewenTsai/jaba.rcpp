@@ -88,7 +88,7 @@ N <- 300
 J <- 5
 d <- list(person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J)
 d$y <- rbinom(N * J, 1, plogis(rnorm(N)[d$person] - seq(-1, 1, length.out = J)[d$item]))
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()

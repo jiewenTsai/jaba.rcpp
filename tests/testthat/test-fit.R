@@ -1,6 +1,6 @@
 # 仿 luz 的介面（R/fit.R）：步驟、ctx、回呼
 
-model_rasch <- jaba.ir::jaba_model({
+model_rasch <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -99,7 +99,7 @@ test_that("an own Gibbs step gives the same posterior and passes the Geweke test
   ref <- cond_gibbs(cm, n_iter = 4000, n_burn = 500)
   cols <- paste0("b[", 1:5, "]")
   z <- (colMeans(own$draws[, cols]) - colMeans(ref$draws[, cols])) /
-    sqrt(apply(own$draws[, cols], 2, jaba:::batch_mcse)^2 + apply(ref$draws[, cols], 2, jaba:::batch_mcse)^2)
+    sqrt(apply(own$draws[, cols], 2, jaba.rcpp:::batch_mcse)^2 + apply(ref$draws[, cols], 2, jaba.rcpp:::batch_mcse)^2)
   expect_lt(max(abs(z)), z_max)
 
   small <- sim_2pl(N = 30, J = 4, seed = 7)
@@ -189,7 +189,7 @@ test_that("ECM moves when a probability reaches 0 or 1 at some nodes", {
   b0 <- seq(-1, 1, length.out = J)
   d <- list(N = N, J = J, person = rep(seq_len(N), J), item = rep(seq_len(J), each = N))
   d$y <- stats::rbinom(N * J, 1, 1 - exp(-exp(stats::rnorm(N)[d$person] - b0[d$item])))
-  model <- jaba.ir::jaba_model({
+  model <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(1 - exp(-exp(theta[person] - b[item])), observed = TRUE)

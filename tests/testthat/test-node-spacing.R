@@ -1,6 +1,6 @@
 # 節點夠不夠密：和有封閉解的常態模型比（每個人的作答是多變量常態）
 
-one_factor <- jaba.ir::jaba_model({
+one_factor <- jaba.graph::jaba_model({
   mu ~ normal(0, 10, dim = J)
   s ~ half_normal(2)
   theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -78,7 +78,7 @@ test_that("a grid that is too coarse gives a warning and no standard errors", {
 })
 
 test_that("a random intercept whose sd goes to 0: no gain from a node at the mean", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10)
     tau ~ half_normal(5)
     s ~ half_normal(5)
@@ -104,7 +104,7 @@ test_that("a random intercept whose sd goes to 0: no gain from a node at the mea
 })
 
 test_that("a mixture class that shrinks to one person is reported", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     w ~ dirichlet(rep(1, 2))
     mu ~ normal(0, 10, dim = 2)
     s ~ half_normal(5, dim = 2)
@@ -126,7 +126,7 @@ test_that("a mixture class that shrinks to one person is reported", {
 })
 
 test_that("asymmetric Laplace responses: a dense fixed grid, checked against a trapezoid sum", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(0, 10, dim = J)
     sc ~ inv_gamma(2, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -144,7 +144,7 @@ test_that("asymmetric Laplace responses: a dense fixed grid, checked against a t
   expect_equal(f$n_nodes[["theta"]], 241)
   expect_lt(abs(last(f) - truth), 0.25)
   expect_lt(abs(last(f) + f$grid_check$change - truth), 0.1)
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     lam ~ normal(0, 10, dim = J)
     sc ~ inv_gamma(2, 1)
     v ~ inv_gamma(2, 1)

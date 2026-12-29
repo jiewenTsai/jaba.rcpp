@@ -58,7 +58,7 @@ residuals are then on the log scale).
 set.seed(1)
 d <- list(person = rep(1:100, 8), item = rep(1:8, each = 100), N = 100, J = 8)
 d$lt <- rnorm(800, 4 - rnorm(100, 0, 0.3)[d$person], 0.5)
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   lam ~ normal(0, 10, dim = J)
   s ~ half_t(3, 1, dim = J)
   v ~ half_t(3, 1)

@@ -19,7 +19,7 @@ test_that("deterministic declarations are inlined and slices reduce row by row",
 })
 
 test_that("a mixing weight that is not 0 or 1 is not rewritten, and bad data weights stop", {
-  m_cont <- jaba.ir::jaba_model({
+  m_cont <- jaba.graph::jaba_model({
     w ~ beta(1, 1)
     a ~ normal(0, 1, dim = J)
     b ~ normal(0, 1, dim = J)
@@ -30,7 +30,7 @@ test_that("a mixing weight that is not 0 or 1 is not rewritten, and bad data wei
   expect_equal(cond_plan(cm)$a$update, "mh")
   d <- sim_2pl(N = 20, J = 3)
   d$h <- rep(0.5, length(d$y))
-  m_data <- jaba.ir::jaba_model({
+  m_data <- jaba.graph::jaba_model({
     a ~ normal(0, 1, dim = J)
     b ~ normal(0, 1, dim = J)
     y ~ bernoulli(p = h * plogis(a[item]) + (1 - h) * plogis(b[item]), observed = TRUE)
@@ -120,7 +120,7 @@ test_that("Geweke: the joint discrete block with switched-link PG blocks reprodu
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
   Q <- rbind(c(1, 0), c(0, 1), c(1, 1), c(1, 0), c(0, 1), c(1, 1))
   d <- list(y = rep(0L, 24), person = rep(1:4, 6), item = rep(1:6, each = 4), Q = Q, n = 4, n_item = 6, K = 2)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     pk ~ beta(2, 2, dim = K)
     alpha ~ enumerate(bernoulli(p = pk, dim = c(n, K)))
     guess ~ normal(-1, 1, dim = n_item)

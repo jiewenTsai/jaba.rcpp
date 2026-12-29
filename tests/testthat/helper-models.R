@@ -17,21 +17,21 @@ sim_2pl <- function(N = 60, J = 5, seed = 1) {
   )
 }
 
-model_2pl <- jaba.ir::jaba_model({
+model_2pl <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
 })
 
-model_probit_ln <- jaba.ir::jaba_model({
+model_probit_ln <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N)
   y ~ bernoulli(probit = a[item] * (theta[person] - b[item]), observed = TRUE)
 })
 
-model_rt <- jaba.ir::jaba_model({
+model_rt <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   beta ~ normal(0, 1, dim = J)
   theta ~ normal(0, 1, dim = N)
@@ -44,7 +44,7 @@ tol_constant_spread <- 1e-8
 z_max <- 4.5
 
 # 精確度加 Gamma 先驗：tau 是每題反應時間的精確度，phi 是 beta 的精確度（階層）
-model_prec <- jaba.ir::jaba_model({
+model_prec <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   phi ~ gamma(3, 2)
   beta ~ normal(0, 1 / sqrt(phi), dim = J)
@@ -55,7 +55,7 @@ model_prec <- jaba.ir::jaba_model({
 })
 
 # 同上，theta 用積分（ECM 的邊際 ML），沒有 phi 的階層
-model_prec_q <- jaba.ir::jaba_model({
+model_prec_q <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   beta ~ normal(0, 1, dim = J)
   tau ~ gamma(3, 2, dim = J)
@@ -64,10 +64,10 @@ model_prec_q <- jaba.ir::jaba_model({
   log_t ~ normal(beta[item] - 0.3 * theta[person], 1 / sqrt(tau[item]), observed = TRUE)
 })
 
-# 變異數加逆 Gamma 先驗（jaba.ir 的 DSL 要有 inv_gamma()，0.4.0 之後的 feat/inv-gamma 分支）
-has_inv_gamma <- "inv_gamma" %in% names(jaba.ir::dsl_dists)
+# 變異數加逆 Gamma 先驗（jaba.graph 的 DSL 要有 inv_gamma()，0.4.0 之後的 feat/inv-gamma 分支）
+has_inv_gamma <- "inv_gamma" %in% names(jaba.graph::dsl_dists)
 
-model_var <- jaba.ir::jaba_model({
+model_var <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   psi ~ inv_gamma(3, 2)
   beta ~ normal(0, sqrt(psi), dim = J)
@@ -77,7 +77,7 @@ model_var <- jaba.ir::jaba_model({
   log_t ~ normal(beta[item] - 0.3 * theta[person], sqrt(s2[item]), observed = TRUE)
 })
 
-model_var_q <- jaba.ir::jaba_model({
+model_var_q <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   beta ~ normal(0, 1, dim = J)
   s2 ~ inv_gamma(3, 2, dim = J)
@@ -102,7 +102,7 @@ sim_lca <- function(N = 200, J = 6, w = c(0.6, 0.4), seed = 1) {
     N = N, J = J, K = K, p_true = p, cls_true = cls)
 }
 
-model_lca <- jaba.ir::jaba_model({
+model_lca <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(1, K))
   p ~ beta(1, 1, dim = c(J, K))
   cls ~ categorical(w, dim = N) |> enumerate()
@@ -116,7 +116,7 @@ sim_gmm <- function(N = 300, mu = c(-2, 2), w = c(0.5, 0.5), sd = 1, seed = 1) {
   list(x = stats::rnorm(N, mu[z], sd), N = N, K = length(mu), z_true = z)
 }
 
-model_gmm <- jaba.ir::jaba_model({
+model_gmm <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(2, K))
   mu ~ normal(0, 5, dim = K)
   s2 ~ inv_gamma(3, 2)
@@ -126,7 +126,7 @@ model_gmm <- jaba.ir::jaba_model({
 
 # 二元屬性（DINA 的骨架）：al[i, j] 是第 i 人有沒有第 j 個屬性，題目 j 只看屬性 j，
 # 猜測 0.2，有屬性時 0.8
-model_attr <- jaba.ir::jaba_model({
+model_attr <- jaba.graph::jaba_model({
   pa ~ beta(2, 2, dim = J)
   al ~ bernoulli(pa, dim = c(N, J))
   y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)
@@ -149,7 +149,7 @@ sim_cfa <- function(N = 300, J = 6, seed = 1) {
     R = Phi, lam_true = lam, eta_true = eta)
 }
 
-model_cfa <- jaba.ir::jaba_model({
+model_cfa <- jaba.graph::jaba_model({
   lam ~ normal(1, 1, dim = J)
   nu ~ normal(0, 5, dim = J)
   psi ~ inv_gamma(2, 1, dim = J)
@@ -159,7 +159,7 @@ model_cfa <- jaba.ir::jaba_model({
 })
 
 # 二維 2PL，因素相關固定（ECM 用乘積格點積分）
-model_mirt_q <- jaba.ir::jaba_model({
+model_mirt_q <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ multi_normal(zero, cov = R, dim = N) |> quadrature()
@@ -167,7 +167,7 @@ model_mirt_q <- jaba.ir::jaba_model({
 })
 
 # 精確度矩陣加 Wishart，logit 反應
-model_wish <- jaba.ir::jaba_model({
+model_wish <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   P ~ wishart(nu = 4, Sigma = I2)
   theta ~ multi_normal(zero, prec = P, dim = N)
@@ -175,7 +175,7 @@ model_wish <- jaba.ir::jaba_model({
 })
 
 # CFA 加積分：每個因素的第一題負荷固定為 1（mk），Phi 由 ECM 估
-model_cfa_q <- jaba.ir::jaba_model({
+model_cfa_q <- jaba.graph::jaba_model({
   lam ~ normal(1, 1, dim = J)
   nu ~ normal(0, 5, dim = J)
   psi ~ inv_gamma(2, 1, dim = J)
@@ -199,7 +199,7 @@ sim_growth <- function(N = 200, Tn = 4, seed = 1) {
     person = person, occ = occ, time = time, N = N, T = Tn, I2 = diag(2))
 }
 
-model_growth <- jaba.ir::jaba_model({
+model_growth <- jaba.graph::jaba_model({
   mu ~ normal(0, 10, dim = 2)
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   psi ~ inv_gamma(2, 1)
@@ -207,7 +207,7 @@ model_growth <- jaba.ir::jaba_model({
   y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
 })
 
-model_growth_q <- jaba.ir::jaba_model({
+model_growth_q <- jaba.graph::jaba_model({
   mu ~ normal(0, 10, dim = 2)
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   psi ~ inv_gamma(2, 1)
@@ -230,7 +230,7 @@ sim_sem <- function(N = 300, seed = 2) {
     f1 = as.numeric(fac == 1), mk = c(1, 0, 0, 1, 0, 0))
 }
 
-model_sem <- jaba.ir::jaba_model({
+model_sem <- jaba.graph::jaba_model({
   lam ~ normal(1, 1, dim = J)
   nu ~ normal(0, 5, dim = J)
   psi ~ inv_gamma(2, 1, dim = J)
@@ -244,7 +244,7 @@ model_sem <- jaba.ir::jaba_model({
 })
 
 # SEM 加聯合積分：eta1、eta2 一起積（每個人一個二維格點）
-model_sem_q <- jaba.ir::jaba_model({
+model_sem_q <- jaba.graph::jaba_model({
   lam ~ normal(1, 1, dim = J)
   nu ~ normal(0, 5, dim = J)
   psi ~ inv_gamma(2, 1, dim = J)
@@ -271,7 +271,7 @@ sim_dina <- function(N = 200, K = 2, seed = 1) {
   list(y = rbinom(N * J, 1, p), person = person, item = item, Q = Q, n = N, n_item = J, K = K)
 }
 
-model_dina <- jaba.ir::jaba_model({
+model_dina <- jaba.graph::jaba_model({
   pk ~ beta(1, 1, dim = K)
   alpha ~ enumerate(bernoulli(p = pk, dim = c(n, K)))
   guess ~ normal(0, 3, dim = n_item)
@@ -299,7 +299,7 @@ sim_gdina <- function(N = 500, seed = 7) {
   list(y = rbinom(N * J, 1, plogis(lg)), person = person, item = item, Q = Q, n = N, n_item = J, K = 2)
 }
 
-model_gdina <- jaba.ir::jaba_model({
+model_gdina <- jaba.graph::jaba_model({
   pk ~ beta(1, 1, dim = K)
   alpha ~ enumerate(bernoulli(p = pk, dim = c(n, K)))
   b0 ~ normal(0, 3, dim = n_item)
@@ -325,7 +325,7 @@ sim_hodina <- function(N = 600, seed = 11) {
     n = N, n_item = J, K = K)
 }
 
-model_hodina <- jaba.ir::jaba_model({
+model_hodina <- jaba.graph::jaba_model({
   theta ~ normal(0, 1, dim = n) |> quadrature()
   lam ~ normal(0, 3, dim = K)
   bk ~ normal(0, 3, dim = K)
@@ -368,14 +368,14 @@ sim_poly <- function(N = 500, J = 5, K = 4, type = "pcm", seed = 21) {
     zero = matrix(c(0, rep(NA, L)), J, K, byrow = TRUE))
 }
 
-model_pcm <- jaba.ir::jaba_model({
+model_pcm <- jaba.graph::jaba_model({
   s ~ normal(1, 1, lower = 0)
   d ~ normal(0, 2, dim = c(J, L))
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = s, observed = TRUE)
 })
 
-model_gpcm <- jaba.ir::jaba_model({
+model_gpcm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   d ~ normal(0, 2, dim = c(J, L))
   theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -383,14 +383,14 @@ model_gpcm <- jaba.ir::jaba_model({
 })
 
 # 步驟斜率限制為正（birt、sirt::xxirt 的作法）。不加下界時，某個斜率經過 0 會讓對應的步驟發散
-model_tppcm <- jaba.ir::jaba_model({
+model_tppcm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = c(J, L), lower = 0)
   d ~ normal(0, 2, dim = c(J, L))
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item, ], observed = TRUE)
 })
 
-model_grm <- jaba.ir::jaba_model({
+model_grm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
   theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -398,7 +398,7 @@ model_grm <- jaba.ir::jaba_model({
 })
 
 # NRM（Bock）：log P(y = k) = sl[item, k] theta + ic[item, k] - logsumexp，第一類固定為 0
-model_nrm <- jaba.ir::jaba_model({
+model_nrm <- jaba.graph::jaba_model({
   sl ~ normal(0, 2, dim = c(J, K)) |> fix(zero)
   ic ~ normal(0, 3, dim = c(J, K)) |> fix(zero)
   theta ~ normal(0, 1, dim = N) |> quadrature()

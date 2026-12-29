@@ -46,7 +46,7 @@ result of the one before.
 }
 \examples{
 # how much the prior of the difficulties matters
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   b ~ normal(0, prior_sd, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

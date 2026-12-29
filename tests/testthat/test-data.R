@@ -84,7 +84,7 @@ test_that("missing cells: the fit equals the fit of the reduced long data", {
 
 test_that("coords come with the data: dim = \"item\" works", {
   d <- cond_data(q, id = "pid", data = make_wide())
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = "item")
     theta ~ normal(0, 1, dim = "person") |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

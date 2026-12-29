@@ -2,186 +2,186 @@
 # Generator token: 10BE3573-1514-4C36-9D1C-5A225CD40393
 
 .ald_speed_loglik <- function(B, g, q, row, start, v) {
-    .Call(`_jaba_ald_speed_loglik`, B, g, q, row, start, v)
+    .Call(`_jaba_rcpp_ald_speed_loglik`, B, g, q, row, start, v)
 }
 
 .draw_gauss <- function(prec, num) {
-    .Call(`_jaba_draw_gauss`, prec, num)
+    .Call(`_jaba_rcpp_draw_gauss`, prec, num)
 }
 
 .draw_tgauss <- function(prec, num, lower, upper) {
-    .Call(`_jaba_draw_tgauss`, prec, num, lower, upper)
+    .Call(`_jaba_rcpp_draw_tgauss`, prec, num, lower, upper)
 }
 
 .draw_tnorm <- function(mean, sd, lower, upper) {
-    .Call(`_jaba_draw_tnorm`, mean, sd, lower, upper)
+    .Call(`_jaba_rcpp_draw_tnorm`, mean, sd, lower, upper)
 }
 
 .draw_pg <- function(n, z) {
-    .Call(`_jaba_draw_pg`, n, z)
+    .Call(`_jaba_rcpp_draw_pg`, n, z)
 }
 
 .draw_probit_z <- function(y, eta) {
-    .Call(`_jaba_draw_probit_z`, y, eta)
+    .Call(`_jaba_rcpp_draw_probit_z`, y, eta)
 }
 
 .draw_invgamma <- function(shape, scale) {
-    .Call(`_jaba_draw_invgamma`, shape, scale)
+    .Call(`_jaba_rcpp_draw_invgamma`, shape, scale)
 }
 
 .draw_aug_stream <- function(what, a, eta, s1, s2) {
-    .Call(`_jaba_draw_aug_stream`, what, a, eta, s1, s2)
+    .Call(`_jaba_rcpp_draw_aug_stream`, what, a, eta, s1, s2)
 }
 
 .draw_invgauss <- function(mean, shape) {
-    .Call(`_jaba_draw_invgauss`, mean, shape)
+    .Call(`_jaba_rcpp_draw_invgauss`, mean, shape)
 }
 
 .cml_score <- function(delta, m, patterns, counts, hess) {
-    .Call(`_jaba_cml_score`, delta, m, patterns, counts, hess)
+    .Call(`_jaba_rcpp_cml_score`, delta, m, patterns, counts, hess)
 }
 
 .expr_eval <- function(prog, values, n) {
-    .Call(`_jaba_expr_eval`, prog, values, n)
+    .Call(`_jaba_rcpp_expr_eval`, prog, values, n)
 }
 
 .cat_loglik <- function(z, x) {
-    .Call(`_jaba_cat_loglik`, z, x)
+    .Call(`_jaba_rcpp_cat_loglik`, z, x)
 }
 
 .ordinal_loglik <- function(type, eta, cut, disc, x) {
-    .Call(`_jaba_ordinal_loglik`, type, eta, cut, disc, x)
+    .Call(`_jaba_rcpp_ordinal_loglik`, type, eta, cut, disc, x)
 }
 
 .loglik_by <- function(kind, otype, args, values, y, group, n_group) {
-    .Call(`_jaba_loglik_by`, kind, otype, args, values, y, group, n_group)
+    .Call(`_jaba_rcpp_loglik_by`, kind, otype, args, values, y, group, n_group)
 }
 
 .normal_part <- function(kind, eta0, eta1, a1, values0, values1, y, aug, w, elem, n_elem) {
-    .Call(`_jaba_normal_part`, kind, eta0, eta1, a1, values0, values1, y, aug, w, elem, n_elem)
+    .Call(`_jaba_rcpp_normal_part`, kind, eta0, eta1, a1, values0, values1, y, aug, w, elem, n_elem)
 }
 
 .score_by <- function(kind, args, values, moved_args, moved_values, h, y, group, n_group) {
-    .Call(`_jaba_score_by`, kind, args, values, moved_args, moved_values, h, y, group, n_group)
+    .Call(`_jaba_rcpp_score_by`, kind, args, values, moved_args, moved_values, h, y, group, n_group)
 }
 
 .item_terms <- function(link, y, size, e0, t, s, a, d, elem) {
-    .Call(`_jaba_item_terms`, link, y, size, e0, t, s, a, d, elem)
+    .Call(`_jaba_rcpp_item_terms`, link, y, size, e0, t, s, a, d, elem)
 }
 
 .used_dims <- function(G) {
-    .Call(`_jaba_used_dims`, G)
+    .Call(`_jaba_rcpp_used_dims`, G)
 }
 
 .fold_nodes <- function(T, dims) {
-    .Call(`_jaba_fold_nodes`, T, dims)
+    .Call(`_jaba_rcpp_fold_nodes`, T, dims)
 }
 
 .fold_weights <- function(W, map, n_node) {
-    .Call(`_jaba_fold_weights`, W, map, n_node)
+    .Call(`_jaba_rcpp_fold_weights`, W, map, n_node)
 }
 
 .node_moments <- function(X, W) {
-    .Call(`_jaba_node_moments`, X, W)
+    .Call(`_jaba_rcpp_node_moments`, X, W)
 }
 
 .gauss_rows <- function(y, g0, G, unit, M, sd, add, ss) {
-    .Call(`_jaba_gauss_rows`, y, g0, G, unit, M, sd, add, ss)
+    .Call(`_jaba_rcpp_gauss_rows`, y, g0, G, unit, M, sd, add, ss)
 }
 
 .gauss_block <- function(y, A, B, C, Dm, unit, M, sd) {
-    .Call(`_jaba_gauss_block`, y, A, B, C, Dm, unit, M, sd)
+    .Call(`_jaba_rcpp_gauss_block`, y, A, B, C, Dm, unit, M, sd)
 }
 
 .gauss_units <- function(y, g0, G, unit, X, sd, add, n_units, freq) {
-    .Call(`_jaba_gauss_units`, y, g0, G, unit, X, sd, add, n_units, freq)
+    .Call(`_jaba_rcpp_gauss_units`, y, g0, G, unit, X, sd, add, n_units, freq)
 }
 
 .logit_units <- function(y, size, g0, G, unit, X, n_units, map, freq) {
-    .Call(`_jaba_logit_units`, y, size, g0, G, unit, X, n_units, map, freq)
+    .Call(`_jaba_rcpp_logit_units`, y, size, g0, G, unit, X, n_units, map, freq)
 }
 
 .cum_split <- function(y, cut) {
-    .Call(`_jaba_cum_split`, y, cut)
+    .Call(`_jaba_rcpp_cum_split`, y, cut)
 }
 
 .logit_score <- function(base, dir, group, n_group, freq, hess) {
-    .Call(`_jaba_logit_score`, base, dir, group, n_group, freq, hess)
+    .Call(`_jaba_rcpp_logit_score`, base, dir, group, n_group, freq, hess)
 }
 
 .louis_cross <- function(S, W, size) {
-    .Call(`_jaba_louis_cross`, S, W, size)
+    .Call(`_jaba_rcpp_louis_cross`, S, W, size)
 }
 
 .louis_scores <- function(tasks, X, W, size, p) {
-    .Call(`_jaba_louis_scores`, tasks, X, W, size, p)
+    .Call(`_jaba_rcpp_louis_scores`, tasks, X, W, size, p)
 }
 
 .unfold <- function(L, map) {
-    .Call(`_jaba_unfold`, L, map)
+    .Call(`_jaba_rcpp_unfold`, L, map)
 }
 
 .logit_base <- function(y, size, g0, G, unit, X, W, pg_only) {
-    .Call(`_jaba_logit_base`, y, size, g0, G, unit, X, W, pg_only)
+    .Call(`_jaba_rcpp_logit_base`, y, size, g0, G, unit, X, W, pg_only)
 }
 
 .all_finite <- function(x) {
-    .Call(`_jaba_all_finite`, x)
+    .Call(`_jaba_rcpp_all_finite`, x)
 }
 
 .logit_near <- function(B, b0, bG, g0, G, top, limit) {
-    .Call(`_jaba_logit_near`, B, b0, bG, g0, G, top, limit)
+    .Call(`_jaba_rcpp_logit_near`, B, b0, bG, g0, G, top, limit)
 }
 
 .logit_block <- function(base, y, size, A, B, C, Dm, unit, M) {
-    .Call(`_jaba_logit_block`, base, y, size, A, B, C, Dm, unit, M)
+    .Call(`_jaba_rcpp_logit_block`, base, y, size, A, B, C, Dm, unit, M)
 }
 
 .changed_rows <- function(old, now, n, most) {
-    .Call(`_jaba_changed_rows`, old, now, n, most)
+    .Call(`_jaba_rcpp_changed_rows`, old, now, n, most)
 }
 
 .node_posterior <- function(J, want_weights) {
-    .Call(`_jaba_node_posterior`, J, want_weights)
+    .Call(`_jaba_rcpp_node_posterior`, J, want_weights)
 }
 
 .place_concave <- function(parts, start, Z, order, max_iter) {
-    .Call(`_jaba_place_concave`, parts, start, Z, order, max_iter)
+    .Call(`_jaba_rcpp_place_concave`, parts, start, Z, order, max_iter)
 }
 
 .mvn_draw_prec <- function(Q, num) {
-    .Call(`_jaba_mvn_draw_prec`, Q, num)
+    .Call(`_jaba_rcpp_mvn_draw_prec`, Q, num)
 }
 
 .pg_normal_nodes <- function(c0, c1, x, W, y, size) {
-    .Call(`_jaba_pg_normal_nodes`, c0, c1, x, W, y, size)
+    .Call(`_jaba_rcpp_pg_normal_nodes`, c0, c1, x, W, y, size)
 }
 
 .logit_loglik_nodes <- function(x, eta, size) {
-    .Call(`_jaba_logit_loglik_nodes`, x, eta, size)
+    .Call(`_jaba_rcpp_logit_loglik_nodes`, x, eta, size)
 }
 
 .ordinal_loglik_nodes <- function(type, eta, cut, disc, x) {
-    .Call(`_jaba_ordinal_loglik_nodes`, type, eta, cut, disc, x)
+    .Call(`_jaba_rcpp_ordinal_loglik_nodes`, type, eta, cut, disc, x)
 }
 
 .cml_loglik <- function(delta, m, patterns, counts) {
-    .Call(`_jaba_cml_loglik`, delta, m, patterns, counts)
+    .Call(`_jaba_rcpp_cml_loglik`, delta, m, patterns, counts)
 }
 
 .affine_loglik <- function(kind, y, g0, G, unit, T, a1, a2, otype, cut, disc, W, n_units_in, freq) {
-    .Call(`_jaba_affine_loglik`, kind, y, g0, G, unit, T, a1, a2, otype, cut, disc, W, n_units_in, freq)
+    .Call(`_jaba_rcpp_affine_loglik`, kind, y, g0, G, unit, T, a1, a2, otype, cut, disc, W, n_units_in, freq)
 }
 
 .affine_normal_part <- function(kind, A, Bc, C, Dc, x, unit, T, W, y, a1) {
-    .Call(`_jaba_affine_normal_part`, kind, A, Bc, C, Dc, x, unit, T, W, y, a1)
+    .Call(`_jaba_rcpp_affine_normal_part`, kind, A, Bc, C, Dc, x, unit, T, W, y, a1)
 }
 
 .sum_by <- function(x, group, n) {
-    .Call(`_jaba_sum_by_cpp`, x, group, n)
+    .Call(`_jaba_rcpp_sum_by_cpp`, x, group, n)
 }
 
 .affine_score <- function(kind, y, base, moved, h, unit, T, W, hess, group, n_group, freq) {
-    .Call(`_jaba_affine_score`, kind, y, base, moved, h, unit, T, W, hess, group, n_group, freq)
+    .Call(`_jaba_rcpp_affine_score`, kind, y, base, moved, h, unit, T, W, hess, group, n_group, freq)
 }
 

@@ -1,6 +1,6 @@
 # Dirichlet 先驗 alpha < 1 的眾數：內部的眾數可以，跑到邊上就要停並說明
 
-lca <- jaba.ir::jaba_model({
+lca <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(al, K))
   p ~ beta(2, 2, dim = c(J, K))
   cls ~ categorical(w, dim = N) |> enumerate()

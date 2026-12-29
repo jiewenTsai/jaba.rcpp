@@ -1,6 +1,6 @@
 # 平滑曲線：能力隨年齡改變。同一份 jaba_model() 跑 ECM 與 Gibbs，比較兩條曲線
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 set.seed(1)
 n_person <- 500

@@ -12,7 +12,7 @@ local({
 quiet <- \(e) suppressWarnings(suppressMessages(e))
 
 test_that("predict() after ecm() is the average over the posterior of the person", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     lt ~ normal(0, 3, dim = J)
     be ~ normal(0, 1)
@@ -26,8 +26,8 @@ test_that("predict() after ecm() is the average over the posterior of the person
     t ~ normal(lt[item] - rho * u[person] - v[person], se, observed = TRUE)
     g ~ ordered_logistic(theta[person], cp, observed = TRUE)
   })
-  how <- list(u = jaba.ir::quadrature(21), v = jaba.ir::quadrature(21))
-  f <- quiet(jaba.ir::fit(jaba.ir::jaba_graph(m, pd) |> jaba.ir::integrate_out(u, v), ecm(integral = how)))
+  how <- list(u = jaba.graph::quadrature(21), v = jaba.graph::quadrature(21))
+  f <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd) |> jaba.graph::integrate_out(u, v), ecm(integral = how)))
   V <- f$values
   z <- expand.grid(u = seq(-6, 6, .08), v = seq(-6, 6, .08) * V$s)
   i <- 12
@@ -51,36 +51,36 @@ test_that("predict() after ecm() is the average over the posterior of the person
 })
 
 test_that("predict() takes new rows of known persons, and stops for new persons", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })
-  f <- quiet(jaba.ir::fit(jaba.ir::jaba_graph(m, pd) |> jaba.ir::integrate_out(theta), ecm()))
+  f <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd) |> jaba.graph::integrate_out(theta), ecm()))
   p <- predict(f)
   expect_equal(predict(f, list(person = c(3, 7), item = c(4, 2))), p[c(3 + 3 * N, 7 + N)])
   expect_error(predict(f, list(person = 999, item = 1)), "which is not in the fit", fixed = TRUE)
   expect_error(predict(f, list(person = 999, item = 1, y = 1)), "would ignore them", fixed = TRUE)
   expect_error(predict(f, list(person = 1)), "has no column `item`", fixed = TRUE)
   # 信度和舊函數相同
-  expect_equal(suppressMessages(jaba.ir::reliability(f)), cond_reliability(f), tolerance = 1e-10)
-  draws <- quiet(jaba.ir::fit(jaba.ir::jaba_graph(m, pd), gibbs(draws = 1500, warmup = 300, chains = 2)))
+  expect_equal(suppressMessages(jaba.graph::reliability(f)), cond_reliability(f), tolerance = 1e-10)
+  draws <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd), gibbs(draws = 1500, warmup = 300, chains = 2)))
   expect_equal(predict(draws, type = "theta")$mean, predict(f, type = "theta")$mean, tolerance = .1)
-  expect_equal(suppressMessages(jaba.ir::reliability(draws, by = "person")), suppressMessages(jaba.ir::reliability(f)), tolerance = .1)
-  expect_error(jaba.ir::reliability(draws), "cannot tell which index is the person: nothing was integrated out", fixed = TRUE)
+  expect_equal(suppressMessages(jaba.graph::reliability(draws, by = "person")), suppressMessages(jaba.graph::reliability(f)), tolerance = .1)
+  expect_error(jaba.graph::reliability(draws), "cannot tell which index is the person: nothing was integrated out", fixed = TRUE)
   new <- suppressMessages(simulate(draws, nsim = 2, seed = 1))
   expect_length(new[[2]]$y, N * J)
 })
 
 test_that("a class gets probabilities", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     p ~ dirichlet(al)
     pi ~ beta(1, 1, dim = c(J, 2))
     z ~ categorical(p, dim = N)
     y ~ bernoulli(pi[item, z[person]], observed = TRUE)
   })
   start <- list(pi = cbind(rep(.3, J), rep(.7, J)))
-  f <- quiet(jaba.ir::fit(jaba.ir::jaba_graph(m, pd) |> jaba.ir::integrate_out(z), ecm(start = start)))
+  f <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd) |> jaba.graph::integrate_out(z), ecm(start = start)))
   q <- as.matrix(predict(f, type = "z"))
   expect_equal(unname(q), unname(f$posterior), tolerance = 1e-12)
   by_hand <- rowSums(q[pd$person, ] * f$values$pi[pd$item, ])
@@ -92,14 +92,14 @@ test_that("a variable with several values per person has a reliability for each"
   d$dim <- ifelse(d$item <= 2, 1L, 2L)
   d$O <- diag(2)
   d$m0 <- c(0, 0)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = c(N, 2))
     t ~ normal(theta[person, dim] - b[item], .5, observed = TRUE)
   })
-  f <- quiet(jaba.ir::fit(jaba.ir::jaba_graph(m, d) |> jaba.ir::integrate_out(theta), ecm()))
-  expect_error(jaba.ir::reliability(f), "`theta` was integrated out over several indexes", fixed = TRUE)
-  r <- suppressMessages(jaba.ir::reliability(f, by = "person"))
+  f <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, d) |> jaba.graph::integrate_out(theta), ecm()))
+  expect_error(jaba.graph::reliability(f), "`theta` was integrated out over several indexes", fixed = TRUE)
+  r <- suppressMessages(jaba.graph::reliability(f, by = "person"))
   s <- predict(f, type = "theta")
   one <- \(i) var(s$mean[i]) / (var(s$mean[i]) + mean(s$sd[i]^2))
   expect_equal(unname(r), c(one(1:N), one(N + 1:N)))

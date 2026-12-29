@@ -584,7 +584,7 @@ edge_better <- function(fit, max_alone = 12) {
 decl_width <- function(cm, setup, k) {
   d <- cm$ir$decls[[k]]
   dist <- sub("^d_cens_", "", d$dist)
-  args <- jaba.ir::ir_dist_args(d)
+  args <- jaba.graph::ir_dist_args(d)
   reads <- function(nm) any(unlist(lapply(args[nm], all.vars)) %in% setup$params)
   if (d$target %in% cm$est_vars) return(NULL)
   nm <- location_scale[[dist]]
@@ -694,7 +694,7 @@ sunk_scales <- function(cm, setup, values) {
   for (k in vapply(setup$prior_list, `[[`, integer(1), "decl")) {
     d <- cm$ir$decls[[k]]
     if (d$dist != "dnorm") next
-    e <- jaba.ir::ir_dist_args(d)$sd
+    e <- jaba.graph::ir_dist_args(d)$sd
     if (!any(all.vars(e) %in% spiked)) next
     now <- tryCatch(min(eval_decl(cm, k, e, values)), error = function(e) NA_real_)
     if (isTRUE(now < 1e-3 * stats::median(param_sizes(cm)$size[[d$target]]))) out <- c(out, d$target)

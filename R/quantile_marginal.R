@@ -114,7 +114,7 @@ quantile_loglik <- function(fr, values, grid) {
   # 能力的節點（人 × 節點）與權重
   if (length(th) == 1) {
     p <- defining_decl(cm, th)
-    a <- jaba.ir::ir_dist_args(cm$ir$decls[[p]])
+    a <- jaba.graph::ir_dist_args(cm$ir$decls[[p]])
     e <- cm$elem_of_row[[p]]
     m <- s <- numeric(n)
     m[e] <- constant(p, a$mean)
@@ -136,7 +136,7 @@ quantile_loglik <- function(fr, values, grid) {
   }
   # 速度的先驗平均（人 × 節點）
   fam <- if (fr$type == "latent") cm$families[[fr$prior]] else {
-    a <- jaba.ir::ir_dist_args(cm$ir$decls[[fr$prior]])
+    a <- jaba.graph::ir_dist_args(cm$ir$decls[[fr$prior]])
     list(eta = a$mean, scale = a$sd)
   }
   e <- cm$elem_of_row[[fr$prior]]

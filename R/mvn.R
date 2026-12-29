@@ -30,7 +30,7 @@ mat_depends_on_row <- function(cm, k, expr) any(all.vars(expr) %in% cm$ir$decls[
 # dmnorm 宣告的平均（n_rows × D）與每列的精確度矩陣（共用時只算一次）
 mvn_prior <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
-  args <- jaba.ir::ir_dist_args(d)
+  args <- jaba.graph::ir_dist_args(d)
   mean <- eval_decl_mat(cm, k, args$mean, values)
   expr <- if (!is.null(args$cov)) args$cov else args$prec
   is_cov <- !is.null(args$cov)
@@ -134,7 +134,7 @@ mvn_loglik <- function(cm, k, values) {
 # 矩陣先驗的參數（df、scale）與左邊的矩陣
 mat_prior <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
-  args <- jaba.ir::ir_dist_args(d)
+  args <- jaba.graph::ir_dist_args(d)
   list(df = as.numeric(eval_mat(cm, k, args$df, values))[1], scale = eval_mat(cm, k, args$scale, values))
 }
 
@@ -256,7 +256,7 @@ is_mvn_affine <- function(cm, b, child) {
   if (!scales_free || !affine_in(fam$eta, b$var)) return(FALSE)
   if (all(expr_call_heads(fam$eta) %in% std_ast_funs) &&
       (is.null(scale_expr) || all(expr_call_heads(scale_expr) %in% std_ast_funs))) {
-    lf <- jaba.ir::ir_linear_form(fam$eta, b$var, env = cm$input_env)
+    lf <- jaba.graph::ir_linear_form(fam$eta, b$var, env = cm$input_env)
     if (!lf$ok) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_coef(cm, b, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)
@@ -321,9 +321,9 @@ plan_mat_block <- function(cm, v, prior_decl) {
   children <- lapply(decls, \(k) {
     d <- ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dmnorm") fail()
-    args <- jaba.ir::ir_dist_args(d)
+    args <- jaba.graph::ir_dist_args(d)
     if (any(all.vars(args$mean) == v)) fail()
-    # jaba.ir 把 multi_normal(prec = P) 寫成 dmnorm(cov = inverse(P))：比對子宣告的精確度矩陣
+    # jaba.graph 把 multi_normal(prec = P) 寫成 dmnorm(cov = inverse(P))：比對子宣告的精確度矩陣
     expr <- if (!is.null(args$cov)) args$cov else args$prec
     if (mat_depends_on_row(cm, k, expr)) fail()
     is_cov <- !is.null(args$cov)
@@ -461,7 +461,7 @@ mvn_draw_units_r <- function(Q, num) {
 # draw = TRUE 從給定自由元素的條件分配抽（Gibbs），FALSE 用條件期望（EM 的 E 步）。兩者的目標都是邊際分配
 child_mat_part <- function(cm, b, child, values, weight = 1, draw = FALSE) {
   d <- cm$ir$decls[[child$decl]]
-  args <- jaba.ir::ir_dist_args(d)
+  args <- jaba.graph::ir_dist_args(d)
   x <- row_values(cm, child$decl, values)
   m <- eval_rows_vec(cm, child$decl, args$mean, values)
   r <- x - m
@@ -545,7 +545,7 @@ mvn_mean_children <- function(cm, v) {
   for (k in decls) {
     d <- ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dmnorm" || d$target == v) next
-    args <- jaba.ir::ir_dist_args(d)
+    args <- jaba.graph::ir_dist_args(d)
     cov_expr <- if (!is.null(args$cov)) args$cov else args$prec
     if (v %in% all.vars(cov_expr)) {
       stop(sprintf("jaba: `%s` enters the covariance of a multi_normal(); it is supported only in the mean", v),
@@ -595,12 +595,12 @@ is_vec_expr_linear <- function(e, v, env) {
   if (fn == "/" && length(e) == 3L) {
     return(!(v %in% all.vars(e[[3L]])) && is_vec_expr_linear(e[[2L]], v, env))
   }
-  jaba.ir::ir_linear_form(e, v, env = env)$ok
+  jaba.graph::ir_linear_form(e, v, env = env)$ok
 }
 
 is_mvn_mean_affine <- function(cm, v, child) {
   d_ch <- cm$ir$decls[[child$decl]]
-  da <- jaba.ir::ir_dist_args(d_ch)
+  da <- jaba.graph::ir_dist_args(d_ch)
   cov_expr <- da$cov %||% da$prec
   if (v %in% all.vars(cov_expr) || !affine_in(da$mean, v)) return(FALSE)
   if (all(expr_call_heads(da$mean) %in% std_ast_funs)) {

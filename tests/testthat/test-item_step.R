@@ -5,7 +5,7 @@ item_names <- function(p) vapply(Filter(\(g) g$kind == "item", attr(p, "groups")
 test_that("the plan pairs the slope and the difficulty or intercept of an item", {
   d <- sim_2pl(N = 30, J = 4)
   expect_equal(item_names(cond_plan(cond_model(model_2pl, d))), "a + b")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0)
     d ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
@@ -31,13 +31,13 @@ test_that("the target of the item step is the joint density without augmentation
   d$n <- rep(3, length(d$y))
   d$k <- stats::rbinom(length(d$y), 3, 0.6)
   models <- list(model_2pl,
-    jaba.ir::jaba_model({
+    jaba.graph::jaba_model({
       a ~ normal(1, 0.5, dim = J)
       b ~ normal(0, 1.5, dim = J, upper = 3)
       theta ~ normal(0, 1, dim = N)
       y ~ bernoulli(probit = a[item] * (theta[person] - b[item]), observed = TRUE)
     }),
-    jaba.ir::jaba_model({
+    jaba.graph::jaba_model({
       a ~ normal(1, 0.5, dim = J)
       b ~ normal(0, 1.5, dim = J)
       theta ~ normal(0, 1, dim = N)
@@ -65,11 +65,11 @@ test_that("easy items: the posterior is that of a grid, and the chain moves", {
   x <- stats::rnorm(40)
   d <- list(x = x, y = c(rep(1, 38), 0, 1, stats::rbinom(40, 1, stats::plogis(x))), person = rep(1:40, 2), item = rep(1:2, each = 40), J = 2)
   for (link in c("logit", "probit")) {
-    m <- if (link == "probit") jaba.ir::jaba_model({
+    m <- if (link == "probit") jaba.graph::jaba_model({
       a ~ normal(1, 1, dim = J, lower = 0)
       b ~ normal(0, 3, dim = J)
       y ~ bernoulli(probit = a[item] * (x[person] - b[item]), observed = TRUE)
-    }) else jaba.ir::jaba_model({
+    }) else jaba.graph::jaba_model({
       a ~ normal(1, 1, dim = J, lower = 0)
       b ~ normal(0, 3, dim = J)
       y ~ bernoulli(logit = a[item] * (x[person] - b[item]), observed = TRUE)
@@ -89,7 +89,7 @@ test_that("easy items: the posterior is that of a grid, and the chain moves", {
 
 test_that("fixed elements stay, and cond_fit() gives the draws of cond_gibbs()", {
   d <- sim_2pl(N = 40, J = 4)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0) |> fix(c(1, NA, NA, NA))
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)

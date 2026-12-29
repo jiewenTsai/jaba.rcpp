@@ -1,7 +1,7 @@
 # The numbers in "Verified results" of README.md. Run in the package folder with jaba installed:
 #   Rscript bench/readme_numbers.R
 # The models and the simulated data are those of the tests (tests/testthat/helper-models.R).
-suppressPackageStartupMessages(library(jaba))
+suppressPackageStartupMessages(library(jaba.rcpp))
 source("tests/testthat/helper-models.R")
 sec <- function(e) {
   t0 <- proc.time()[["elapsed"]]

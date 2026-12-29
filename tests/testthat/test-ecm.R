@@ -139,7 +139,7 @@ test_that("a slope that runs away between two nodes is not a solution", {
   u <- rlogis(nrow(p2)) + c(1, 1.5, 0.8)[p2$item] * th[p2$person]
   d <- list(N = 200, J = 4, G = 3, z = z, person = p1$person, item = p1$item, y = y, pg = p2$person, ig = p2$item,
     w = 1 + (u > k[cbind(p2$item, 1)]) + (u > k[cbind(p2$item, 2)]))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 3, dim = J)
     al ~ normal(1, 1, dim = G, lower = 0)

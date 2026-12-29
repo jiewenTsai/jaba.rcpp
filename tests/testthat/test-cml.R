@@ -1,12 +1,12 @@
 # 條件最大概似（CML）與貝氏 CML
 
-model_rasch_cml <- jaba.ir::jaba_model({
+model_rasch_cml <- jaba.graph::jaba_model({
   b ~ normal(0, 3, dim = J) |> fix(fixb)
   theta ~ normal(0, 1, dim = N)
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
 })
 
-model_pcm_cml <- jaba.ir::jaba_model({
+model_pcm_cml <- jaba.graph::jaba_model({
   d ~ normal(0, 3, dim = c(J, L)) |> fix(fixd)
   theta ~ normal(0, 1, dim = N)
   y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
@@ -55,7 +55,7 @@ test_that("PCM CML equals psychotools::pcmodel()", {
 })
 
 test_that("CML plan drops the person variable and its hyperparameters", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J) |> fix(fixb)
     sigma ~ gamma(2, 2)
     theta ~ normal(0, sigma, dim = N)
@@ -119,7 +119,7 @@ test_that("Newton and the log-scale fallback give the same CML fit, also for tra
   d <- sim_poly(N = 300, J = 4, type = "pcm")
   d$fixd <- matrix(NA, d$J, d$L)
   d$fixd[1, 1] <- 0
-  rsm <- jaba.ir::jaba_model({
+  rsm <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     w ~ gamma(2, 2)
     theta ~ normal(0, 1, dim = N)
@@ -132,7 +132,7 @@ test_that("Newton and the log-scale fallback give the same CML fit, also for tra
     a <- cond_ecm(cm, prior = case[[3]])
     expect_equal(a$method, "newton")
     b <- local({
-      testthat::local_mocked_bindings(cml_newton = function(...) NULL, .package = "jaba")
+      testthat::local_mocked_bindings(cml_newton = function(...) NULL, .package = "jaba.rcpp")
       cond_ecm(cm, prior = case[[3]])
     })
     expect_true(a$converged)

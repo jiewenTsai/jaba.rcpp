@@ -48,7 +48,7 @@ test_that("the printed model, read again, is the same model", {
   m <- rt_model("latreg", cov = "x", priors = rt_priors(b = c(0, 1, -4, 4), sigma = c(shape = 2, scale = 1)))
   text <- utils::capture.output(print(m))
   body <- text[startsWith(text, "  ")]
-  again <- eval(parse(text = c("jaba.ir::jaba_model({", body, "})")))
+  again <- eval(parse(text = c("jaba.graph::jaba_model({", body, "})")))
   expect_equal(deparse(again$expr), deparse(m$expr))
   expect_equal(cond_ecm(cond_model(again, d))$values, cond_ecm(cond_model(m, d))$values)
 })

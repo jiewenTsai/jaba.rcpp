@@ -39,7 +39,7 @@ formulas in the parameters.
 }
 \description{
 Writes one of five models in the model language and returns it. The result is
-an ordinary \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}}: print it, copy it, change it, and pass it
+an ordinary \code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}}: print it, copy it, change it, and pass it
 to \code{\link[=cond_model]{cond_model()}} with data from \code{\link[=cond_data]{cond_data()}}.
 }
 \details{
@@ -75,11 +75,11 @@ errors, AIC and BIC are not those of a model for the whole distribution.
 
 \section{Changing a model}{
 
-Copy the printed model into \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}} and change a line. For log times
+Copy the printed model into \code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}} and change a line. For log times
 with heavier tails than a normal distribution write \code{lt ~ student_t(5, lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)};
 \code{shash()} in the same place is for skewed times.
 
-The scripts in \code{system.file("examples", package = "jaba")} fit published models with
+The scripts in \code{system.file("examples", package = "jaba.rcpp")} fit published models with
 response times: testlets, two abilities, conditional dependence, the model of the
 package LNIRT, speed that changes during the test, and item preknowledge.
 }

@@ -151,7 +151,7 @@ person <- rep(seq_len(N), times = J)
 item <- rep(seq_len(J), each = N)
 theta <- rnorm(N)
 y <- rbinom(N * J, 1, plogis(theta[person] - c(-1, -0.5, 0, 0.5, 1)[item]))
-model <- jaba.ir::jaba_model({
+model <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

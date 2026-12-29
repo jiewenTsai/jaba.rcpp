@@ -1,6 +1,6 @@
 # 參數的函數：delta 法和手算的比，抽樣值逐次算
 
-m_reg <- jaba.ir::jaba_model({
+m_reg <- jaba.graph::jaba_model({
   b ~ normal(0, 10)
   v ~ half_t_var(3, 1)
   y ~ normal(b * x, sqrt(v), observed = TRUE)
@@ -34,7 +34,7 @@ test_that("delta method by hand, with and without limits", {
 test_that("vectors keep the labels, fixed elements count as known, and wrong names stop", {
   d <- sim_2pl(N = 100, J = 3)
   d$item <- factor(c("x", "y", "z")[d$item])
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0) |> fix(fa)
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()

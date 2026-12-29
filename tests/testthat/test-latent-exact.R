@@ -65,7 +65,7 @@ test_that("the speed is found to be exact, last in the grid, and can be switched
   expect_output(print(off), "zeta 15")
   expect_equal(utils::tail(off$objective, 1), utils::tail(fit$objective, 1), tolerance = 1e-6)
   # 速度進到答題的 logit 裡就不是常態了
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     lam ~ normal(3, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -153,7 +153,7 @@ test_that("warnings have classes: not converged, a boundary, a coarse grid", {
   expect_warning(f <- cond_ecm(cm, max_iter = 3), "larger `max_iter`", class = "jaba_not_converged")
   expect_false(f$converged)
   # 全對的題目：ML 的難度是負無限大
-  rasch <- jaba.ir::jaba_model({
+  rasch <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -163,7 +163,7 @@ test_that("warnings have classes: not converged, a boundary, a coarse grid", {
   expect_warning(cond_ecm(cond_model(rasch, d), prior = "ml"), "b\\[2\\]", class = "jaba_boundary")
   expect_no_warning(cond_ecm(cond_model(rasch, d)))
   # 宣告的範圍擋住了斜率
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ uniform(0.8, 1.2, dim = J)
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()

@@ -49,7 +49,7 @@ test_that("fix() keeps elements at their values and ordered() starts increasing"
   expect_true(any(st$values$sl[, 2] != 0))
   cg <- cond_model(model_grm, sim_poly(N = 30, J = 3, type = "grm"))
   expect_true(all(apply(cg$values$cc, 1, \(s) all(diff(s) > 0))))
-  expect_error(cond_model(jaba.ir::jaba_model({
+  expect_error(cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = 2) |> tie(c(1, 1))
     y ~ normal(b[1], 1, observed = TRUE)
   }), list(y = 1)), "tie")

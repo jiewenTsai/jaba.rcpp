@@ -23,7 +23,7 @@ test_that("cond_newton() works without latent variables, and equals optim() on a
   set.seed(4)
   X <- cbind(1, matrix(stats::rnorm(200), 100))
   y <- stats::rbinom(100, 1, stats::plogis(X %*% c(0.3, 1, -0.5)))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     be ~ normal(0, 2, dim = 3)
     y ~ bernoulli(logit = X %*% be, observed = TRUE)
   })

@@ -14,7 +14,7 @@ lse_rows <- function(M) {
 }
 
 test_that("each row of p[item, ] has its own Dirichlet conditional and mode", {
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     p ~ dirichlet(a3, dim = J)
     y ~ categorical(p[item, ], observed = TRUE)
   }), dr)
@@ -34,7 +34,7 @@ test_that("each row of p[item, ] has its own Dirichlet conditional and mode", {
 
 test_that("an alpha that differs between rows goes to its own row", {
   d <- c(dr, list(al = matrix(1 + (1:15) / 4, 5), row = 1:5))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     p ~ dirichlet(al[row, ], dim = J)
     y ~ categorical(p[item, ], observed = TRUE)
   }), d)
@@ -44,7 +44,7 @@ test_that("an alpha that differs between rows goes to its own row", {
 })
 
 test_that("p[item, z[person], ] works in both engines", {
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     w ~ dirichlet(a2)
     p ~ dirichlet(a3, dim = c(J, 2))
     z ~ categorical(w, dim = N) |> enumerate()
@@ -65,7 +65,7 @@ test_that("class weights by group and by another class work in both engines", {
   X <- matrix(dr$x, dr_n)
   ini <- list(p = cbind(rep(0.3, dr_j), rep(0.7, dr_j)))
   item_part <- \(p) sapply(1:2, \(k) X %*% log(p[, k]) + (1 - X) %*% log(1 - p[, k]))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     w ~ dirichlet(a2, dim = 2)
     p ~ beta(2, 2, dim = c(J, 2))
     z ~ categorical(w[g, ], dim = N) |> enumerate()
@@ -81,7 +81,7 @@ test_that("class weights by group and by another class work in both engines", {
   # 每個機率向量的標準誤相加的限制：兩類時兩個標準誤相同
   se <- cond_se(fit)$se$w
   expect_equal(se[, 1], se[, 2], tolerance = 1e-6)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     w ~ dirichlet(a2)
     A ~ dirichlet(a2, dim = 2)
     p ~ beta(2, 2, dim = c(J, 2))
@@ -97,7 +97,7 @@ test_that("class weights by group and by another class work in both engines", {
 })
 
 test_that("a dirichlet row that is not read as it is stops", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     p ~ dirichlet(a3, dim = J)
     y ~ categorical(p[item, ] / 2 + 0.1, observed = TRUE)
   })
@@ -116,7 +116,7 @@ test_that("the free scale treats every probability vector on its own", {
 
 test_that("the Dirichlet update is used only when categorical() reads the probabilities as they are", {
   fit <- function(e, d = list(z = c(rep(1L, 2), rep(2L, 38)))) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       p ~ dirichlet(c(1, 1))
       z ~ categorical(.(e), observed = TRUE)
     })))
@@ -132,7 +132,7 @@ test_that("the Dirichlet update is used only when categorical() reads the probab
   expect_s3_class(fit(quote(p)), "jaba_cond_plan")
   expect_s3_class(fit(quote((p))), "jaba_cond_plan")
   # 類別決定讀到一列裡的哪個位置
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     p ~ dirichlet(c(1, 1))
     k ~ categorical(c(0.5, 0.5), dim = 40)
     z ~ categorical(p[c(k, 1)], observed = TRUE)

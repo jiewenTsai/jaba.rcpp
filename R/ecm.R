@@ -143,7 +143,7 @@
 #' @section Vectors marked laplace():
 #' `w ~ normal(0, curve_sd, dim = K) |> laplace()` says that the vector `w` is
 #' integrated out before the other parameters are estimated. This is needed
-#' for the weights of a smooth curve ([jaba.ir::smooth_basis()]): estimated
+#' for the weights of a smooth curve ([jaba.graph::smooth_basis()]): estimated
 #' together with `curve_sd`, they pull it toward 0. The fit is the mode of all
 #' other parameters after `w` is integrated out with the Laplace
 #' approximation. The parameters themselves (items, level, slope) are not
@@ -184,7 +184,7 @@
 #'
 #' `coef()`, `vcov()` and `summary()` list `w` after the parameters, and its
 #' covariance contains the uncertainty of the parameters.
-#' [jaba.ir::smooth_curve()] gives the curve with its band. The band uses a
+#' [jaba.graph::smooth_curve()] gives the curve with its band. The band uses a
 #' normal approximation at the mode, so it is a little narrower than the band
 #' from [cond_gibbs()]. With `curve_sd ~ gamma(2, 2)` the SD stays above 0.
 #' With a prior like `half_normal(1)` it can be exactly 0. The curve is then
@@ -192,7 +192,7 @@
 #' changing, the fit compares the SD with 0 and takes 0 when that is not lower.
 #' A weak curve can have two maxima, one above 0 and one at 0. ECM also runs from
 #' an SD of 0, and the higher of the two is kept (see `saddle`).
-#' With few data per bend the band is too narrow; see [jaba.ir::smooth_basis()].
+#' With few data per bend the band is too narrow; see [jaba.graph::smooth_basis()].
 #'
 #' @section Quadrature check:
 #' On a fixed grid the nodes are `pi / sqrt(n_nodes + 1/2)` prior standard deviations apart. After the
@@ -259,7 +259,7 @@
 #' set.seed(1)
 #' d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
 #' d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   sigma ~ half_normal(2)
 #'   theta ~ normal(0, sigma, dim = N) |> quadrature()
@@ -642,7 +642,7 @@ scale_advice <- function(fit) {
       paste(sprintf("%s = c(shape = 2, scale = 0.1)", arg), collapse = ", "), ml))
   }
   width <- unique(unlist(lapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && d$target %in% fit$unbounded) {
-    a <- jaba.ir::ir_dist_args(d)
+    a <- jaba.graph::ir_dist_args(d)
     intersect(unlist(lapply(a[-1], all.vars)), fit$setup$params)
   })))
   sprintf("Give %s a prior that is 0 at 0, for example %s ~ inv_gamma(2, 1)%s, or use cond_gibbs()",
@@ -846,7 +846,7 @@ grid_replace <- function(cm, plan, setup, values, base, init) {
     then <- decl_args(cm, k, base)
     now <- decl_args(cm, k, values)
     if (min(now$sd) < 0.7 * mean(then$sd) * pi / sqrt(setup$n_nodes[[p$var]] + 0.5)) {
-      arg <- jaba.ir::ir_dist_args(cm$ir$decls[[k]])$sd
+      arg <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])$sd
       v <- scale_leaf(cm, arg, cm$latent$quadrature)
       to <- rep_len(then$sd / 8, cm$ir$decls[[k]]$n_rows)
       new <- if (!is.null(v)) solve_scale(cm, k, arg, plan[[v]], to, base)
@@ -1092,7 +1092,7 @@ latent_escape <- function(cm, setup, plan, fit, adapt, stopped = TRUE) {
     psd <- sqrt(pmax(rowSums(W * eta[, , p$cols]^2) - m[, p$cols]^2, 0))[unit] / a$sd
     if (anyNA(r) || anyNA(psd)) next
     if (stopped && min(psd) > 0.999) {
-      up <- Filter(\(v) identical(plan[[v]]$support, c(0, Inf)), intersect(all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[k]])$sd), setup$params))
+      up <- Filter(\(v) identical(plan[[v]]$support, c(0, Inf)), intersect(all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])$sd), setup$params))
       for (v in up) for (e in 1:8) {
         if (try_at(replace(values, v, list(values[[v]] * 10^e))) < top - 1) break
       }
@@ -1842,7 +1842,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     }
     pr <- mvn_prior(cm, lb$prior_decl, cm$values)
     # 平均與共變數的式子有沒有讀到未固定的估計變數
-    prior_args <- jaba.ir::ir_dist_args(cm$ir$decls[[lb$prior_decl]])
+    prior_args <- jaba.graph::ir_dist_args(cm$ir$decls[[lb$prior_decl]])
     reads_param <- expr_reads_free_est(cm, prior_args)
     constant <- !reads_param && pr$shared && nrow(unique(pr$mean)) == 1
     D <- lb$dim
@@ -2067,7 +2067,7 @@ moving_grid <- function(cm, plan) {
 constant_normal_prior <- function(cm, lb) {
   d <- cm$ir$decls[[lb$prior_decl]]
   if (d$dist != "dnorm" || isTRUE(d$truncated)) return(FALSE)
-  da <- jaba.ir::ir_dist_args(d)
+  da <- jaba.graph::ir_dist_args(d)
   if (expr_reads_free_est(cm, da)) return(FALSE)
   a <- decl_args(cm, lb$prior_decl, cm$values)
   length(unique(a$mean)) == 1L && length(unique(a$sd)) == 1L
@@ -2763,7 +2763,7 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
   # multi_normal 子宣告（平均讀到這個區塊）：反應就是積分變數且右側不含積分變數時，期望貢獻只要事後平均；否則對節點加權
   part <- add_mvn_mean_parts(cm, b, values, part, part_fun = \(child) {
     if (!child$decl %in% setup$weighted_decls) return(mvn_mean_part(cm, b, child, values))
-    rhs_vars <- unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[child$decl]]), all.vars))
+    rhs_vars <- unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[child$decl]]), all.vars))
     if (child$target %in% setup$latent && is.null(setup$freq) && !any(rhs_vars %in% setup$latent)) {
       z <- latent_posterior_mean(setup, weights)
       if (isTRUE(setup$joint)) z <- z[, setup$parts[[child$target]]$cols, drop = FALSE]

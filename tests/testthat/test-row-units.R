@@ -7,7 +7,7 @@ pairs_data <- function(N = 8) {
 }
 
 test_that("a row that reads two persons stops before the fit and names the way out", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = mu + theta[p1] - theta[p2], observed = TRUE)
@@ -22,7 +22,7 @@ test_that("theta[1:N] and mu[k[1:N]] stop; theta and theta[person] give the clos
   N <- 40
   d <- list(y = rnorm(N, 1, 2), N = N, person = 1:N)
   fit <- function(rhs) {
-    cond_ecm(cond_model(eval(substitute(jaba.ir::jaba_model({
+    cond_ecm(cond_model(eval(substitute(jaba.graph::jaba_model({
       mu ~ normal(0, 10)
       s ~ half_normal(5)
       theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -34,7 +34,7 @@ test_that("theta[1:N] and mu[k[1:N]] stop; theta and theta[person] give the clos
   expect_equal(utils::tail(fit(quote(mu + theta[person]))$objective, 1), best, tolerance = 1e-6)
   expect_error(fit(quote(mu + theta[1:N])), "write `theta` without the index|write the name alone|range 1:N gives several values")
   expect_equal(utils::tail(fit(quote(mu + theta[seq_len(N)]))$objective, 1), best, tolerance = 1e-6)
-  fit <- function() cond_ecm(cond_model(jaba.ir::jaba_model({
+  fit <- function() cond_ecm(cond_model(jaba.graph::jaba_model({
     w ~ dirichlet(rep(1, 2))
     mu ~ normal(0, 10, dim = 2)
     s ~ half_normal(5, dim = 2)
@@ -45,7 +45,7 @@ test_that("theta[1:N] and mu[k[1:N]] stop; theta and theta[person] give the clos
 })
 
 test_that("two latents integrated together: a row with two persons of one of them stops", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     zeta ~ normal(b * theta, 1, dim = N) |> quadrature()
@@ -66,8 +66,8 @@ test_that("every observed row is used once, with and without merged persons", {
   }
   # 漏掉一列就停
   local({
-    testthat::local_mocked_bindings(check_unit_rows = function(...) invisible(), .package = "jaba")
-    m <- jaba.ir::jaba_model({
+    testthat::local_mocked_bindings(check_unit_rows = function(...) invisible(), .package = "jaba.rcpp")
+    m <- jaba.graph::jaba_model({
       mu ~ normal(0, 2)
       theta ~ normal(0, 1, dim = N) |> quadrature()
       y ~ bernoulli(logit = mu + theta[p1] - theta[p2], observed = TRUE)

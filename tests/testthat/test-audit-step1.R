@@ -1,12 +1,12 @@
 # Step 1 audit regression tests: Engine B, C++ numerics, Gibbs, CML, ECM, marginal grid
 
 test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, and inline_determ skips call heads", {
-  m_sum <- jaba.ir::jaba_model({
+  m_sum <- jaba.graph::jaba_model({
     x ~ normal(0, 1, dim = c(2, 3))
     s <- sum(x[idx, ])
     y ~ normal(s, 1, observed = TRUE)
   })
-  m_prod <- jaba.ir::jaba_model({
+  m_prod <- jaba.graph::jaba_model({
     x ~ normal(0, 1, dim = c(2, 3))
     s <- prod(x[idx, ])
     y ~ normal(s, 1, observed = TRUE)
@@ -23,7 +23,7 @@ test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, a
   expect_equal(decl_loglik(cm_p, 2, v_p), stats::dnorm(dat$y, apply(X, 1, prod), 1, log = TRUE))
 
   # dinvgamma at x <= 0 returns -Inf / 0 (not NaN / 1)
-  m_ig <- jaba.ir::jaba_model({
+  m_ig <- jaba.graph::jaba_model({
     s2 ~ inv_gamma(2, 1)
     y ~ normal(0, sqrt(s2), observed = TRUE)
   })
@@ -35,7 +35,7 @@ test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, a
   expect_equal(dist_entry("dinvgamma")$cdf_log(c(-1, 0), list(shape = 2, rate = 1), TRUE), c(-Inf, -Inf))
 
   # deterministic variable named `c` does not corrupt call heads, and continuous weights are not switch_links
-  m_det <- jaba.ir::jaba_model({
+  m_det <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     b ~ normal(0, 1)
     c <- a + 0.5
@@ -49,7 +49,7 @@ test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, a
 })
 
 test_that("block_support intersects bounds, 1D/positive ordered() stays ordered, and MH boundary/fixed elements are safe", {
-  m_sup <- jaba.ir::jaba_model({
+  m_sup <- jaba.graph::jaba_model({
     a ~ lognormal(0, 1, upper = 5)
     lo ~ normal(-2, 0.5)
     b ~ normal(0, 1, lower = lo)
@@ -61,7 +61,7 @@ test_that("block_support intersects bounds, 1D/positive ordered() stays ordered,
   expect_equal(pl_sup$b$support, c(-Inf, Inf))
 
   # 1D and positive-support ordered() vector
-  m_ord <- jaba.ir::jaba_model({
+  m_ord <- jaba.graph::jaba_model({
     c ~ lognormal(0, 0.5, dim = 3) |> ordered()
     y ~ normal(c[g], 0.5, observed = TRUE)
   })
@@ -77,7 +77,7 @@ test_that("block_support intersects bounds, 1D/positive ordered() stays ordered,
   expect_true(all(fit_ord$draws[, "c[2]"] < fit_ord$draws[, "c[3]"]))
 
   # fix() on exact boundary of [0, 1] does not produce NaN in mh_step, and floating-point boundary collapse is rejected
-  m_fix <- jaba.ir::jaba_model({
+  m_fix <- jaba.graph::jaba_model({
     p ~ uniform(0, 1, dim = 2) |> fix(fixp)
     x ~ uniform(100, 200)
     y ~ bernoulli(p = 0.2 + 0.6 * p[idx] + 0 * x, observed = TRUE)
@@ -93,7 +93,7 @@ test_that("block_support intersects bounds, 1D/positive ordered() stays ordered,
 })
 
 test_that("coupled 1D discrete block preserves multi-element row likelihood and Engine B detects dropped children", {
-  m_pair <- jaba.ir::jaba_model({
+  m_pair <- jaba.graph::jaba_model({
     z ~ bernoulli(p = 0.5, dim = 3)
     y ~ bernoulli(logit = 2.5 * (z[i1] == z[i2]) - 0.5, observed = TRUE)
   })
@@ -119,7 +119,7 @@ test_that("coupled 1D discrete block preserves multi-element row likelihood and 
   expect_lt(abs(emp_same - p_all_same), 0.05)
 
   # Engine B actively catches a dropped child in plan
-  m_two <- jaba.ir::jaba_model({
+  m_two <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     y1 ~ normal(b, 1, observed = TRUE)
     y2 ~ normal(2 * b, 1, observed = TRUE)
@@ -134,7 +134,7 @@ test_that("coupled 1D discrete block preserves multi-element row likelihood and 
 
 test_that("extreme ordinal logits, w = 0 quadrature weights, 1xL shared step disc, and extreme probit tails produce no NaN", {
   # Extreme GRM cutpoints / logits
-  m_grm <- jaba.ir::jaba_model({
+  m_grm <- jaba.graph::jaba_model({
     theta ~ normal(0, 1, dim = 2) |> quadrature()
     a ~ lognormal(0, 0.5, dim = 2)
     cc ~ normal(0, 2, dim = c(2, 2)) |> ordered(axis = 2)
@@ -172,7 +172,7 @@ test_that("extreme ordinal logits, w = 0 quadrature weights, 1xL shared step dis
   )
 
   # Extreme probit tail in .affine_normal_part
-  m_prob <- jaba.ir::jaba_model({
+  m_prob <- jaba.graph::jaba_model({
     theta ~ normal(0, 1, dim = 3) |> quadrature()
     b ~ normal(0, 2, dim = 2)
     y ~ bernoulli(probit = theta[person] - b[item], observed = TRUE)
@@ -190,7 +190,7 @@ test_that("extreme ordinal logits, w = 0 quadrature weights, 1xL shared step dis
 })
 
 test_that("cml_setup rejects 2PL initialized at slope 1 and supports LLTM with duplicate design rows", {
-  m_2pl <- jaba.ir::jaba_model({
+  m_2pl <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.3, dim = 3)
     b ~ normal(0, 2, dim = 3) |> fix(fixb)
     theta ~ normal(0, 1, dim = 10)
@@ -200,7 +200,7 @@ test_that("cml_setup rejects 2PL initialized at slope 1 and supports LLTM with d
   expect_error(cond_model(m_2pl, dat_2pl, cml = "theta"), "slope 1")
 
   # LLTM where items 1 and 2 have identical design row
-  m_lltm <- jaba.ir::jaba_model({
+  m_lltm <- jaba.graph::jaba_model({
     beta ~ normal(0, 2, dim = 2) |> fix(fixbeta)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - (W[item, 1] * beta[1] + W[item, 2] * beta[2]), observed = TRUE)
@@ -222,7 +222,7 @@ test_that("cml_setup rejects 2PL initialized at slope 1 and supports LLTM with d
 
 test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids Jacobian bias, and handles adaptive 2D GRM", {
   # Hierarchical prior under prior = "ml": hyperpriors must not move or break monotonicity
-  m_hier <- jaba.ir::jaba_model({
+  m_hier <- jaba.graph::jaba_model({
     mu_b ~ normal(0, 2)
     tau_b ~ gamma(2, 1)
     b ~ normal(mu_b, 1 / sqrt(tau_b), dim = 4)
@@ -243,7 +243,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
   expect_equal(fit_h$values$tau_b, cm_h$values$tau_b)
 
   # Positive bounded parameter at true MAP mode: ecm_downhill must not trigger false Jacobian saddle
-  m_pos <- jaba.ir::jaba_model({
+  m_pos <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = 3)
     b ~ normal(0, 2, dim = 3)
     theta ~ normal(0, 1, dim = 50) |> quadrature()
@@ -268,7 +268,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
   expect_gt(max(abs(fit_nrm$values$sl)), 0.2)
 
   # 2D GRM with estimated covariance (adaptive quadrature routes to adapt_setup_numeric)
-  m_2dgrm <- jaba.ir::jaba_model({
+  m_2dgrm <- jaba.graph::jaba_model({
     Sigma ~ inv_wishart(nu = 4, Sigma = S0)
     theta ~ multi_normal(mu0, cov = Sigma, dim = 25) |> quadrature()
     cc ~ normal(0, 1.5, dim = c(4, 2)) |> ordered(axis = 2)
@@ -292,7 +292,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
 
 test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_scores / cond_se / cond_fit handle edge cases", {
   # gibbs_grid rejects enumerate()
-  m_enum <- jaba.ir::jaba_model({
+  m_enum <- jaba.graph::jaba_model({
     z ~ bernoulli(p = 0.5, dim = 10) |> enumerate()
     p ~ beta(2, 2, dim = 2)
     y ~ bernoulli(p = p[z[person] + 1], observed = TRUE)
@@ -302,7 +302,7 @@ test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_
   expect_error(suppressWarnings(cond_gibbs(cm_en, collapse = TRUE, n_iter = 5, n_burn = 5)), "enumerate")
 
   # gibbs_grid with a single collapsed response pattern (all persons identical)
-  m_1pat <- jaba.ir::jaba_model({
+  m_1pat <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = 2)
     theta ~ normal(0, 1, dim = 6) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -322,7 +322,7 @@ test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_
   expect_null(fc$proposal)
 
   # cond_scores handles extreme probit items (p == 0 and I == 0 in tail) and 1D multiple-group joint setup
-  m_mg <- jaba.ir::jaba_model({
+  m_mg <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2) |> fix(fixmu)
     b ~ normal(0, 2, dim = 3)
     theta ~ normal(mu[grp], 1, dim = 10) |> quadrature()
@@ -341,7 +341,7 @@ test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_
   }
 
   # cond_se handles p == 0 (all fixed) and p == 1 without seq_len(-1) crash
-  m_p0 <- jaba.ir::jaba_model({
+  m_p0 <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = 2) |> fix(fixb)
     theta ~ normal(0, 1, dim = 8) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

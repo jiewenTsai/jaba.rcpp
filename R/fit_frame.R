@@ -189,7 +189,7 @@ tiny_prior <- function(cm, setup, values, by = 1e-2) {
     k <- p$block$prior_decl
     if (length(p$cols) > 1) return(nearly_singular(cm, p, values))
     if (!p$block$update %in% c("normal", "mh")) return(FALSE)
-    if (!any(all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[k]])$mean) %in% setup$params)) return(FALSE)
+    if (!any(all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])$mean) %in% setup$params)) return(FALSE)
     size <- setup$param_size[[p$var]] %||% param_sizes(cm)$size[[p$var]]
     isTRUE(min(decl_args(cm, k, values)$sd) < by * stats::median(size))
   }, logical(1)))

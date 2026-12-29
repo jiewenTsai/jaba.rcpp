@@ -2,7 +2,7 @@
 as_draws <- function(cm, draws) structure(list(draws = draws, cm = cm), class = "jaba_cond_gibbs")
 
 draws_of_values <- function(cm, ...) {
-  D <- do.call(rbind, lapply(list(...), \(v) unlist(lapply(names(v), \(x) stats::setNames(as.numeric(v[[x]]), jaba:::elem_names(x, length(v[[x]]), cm))))))
+  D <- do.call(rbind, lapply(list(...), \(v) unlist(lapply(names(v), \(x) stats::setNames(as.numeric(v[[x]]), jaba.rcpp:::elem_names(x, length(v[[x]]), cm))))))
   as_draws(cm, D)
 }
 

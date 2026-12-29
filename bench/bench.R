@@ -3,7 +3,7 @@
 # 這個腳本印一列：案例、秒數、R 堆積的最大用量（MB，gc 的 max used）、迭代或抽樣次數、目標值
 args <- commandArgs(TRUE)
 case <- args[1]
-suppressPackageStartupMessages(library(jaba))
+suppressPackageStartupMessages(library(jaba.rcpp))
 source(file.path(args[2], "tests", "testthat", "helper-models.R"))
 
 run <- function(expr) {
@@ -13,12 +13,12 @@ run <- function(expr) {
   list(out = out, sec = t, mb = sum(g[, ncol(g)]))
 }
 
-m_rasch <- jaba.ir::jaba_model({
+m_rasch <- jaba.graph::jaba_model({
   b ~ normal(0, 3, dim = J) |> fix(fixb)
   theta ~ normal(0, 1, dim = N)
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
 })
-m_pcm_cml <- jaba.ir::jaba_model({
+m_pcm_cml <- jaba.graph::jaba_model({
   d ~ normal(0, 3, dim = c(J, L)) |> fix(fixd)
   theta ~ normal(0, 1, dim = N)
   y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)

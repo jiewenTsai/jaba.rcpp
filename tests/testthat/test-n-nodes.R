@@ -1,6 +1,6 @@
 # n_nodes 的寫法，以及給定其他潛在變數後是常態的那一個只用 3 個節點
 
-speed_model <- jaba.ir::jaba_model({
+speed_model <- jaba.graph::jaba_model({
   b ~ normal(0, 1, dim = J)
   lam ~ normal(3, 2, dim = J)
   s2 ~ inv_gamma(2, 0.5, dim = J)
@@ -53,7 +53,7 @@ test_that("n_nodes takes one number per variable, by name", {
   expect_error(cond_ecm(cm, n_nodes = c(speed = 3)), "`n_nodes` names `speed`. The quadrature\\(\\) variables are `theta`, `zeta`")
   expect_error(cond_ecm(cm, n_nodes = c(21, 3)), "2 numbers without names")
   expect_error(cond_ecm(cm, n_nodes = 2.5), "whole number")
-  one <- cond_model(jaba.ir::jaba_model({
+  one <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     y ~ normal(mu, 1, observed = TRUE)
   }), list(y = c(0.2, 0.4)))

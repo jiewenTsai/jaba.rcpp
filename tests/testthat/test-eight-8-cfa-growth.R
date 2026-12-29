@@ -2,7 +2,7 @@
 # 標準誤、多個起點、兩種 Gibbs 對手寫後驗、Geweke、Heywood 要說
 source(test_path("test-eight-tools.R"), local = TRUE)
 
-cfa_eight <- jaba.ir::jaba_model({
+cfa_eight <- jaba.graph::jaba_model({
   l ~ normal(1, 0.5, dim = J)
   nu ~ normal(0, 2, dim = J)
   psi ~ inv_gamma(3, 1, dim = J)
@@ -10,7 +10,7 @@ cfa_eight <- jaba.ir::jaba_model({
   eta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
   y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * l[item]) * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
 })
-growth_eight <- jaba.ir::jaba_model({
+growth_eight <- jaba.graph::jaba_model({
   mu ~ normal(0, 3, dim = 2)
   psi ~ inv_gamma(3, 1)
   Phi ~ inv_wishart(nu = 5, Sigma = I2)
@@ -126,7 +126,7 @@ test_that("CFA: a Heywood case is reported", {
   set.seed(53)
   f <- rnorm(60)
   Y <- cbind(f, 0.5 * f + rnorm(60, 0, 0.9), 0.45 * f + rnorm(60, 0, 0.9))
-  one <- jaba.ir::jaba_model({
+  one <- jaba.graph::jaba_model({
     l ~ normal(1, 1, dim = J, lower = 0)
     nu ~ normal(0, 2, dim = J)
     psi ~ inv_gamma(3, 1, dim = J)
@@ -148,7 +148,7 @@ test_that("CFA: a Heywood case is reported", {
 test_that("Geweke: CFA and growth curve with short chains reproduce the prior", {
   skip_on_cran()
   # 二次動差的 z 檢定要四階動差存在，見 test-mvn.R
-  cfa <- jaba.ir::jaba_model({
+  cfa <- jaba.graph::jaba_model({
     l ~ normal(1, 0.5, dim = J)
     nu ~ normal(0, 1, dim = J)
     psi ~ inv_gamma(6, 3, dim = J)
@@ -156,7 +156,7 @@ test_that("Geweke: CFA and growth curve with short chains reproduce the prior", 
     eta ~ multi_normal(zero, cov = Phi, dim = N)
     y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * l[item]) * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
   })
-  growth <- jaba.ir::jaba_model({
+  growth <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2)
     psi ~ inv_gamma(6, 3)
     Phi ~ inv_wishart(nu = 12, Sigma = S)

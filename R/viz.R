@@ -1,4 +1,4 @@
-# 畫圖：模型的宣告圖（這個檔），訊息圖與規則（jaba.code 的方法）。輸出都交給 jaba.ir 的三個函數。
+# 畫圖：模型的宣告圖（這個檔），訊息圖與規則（jaba.code 的方法）。輸出都交給 jaba.graph 的三個函數。
 
 # 計畫裡哪些更新有閉式（直接抽或直接取眾數），哪些要 Metropolis 或牛頓步
 viz_closed_updates <- c("normal", "mvnormal", "gamma", "invgamma", "wishart", "invwishart", "dirichlet", "beta",
@@ -14,10 +14,10 @@ viz_node_colour <- function(kind) {
     c(fill = "#FFFFFF", border = "#4A5568"))
 }
 
-# 模型的圖資料：jaba.ir 的宣告圖，未知變數照計畫的更新方式上色
+# 模型的圖資料：jaba.graph 的宣告圖，未知變數照計畫的更新方式上色
 model_graph_data <- function(cm, view = c("plan", "dag", "moral"), show_determ = TRUE) {
   view <- match.arg(view)
-  gd <- jaba.ir::ir_graph_data(cm, view = if (view == "plan") "dag" else view, show_determ = show_determ)
+  gd <- jaba.graph::ir_graph_data(cm, view = if (view == "plan") "dag" else view, show_determ = show_determ)
   gd$title <- sprintf("jaba model (%s)", view)
   gd <- graph_held(gd, cm)
   if (view != "plan") return(gd)
@@ -105,11 +105,11 @@ graph_held <- function(gd, cm) {
 #'   nodes.
 #' @param ... `direction` (`"TD"` or `"LR"`) for `cond_mermaid()`, `rankdir`
 #'   (`"TB"` or `"LR"`) for `cond_dot()`, and `main` or `engine` for `plot()`;
-#'   see [jaba.ir::ir_plot()].
+#'   see [jaba.graph::ir_plot()].
 #' @return `cond_mermaid()` and `cond_dot()`: one string. `plot()`: the node
 #'   and edge tables, invisibly.
 #' @examples
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 1.5, dim = 2)
 #'   theta ~ normal(0, 1, dim = 3) |> quadrature()
 #'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -128,17 +128,17 @@ cond_dot <- function(x, ...) UseMethod("cond_dot")
 #' @rdname cond_mermaid
 #' @export
 cond_mermaid.jaba_cond <- function(x, view = c("plan", "dag", "moral"), show_determ = TRUE, ...) {
-  jaba.ir::ir_mermaid(model_graph_data(x, match.arg(view), show_determ), ...)
+  jaba.graph::ir_mermaid(model_graph_data(x, match.arg(view), show_determ), ...)
 }
 
 #' @rdname cond_mermaid
 #' @export
 cond_dot.jaba_cond <- function(x, view = c("plan", "dag", "moral"), show_determ = TRUE, ...) {
-  jaba.ir::ir_dot(model_graph_data(x, match.arg(view), show_determ), ...)
+  jaba.graph::ir_dot(model_graph_data(x, match.arg(view), show_determ), ...)
 }
 
 #' @rdname cond_mermaid
 #' @export
 plot.jaba_cond <- function(x, view = c("plan", "dag", "moral"), show_determ = TRUE, ...) {
-  jaba.ir::ir_plot(model_graph_data(x, match.arg(view), show_determ), ...)
+  jaba.graph::ir_plot(model_graph_data(x, match.arg(view), show_determ), ...)
 }

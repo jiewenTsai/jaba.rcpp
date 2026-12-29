@@ -2,14 +2,14 @@
 # 標準誤、多個起點、兩種 Gibbs 對手寫後驗、Geweke、格點太粗要說
 source(test_path("test-eight-tools.R"), local = TRUE)
 
-two_dim <- jaba.ir::jaba_model({
+two_dim <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J)
   d ~ normal(0, 2, dim = J)
   Phi ~ inv_wishart(nu = 5, Sigma = I2)
   theta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
   y ~ bernoulli(logit = (mk[item] + (1 - mk[item]) * a[item]) * theta[person, fac[item]] + d[item], observed = TRUE)
 })
-bifactor <- jaba.ir::jaba_model({
+bifactor <- jaba.graph::jaba_model({
   ag ~ lognormal(0, 0.5, dim = J)
   as ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 2, dim = J)
@@ -155,7 +155,7 @@ test_that("two correlated abilities and bifactor: collapse = TRUE has the hand-w
 test_that("Geweke: two correlated abilities and bifactor reproduce the prior", {
   skip_on_cran()
   # 二次動差的 z 檢定要四階動差存在，見 test-mvn.R
-  plane <- jaba.ir::jaba_model({
+  plane <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J)
     d ~ normal(0, 1, dim = J)
     Phi ~ inv_wishart(nu = 12, Sigma = S)

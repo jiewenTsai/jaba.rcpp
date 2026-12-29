@@ -10,7 +10,7 @@ label_data <- function(N = 60, seed = 1) {
   list(y = y, person = person, item = factor(items[item]), N = N, J = 3)
 }
 
-model_label <- jaba.ir::jaba_model({
+model_label <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   s ~ half_normal(1)
   theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -40,7 +40,7 @@ test_that("a factor index gives the names of the elements in every method", {
 })
 
 test_that("coords names the dimensions, for vectors and matrices", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = "item")
     L ~ normal(0, 1, dim = c("item", "time"))
     y ~ normal(b[item] + L[item, time], 1, observed = TRUE)
@@ -94,7 +94,7 @@ test_that("cm$source builds the same model again, with other data or one more te
 })
 
 test_that("add_term() finds the argument by name and looks through pipes", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ normal(theta[person], sd = 1, observed = TRUE)
   })

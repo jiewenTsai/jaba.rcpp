@@ -1,8 +1,8 @@
-Package: jaba
-Title: Conditional Updates (Gibbs and ECM) Planned from the jaba.ir Graph
+Package: jaba.rcpp
+Title: Conditional Updates (Gibbs and ECM) Planned from the jaba.graph Graph
 Version: 0.12.0
 Authors@R: person("Jie-Wen", "Tsai", email = "tsai.jiewen@gmail.com", role = c("aut", "cre", "cph"))
-Description: Reads the intermediate representation of a 'jaba.ir' model and
+Description: Reads the intermediate representation of a 'jaba.graph' model and
     plans how each block of parameters is updated: exact draws through
     Polya-Gamma (logit) or Albert-Chib (probit) augmentation and conjugate
     priors, and Metropolis-Hastings steps for the rest. The same plan drives a
@@ -15,12 +15,12 @@ Description: Reads the intermediate representation of a 'jaba.ir' model and
 License: GPL (>= 3)
 Encoding: UTF-8
 Depends: R (>= 4.4.0)
-Imports: graphics, grDevices, jaba.ir (>= 0.8.0), Rcpp, RcppParallel, stats, utils
+Imports: graphics, grDevices, jaba.graph (>= 0.8.0), Rcpp, RcppParallel, stats, utils
 LinkingTo: Rcpp, RcppArmadillo, RcppParallel
 Suggests: testthat (>= 3.0.0), coda, GDINA, jaba.code, knitr, lavaan, lme4, LNIRT, loo, mirt, pgladder, posterior,
     psychotools, rmarkdown, sandwich, sirt, strucchange, TAM
 VignetteBuilder: knitr
-Remotes: jiewenTsai/jaba.ir
+Remotes: jiewenTsai/jaba.graph
 SystemRequirements: GNU make
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

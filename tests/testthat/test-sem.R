@@ -11,7 +11,7 @@ test_that("growth curve and latent regression models plan exact blocks", {
 })
 
 test_that("a parameter in a multi_normal covariance, or a truncated mean prior, stops with a message", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10, dim = 2, lower = 0)
     b ~ multi_normal(mu, cov = I2, dim = N)
     y ~ normal(b[person, 1] + b[person, 2] * time[occ], 1, observed = TRUE)
@@ -66,14 +66,14 @@ test_that("Gibbs recovers the growth means and the SEM path near lavaan's ML", {
 # 二次動差的 z 檢定要四階動差存在：逆 Wishart 要 df > p + 7，逆 Gamma 要 shape > 4
 test_that("Geweke: growth curve (joint mean block) and SEM samplers reproduce the prior", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
-  growth <- jaba.ir::jaba_model({
+  growth <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2)
     Phi ~ inv_wishart(nu = 12, Sigma = I2)
     psi ~ inv_gamma(5, 1)
     b ~ multi_normal(mu, cov = Phi, dim = N)
     y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
   })
-  sem <- jaba.ir::jaba_model({
+  sem <- jaba.graph::jaba_model({
     lam ~ normal(1, 0.5, dim = J)
     nu ~ normal(0, 1, dim = J)
     psi ~ inv_gamma(5, 1, dim = J)
@@ -125,7 +125,7 @@ test_that("ECM estimates the sd of a one-dimensional quadrature variable (Rasch,
   person <- rep(seq_len(N), J)
   item <- rep(seq_len(J), each = N)
   d <- list(y = stats::rbinom(N * J, 1, stats::plogis(th[person] - b[item])), person = person, item = item, N = N, J = J)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     sigma ~ gamma(2, 1)
     theta ~ normal(0, sigma, dim = N) |> quadrature()
@@ -143,7 +143,7 @@ test_that("ECM estimates the sd of a one-dimensional quadrature variable (Rasch,
 })
 
 test_that("joint quadrature stops when the integrated variables do not share persons", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     eta1 ~ normal(0, 1, dim = N) |> quadrature()
     eta2 ~ normal(0, 1, dim = M) |> quadrature()
     y ~ normal(eta1[person] + eta2[person], 1, observed = TRUE)

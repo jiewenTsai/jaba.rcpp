@@ -1,13 +1,13 @@
 # 第 1 類：Rasch 與 2PL。估計、對數概似和標準誤對手寫的積分，多個起點，斜率往無限大時要說
 source(test_path("test-eight-tools.R"), local = TRUE)
 
-rasch_sd <- jaba.ir::jaba_model({
+rasch_sd <- jaba.graph::jaba_model({
   s ~ half_normal(1)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, s, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
 })
-two_pl <- jaba.ir::jaba_model({
+two_pl <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()

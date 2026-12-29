@@ -10,8 +10,8 @@
 # and the small rest is removed from the draws. With free item means (sd0 = sqrt(v0)) the priors of the
 # variances pull the scale away (a is then about 0.2 on average), and the correlation of ability and
 # speed at the start of the test becomes .80 instead of .76.
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 speed_model <- jaba_model({
   mu ~ normal(mu0, sd0, dim = 4)

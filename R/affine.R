@@ -149,7 +149,7 @@ affine_family <- function(cm, setup, k, values) {
   none <- numeric(0)
   one <- matrix(0, 0, 0)
   if (is_ordinal_dist(d$dist)) {
-    a <- jaba.ir::ir_dist_args(d)
+    a <- jaba.graph::ir_dist_args(d)
     if (!free_of_latent(a$cut, a$disc)) return(NULL)
     cut <- eval_decl_mat(cm, k, a$cut, values)
     disc <- if (is.null(a$disc)) matrix(1, 1, 1) else eval_decl_mat(cm, k, a$disc, values)
@@ -181,7 +181,7 @@ affine_family <- function(cm, setup, k, values) {
 affine_cat_family <- function(cm, setup, k, values, unit) {
   d <- cm$ir$decls[[k]]
   if (d$dist != "dcatlogit" || d$truncated || ncol(setup$nodes) != 1 || anyNA(unit)) return(NULL)
-  z <- jaba.ir::ir_dist_args(d)$z
+  z <- jaba.graph::ir_dist_args(d)$z
   n_units <- affine_n_units(setup, values)
   at <- function(v, t) eval_decl_mat(cm, k, z, set_latent_units(setup, v, matrix(t, n_units, 1)))
   cache <- setup$stack_cache
@@ -203,14 +203,14 @@ affine_cat_family <- function(cm, setup, k, values, unit) {
 }
 
 # z 對積分變數是不是仿射，以及 Z0、Z1 各依賴哪些估計的參數：
-# 優先呼叫 jaba.ir::ir_cat_deps() 做零亂數符號拆解（即使斜率起始值全為 0 也不漏判）；
+# 優先呼叫 jaba.graph::ir_cat_deps() 做零亂數符號拆解（即使斜率起始值全為 0 也不漏判）；
 # 若含自訂函數或聯合潛在變數，代兩組值確認是仿射，依賴哪些參數一樣看式子
 cat_affine_deps <- function(cm, setup, z, values, at) {
   if (!affine_in(z, setup$latent)) return(FALSE)
   n_units <- affine_n_units(setup, values)
   at_vec <- function(v, tv) eval_decl_mat(cm, setup$cat_decl, z, set_latent_units(setup, v, matrix(tv, n_units, 1)))
   if (!isTRUE(setup$joint) && length(setup$latent) == 1L && all(expr_call_heads(z) %in% std_ast_funs)) {
-    cd <- jaba.ir::ir_cat_deps(cm$ir, setup$cat_decl, setup$latent, est_vars = cm$est_vars, templates = list())
+    cd <- jaba.graph::ir_cat_deps(cm$ir, setup$cat_decl, setup$latent, est_vars = cm$est_vars, templates = list())
     if (!is.null(cd) && isTRUE(cd$affine)) {
       Z0 <- at(values, 0)
       Z1 <- at(values, 1) - Z0
@@ -310,7 +310,7 @@ affine_score <- function(cm, setup, k, values, moved, h, unit, W, group, n, hess
   if (is.null(base)) return(NULL)
   d <- cm$ir$decls[[k]]
   cat <- d$dist == "dcatlogit"
-  a <- jaba.ir::ir_dist_args(d)
+  a <- jaba.graph::ir_dist_args(d)
   ok <- TRUE
   bumped <- lapply(moved, \(v) {
     changed <- names(v)[!mapply(identical, v, values[names(v)])]
@@ -419,7 +419,7 @@ expr_vars <- function(expr, values, setup) setdiff(intersect(all.vars(expr), nam
 
 decl_vars <- function(cm, k, setup) {
   d <- cm$ir$decls[[k]]
-  vars <- c(d$target, unlist(lapply(jaba.ir::ir_dist_args(d), all.vars)))
+  vars <- c(d$target, unlist(lapply(jaba.graph::ir_dist_args(d), all.vars)))
   setdiff(intersect(vars, names(cm$values)), setup$latent)
 }
 
@@ -427,7 +427,7 @@ decl_vars <- function(cm, k, setup) {
 family_vars <- function(cm, k, setup) {
   d <- cm$ir$decls[[k]]
   fam <- cm$families[[k]]
-  a <- jaba.ir::ir_dist_args(d)
+  a <- jaba.graph::ir_dist_args(d)
   read <- if (is_ordinal_dist(d$dist)) a[c("cut", "disc")] else
     switch(fam$type %||% "", logit = fam["size"], probit = list(), gauss = fam["scale"])
   if (is.null(read)) return(decl_vars(cm, k, setup))

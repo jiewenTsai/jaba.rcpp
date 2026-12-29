@@ -84,7 +84,7 @@
 #' group <- rep(c("a", "b"), length.out = N)
 #' eta <- rnorm(N)[person] - c(-1, -0.5, 0, 0.5, 1)[item]
 #' y <- rbinom(N * 5, 1, plogis(eta + (item == 2 & group[person] == "b")))
-#' model <- jaba.ir::jaba_model({
+#' model <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   theta ~ normal(0, 1, dim = N) |> quadrature()
 #'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -237,7 +237,7 @@ impact_message <- function(fit, moderator, tested) {
   # 多維的 theta 是一個變數、好幾欄
   if (length(v) == 1) v <- rep(v, ncol(eap))
   Z <- stats::model.matrix(~moderator)[, -1, drop = FALSE]
-  reads <- lapply(fit$cm$ir$decls, \(d) if (identical(d$type, "stoch")) unlist(lapply(jaba.ir::ir_dist_args(d), all.vars)))
+  reads <- lapply(fit$cm$ir$decls, \(d) if (identical(d$type, "stoch")) unlist(lapply(jaba.graph::ir_dist_args(d), all.vars)))
   for (j in seq_len(min(ncol(eap), length(v)))) {
     if (!any(vapply(reads, \(r) v[j] %in% r && any(tested %in% r), TRUE))) next
     if (stats::sd(eap[, j]) == 0 || mean_reads(fit$cm, v[j], Z)) next
@@ -254,7 +254,7 @@ impact_message <- function(fit, moderator, tested) {
 # v 的先驗裡有沒有資料能線性地組合出 Z 的每一欄
 mean_reads <- function(cm, v, Z) {
   k <- defining_decl(cm, v)
-  used <- unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[k]])[1], all.vars))
+  used <- unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[k]])[1], all.vars))
   data <- cm$source$data
   columns <- lapply(data[intersect(used, names(data))], \(x) {
     if (is.data.frame(x)) x <- as.matrix(x)

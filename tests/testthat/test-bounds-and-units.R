@@ -6,7 +6,7 @@ test_that("open and bounded elements of one variable agree with optim in any uni
   x2 <- stats::rnorm(n)
   x3 <- stats::rnorm(n)
   y0 <- 3 + x2 - 0.5 * x3 + stats::rnorm(n)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, tau, lower = lo, upper = hi, dim = 3)
     s ~ half_flat()
     y ~ normal(b[1] + b[2] * x2 + b[3] * x3, s, observed = TRUE)
@@ -30,7 +30,7 @@ test_that("cond_se() gives NA with the reason when the likelihood bends in the i
   N <- 60
   d <- list(person = rep(seq_len(N), 4), item = rep(1:4, each = N), N = N, J = 4)
   d$y <- stats::rbinom(4 * N, 1, 0.5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = min(theta[person] - b[item], 0.3), observed = TRUE)
@@ -45,13 +45,13 @@ test_that("exact Gibbs draws are not planned behind max() or min()", {
   n <- 40
   d <- list(X = cbind(1, stats::rnorm(n)), y = stats::rnorm(n))
   how <- \(m) vapply(cond_plan(cond_model(m, d)), \(b) b$exact %||% b$update, "")
-  expect_equal(unname(how(jaba.ir::jaba_model({
+  expect_equal(unname(how(jaba.graph::jaba_model({
     beta ~ normal(0, 5, dim = 2)
     s ~ half_t(3, 1)
     y ~ normal(X %*% beta, s, observed = TRUE)
   }))), c("coef", "scale"))
   # 在起始值附近看不出 30 與 0.01 的轉折
-  expect_equal(unname(how(jaba.ir::jaba_model({
+  expect_equal(unname(how(jaba.graph::jaba_model({
     beta ~ normal(0, 5, dim = 2)
     s ~ half_t(3, 1)
     y ~ normal(min(X %*% beta, 30), max(s, 0.01), observed = TRUE)
@@ -62,7 +62,7 @@ test_that("chains start inside the bounds of each element", {
   lo <- c(-3, 0, 2, 10)
   hi <- c(-1, 1, 6, 11)
   set.seed(5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ uniform(lo, hi, dim = 4)
     y ~ normal(b[g], 1, observed = TRUE)
   })

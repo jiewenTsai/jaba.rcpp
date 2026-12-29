@@ -1,6 +1,6 @@
 # ECM 之後的標準誤（觀察資訊）
 
-model_2pl_si <- jaba.ir::jaba_model({
+model_2pl_si <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   d ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -29,7 +29,7 @@ test_that("2PL standard errors match mirt's observed information (Oakes)", {
 })
 
 test_that("fixed elements get NA and MAP uses the log posterior", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0) |> fix(fa)
     d ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -46,12 +46,12 @@ test_that("fixed elements get NA and MAP uses the log posterior", {
   # 引擎 B：optimHess（梯度差分）在同一個目標函數上的共變數
   setup <- map$setup
   blocks <- map$plan[setup$params]
-  u <- jaba:::ecm_pack(blocks, map$values)
-  free <- is.finite(u) & unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, jaba:::block_n_free(b)) else b$free))
+  u <- jaba.rcpp:::ecm_pack(blocks, map$values)
+  free <- is.finite(u) & unlist(lapply(blocks, \(b) if (is.null(b$free)) rep(TRUE, jaba.rcpp:::block_n_free(b)) else b$free))
   f <- function(v) {
     w <- u
     w[free] <- v
-    jaba:::ecm_objective(map$cm, setup, jaba:::ecm_unpack(blocks, w, map$values))$value
+    jaba.rcpp:::ecm_objective(map$cm, setup, jaba.rcpp:::ecm_unpack(blocks, w, map$values))$value
   }
   H <- stats::optimHess(u[free], f)
   expect_lt(max(abs(solve(-H) - s_map$vcov_free) / sqrt(outer(diag(solve(-H)), diag(solve(-H))))), 1e-3)
@@ -110,7 +110,7 @@ test_that("models outside Louis' identity use the differences of the gradient", 
 })
 
 test_that("the prior of a lasso does not count as data with kinks", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     d ~ double_exponential(0, 0.05, dim = 3)
     s ~ half_normal(5)
     y ~ normal(d[g], s, observed = TRUE)
@@ -138,7 +138,7 @@ test_that("the number of units, and a grid that is too coarse for the standard e
   # 有一列不屬於任何人：兩種引擎的 nobs() 相同
   set.seed(1)
   d <- c(unclass(sim_2pl(N = 40)), list(q = rbinom(15, 1, 0.6)))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     p ~ beta(2, 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -158,7 +158,7 @@ test_that("the number of units, and a grid that is too coarse for the standard e
   p <- expand.grid(person = 1:N, item = 1:4)
   dm <- c(1, 1, 2, 2)
   d2 <- list(N = N, J = 4, person = p$person, item = p$item, dm = dm, y = rbinom(nrow(p), 1, plogis(c(4, 1, 1, 4)[p$item] * T[cbind(p$person, dm[p$item])])))
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     d ~ normal(0, 3, dim = J)
     r ~ uniform(-1, 1)

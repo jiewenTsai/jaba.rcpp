@@ -23,7 +23,7 @@ normal_given_rest <- function(cm, parts, decls) {
     if (d$truncated || !identical(fam$type, "gauss") || isTRUE(fam$log_response) || any(latent %in% all.vars(fam$scale))) return(FALSE)
     if (!all(expr_call_heads(fam$eta) %in% std_ast_funs)) return(FALSE)
     all(vapply(intersect(latent, all.vars(fam$eta)), \(v) {
-      lf <- jaba.ir::ir_linear_form(fam$eta, v, env = cm$input_env)
+      lf <- jaba.graph::ir_linear_form(fam$eta, v, env = cm$input_env)
       lf$ok && lf$single_elem && !any(latent %in% all.vars(lf$c1))
     }, logical(1)))
   }

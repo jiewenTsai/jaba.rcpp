@@ -54,7 +54,7 @@ test_that("times with their own index, labels and lognormal times", {
   names(d)[match(c("person", "item"), names(d))] <- c("person_t", "item_t")
   d$person_t <- factor(letters[d$person_t])
   d$tm <- exp(d$lt)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(0, 10, dim = J)
     s2 ~ half_t_var(3, 1, dim = J)
     zeta ~ normal(0, 0.5, dim = N) |> quadrature()

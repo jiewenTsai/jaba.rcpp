@@ -4,7 +4,7 @@ run_example <- function(name, n_iter, n_burn, n_person = NULL) {
   old <- options(rt.n_iter = n_iter, rt.n_burn = n_burn, rt.n_person = n_person)
   on.exit(options(old))
   env <- new.env(parent = globalenv())
-  utils::capture.output(suppressMessages(sys.source(system.file("examples", paste0(name, ".R"), package = "jaba"), env)))
+  utils::capture.output(suppressMessages(sys.source(system.file("examples", paste0(name, ".R"), package = "jaba.rcpp"), env)))
   env
 }
 

@@ -37,16 +37,16 @@ jaba 讀 `jaba_model()` 寫的模型，替每個參數區塊決定怎麼更新�
 
 ```r
 # install.packages("remotes")
-remotes::install_github("jiewenTsai/jaba")
+remotes::install_github("jiewenTsai/jaba.rcpp")
 ```
 
-這一行也會裝好 jaba.ir（模型語言）和 libjaba（C++ 標頭）。
+這一行也會裝好 jaba.graph（模型語言）和 libjaba（C++ 標頭）。
 
 ## 相關套件
 
 | 套件 | 做什麼 |
 |---|---|
-| jaba.ir | 模型語言 `jaba_model()`、圖的中間表示、參數轉換、宣告層級的圖計畫。其他套件都讀它 |
+| jaba.graph | 模型語言 `jaba_model()`、圖的中間表示、參數轉換、宣告層級的圖計畫。其他套件都讀它 |
 | jaba.rtmb | RTMB 引擎。每個未知數各用自己的積分方法（求積、格點、加總、Laplace），外層用 ML、ELGM 或 MCMC |
 | jaba.torch | R torch 引擎。把模型寫成 lumos 的函數模型，做 MML、MAP、Laplace、變分與抽樣 |
 | lumos | jaba.torch 的底層：float64 的 torch 原語、雙射、求積與批次引擎 |
@@ -60,8 +60,8 @@ remotes::install_github("jiewenTsai/jaba")
 這份文件的程式可以從頭到尾在同一個 R 裡跑完。這裡的資料是模擬的 2PL（200 人、8 題），長格式，一列一個作答。
 
 ```r
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 set.seed(1)
 N <- 200
@@ -218,7 +218,7 @@ max(summary(two)$rhat)
 |---|---|---|
 | 資料 | `cond_data()`、`rt_design()` | 把資料框（一人一列，或一人一題一列）變成模型要的資料，並檢查編碼 |
 | 現成的模型 | `rt_model()`、`rt_priors()` | 作答與作答時間的模型，寫成一般的模型程式碼 |
-| 建模型 | `cond_model()`、`cond_support()` | 讀 jaba.ir 的模型與資料，檢查觀測值，建好宣告的圖。`cond_support()` 列出引擎能算什麼 |
+| 建模型 | `cond_model()`、`cond_support()` | 讀 jaba.graph 的模型與資料，檢查觀測值，建好宣告的圖。`cond_support()` 列出引擎能算什麼 |
 | 規劃 | `cond_plan()` | 每個區塊一列：支撐、讀到它的宣告、更新方式。`joint`、`marginalize`、`cut` 改變哪些區塊一起抽 |
 | Gibbs 抽樣 | `cond_gibbs()`、`cond_continue()`、`cond_convergence()` | logit 用 Pólya–Gamma 擴充，probit 用 Albert–Chib，共軛區塊精確抽，其餘用 MH。`collapse = TRUE` 先把能力積分掉再抽 |
 | ECM | `cond_ecm()` | 用 Gauss–Hermite 求積，求事後眾數或邊際最大概似。有 SQUAREM 加速，會離開鞍點 |
@@ -430,7 +430,7 @@ SEM 的 `eta1` 與 `eta2` 都標 `|> quadrature()` 時，ECM 把兩個一起積�
 - Gibbs：每個人在 2^K 個剖面裡一次抽一個。
 - ECM：2^K 個剖面就是節點。和連續的 `quadrature()` 變數（高階 DINA 的 theta）一起用時，兩者組成乘積格點。
 
-DINA 可以照 jaba.ir 的寫法直接用，因為：
+DINA 可以照 jaba.graph 的寫法直接用，因為：
 
 - 確定性的宣告（`mastery <- prod(alpha[person, ]^Q[item, ])`）會代入讀它的式子。
 - 切片索引 `alpha[person, ]` 每一列資料取一整列，`prod()` 與 `sum()` 逐列計算。
@@ -440,7 +440,7 @@ DINA 可以照 jaba.ir 的寫法直接用，因為：
 
 ### 平滑曲線
 
-年齡這類共變數，對反應、能力或速度的效果可能是彎的。jaba.ir 的 `smooth_basis()` 準備曲線的資料（P-spline）。曲線等於一條直線加上彎曲的部分，彎多少由資料決定。
+年齡這類共變數，對反應、能力或速度的效果可能是彎的。jaba.graph 的 `smooth_basis()` 準備曲線的資料（P-spline）。曲線等於一條直線加上彎曲的部分，彎多少由資料決定。
 
 ```r
 set.seed(1)
@@ -479,7 +479,7 @@ matplot(band$x, band[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 2)
 
 ### 多類別題目（PCM、GPCM、TPPCM、GRM、NRM）
 
-可以用 jaba.ir 的 `partial_credit()`（加上 `disc` 是 GPCM，`disc = a[item, ]` 是 TPPCM）、`ordered_logistic()` 與 `ordered_probit()`（GRM）、`categorical(logit = ...)`（NRM）。
+可以用 jaba.graph 的 `partial_credit()`（加上 `disc` 是 GPCM，`disc = a[item, ]` 是 TPPCM）、`ordered_logistic()` 與 `ordered_probit()`（GRM）、`categorical(logit = ...)`（NRM）。
 
 - 一列讀到同一題的好幾個步驟（`d[item, ]`）時，以單位來更新。同一列讀到的元素是一個單位，也就是一題。Gibbs 一次提議每個單位的第 h 個元素（MH），ECM 逐座標走一維牛頓步。
 - `|> fix(values)`：固定的元素不提議，也不移動。例如 NRM 的第一類固定為 0。固定的值不算先驗裡未知參數的資料。要算進去時寫 `fix(values, as_data = TRUE)`。每次估計都會印出用的是哪一種。
@@ -677,10 +677,10 @@ c(all = fit$iterations, stopped = fit_50$iterations)
 
 ### 可以自訂什麼
 
-- 式子與連結函數：模型裡可以寫任何 R 式子，也可以用自己的函數（`options(jaba.ir.custom_funs = list(f = ...))`，或直接用呼叫環境裡的函數）。規劃器認不出來的形式，Gibbs 用 MH，ECM 用數值牛頓步。
+- 式子與連結函數：模型裡可以寫任何 R 式子，也可以用自己的函數（`options(jaba.graph.custom_funs = list(f = ...))`，或直接用呼叫環境裡的函數）。規劃器認不出來的形式，Gibbs 用 MH，ECM 用數值牛頓步。
 - 更新方式：`set_step()`、`add_step()`、`order_steps()`、`add_move()`（幾個變數一起提議）。
 - 觀察與控制擬合：`cond_callback()`。
-- 新的分配：`cond_distribution()` 登記對數密度，每列一個數，引數都是純量。套件不知道它的形式，所以相關的參數在 Gibbs 用 MH，在 ECM 用數值牛頓步。其他形式的分配要改 jaba.ir（`dsl_dists`）與 jaba（`dist_table`）的表。
+- 新的分配：`cond_distribution()` 登記對數密度，每列一個數，引數都是純量。套件不知道它的形式，所以相關的參數在 Gibbs 用 MH，在 ECM 用數值牛頓步。其他形式的分配要改 jaba.graph（`dsl_dists`）與 jaba（`dist_table`）的表。
 
 ## 檢查
 
@@ -815,12 +815,12 @@ citation("jaba")
 #> To cite the jaba package in publications use:
 #>
 #>   Tsai J (2026). _jaba: Conditional Updates (Gibbs and ECM) Planned
-#>   from the jaba.ir Graph_. R package version 0.12.0.
+#>   from the jaba.graph Graph_. R package version 0.12.0.
 #>
 #> A BibTeX entry for LaTeX users is
 #>
 #>   @Manual{,
-#>     title = {{jaba}: Conditional Updates (Gibbs and ECM) Planned from the jaba.ir Graph},
+#>     title = {{jaba}: Conditional Updates (Gibbs and ECM) Planned from the jaba.graph Graph},
 #>     author = {Jie-Wen Tsai},
 #>     year = {2026},
 #>     note = {R package version 0.12.0},

@@ -10,7 +10,7 @@ caught <- function(expr) {
   list(v = v, w = w)
 }
 ml <- \(m, d) caught(cond_ecm(cond_model(m, d), prior = "ml"))
-jm <- jaba.ir::jaba_model
+jm <- jaba.graph::jaba_model
 
 test_that("a Q-matrix with the loadings in one matrix: only the loadings that the data read count", {
   set.seed(5)

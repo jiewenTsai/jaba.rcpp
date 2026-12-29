@@ -1,15 +1,15 @@
 # fix()：固定的元素 ------------------------------------------------------------------
 #
-# 規則在 jaba.ir（R/dsl_fix.R）：固定的元素是常數，先驗只有自由元素的列，所以它們不是先驗裡未知數的資料。
+# 規則在 jaba.graph（R/dsl_fix.R）：固定的元素是常數，先驗只有自由元素的列，所以它們不是先驗裡未知數的資料。
 # fix(values, as_data = TRUE) 多一個觀測宣告 `<名稱>_fixed`，固定值才算進去。
 # jaba 的式子要讀到「一個變數、每個元素一個值」，所以這裡把常數的敘述從程式碼拿掉：
 # - 整個固定的變數變成同名的資料（cm$constants）
 # - 部分固定的變數留下自由元素的先驗，固定值記在 cm$fixed（NA 是自由的），enforce_fixed() 保持原值
-# - multi_normal() 只固定一列的一部分時，jaba.ir 依自由元素的樣式拆成好幾個宣告；這裡換回一個 dmnorm 宣告，
+# - multi_normal() 只固定一列的一部分時，jaba.graph 依自由元素的樣式拆成好幾個宣告；這裡換回一個 dmnorm 宣告，
 #   每一列的先驗是自由元素的邊際分配（mvn_prior()）
 
 translate_held <- function(model, data, coords, strict) {
-  translate <- \(m) withCallingHandlers(jaba.ir::dsl_translate(m, data, coords = coords, strict = strict), error = explain_fix)
+  translate <- \(m) withCallingHandlers(jaba.graph::dsl_translate(m, data, coords = coords, strict = strict), error = explain_fix)
   tr <- translate(model)
   held <- tr$held
   if (length(held) == 0) return(tr)
@@ -47,7 +47,7 @@ translate_held <- function(model, data, coords, strict) {
   tr
 }
 
-# jaba.ir 不收的兩種寫法：說在 jaba 裡要怎麼寫
+# jaba.graph 不收的兩種寫法：說在 jaba 裡要怎麼寫
 explain_fix <- function(e) {
   text <- conditionMessage(e)
   v <- sub("^[^`]*`([^`]*)`.*$", "\\1", text)
@@ -154,7 +154,7 @@ held_blocks <- function(cm) {
     labels = if (!is.null(cm$labels[[v]])) elem_names(v, length(x[[v]]), cm)))
 }
 
-# 每次估計印一行：固定的元素算不算先驗裡未知數的資料。字是 jaba.ir 寫好的，三個引擎相同
+# 每次估計印一行：固定的元素算不算先驗裡未知數的資料。字是 jaba.graph 寫好的，三個引擎相同
 held_notes <- function(cm) unname(vapply(cm$held, `[[`, character(1), "note"))
 
 say_held <- function(cm) {

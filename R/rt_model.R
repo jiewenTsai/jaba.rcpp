@@ -1,9 +1,9 @@
-# 反應與作答時間的內建模型：寫成 jaba.ir 的程式碼，使用者看得到、也可以改。
+# 反應與作答時間的內建模型：寫成 jaba.graph 的程式碼，使用者看得到、也可以改。
 
 #' Ready-made models of responses and response times
 #'
 #' Writes one of five models in the model language and returns it. The result is
-#' an ordinary [jaba.ir::jaba_model()]: print it, copy it, change it, and pass it
+#' an ordinary [jaba.graph::jaba_model()]: print it, copy it, change it, and pass it
 #' to [cond_model()] with data from [cond_data()].
 #'
 #' The response model is a 2PL (or 1PL) for every model: the logit of a correct
@@ -38,12 +38,12 @@
 #' errors, AIC and BIC are not those of a model for the whole distribution.
 #'
 #' @section Changing a model:
-#' Copy the printed model into [jaba.ir::jaba_model()] and change a line. For log times
+#' Copy the printed model into [jaba.graph::jaba_model()] and change a line. For log times
 #' with heavier tails than a normal distribution write `lt ~ student_t(5,
 #' lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)`;
 #' `shash()` in the same place is for skewed times.
 #'
-#' The scripts in `system.file("examples", package = "jaba")` fit published models with
+#' The scripts in `system.file("examples", package = "jaba.rcpp")` fit published models with
 #' response times: testlets, two abilities, conditional dependence, the model of the
 #' package LNIRT, speed that changes during the test, and item preknowledge.
 #'
@@ -153,7 +153,7 @@ rt_model <- function(model = c("cross", "irt", "null", "latreg", "latent"), item
     st <- c(st, if (quantile_times) bquote(lt ~ asymmetric_laplace(.(mean), sigma[item_t], .(quantile), observed = TRUE)) else
       bquote(lt ~ normal(.(mean), sqrt(sigma2[item_t]), observed = TRUE)))
   }
-  out <- eval(bquote(jaba.ir::jaba_model(.(as.call(c(as.name("{"), Filter(Negate(is.null), st)))))))
+  out <- eval(bquote(jaba.graph::jaba_model(.(as.call(c(as.name("{"), Filter(Negate(is.null), st)))))))
   out$env <- globalenv()
   attr(out, "derived") <- if (uses("null", "latreg") && !fixed) {
     list(var_speed = quote(cc^2 + v), cor_ability_speed = quote(cc / sqrt(cc^2 + v)))

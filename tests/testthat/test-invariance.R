@@ -4,7 +4,7 @@ inv_model <- function(e) {
   prior <- list(k = quote(k ~ normal(0, 1)), a = quote(a ~ lognormal(0, 0.5, dim = J)), b = quote(b ~ normal(0, 1, dim = J)),
     theta = quote(theta ~ normal(0, 1, dim = N)))
   body <- as.call(c(as.name("{"), unname(prior[names(prior) %in% all.vars(e)]), bquote(y ~ bernoulli(logit = .(e), observed = TRUE))))
-  eval(bquote(jaba.ir::jaba_model(.(body))))
+  eval(bquote(jaba.graph::jaba_model(.(body))))
 }
 inv_data <- function(N = 12, J = 3, seed = 1) {
   set.seed(seed)
@@ -13,7 +13,7 @@ inv_data <- function(N = 12, J = 3, seed = 1) {
 inv_moves <- function(e) {
   cm <- cond_model(inv_model(e), inv_data())
   set.seed(1)
-  moves <- jaba:::group_moves(cm, cond_plan(cm))
+  moves <- jaba.rcpp:::group_moves(cm, cond_plan(cm))
   names(moves) <- vapply(moves, `[[`, "", "type")
   list(cm = cm, moves = moves)
 }
@@ -23,7 +23,7 @@ test_that("the proof holds for the usual forms and fails when the likelihood can
   scale <- list(type = "scale", t = "theta", coef = list(a = -1, b = 1))
   proves <- function(e, move) {
     cm <- cond_model(inv_model(e), inv_data())
-    jaba:::decl_invariant(cm, move, length(cm$ir$decls))
+    jaba.rcpp:::decl_invariant(cm, move, length(cm$ir$decls))
   }
   for (e in expression(theta[person] - b[item] + k, a[item] * (theta[person] - b[item]) + k, a[item] * theta[person] - a[item] * b[item] + 1.7 * k,
     pmax(theta[person] - b[item], k), k * (theta[person] - b[item])^2, exp(-(b[item] - theta[person])) / (1 + exp(theta[person] - b[item])) + k)) {
@@ -43,7 +43,7 @@ test_that("the proof holds for the usual forms and fails when the likelihood can
 })
 
 test_that("a multiplier is matched to the element that it moves", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     cc ~ normal(0, 1.5, dim = c(J, 2)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N)
@@ -53,11 +53,11 @@ test_that("a multiplier is matched to the element that it moves", {
   d$y <- rep(1:3, 12)
   cm <- cond_model(m, d)
   move <- list(type = "shift", t = "theta", coef = list(cc = list(var = "a", sign = 1)))
-  expect_true(jaba:::decl_invariant(cm, move, length(cm$ir$decls)))
+  expect_true(jaba.rcpp:::decl_invariant(cm, move, length(cm$ir$decls)))
   move$coef$cc$sign <- -1
-  expect_false(jaba:::decl_invariant(cm, move, length(cm$ir$decls)))
+  expect_false(jaba.rcpp:::decl_invariant(cm, move, length(cm$ir$decls)))
   move$coef$cc <- 1
-  expect_false(jaba:::decl_invariant(cm, move, length(cm$ir$decls)))
+  expect_false(jaba.rcpp:::decl_invariant(cm, move, length(cm$ir$decls)))
 })
 
 test_that("a move that cannot be proven carries the likelihood, and its target is the joint density", {

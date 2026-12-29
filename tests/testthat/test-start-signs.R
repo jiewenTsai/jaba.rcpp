@@ -9,7 +9,7 @@ times_data <- function(lam, seed = 1, N = 40, J = 4) {
   d$r <- exp(rnorm(N * J, 0.4 + rep_len(lam, J)[d$item] * th[d$person], 0.6))
   d
 }
-m_times <- jaba.ir::jaba_model({
+m_times <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   b ~ normal(0, 2, dim = J)
   xi ~ normal(0, 2)
@@ -52,7 +52,7 @@ test_that("the same with laplace() and an SD of theta that would go to 0", {
   d <- times_data(-0.7)
   d$G <- 5
   d$X <- outer(rep_len(1:5, d$N), 1:5, `==`) * 1
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     xi ~ normal(0, 2)
@@ -80,7 +80,7 @@ test_that("only a sign that the model fixes is changed", {
   }
   # 一題一個係數，正負都有：每個元素自己決定
   lam <- c(0.8, -0.8, 0.7, -0.6)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     xi ~ normal(0, 2, dim = J)
@@ -97,7 +97,7 @@ test_that("only a sign that the model fixes is changed", {
   s <- start(cond_model(m_times, times_data(-0.7)), skip = "lam")
   expect_identical(s$to, s$from)
   # 所有負荷都可以變號時，兩邊是鏡像：起始值不變
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lo ~ normal(0, 1, dim = J)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -116,7 +116,7 @@ test_that("an SD of exactly 0: the parameters of the prior mean still reach the 
   z <- c(-1.2, 1.4, 1.1, 1.6)
   d <- list(N = N, J = J, G = G, person = rep(1:N, J), item = rep(1:J, each = N), X = outer(g, 1:G, `==`) * 1, z = z)
   d$y <- rbinom(N * J, 1, pnorm((0.6 * z[g] + rnorm(N))[d$person] - c(0.3, -1.8, 0.9, 0.5, 1.2)[d$item]))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     m ~ normal(0, 1)
@@ -129,7 +129,7 @@ test_that("an SD of exactly 0: the parameters of the prior mean still reach the 
   expect_true(fit$converged)
   expect_equal(as.numeric(fit$values$s), 0)
   # s = 0：u 就是 m * z，不用 laplace() 的模型是同一個目標函數（差 half_normal(1) 在 0 的對數密度）
-  same <- cond_ecm(cond_model(jaba.ir::jaba_model({
+  same <- cond_ecm(cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     m ~ normal(0, 1)
@@ -152,7 +152,7 @@ test_that("laplace(): the SD of theta is best at 0", {
     g <- rep_len(1:G, N)
     d <- list(N = N, J = J, G = G, person = rep(1:N, J), item = rep(1:J, each = N), X = outer(g, 1:G, `==`) * 1, group = g)
     d$y <- rbinom(N * J, 1, plogis(rnorm(G)[g][d$person] - c(0.2, 0.2, 0.5)[d$item]))
-    fit <- cond_ecm(cond_model(jaba.ir::jaba_model({
+    fit <- cond_ecm(cond_model(jaba.graph::jaba_model({
       a ~ lognormal(0, 0.5, dim = J)
       b ~ normal(0, 2, dim = J)
       s ~ gamma(2, 2)
@@ -188,7 +188,7 @@ test_that("laplace(): the SD of theta is best at 0", {
 
 # 兩個常態的共變數，係數一正一負。從 (+, +) 出發時，換錯的那個也會高一點點
 test_that("two coefficients with opposite signs: the better change is taken, not the first one", {
-  two <- jaba.ir::jaba_model({
+  two <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     l1 ~ normal(0, 1)
@@ -230,7 +230,7 @@ test_that("a long vector of coefficients starts with the sign of every element",
   d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N))
   d$y <- rbinom(N * J, 1, plogis(th[d$person] - rnorm(J)[d$item]))
   d$r <- rnorm(N * J, lam[d$item] * th[d$person], 0.6)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     lam ~ normal(0, 1, dim = J)
@@ -273,7 +273,7 @@ sd0_model <- function(seed) {
     .(if (logit) quote(y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)) else
       quote(y ~ bernoulli(probit = a[item] * theta[person] - b[item], observed = TRUE)))
   })
-  cond_model(do.call(jaba.ir::jaba_model, list(m)), d)
+  cond_model(do.call(jaba.graph::jaba_model, list(m)), d)
 }
 
 test_that("the SD of theta is best at 0 with two laplace() vectors: the fit stays at the maximum", {
@@ -319,7 +319,7 @@ test_that("signs that start almost as high as the best ones are tried as well", 
   d$y <- rbinom(N * J, 1, plogis(a[d$item] * th[d$person] - b[d$item]))
   lam <- sample(c(-1, 1), 3, TRUE) * runif(3, 0.3, 0.9)
   for (k in 1:3) d[[paste0("r", k)]] <- rnorm(N, 1 + lam[k] * th, 0.6)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     l1 ~ normal(0, 1)
@@ -354,7 +354,7 @@ test_that("a start with all coefficients of the integrated variable at 0 is trie
   th <- rnorm(N)
   d$y <- rbinom(N * J, 1, plogis(0.5 * th[d$person]))
   d$r <- rnorm(N, 0.2 * th)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     a ~ half_normal(1, dim = J)
     b ~ normal(0, 2, dim = J)
     l ~ normal(0, 1)

@@ -57,11 +57,11 @@ test_that("cond_continue() goes on where the chains stopped", {
 
 test_that("chains start apart by default, and from a fit or a list on request", {
   cm <- cm_small()
-  starts <- \(init, chains) { f <- jaba:::chain_inits(cm, init, chains); lapply(seq_len(chains), f) }
+  starts <- \(init, chains) { f <- jaba.rcpp:::chain_inits(cm, init, chains); lapply(seq_len(chains), f) }
   set.seed(1)
   s <- starts(NULL, 3)
   expect_false(identical(s[[1]]$b, s[[2]]$b))
-  expect_true(all(vapply(s, \(v) all(v$a > 0) && is.finite(jaba:::full_logjoint(cm, v)), logical(1))))
+  expect_true(all(vapply(s, \(v) all(v$a > 0) && is.finite(jaba.rcpp:::full_logjoint(cm, v)), logical(1))))
   expect_null(starts(NULL, 1)[[1]])
   e <- cond_ecm(cm)
   one <- starts(e, 1)[[1]]
@@ -82,7 +82,7 @@ test_that("a fit of other data or another model is refused as a start", {
   cm <- cm_small()
   e <- cond_ecm(cm)
   expect_error(cond_gibbs(cm_small(seed = 2), init = e, n_iter = 10, n_burn = 5), "its data are different (`y`)", fixed = TRUE)
-  other <- cond_model(jaba.ir::jaba_model({
+  other <- cond_model(jaba.graph::jaba_model({
     a ~ normal(1, 0.4, dim = J, lower = 0)
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -104,6 +104,6 @@ test_that("settings that cannot work stop with a message", {
 })
 
 test_that("the progress line names the chain and the time left", {
-  expect_equal(jaba:::progress_line(c(2, 4), 300, 3000, 1000, 27), "chain 2 of 4:  10% (burn-in), 27 s left")
-  expect_equal(jaba:::progress_line(c(1, 1), 1500, 3000, 1000, 600), "chain 1 of 1:  50%, 10 min left")
+  expect_equal(jaba.rcpp:::progress_line(c(2, 4), 300, 3000, 1000, 27), "chain 2 of 4:  10% (burn-in), 27 s left")
+  expect_equal(jaba.rcpp:::progress_line(c(1, 1), 1500, 3000, 1000, 600), "chain 1 of 1:  50%, 10 min left")
 })

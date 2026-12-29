@@ -1,17 +1,17 @@
-# 從 jaba.ir 的 IR 建立 jaba 的模型物件 ------------------------------------------
+# 從 jaba.graph 的 IR 建立 jaba 的模型物件 ------------------------------------------
 
-#' Compile a jaba.ir model for conditional updating
+#' Compile a jaba.graph model for conditional updating
 #'
-#' Translates a [jaba.ir::jaba_model()] blueprint with the data, compiles the
+#' Translates a [jaba.graph::jaba_model()] blueprint with the data, compiles the
 #' IR and records, for every stochastic declaration, how its likelihood
 #' depends on a linear predictor (its family). [cond_plan()] then reads this
 #' object to decide how each block is updated.
 #'
-#' @param model A `jaba_dsl` object from [jaba.ir::jaba_model()].
+#' @param model A `jaba_dsl` object from [jaba.graph::jaba_model()].
 #' @param data A named list of data and constants, or a result of [cond_data()],
 #'   which brings its own `coords`.
 #' @param inits A named list of starting values (optional).
-#' @param strict Passed to [jaba.ir::dsl_translate()].
+#' @param strict Passed to [jaba.graph::dsl_translate()].
 #' @param cml Name of a person variable to condition out (conditional
 #'   likelihood). The model must be of the Rasch family: the variable is read
 #'   by one observed `partial_credit()` (no `disc`) or `bernoulli(logit = )`
@@ -92,7 +92,7 @@
 #' set.seed(1)
 #' d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
 #' d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   sigma ~ half_normal(2)
 #'   theta ~ normal(0, sigma, dim = N) |> quadrature()
@@ -124,7 +124,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   ir_data <- missing$data
   sw <- switch_links(missing$code, names(ir_data))
   translated$code <- sw$code
-  ir <- with_censored(censored$dists, jaba.ir::ir_compile(translated$code, ir_data, inits = held_inits(translated$fixed, inits)))
+  ir <- with_censored(censored$dists, jaba.graph::ir_compile(translated$code, ir_data, inits = held_inits(translated$fixed, inits)))
   est_vars <- estimated_vars(ir, missing$partial)
   check_ir_support(ir, est_vars)
   check_partial(ir, missing$partial)
@@ -161,7 +161,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   cm$partial <- missing$partial
   ord_raw <- translated$ordered[intersect(names(translated$ordered), cm$est_vars)]
   cm$ordered <- ord_raw
-  cm$graph_plan <- with_censored(censored$dists, jaba.ir::ir_graph_plan(
+  cm$graph_plan <- with_censored(censored$dists, jaba.graph::ir_graph_plan(
     cm$ir,
     rules = cm$rules,
     fix = cm$fixed,
@@ -239,7 +239,7 @@ check_quantiles <- function(cm) {
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dald") next
-    tau <- jaba.ir::ir_dist_args(d)$tau
+    tau <- jaba.graph::ir_dist_args(d)$tau
     if (any(all.vars(tau) %in% cm$est_vars)) next
     q <- eval_decl(cm, k, tau, cm$values)
     bad <- q[!is.finite(q) | q <= 0 | q >= 1]
@@ -298,7 +298,7 @@ check_observed <- function(cm) {
 # 宣告 k 的每一列定義左邊變數的哪個元素
 decl_elems <- function(ir, k) {
   d <- ir$decls[[k]]
-  rows <- jaba.ir::ir_decl_rows(ir, k)
+  rows <- jaba.graph::ir_decl_rows(ir, k)
   match(rows, ir$def[[d$target]])
 }
 
@@ -307,14 +307,14 @@ decl_elems <- function(ir, k) {
 decl_def_elems <- function(ir, k) {
   d <- ir$decls[[k]]
   if (d$type == "stoch" && d$dist %in% vec_dists) return(unlist(decl_row_elems(ir, k)))
-  match(jaba.ir::ir_decl_rows(ir, k), ir$def[[d$target]])
+  match(jaba.graph::ir_decl_rows(ir, k), ir$def[[d$target]])
 }
 
 # 向量值宣告每一列定義的元素（一列一個向量）。其他宣告回傳 NULL
 decl_row_elems <- function(ir, k) {
   d <- ir$decls[[k]]
   if (d$type != "stoch" || !d$dist %in% vec_dists) return(NULL)
-  rows <- jaba.ir::ir_decl_rows(ir, k)
+  rows <- jaba.graph::ir_decl_rows(ir, k)
   def <- ir$def[[d$target]]
   lapply(rows, \(r) which(def == r))
 }
@@ -432,9 +432,9 @@ has_slice <- function(e) {
   any(vapply(as.list(e)[-1], has_slice, logical(1)))
 }
 
-# 求值環境：jaba.ir 的函數，加上切片與逐列化簡
+# 求值環境：jaba.graph 的函數，加上切片與逐列化簡
 cond_fun_env <- function() {
-  env <- new.env(parent = jaba.ir::ir_fun_env())
+  env <- new.env(parent = jaba.graph::ir_fun_env())
   env$.jc_each <- function(x, row) if (length(x) == 1) rep_len(x, length(row)) else x
   env$.jc_rows <- function(x, row) matrix(x, length(row), length(x), byrow = TRUE)
   env$.jc_cbind <- function(row, ...) {
@@ -488,7 +488,7 @@ cond_fun_env <- function() {
 
 # 宣告 k 的分配引數，每個引數一個向量
 decl_args <- function(cm, k, values) {
-  args <- jaba.ir::ir_dist_args(cm$ir$decls[[k]])
+  args <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])
   lapply(args, \(e) eval_decl(cm, k, e, values))
 }
 
@@ -519,7 +519,7 @@ decl_target <- function(cm, k, values) {
 # general：其餘，只能用 MH
 decl_family <- function(d) {
   if (d$type != "stoch") return(list(type = "det"))
-  args <- jaba.ir::ir_dist_args(d)
+  args <- jaba.graph::ir_dist_args(d)
   link_of <- function(e) {
     if (!is.call(e)) return(NULL)
     fn <- as.character(e[[1]])
@@ -606,7 +606,7 @@ dist_table <- list(
     support = c(0, Inf),
     center = \(a) (1 / a$rate) / (a$shape + 1)
   ),
-  # 非對稱 Laplace（IR 的 dald(mu, sigma, tau)，同 jaba.ir 的 Stan 程式）：
+  # 非對稱 Laplace（IR 的 dald(mu, sigma, tau)，同 jaba.graph 的 Stan 程式）：
   # log tau (1 - tau) / sigma - rho_tau(u)，u = (x - mu) / sigma，rho_tau(u) = (|u| + (2 tau - 1) u) / 2。
   # tau = 0.5 是 Laplace(mu, 2 sigma)，double_exponential() 就是這個
   dald = list(
@@ -891,7 +891,7 @@ decl_range <- function(cm, k, values, args = decl_args(cm, k, values)) {
   lo <- pmax(lo0, b$lower)
   hi <- pmin(hi0, b$upper)
   rhs <- as.list(d$rhs)
-  read <- unlist(lapply(c(list(rhs$lower_, rhs$upper_), if (d$dist == "dunif") jaba.ir::ir_dist_args(d)), all.vars))
+  read <- unlist(lapply(c(list(rhs$lower_, rhs$upper_), if (d$dist == "dunif") jaba.graph::ir_dist_args(d)), all.vars))
   bad <- which(!(lo < hi))
   if (length(bad) > 0 && !any(read %in% cm$est_vars)) {
     i <- bad[1]
@@ -1246,7 +1246,7 @@ ordered_exchangeable <- function(cm, k, values = distinct_hypers(cm, k)) {
   slice <- cm$ordered[[d$target]]$slice
   if (is.null(slice)) return(TRUE)
   g <- slice[cm$elem_of_row[[k]]]
-  exprs <- c(jaba.ir::ir_dist_args(d), Filter(Negate(is.null), as.list(d$rhs)[c("lower_", "upper_")]))
+  exprs <- c(jaba.graph::ir_dist_args(d), Filter(Negate(is.null), as.list(d$rhs)[c("lower_", "upper_")]))
   all(vapply(exprs, \(e) {
     x <- eval_decl(cm, k, e, values)
     all(vapply(split(x, g), \(z) all(is.finite(z) | z == z[1]) && (max(z) == min(z) || max(z) - min(z) < 1e-12), logical(1)))
@@ -1264,7 +1264,7 @@ distinct_hypers <- function(cm, k) {
 }
 
 ordered_reads_unknown <- function(cm, k) {
-  expr_reads_free_est(cm, c(jaba.ir::ir_dist_args(cm$ir$decls[[k]]), as.list(cm$ir$decls[[k]]$rhs)[c("lower_", "upper_")]))
+  expr_reads_free_est(cm, c(jaba.graph::ir_dist_args(cm$ir$decls[[k]]), as.list(cm$ir$decls[[k]]$rhs)[c("lower_", "upper_")]))
 }
 
 ordered_simulate <- function(cm, k, values) {
@@ -1429,13 +1429,13 @@ custom_dists <- new.env(parent = emptyenv())
 #' numerical Newton step in ECM.
 #'
 #' The registration lasts for the R session. It sets the option
-#' `jaba.ir.custom_dists`, which is how `jaba.ir::jaba_model()` learns the name.
+#' `jaba.graph.custom_dists`, which is how `jaba.graph::jaba_model()` learns the name.
 #'
 #' jaba registers two distributions when it loads. `half_t(df, scale)` is the
 #' prior of a standard deviation. `half_t_var(df, scale)` is the same prior
 #' written for the variance: `v ~ half_t_var(3, 1)` says that `sqrt(v)` is
 #' half-t with 3 degrees of freedom and scale 1. Load jaba before you write a
-#' [jaba.ir::jaba_model()] that uses them.
+#' [jaba.graph::jaba_model()] that uses them.
 #'
 #' @param name The name used in the model (letters, digits and `_`).
 #' @param args Names of the arguments, in order.
@@ -1495,16 +1495,16 @@ cond_distribution <- function(name, args, logd, rand = NULL, support = c(-Inf, I
     }
   )
   assign(paste0("d_", name), entry, envir = custom_dists)
-  known <- getOption("jaba.ir.custom_dists", list())
+  known <- getOption("jaba.graph.custom_dists", list())
   known[[name]] <- args
-  options(jaba.ir.custom_dists = known)
-  known_sup <- getOption("jaba.ir.custom_dists_support", list())
+  options(jaba.graph.custom_dists = known)
+  known_sup <- getOption("jaba.graph.custom_dists_support", list())
   known_sup[[name]] <- as.numeric(support)
-  options(jaba.ir.custom_dists_support = known_sup)
-  # simulate() 在 jaba.ir 裡抽
-  known_rand <- getOption("jaba.ir.custom_rand", list())
+  options(jaba.graph.custom_dists_support = known_sup)
+  # simulate() 在 jaba.graph 裡抽
+  known_rand <- getOption("jaba.graph.custom_rand", list())
   known_rand[[name]] <- entry$rand
-  options(jaba.ir.custom_rand = known_rand)
+  options(jaba.graph.custom_rand = known_rand)
   invisible(name)
 }
 

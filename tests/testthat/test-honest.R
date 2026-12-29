@@ -3,7 +3,7 @@
 last <- function(f) utils::tail(f$objective, 1)
 
 test_that("a * (theta - b): random starts leave a = 0 (brute-force reference)", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0)
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -62,21 +62,21 @@ test_that("mixture classes whose scale goes to 0 are found for every location-sc
     expect_false(f$converged)
     expect_equal(f$unbounded, "y")
   }
-  fit(jaba.ir::jaba_model({
+  fit(jaba.graph::jaba_model({
     w ~ dirichlet(rep(2, 2))
     mu ~ normal(0, 10, dim = 2)
     s ~ half_normal(5, dim = 2)
     z ~ categorical(w, dim = N) |> enumerate()
     y ~ student_t(5, mu[z], s[z], observed = TRUE)
   }), y)
-  fit(jaba.ir::jaba_model({
+  fit(jaba.graph::jaba_model({
     w ~ dirichlet(rep(2, 2))
     mu ~ normal(0, 10, dim = 2)
     s ~ half_normal(5, dim = 2)
     z ~ categorical(w, dim = N) |> enumerate()
     y ~ logistic(mu[z], s[z], observed = TRUE)
   }), y)
-  fit(jaba.ir::jaba_model({
+  fit(jaba.graph::jaba_model({
     w ~ dirichlet(rep(2, 2))
     mu ~ normal(0, 10, dim = 2)
     s ~ half_normal(5, dim = 2)
@@ -87,7 +87,7 @@ test_that("mixture classes whose scale goes to 0 are found for every location-sc
 
 test_that("an estimate at infinity gets no standard error", {
   x <- c(-3:-1, 1:3)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 2)
     b1 ~ normal(0, 2)
     y ~ bernoulli(logit = b0 + b1 * x, observed = TRUE)
@@ -107,7 +107,7 @@ test_that("an item that jumps from 0 to 1 between two nodes gives a grid warning
   N <- 300
   Y <- matrix(rbinom(N * 6, 1, plogis(outer(rnorm(N), rep(1, 6)))), N, 6)
   Y[, 6] <- as.numeric(rowSums(Y[, 1:5]) >= 3)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J)
     d ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -128,7 +128,7 @@ test_that("conditional ML: an item that everyone passes", {
   J <- 5
   Y <- matrix(rbinom(N * J, 1, plogis(outer(rnorm(N), seq(-1, 1, length.out = J), "-"))), N)
   Y[, 3] <- 1
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J) |> fix(fx)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -144,7 +144,7 @@ test_that("messages use the names of the model language", {
   set.seed(1)
   N <- 40
   d <- list(y = pmin(rnorm(N * 3), 0.8), person = rep(1:N, 3), item = rep(1:3, each = N), N = N)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 5, dim = 3)
     s ~ half_normal(3)
     theta ~ normal(0, 1, dim = N) |> quadrature()

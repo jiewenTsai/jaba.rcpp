@@ -18,7 +18,7 @@ ri_best <- function(y, g, x) {
 quietly <- function(x) suppressMessages(suppressWarnings(x))
 
 test_that("a correlation with a uniform prior starts inside its range", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     d ~ normal(0, 2, dim = J)
     r ~ uniform(-1, 1)
@@ -44,7 +44,7 @@ test_that("bounds work with starting values that come from the data", {
   N <- 200
   d <- c(-2.5, 0, 0.4, 2.5)
   Y <- matrix(rbinom(N * 4, 1, plogis(outer(rnorm(N), rep(1, 4)) + rep(d, each = N))), N)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     d ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] + d[item], observed = TRUE)
@@ -61,7 +61,7 @@ test_that("bounds work with starting values that come from the data", {
 })
 
 test_that("a random effect written as exp(lu) * z does not vanish in small or large units", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ flat()
     b ~ flat()
     lu ~ flat()
@@ -89,7 +89,7 @@ test_that("a random effect written as exp(lu) * z does not vanish in small or la
 })
 
 test_that("student_t() regression reaches the maximum with extreme outliers", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ flat()
     b ~ flat()
     s ~ half_flat()
@@ -109,7 +109,7 @@ test_that("student_t() regression reaches the maximum with extreme outliers", {
 })
 
 test_that("standard errors are right when the prior mean of a random intercept is estimated and x is far from 0", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ flat()
     b ~ flat()
     su ~ half_flat()
@@ -131,7 +131,7 @@ test_that("standard errors are right when the prior mean of a random intercept i
 })
 
 test_that("a small slope variance gets the same standard error with more nodes", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ flat()
     s0 ~ half_flat()
     s1 ~ half_flat()
@@ -152,7 +152,7 @@ test_that("a small slope variance gets the same standard error with more nodes",
 })
 
 test_that("collinear covariates get no standard errors, the other elements keep theirs", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ flat()
     b1 ~ flat()
     b2 ~ flat()
@@ -175,7 +175,7 @@ test_that("an element that runs to infinity gets no standard error, and neither 
   a <- c(1, 1.3, 0.9, 1.1, -1)
   Y <- matrix(rbinom(N * 5, 1, plogis(outer(th, a) + 0.3)), N)
   d <- list(y = c(Y), item = rep(1:5, each = N), person = rep(1:N, 5), N = N, J = 5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -189,7 +189,7 @@ test_that("an element that runs to infinity gets no standard error, and neither 
   # 每個人都答錯的題目
   Y[, 5] <- 0
   d$y <- c(Y)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     d ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -206,7 +206,7 @@ test_that("a standard deviation near 0 has the objective of the model without th
   g <- rep(1:20, each = 6)
   x <- rnorm(120)
   y <- 1 + 0.5 * x + rnorm(20)[g] + rnorm(120)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ flat()
     b ~ flat()
     l0 ~ flat()
@@ -222,7 +222,7 @@ test_that("a standard deviation near 0 has the objective of the model without th
   run$setup$adaptive <- TRUE
   value <- \(l1) {
     v <- utils::modifyList(fit$values, list(mu = 1, b = 0.5, l0 = 0, l1 = l1, se = 1))
-    jaba:::ecm_objective(run$cm, jaba:::place_nodes(run$cm, run$setup, v), v)$value
+    jaba.rcpp:::ecm_objective(run$cm, jaba.rcpp:::place_nodes(run$cm, run$setup, v), v)$value
   }
   exact <- ri_loglik(y, g, 1 + 0.5 * x, 1, 1)
   for (l1 in c(-20, -300, -400, -600)) expect_equal(value(l1), exact, tolerance = 1e-6)
@@ -238,7 +238,7 @@ test_that("a slope variance with its maximum at 0 converges", {
   e <- rnorm(240)
   for (k in 1:30) e[g == k] <- stats::residuals(stats::lm(e[g == k] ~ x[g == k]))
   y <- 2 + 0.6 * x + rnorm(30)[g] + e
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ flat()
     b ~ flat()
     s0 ~ half_flat()

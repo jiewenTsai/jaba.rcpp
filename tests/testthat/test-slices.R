@@ -4,7 +4,7 @@ test_that("vector slices are read row by row, whatever the number of rows", {
   for (N in c(6, 7)) {
     set.seed(N)
     d <- list(N = N, X = matrix(rnorm(3 * N), N), y = rnorm(N))
-    m <- jaba.ir::jaba_model({
+    m <- jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
       y ~ normal(sum(b[1:3] * X[row, ]), 1, observed = TRUE)
     })
@@ -20,7 +20,7 @@ test_that("vector slices are read row by row, whatever the number of rows", {
 test_that("the slope of a rank-1 TPPCM is item slope times category slope", {
   for (N in c(6, 7)) {
     d <- list(N = N, J = 1, L = 3, y = rep_len(1:4, N), person = seq_len(N), item = rep(1, N))
-    m <- jaba.ir::jaba_model({
+    m <- jaba.graph::jaba_model({
       al ~ normal(1, 1, dim = J, lower = 0)
       g ~ normal(1, 0.5, dim = L, lower = 0)
       d ~ normal(0, 2, dim = c(J, L))

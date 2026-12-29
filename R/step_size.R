@@ -176,7 +176,7 @@ flat_start <- function(cm, plan, given = character()) {
   flat <- setdiff(names(plan)[dist %in% c("dflat", "dhalfflat")], given)
   if (length(flat) == 0 || !is.null(cm$cml)) return(cm$values)
   usable <- \(b) b$update %in% c("mh", "normal", "coef", "curve") && length(b$children) > 0 && length(b$mvn_children) == 0
-  reads <- \(b) unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[b$prior_decl]]), all.vars))
+  reads <- \(b) unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[b$prior_decl]]), all.vars))
   latent <- Filter(\(b) usable(b) && is_linear(b) && !b$var %in% c(flat, given, names(cm$ordered)) && any(reads(b) %in% flat), plan)
   flat <- Filter(usable, plan[flat])
   observed <- \(b) any(vapply(b$children, \(ch) !ch$target %in% cm$est_vars, logical(1)))

@@ -17,11 +17,11 @@ test_that("the densities are those of |t| and of its square", {
 test_that("a model can use them, on the SD or on the variance, with the same posterior", {
   set.seed(4)
   y <- rnorm(40, 0, 1.3)
-  m_sd <- jaba.ir::jaba_model({
+  m_sd <- jaba.graph::jaba_model({
     s ~ half_t(3, 1)
     y ~ normal(0, s, observed = TRUE)
   })
-  m_var <- jaba.ir::jaba_model({
+  m_var <- jaba.graph::jaba_model({
     v ~ half_t_var(3, 1)
     y ~ normal(0, sqrt(v), observed = TRUE)
   })
@@ -43,7 +43,7 @@ test_that("a model can use them, on the SD or on the variance, with the same pos
 })
 
 test_that("simulation draws a half-t", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     v ~ half_t_var(5, 2)
     y ~ normal(0, sqrt(v), observed = TRUE)
   })

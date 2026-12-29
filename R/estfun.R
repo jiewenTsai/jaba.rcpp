@@ -27,7 +27,7 @@ check_unit_data <- function(fit, what, held = FALSE) {
   if (is.null(setup$latent) && !isTRUE(setup$joint)) return(invisible())
   data_decls <- intersect(setup$other_decls, user_data_decls(cm))
   for (k in data_decls) {
-    reads <- unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[k]]), all.vars))
+    reads <- unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[k]]), all.vars))
     if (!any(reads %in% setup$params)) next
     stop(sprintf("jaba: %s needs all data to belong to units of `%s`, and the rows of `%s` do not. Use cond_se(method = \"auto\") for standard errors",
       what, paste(node_vars(setup), collapse = "`, `"), cm$ir$decls[[k]]$target), call. = FALSE)
@@ -102,7 +102,7 @@ read_coordinates <- function(fit, fr) {
 #' person <- rep(seq_len(N), 5)
 #' item <- rep(1:5, each = N)
 #' y <- rbinom(N * 5, 1, plogis(rnorm(N)[person] - c(-1, -0.5, 0, 0.5, 1)[item]))
-#' model <- jaba.ir::jaba_model({
+#' model <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   theta ~ normal(0, 1, dim = N) |> quadrature()
 #'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

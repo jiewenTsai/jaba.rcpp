@@ -39,8 +39,8 @@ You need R 4.4 or later and a C++ compiler (Rtools on Windows).
 
 ```r
 # install.packages("remotes")
-remotes::install_github("jiewenTsai/jaba.ir")
-remotes::install_github("jiewenTsai/jaba")
+remotes::install_github("jiewenTsai/jaba.graph")
+remotes::install_github("jiewenTsai/jaba.rcpp")
 ```
 
 `jaba` is self-contained: its minimal C++ sampler and distribution kernels are vendored directly under `src/libjaba/` (zero external `libjaba` dependency).
@@ -49,11 +49,11 @@ remotes::install_github("jiewenTsai/jaba")
 
 | Package | Language | Role |
 |---|---|---|
-| **[jaba.ir](https://github.com/jiewenTsai/jaba.ir)** | R | Shared model DSL, `jaba_graph()`, 5-slot GLLVAM view/spec exporter, and post-processing generics. |
-| **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`cvb`, `gva`, `iwvi`), `jaba.ir`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
+| **[jaba.graph](https://github.com/jiewenTsai/jaba.graph)** | R | Shared model DSL, `jaba_graph()`, 5-slot GLLVAM view/spec exporter, and post-processing generics. |
+| **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`cvb`, `gva`, `iwvi`), `jaba.graph`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
 | **[jaba.torch](https://github.com/jiewenTsai/jaba.torch)** | R | Thin R bridge (`cmdstanr`-style) running a fork-safe persistent Python worker synced from `pyjaba` (`cvb()`, `gva()`, `iwvi()`). |
 | **[jaba.nuts](https://github.com/jiewenTsai/jaba.nuts)** | R | Lightweight direct `jaba_graph()` → `RTMB` → `tmbstan` HMC/NUTS backend (`laplace = FALSE/TRUE`) covering both GLLVAM and general models. |
-| **[jaba](https://github.com/jiewenTsai/jaba)** | R / Rcpp | **This package.** Self-contained C++ `gibbs()` (universal MCMC fallback) and `ecm()` (MAP/ML/CML) engine planned from the graph, plus psychometric scoring, SE, and diagnostic tools. |
+| **[jaba](https://github.com/jiewenTsai/jaba.rcpp)** | R / Rcpp | **This package.** Self-contained C++ `gibbs()` (universal MCMC fallback) and `ecm()` (MAP/ML/CML) engine planned from the graph, plus psychometric scoring, SE, and diagnostic tools. |
 | **[jw.tutor](https://github.com/jiewenTsai/jw.tutor)** | R | Tutorials for `jaba` in English and in Chinese. |
 
 ## Quick start
@@ -61,8 +61,8 @@ remotes::install_github("jiewenTsai/jaba")
 All code in this README runs from top to bottom in one session. The data are a simulated 2PL (200 persons, 8 items) in long format, one row per response.
 
 ```r
-library(jaba.ir)
-library(jaba)
+library(jaba.graph)
+library(jaba.rcpp)
 
 set.seed(1)
 N <- 200
@@ -217,7 +217,7 @@ One chain looks fine. The two chains together show that they sit in different mo
 |---|---|---|
 | Data | `cond_data()`, `rt_design()` | Turns a data frame (one row per person, or per person and item) into the data of a model and checks the coding |
 | Ready-made models | `rt_model()`, `rt_priors()` | Models for responses and response times, written as ordinary model code |
-| Build the model | `cond_model()`, `cond_support()` | Reads the jaba.ir model and the data, checks the observed values and builds the declaration-level graph. `cond_support()` lists what the engines can compute |
+| Build the model | `cond_model()`, `cond_support()` | Reads the jaba.graph model and the data, checks the observed values and builds the declaration-level graph. `cond_support()` lists what the engines can compute |
 | Plan | `cond_plan()` | One row per block: its support, the declarations that read it, and its update (normal, gamma, discrete, multivariate normal, MH and others). `joint`, `marginalize` and `cut` change how blocks are drawn together |
 | Gibbs sampling | `cond_gibbs()`, `cond_continue()`, `cond_convergence()` | Pólya–Gamma augmentation for logit, Albert–Chib for probit, exact draws for conjugate blocks, MH for the rest. `collapse = TRUE` integrates the ability out before sampling |
 | ECM | `cond_ecm()` | The posterior mode or marginal maximum likelihood by Gauss–Hermite quadrature, with SQUAREM acceleration and an exit from saddle points |
@@ -417,7 +417,7 @@ When one row reads the K attributes of a person, `alpha[person, 1:K]`, the plann
 - Gibbs: each person is drawn among the 2^K profiles at once.
 - ECM: the 2^K profiles are the nodes. Together with a continuous `quadrature()` variable (the theta of the higher-order DINA) they form a product grid.
 
-Three more things let the DINA model be used as it is written in jaba.ir (golden model g347):
+Three more things let the DINA model be used as it is written in jaba.graph (golden model g347):
 
 - A deterministic declaration (`mastery <- prod(alpha[person, ]^Q[item, ])`) is substituted into the expressions that read it.
 - A slice index `alpha[person, ]` takes a whole row per data row, and `prod()` and `sum()` work row by row.
@@ -427,7 +427,7 @@ Verified: the ML estimates of DINA and G-DINA (logit) agree with the GDINA packa
 
 ### Smooth curves
 
-A covariate such as age may have a curved effect on a response, an ability or a speed. `smooth_basis()` of jaba.ir makes the data for the curve (a P-spline). The curve is a straight line plus bends, and the data decide how much it bends.
+A covariate such as age may have a curved effect on a response, an ability or a speed. `smooth_basis()` of jaba.graph makes the data for the curve (a P-spline). The curve is a straight line plus bends, and the data decide how much it bends.
 
 ```r
 set.seed(1)
@@ -466,7 +466,7 @@ matplot(band$x, band[c("curve", "lower", "upper")], type = "l", lty = c(1, 2, 2)
 
 ### Polytomous items (PCM, GPCM, TPPCM, GRM, NRM)
 
-`partial_credit()` of jaba.ir (with `disc` it is the GPCM, with `disc = a[item, ]` the TPPCM), `ordered_logistic()` and `ordered_probit()` (GRM) and `categorical(logit = ...)` (NRM) can all be used.
+`partial_credit()` of jaba.graph (with `disc` it is the GPCM, with `disc = a[item, ]` the TPPCM), `ordered_logistic()` and `ordered_probit()` (GRM) and `categorical(logit = ...)` (NRM) can all be used.
 
 - When one row reads several steps of the same item (`d[item, ]`), the block is updated by unit: the elements read by one row form a unit (an item). Gibbs proposes the h-th element of every unit at a time (MH), and ECM takes one-dimensional Newton steps coordinate by coordinate.
 - `|> fix(values)`: fixed elements are not proposed and do not move (the first category of the NRM is fixed at 0). They do not count as data for the unknown parameters of their prior; `fix(values, as_data = TRUE)` counts them, and every fit prints which was used. `|> ordered(axis = )`: starting cutpoints that are not increasing are replaced by equally spaced ones, the target is −Inf when the order is violated, and forward simulation sorts along `axis`. `tie()` is not supported.
@@ -642,10 +642,10 @@ Values stored with `ctx$log(name, value)` are returned in `fit$records`. The bui
 
 ### What you can customize
 
-- Expressions and link functions: a model can contain any R expression, or a function of your own (`options(jaba.ir.custom_funs = list(f = ...))`, or a function of the calling environment used directly). Forms that the planner does not recognize get MH (Gibbs) and numerical Newton steps (ECM).
+- Expressions and link functions: a model can contain any R expression, or a function of your own (`options(jaba.graph.custom_funs = list(f = ...))`, or a function of the calling environment used directly). Forms that the planner does not recognize get MH (Gibbs) and numerical Newton steps (ECM).
 - Updates: `set_step()`, `add_step()`, `order_steps()` and `add_move()` (a joint proposal of several variables).
 - Watching and controlling a fit: `cond_callback()`.
-- New distributions: `cond_distribution()` registers a log density for one number per row with scalar arguments. The package knows nothing about its form, so the parameters involved get MH in Gibbs and numerical Newton steps in ECM. Any other distribution needs a change in the tables of jaba.ir (`dsl_dists`) and jaba (`dist_table`).
+- New distributions: `cond_distribution()` registers a log density for one number per row with scalar arguments. The package knows nothing about its form, so the parameters involved get MH in Gibbs and numerical Newton steps in ECM. Any other distribution needs a change in the tables of jaba.graph (`dsl_dists`) and jaba (`dist_table`).
 
 ## Checks
 
@@ -777,12 +777,12 @@ citation("jaba")
 #> To cite the jaba package in publications use:
 #>
 #>   Tsai J (2026). _jaba: Conditional Updates (Gibbs and ECM) Planned
-#>   from the jaba.ir Graph_. R package version 0.12.0.
+#>   from the jaba.graph Graph_. R package version 0.12.0.
 #>
 #> A BibTeX entry for LaTeX users is
 #>
 #>   @Manual{,
-#>     title = {{jaba}: Conditional Updates (Gibbs and ECM) Planned from the jaba.ir Graph},
+#>     title = {{jaba}: Conditional Updates (Gibbs and ECM) Planned from the jaba.graph Graph},
 #>     author = {Jie-Wen Tsai},
 #>     year = {2026},
 #>     note = {R package version 0.12.0},

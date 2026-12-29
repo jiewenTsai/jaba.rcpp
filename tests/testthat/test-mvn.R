@@ -13,7 +13,7 @@ test_that("CFA, Wishart and cross-loading models plan mvnormal and (inverse) Wis
     c(lam = "normal", nu = "normal", psi = "invgamma", Phi = "invwishart", eta = "mvnormal"))
   expect_equal(up(model_wish, sim_cfa_bin(N = 40)), c(b = "normal", P = "wishart", theta = "mvnormal"))
   # 交叉負荷：一列讀同一個人的兩個維度
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a1 ~ normal(1, 0.5, dim = J)
     a2 ~ normal(0, 0.5, dim = J)
     theta ~ multi_normal(zero, cov = I2, dim = N)
@@ -24,7 +24,7 @@ test_that("CFA, Wishart and cross-loading models plan mvnormal and (inverse) Wis
 
 test_that("a multi_normal variable read non-linearly becomes a per-unit MH block", {
   # 0.2.0 起不報錯（多維 GRM 需要）：非共軛的 multi_normal 在 Gibbs 裡逐單位做 MH
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     theta ~ multi_normal(zero, cov = I2, dim = N)
     y ~ bernoulli(logit = theta[person, 1] * theta[person, 2], observed = TRUE)
   })
@@ -91,7 +91,7 @@ test_that("adaptive-quadrature ECM matches lavaan's ML CFA (marginal log-likelih
 })
 
 test_that("ECM estimates the factor covariance of a two-dimensional logit model (MAP, adaptive)", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     Phi ~ inv_wishart(nu = 4, Sigma = I2)
     theta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
@@ -119,7 +119,7 @@ test_that("Geweke: mvnormal, inverse Wishart and Wishart samplers reproduce the 
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
   # 二次動差的 z 檢定要四階動差存在：逆 Wishart 要 df > p + 7，逆 Gamma 要 shape > 4。
   # Wishart 精確度的反矩陣是逆 Wishart，也一樣
-  cfa <- jaba.ir::jaba_model({
+  cfa <- jaba.graph::jaba_model({
     lam ~ normal(1, 1, dim = J)
     nu ~ normal(0, 1, dim = J)
     psi ~ inv_gamma(5, 1, dim = J)
@@ -127,7 +127,7 @@ test_that("Geweke: mvnormal, inverse Wishart and Wishart samplers reproduce the 
     eta ~ multi_normal(zero, cov = Phi, dim = N)
     y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
   })
-  wish <- jaba.ir::jaba_model({
+  wish <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     P ~ wishart(nu = 12, Sigma = I2)
     theta ~ multi_normal(zero, prec = P, dim = N)

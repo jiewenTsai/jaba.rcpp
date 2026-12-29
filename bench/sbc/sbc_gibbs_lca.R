@@ -3,7 +3,7 @@
 # Blocks: w dirichlet (conjugate), p beta (conjugate), cls discrete (enumerated).
 # The posterior is symmetric in the class labels, so every quantity is label-invariant:
 # each draw (and the truth) is relabelled so that "small" is the class with the smaller weight.
-suppressPackageStartupMessages({library(jaba.ir); library(jaba)})
+suppressPackageStartupMessages({library(jaba.graph); library(jaba.rcpp)})
 cond_threads(1)   # one thread per replication; the replications run in parallel
 here <- local({a <- grep("^--file=", commandArgs(FALSE), value = TRUE); if (length(a)) dirname(normalizePath(sub("^--file=", "", a[1]))) else "bench/sbc"})
 source(file.path(here, "sbc_common.R"))
@@ -14,7 +14,7 @@ name <- if (length(args) >= 3) args[3] else "gibbs_lca"
 
 set <- list(N = 100L, J = 6L, K = 2L, n_iter = 20000L, n_burn = 1000L, retry_mult = 4L, seed0 = 20261224L,
   call = "cond_gibbs(cm, n_iter = 20000, n_burn = 1000, monitor = c(\"w\", \"p\"))")
-model <- jaba.ir::jaba_model({
+model <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(1, K))
   p ~ beta(1, 1, dim = c(J, K))
   cls ~ categorical(w, dim = N) |> enumerate()

@@ -50,7 +50,7 @@
 #' set.seed(1)
 #' d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
 #' d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   theta ~ normal(0, 1, dim = N) |> quadrature()
 #'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -284,7 +284,7 @@ category_logp <- function(cm, k, values) {
   }
   if (is_cat_dist(d$dist)) return(list(logp = log(cat_prob_matrix(cm, k, values)), index = x))
   if (d$dist %in% c("dbern", "dbin")) {
-    size <- if (d$dist == "dbern") rep(1, d$n_rows) else eval_decl(cm, k, jaba.ir::ir_dist_args(d)$size, values)
+    size <- if (d$dist == "dbern") rep(1, d$n_rows) else eval_decl(cm, k, jaba.graph::ir_dist_args(d)$size, values)
     K <- max(size) + 1
     logp <- matrix(-Inf, d$n_rows, K)
     tgt <- d$target

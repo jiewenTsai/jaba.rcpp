@@ -78,7 +78,7 @@ birt_model <- function(w, type = "2pl", speed = "free", quantile = NULL, flat = 
       bquote(lt ~ normal(.(mean), sqrt(s2[item]), observed = TRUE)))
   }
   body <- as.call(c(as.name("{"), Filter(Negate(is.null), terms)))
-  eval(bquote(jaba.ir::jaba_model(.(body))))
+  eval(bquote(jaba.graph::jaba_model(.(body))))
 }
 
 # birt_ref("ecm") 的一筆換成 cond_ecm(init = ) 可以用的起始值，或拿來比較

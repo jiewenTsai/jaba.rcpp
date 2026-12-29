@@ -2,7 +2,7 @@
 # 估計、對數概似和標準誤對手寫的積分，多個起點，兩種 Gibbs 對手寫後驗，Geweke
 source(test_path("test-eight-tools.R"), local = TRUE)
 
-group_model <- jaba.ir::jaba_model({
+group_model <- jaba.graph::jaba_model({
   mu ~ normal(0, 1)
   s ~ lognormal(0, 0.5)
   a ~ lognormal(0, 0.5, dim = J)
@@ -10,7 +10,7 @@ group_model <- jaba.ir::jaba_model({
   theta ~ normal(mu * g, (1 + (s - 1) * g), dim = N) |> quadrature()
   y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
 })
-regression_model <- jaba.ir::jaba_model({
+regression_model <- jaba.graph::jaba_model({
   b1 ~ normal(0, 1)
   b2 ~ normal(0, 1)
   s ~ lognormal(0, 0.5)
@@ -86,7 +86,7 @@ test_that("two groups and latent regression: both Gibbs samplers have the hand-w
 test_that("Geweke: two groups and latent regression reproduce the prior", {
   skip_on_cran()
   # 變異數的先驗要有四階動差，見 test-mvn.R
-  groups <- jaba.ir::jaba_model({
+  groups <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     s2 ~ inv_gamma(5, 4, dim = 2)
     a ~ normal(1, 0.5, dim = J, lower = 0)
@@ -94,7 +94,7 @@ test_that("Geweke: two groups and latent regression reproduce the prior", {
     theta ~ normal(mu * g, sqrt(s2[h]), dim = N)
     y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
   })
-  regression <- jaba.ir::jaba_model({
+  regression <- jaba.graph::jaba_model({
     b1 ~ normal(0, 1)
     b2 ~ normal(0, 1)
     s2 ~ inv_gamma(5, 4)
@@ -112,7 +112,7 @@ test_that("Geweke: two groups and latent regression reproduce the prior", {
 test_that("two groups without an anchor and collinear covariates have no standard errors, with a warning", {
   k <- ability_case("groups", N = 200, J = 5, seed = 16)
   # 兩組的平均都自由，截距也自由：平均和截距可以一起動
-  free <- jaba.ir::jaba_model({
+  free <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2)
     d ~ normal(0, 1.5, dim = J)
     theta ~ normal(mu[h], 1, dim = N) |> quadrature()

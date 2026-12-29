@@ -26,21 +26,21 @@ test_that("four forms of a random intercept agree with lme4 in every unit from t
   y0 <- 2 + 0.5 * rnorm(G)[g] + rnorm(G * 8)
   r <- lme4::lmer(y0 ~ 1 + (1 | g), REML = FALSE)
   forms <- list(
-    noncentred = jaba.ir::jaba_model({
+    noncentred = jaba.graph::jaba_model({
       mu ~ normal(0, 10 * S)
       se ~ half_normal(5 * S)
       su ~ normal(0, 5 * S)
       z ~ normal(0, 1, dim = G) |> quadrature()
       y ~ normal(mu + su * z[g], se, observed = TRUE)
     }),
-    log_sd = jaba.ir::jaba_model({
+    log_sd = jaba.graph::jaba_model({
       mu ~ normal(0, 10 * S)
       ls ~ normal(0, 50)
       lu ~ normal(0, 50)
       u ~ normal(0, exp(lu), dim = G) |> quadrature()
       y ~ normal(mu + u[g], exp(ls), observed = TRUE)
     }),
-    flat = jaba.ir::jaba_model({
+    flat = jaba.graph::jaba_model({
       mu ~ flat()
       se ~ half_flat()
       su ~ half_flat()
@@ -59,7 +59,7 @@ test_that("far starting values of a Poisson and a log-sd regression reach the gl
   set.seed(1)
   x <- rnorm(300)
   y <- rpois(300, exp(1 + 0.5 * x))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     y ~ poisson(log = b0 + b1 * x, observed = TRUE)
@@ -72,7 +72,7 @@ test_that("far starting values of a Poisson and a log-sd regression reach the gl
     expect_equal(last(f), as.numeric(stats::logLik(r)), tolerance = 1e-9)
   }
   yn <- 1 + x + rnorm(300, 0, 0.4)
-  mn <- jaba.ir::jaba_model({
+  mn <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     l0 ~ normal(0, 100)
@@ -90,7 +90,7 @@ test_that("standard errors are right for a covariate far from 0", {
   set.seed(1)
   x <- rnorm(400)
   y <- rbinom(400, 1, stats::plogis(0.3 + x))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 2)
     b1 ~ normal(0, 2)
     y ~ bernoulli(logit = b0 + b1 * x, observed = TRUE)
@@ -107,7 +107,7 @@ test_that("standard errors are right for a covariate far from 0", {
 test_that("asymmetric Laplace models get no standard errors, and the message says where to find them", {
   set.seed(2)
   y <- rnorm(80, 3)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10)
     s ~ half_normal(5)
     y ~ asymmetric_laplace(mu, s, 0.5, observed = TRUE)
@@ -120,7 +120,7 @@ test_that("asymmetric Laplace models get no standard errors, and the message say
 test_that("a small residual is not an unbounded likelihood, a class on one point is", {
   set.seed(1)
   x <- rnorm(60)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     s ~ half_normal(1)
@@ -133,7 +133,7 @@ test_that("a small residual is not an unbounded likelihood, a class on one point
     expect_equal(f$values$s, sqrt(mean(stats::resid(stats::lm(y ~ x))^2)), tolerance = 1e-3)
   }
   p <- stats::plogis(c(rnorm(70), rnorm(30, 4, 0.5)) / 3)
-  mb <- jaba.ir::jaba_model({
+  mb <- jaba.graph::jaba_model({
     w ~ dirichlet(rep(2, 2))
     z ~ categorical(w, dim = N) |> enumerate()
     mu ~ uniform(0, 1, dim = 2)
@@ -151,7 +151,7 @@ test_that("a fixed grid moves with the prior sd (asymmetric Laplace random inter
   G <- 30
   g <- rep(1:G, 8)
   y0 <- 2 + 0.8 * rnorm(G)[g] + 0.4 * (rexp(G * 8) - rexp(G * 8))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10 * S)
     s ~ half_normal(5 * S)
     su ~ half_normal(5 * S)
@@ -168,7 +168,7 @@ test_that("a fixed grid moves with the prior sd (asymmetric Laplace random inter
 })
 
 test_that("a quantile regression reaches the minimum of the check function", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     s ~ half_normal(5)
@@ -204,7 +204,7 @@ test_that("an adaptive grid that must move often: Poisson with a covariate far f
   g <- rep(1:G, 30)
   x <- 30 + rnorm(G * 30)
   y <- rpois(G * 30, exp(1 + 0.4 * (x - 30) + 1.5 * rnorm(G)[g]))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 100)
     b ~ normal(0, 10)
     su ~ half_normal(5)

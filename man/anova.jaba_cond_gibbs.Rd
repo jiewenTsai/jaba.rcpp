@@ -35,12 +35,12 @@ about two standard errors does not separate the models.
 set.seed(1)
 x <- rnorm(50)
 y <- 0.8 * x + rnorm(50)
-small <- jaba.ir::jaba_model({
+small <- jaba.graph::jaba_model({
   a ~ normal(0, 10)
   s ~ half_normal(5)
   y ~ normal(a, s, observed = TRUE)
 })
-large <- jaba.ir::jaba_model({
+large <- jaba.graph::jaba_model({
   a ~ normal(0, 10)
   b ~ normal(0, 10)
   s ~ half_normal(5)

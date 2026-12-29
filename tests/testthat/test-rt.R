@@ -27,7 +27,7 @@ log_int <- function(f, z = seq(-8, 8, length.out = 401)) {
 }
 
 m_joint <- list(
-  null = jaba.ir::jaba_model({
+  null = jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     lam ~ normal(3, 2, dim = J)
@@ -39,7 +39,7 @@ m_joint <- list(
     y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
     lt ~ normal(lam[item] - zeta[person], sqrt(s2[item]), observed = TRUE)
   }),
-  latreg = jaba.ir::jaba_model({
+  latreg = jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     lam ~ normal(3, 2, dim = J)
@@ -53,7 +53,7 @@ m_joint <- list(
     y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
     lt ~ normal(lam[item] - zeta[person], sqrt(s2[item]), observed = TRUE)
   }),
-  cross = jaba.ir::jaba_model({
+  cross = jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     lam ~ normal(3, 2, dim = J)
@@ -82,7 +82,7 @@ test_that("the cross model finds all four moves and passes the Geweke test", {
   expect_true(all(c("shift(theta)", "scale(theta)", "shift(zeta)", "shear(zeta, theta)") %in% names(err)))
   expect_lt(max(err), 1e-7)
   skip_on_cran()
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0)
     lam ~ normal(0, 1, dim = J)
     rho ~ normal(0, 0.7, dim = J)
@@ -98,7 +98,7 @@ test_that("the cross model finds all four moves and passes the Geweke test", {
 
 test_that("the testlet model matches direct integration and samples its variances", {
   d <- c(pick(sim_joint(N = 300), "y"), list(D = 2, testlet = rep(1:2, each = 3)))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     sd_t ~ normal(0, 1, dim = D, lower = 0)
@@ -124,7 +124,7 @@ test_that("the testlet model matches direct integration and samples its variance
   expect_close(last(fit), ref + prior, 1e-3)
 
   # 變異數寫法：gam 的標準差依 testlet（具名軸）
-  mg <- jaba.ir::jaba_model({
+  mg <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     s2 ~ inv_gamma(2, 0.5, dim = c(d = D))
@@ -139,7 +139,7 @@ test_that("the testlet model matches direct integration and samples its variance
 })
 
 test_that("residual time in the response model (conditional dependence) is conjugate throughout", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     lam ~ normal(3, 2, dim = J)
@@ -169,7 +169,7 @@ test_that("right-censored log times enter as a probit term", {
   o <- d$lt < lim
   dd <- list(N = d$N, J = d$J, lim = lim, lt_o = d$lt[o], item_o = d$item[o], person_o = d$person[o],
     one = rep(1, sum(!o)), item_c = d$item[!o], person_c = d$person[!o])
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(3, 2, dim = J)
     s ~ gamma(2, 4, dim = J)
     v ~ inv_gamma(2, 0.5)
@@ -190,7 +190,7 @@ test_that("right-censored log times enter as a probit term", {
 
 test_that("MNLFA: item parameters and the latent moments moderated by a covariate", {
   d <- pick(sim_joint(N = 400), "y", "x")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a0 ~ normal(0, 0.5, dim = J)
     b0 ~ normal(0, 2, dim = J)
     b1 ~ normal(0, 1, dim = J) |> fix(anchor)
@@ -215,7 +215,7 @@ test_that("MNLFA: item parameters and the latent moments moderated by a covariat
 test_that("rank-1 TPPCM: step slopes are an item slope times a category slope", {
   d <- sim_poly(N = 400, J = 5, type = "tppcm")
   d <- c(d[c("y", "person", "item", "N", "J", "L")], list(first = c(1, NA, NA)))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     al ~ normal(1, 1, dim = J, lower = 0)
     g ~ normal(1, 0.5, dim = L, lower = 0) |> fix(first)
     d ~ normal(0, 2, dim = c(J, L))
@@ -239,7 +239,7 @@ test_that("the LNIRT model (item vectors multivariate normal) agrees with the LN
   skip_if_not_installed("LNIRT")
   skip_on_cran()
   d <- sim_joint(N = 400, J = 10, seed = 3)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     muI ~ normal(mu0, 1, dim = 4)
     SI ~ inv_wishart(nu = 6, Sigma = I4)
     xi ~ multi_normal(muI, cov = SI, dim = J)

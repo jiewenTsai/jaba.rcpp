@@ -365,7 +365,7 @@ order_total_penalty <- function(cm, values) {
 #'   `attr(x, "passed")` is `TRUE` when all passed.
 #' @examples
 #' # your own step for mu in a small normal model, tested with the rest of the sweep
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   mu ~ normal(0, 1)
 #'   y ~ normal(mu, 1, observed = TRUE)
 #' })

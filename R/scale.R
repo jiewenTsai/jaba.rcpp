@@ -47,7 +47,7 @@ param_sizes_impl <- function(cm) {
     s <- if (d$dist == "dmnorm") {
       tryCatch(sqrt(diag(solve(mvn_prior(cm, k, values)$prec[[1]]))), error = function(e) NULL)
     } else if (d$dist %in% names(location_scale)) {
-      a <- jaba.ir::ir_dist_args(d)[[location_scale[[d$dist]][2]]]
+      a <- jaba.graph::ir_dist_args(d)[[location_scale[[d$dist]][2]]]
       if (!any(all.vars(a) %in% est)) eval_decl(cm, k, a, values)
     }
     reads <- any(all.vars(d$rhs) %in% est)
@@ -240,7 +240,7 @@ param_sizes_impl <- function(cm) {
     for (k in rev(cm$decl_order)) {
       d <- cm$ir$decls[[k]]
       if (d$type != "stoch" || !has_est(d$rhs)) next
-      args <- jaba.ir::ir_dist_args(d)
+      args <- jaba.graph::ir_dist_args(d)
       dist <- sub("^d_cens_", "", d$dist)
       is_y <- !d$target %in% est
       e <- cm$elem_of_row[[k]]
@@ -281,7 +281,7 @@ param_sizes_impl <- function(cm) {
     miss <- is.na(size[[d$target]][e])
     if (!any(miss)) next
     nm <- location_scale[[d$dist]][2]
-    s <- if (length(nm) == 1 && !is.na(nm)) tryCatch(eval_decl(cm, k, jaba.ir::ir_dist_args(d)[[nm]], values), error = function(e) NULL)
+    s <- if (length(nm) == 1 && !is.na(nm)) tryCatch(eval_decl(cm, k, jaba.graph::ir_dist_args(d)[[nm]], values), error = function(e) NULL)
     s <- if (is.null(s)) rep(NA_real_, length(e)) else rep_len(s, length(e))
     # 很寬的先驗沒有說出大小
     s[!is.finite(s) | s <= 0 | s > 100] <- 1
@@ -309,7 +309,7 @@ row_sizes <- function(cm, k, y, est, latent, classes) {
   if (!isTRUE(all_of > 0)) all_of <- 1
   out <- rep(all_of, length(y))
   if (is.null(nm)) return(out)
-  arg <- jaba.ir::ir_dist_args(d)[[nm[2]]]
+  arg <- jaba.graph::ir_dist_args(d)[[nm[2]]]
   vars <- setdiff(intersect(all.vars(arg), est), c(latent, classes))
   if (length(vars) == 0 || any(all.vars(arg) %in% c(latent, classes))) return(out)
   key <- NULL

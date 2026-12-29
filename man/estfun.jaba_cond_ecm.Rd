@@ -47,7 +47,7 @@ N <- 200
 person <- rep(seq_len(N), 5)
 item <- rep(1:5, each = N)
 y <- rbinom(N * 5, 1, plogis(rnorm(N)[person] - c(-1, -0.5, 0, 0.5, 1)[item]))
-model <- jaba.ir::jaba_model({
+model <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

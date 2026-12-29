@@ -21,7 +21,7 @@ test_that("LCA, GMM and binary-attribute models plan discrete, dirichlet, beta a
 })
 
 test_that("a beta prior on a probability that is not used as-is goes to MH", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     g ~ beta(1, 1, dim = J)
     y ~ bernoulli(p = 0.5 * g[item], observed = TRUE)
   })
@@ -89,7 +89,7 @@ test_that("ECM with MAP priors on a mixture is monotone", {
 })
 
 test_that("ECM sums out a matrix of binary attributes marked enumerate()", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     pa ~ beta(2, 2, dim = J)
     al ~ bernoulli(pa, dim = c(N, J)) |> enumerate()
     y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)

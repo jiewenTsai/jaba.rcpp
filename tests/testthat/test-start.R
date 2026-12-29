@@ -14,7 +14,7 @@ sim_linked <- function(N, J, spread, G = 5L, seed = 5) {
   list(dat = list(y = Y[at], person = at[, 1], item = at[, 2], g = g, N = N, J = J, L = 2L, G = G,
     fixmu = replace(rep(NA, G), 3, 0)), wide = W, g = g)
 }
-m_groups <- jaba.ir::jaba_model({
+m_groups <- jaba.graph::jaba_model({
   mu ~ normal(0, 10, dim = G) |> fix(fixmu)
   s2 ~ inv_gamma(1, 1, dim = G)
   d ~ normal(0, 10, dim = c(J, L))
@@ -43,7 +43,7 @@ test_that("linked groups far apart converge to TAM's solution from default start
 })
 
 test_that("the location expansion does not change the ML solution (2PL groups)", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 2, dim = G) |> fix(fixmu)
     a ~ normal(1, 0.5, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
@@ -61,7 +61,7 @@ test_that("the location expansion does not change the ML solution (2PL groups)",
   expect_false(is.null(location_relax(cm, cond_plan(cm))))
   one <- cond_ecm(cm, prior = "ml", tol = 1e-10)
   two <- local({
-    testthat::local_mocked_bindings(location_relax = function(...) NULL, .package = "jaba")
+    testthat::local_mocked_bindings(location_relax = function(...) NULL, .package = "jaba.rcpp")
     cond_ecm(cm, prior = "ml", tol = 1e-10)
   })
   expect_close(utils::tail(one$objective, 1), utils::tail(two$objective, 1), 1e-5)
@@ -76,7 +76,7 @@ test_that("other models start their intercepts from the data and keep the rest",
   expect_identical(s[c("a", "theta")], cm$values[c("a", "theta")])
   expect_gt(stats::cor(s$b, -tapply(cm$data$y %||% cm$input_env$y, cm$input_env$item, mean)), 0.9)
   # 沒有積分變數的模型完全不動
-  flat <- cond_model(jaba.ir::jaba_model({
+  flat <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     y ~ normal(mu, 1, observed = TRUE)
   }), list(y = c(5, 6)))

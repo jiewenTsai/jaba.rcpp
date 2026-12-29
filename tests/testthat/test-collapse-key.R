@@ -9,7 +9,7 @@ test_that("an LLTM with equal starting values keeps items with different covaria
   x2 <- rep(c(0, 0, 1, 1, 1), 2)
   Y <- matrix(rbinom(N * J, 1, plogis(outer(rnorm(N), 0.2 + 0.8 * x1 - 0.5 * x2, "-"))), N)
   d <- list(N = N, J = J, person = rep(1:N, J), y = c(Y), x1 = rep(x1, each = N), x2 = rep(x2, each = N))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     d0 ~ normal(0, 3)
     d1 ~ normal(0, 3)
     d2 ~ normal(0, 3)
@@ -43,7 +43,7 @@ test_that("a latent regression on two 0/1 covariates keeps the four groups apart
   z2 <- rbinom(N, 1, 0.5)
   Y <- matrix(rbinom(N * J, 1, plogis(outer(rnorm(N, 0.8 * z1 - 0.3 * z2), seq(-1, 1, len = J), "-"))), N)
   d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N), y = c(Y), z1 = z1, z2 = z2)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     g1 ~ normal(0, 3)
     g2 ~ normal(0, 3)
@@ -71,7 +71,7 @@ test_that("a slope made of two scalars is not a common slope", {
   x <- rep(0:1, 3)
   Y <- matrix(rbinom(N * J, 1, plogis(outer(rnorm(N), 0.6 + 0.9 * x))), N)
   d <- list(N = N, J = J, person = rep(1:N, J), y = c(Y), x = rep(x, each = N))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a0 ~ normal(0.5, 1)
     a1 ~ normal(0.5, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()

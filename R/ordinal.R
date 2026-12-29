@@ -1,7 +1,7 @@
 # 多類別題目：次序反應（GRM 的累積 logit／probit）、部分給分（PCM、GPCM、TPPCM）、
 # 名目反應（NRM，categorical(logit = ...)）。
 #
-# jaba.ir 的 IR：
+# jaba.graph 的 IR：
 # - dordlogit(eta, cut)、dordprobit(eta, cut)：類別 1..K，P(y <= k) = F(cut[k] - eta)
 # - dpcm(eta, cut, disc)：log P(y = k) ∝ sum_{h < k} disc * (eta - cut[h])
 # - dtppcm(eta, cut, disc)：同上，disc 每個步驟一個（disc[h]）
@@ -64,7 +64,7 @@ ordinal_logp <- function(dist, eta, cut, disc = 1) {
 
 ordinal_args <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
-  a <- jaba.ir::ir_dist_args(d)
+  a <- jaba.graph::ir_dist_args(d)
   list(
     eta = eval_decl(cm, k, a$eta, values),
     cut = eval_decl_mat(cm, k, a$cut, values),
@@ -101,7 +101,7 @@ ordinal_decl_simulate <- function(cm, k, values) {
 # ECM：所有節點上的對數概似（n_rows × Q）。cut、disc 讀到積分變數時每個節點不同，回傳 NULL（逐節點迴圈）
 ordinal_loglik_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
-  a <- jaba.ir::ir_dist_args(d)
+  a <- jaba.graph::ir_dist_args(d)
   vars <- names(stacked)
   if (any(unlist(lapply(list(a$cut, a$disc), all.vars)) %in% vars)) return(NULL)
   eta <- eval_decl_nodes(cm, setup, k, a$eta, values, stacked)
@@ -116,7 +116,7 @@ ordinal_loglik_nodes <- function(cm, setup, k, values, stacked) {
 cat_loglik_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   if (d$dist != "dcatlogit" || is.null(setup$latent_children) || !is.null(setup$freq)) return(NULL)
-  z <- jaba.ir::ir_dist_args(d)$z
+  z <- jaba.graph::ir_dist_args(d)$z
   v <- intersect(all.vars(z), names(stacked))
   if (length(v) != 1) return(NULL)
   ch <- Find(\(c) c$decl == k && identical(c$var, v), setup$latent_children)

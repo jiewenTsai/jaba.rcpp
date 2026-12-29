@@ -1,6 +1,6 @@
 # 模擬校準與 Geweke 檢定的介面（R/sbc.R、R/checks.R）
 
-model_mean <- jaba.ir::jaba_model({
+model_mean <- jaba.graph::jaba_model({
   mu ~ normal(0, 1)
   s2 ~ inv_gamma(3, 2)
   y ~ normal(mu, sqrt(s2), observed = TRUE)
@@ -28,7 +28,7 @@ test_that("cond_sbc() passes the right posterior and fails a wrong one", {
 
 test_that("cond_sbc() covers collapse = TRUE", {
   skip_on_cran()
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -47,7 +47,7 @@ test_that("cond_geweke() reports p-values, and fails for a sampler with another 
   expect_true(attr(r, "passed"))
   expect_equal(r$p.value, 2 * stats::pnorm(-abs(r$z)))
   # 逆 Gamma 的形狀寫錯
-  wrong <- jaba.ir::jaba_model({
+  wrong <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     s2 ~ inv_gamma(3.5, 2)
     y ~ normal(mu, sqrt(s2), observed = TRUE)

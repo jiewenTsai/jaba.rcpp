@@ -32,7 +32,7 @@ grid_row <- function(cm, k, i) lapply(cm$grid_cols[[k]] %||% as.list(as.data.fra
 # dcat／dcatlogit 每一列的類別機率（n_rows × K）
 cat_prob_matrix <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
-  args <- jaba.ir::ir_dist_args(d)
+  args <- jaba.graph::ir_dist_args(d)
   if (d$dist == "dcat") {
     p <- eval_decl_mat(cm, k, args$prob, values)
     return(p / rowSums(p))
@@ -47,7 +47,7 @@ ddirch_rows <- function(cm, k) cm$row_elems[[k]] %||% list(cm$def_elems[[k]])
 
 # 每個元素的 alpha，依元素排好（p[j, ] ~ dirichlet(...) 每一列一個 alpha 向量）
 ddirch_alpha <- function(cm, k, values) {
-  a <- eval_decl_mat(cm, k, jaba.ir::ir_dist_args(cm$ir$decls[[k]])$alpha, values)
+  a <- eval_decl_mat(cm, k, jaba.graph::ir_dist_args(cm$ir$decls[[k]])$alpha, values)
   by_elem(a, ddirch_rows(cm, k), length(values[[cm$ir$decls[[k]]$target]]))
 }
 
@@ -79,7 +79,7 @@ vec_decl_loglik <- function(cm, k, values) {
   if (d$dist %in% c("dmnorm", mat_dists)) return(mvn_decl_loglik(cm, k, values))
   if (is_ordinal_dist(d$dist)) return(ordinal_decl_loglik(cm, k, values))
   if (d$dist == "dcatlogit") {
-    z <- eval_decl_mat(cm, k, jaba.ir::ir_dist_args(d)$z, values)
+    z <- eval_decl_mat(cm, k, jaba.graph::ir_dist_args(d)$z, values)
     return(.cat_loglik(z, dbl(decl_target(cm, k, values))))
   }
   if (is_cat_dist(d$dist)) {
@@ -91,7 +91,7 @@ vec_decl_loglik <- function(cm, k, values) {
     return(out)
   }
   if (d$dist == "ddirch") {
-    a_mat <- eval_rows_vec(cm, k, jaba.ir::ir_dist_args(d)$alpha, values)
+    a_mat <- eval_rows_vec(cm, k, jaba.graph::ir_dist_args(d)$alpha, values)
     rows <- ddirch_rows(cm, k)
     return(vapply(seq_along(rows), \(r) {
       a <- as.numeric(a_mat[r, ])
@@ -110,7 +110,7 @@ vec_decl_simulate <- function(cm, k, values) {
   if (is_ordinal_dist(d$dist)) return(ordinal_decl_simulate(cm, k, values))
   if (is_cat_dist(d$dist)) return(draw_rows_cat(log(cat_prob_matrix(cm, k, values))))
   if (d$dist == "ddirch") {
-    a_mat <- eval_rows_vec(cm, k, jaba.ir::ir_dist_args(d)$alpha, values)
+    a_mat <- eval_rows_vec(cm, k, jaba.graph::ir_dist_args(d)$alpha, values)
     rows <- ddirch_rows(cm, k)
     x <- lapply(seq_along(rows), \(r) rdirichlet_safe(as.numeric(a_mat[r, ])))
     # 依 def_elems 的次序，put_decl() 才會放對位置
@@ -218,7 +218,7 @@ dirichlet_children <- function(cm, v, prior_rows) {
     d <- ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dcat" || d$truncated) fail(d$target)
     child <- list(decl = k, target = d$target, var = v, elem = rep(NA_integer_, d$n_rows), type = "cat")
-    e <- jaba.ir::ir_dist_args(d)$prob
+    e <- jaba.graph::ir_dist_args(d)$prob
     if (!only_reads(e, v)) fail(d$target)
     child$dynamic <- any(vapply(all.vars(e), \(w) w != v && w %in% cm$est_vars, logical(1)))
     # 索引讀到要估的類別時，抽樣中會換列：只能是「選一列、取整段」，不能連同一列裡的位置一起換
@@ -244,7 +244,7 @@ picks_whole_rows <- function(e, v, est) {
 simplex_ids <- function(cm, child, values) {
   v <- child$var
   values[[v]][] <- as.numeric(seq_along(values[[v]]))
-  ids <- eval_decl_mat(cm, child$decl, jaba.ir::ir_dist_args(cm$ir$decls[[child$decl]])$prob, values)
+  ids <- eval_decl_mat(cm, child$decl, jaba.graph::ir_dist_args(cm$ir$decls[[child$decl]])$prob, values)
   if (anyNA(ids) || any(ids != round(ids)) || any(ids < 1) || any(ids > length(values[[v]]))) return(NULL)
   storage.mode(ids) <- "integer"
   ids
@@ -259,7 +259,7 @@ is_prob_identity <- function(cm, v, child) {
   if (!isTRUE(child$dynamic) && all(expr_call_heads(fam$prob) %in% std_ast_funs) &&
       all(expr_call_heads(fam$size) %in% std_ast_funs)) {
     if (v %in% all.vars(fam$size)) return(FALSE)
-    lf <- jaba.ir::ir_linear_form(fam$prob, v, env = cm$input_env)
+    lf <- jaba.graph::ir_linear_form(fam$prob, v, env = cm$input_env)
     is_id <- lf$ok && lf$single_elem && identical(lf$degree, 1L) &&
       is.numeric(lf$c0) && length(lf$c0) == 1L && isTRUE(abs(lf$c0) < 1e-12) &&
       is.numeric(lf$c1) && length(lf$c1) == 1L && isTRUE(abs(lf$c1 - 1) < 1e-12)

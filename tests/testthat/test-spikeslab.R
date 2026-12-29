@@ -9,14 +9,14 @@ sim_ss <- function(seed = 1) {
   list(y = d[item] + stats::rnorm(J * n), item = item, J = J, v0 = 0.01, v1 = 1)
 }
 
-model_ssvs <- jaba.ir::jaba_model({
+model_ssvs <- jaba.graph::jaba_model({
   pi ~ beta(1, 1)
   gam ~ bernoulli(pi, dim = J)
   lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0), dim = J)
   y ~ normal(lam[item], 1, observed = TRUE)
 })
 
-model_emvs <- jaba.ir::jaba_model({
+model_emvs <- jaba.graph::jaba_model({
   pi ~ beta(1, 1)
   gam ~ bernoulli(pi, dim = J) |> enumerate()
   lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0), dim = J)
@@ -46,7 +46,7 @@ test_that("EMVS: the ECM fixed point is a local maximum of the exact marginal po
   expect_equal(fit$values$pi, stats::plogis(o$par[1]), tolerance = 1e-5)
   expect_equal(tail(fit$objective, 1), -o$value, tolerance = 1e-8)
   # 收斂後的事後納入機率：大效果是 1，零效果小
-  w <- jaba:::ecm_objective(cm, fit$setup, fit$values)$weights[, 2]
+  w <- jaba.rcpp:::ecm_objective(cm, fit$setup, fit$values)$weights[, 2]
   expect_true(all(w[4:5] > 0.99))
   expect_true(all(w[c(1:3, 6)] < 0.2))
 })

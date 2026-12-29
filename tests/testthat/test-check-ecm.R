@@ -32,7 +32,7 @@ test_that("a good fit passes every check", {
 
 test_that("a local maximum shows in `starts`, with values to go on from", {
   # 混合的兩類：兩類分同一群、第三類蓋住兩群，是局部的解
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 20, dim = 3)
     w ~ dirichlet(c(2, 2, 2))
     k ~ categorical(w, dim = N) |> enumerate()
@@ -51,7 +51,7 @@ test_that("a local maximum shows in `starts`, with values to go on from", {
 })
 
 test_that("a corner that is not the maximum shows in bound_gradient", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     be ~ normal(0, 100, dim = 2, lower = 0)
     y ~ normal(X %*% be, 1, observed = TRUE)
   })

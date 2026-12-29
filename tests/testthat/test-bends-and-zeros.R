@@ -20,13 +20,13 @@ rasch_slope <- function(slope, extra = list()) {
   w <- 0.7 * d$z + 0.7 * rnorm(N)
   noise <- rnorm(N)
   d$y <- rbinom(N * J, 1, plogis(th[d$p] + 1.3 * d$z[d$p] - seq(-1, 1, length = J)[d$it]))
-  m <- eval(bquote(jaba.ir::jaba_model({
+  m <- eval(bquote(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     a ~ normal(0.5, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[p] + .(slope) * z[p] - b[it], observed = TRUE)
   })))
-  known <- jaba.ir::jaba_model({
+  known <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[p] + z[p] - b[it], observed = TRUE)
@@ -73,7 +73,7 @@ random_slope <- function(seed, n, sd) {
   g <- rep(1:N, each = n)
   x <- rnorm(N * n)
   y <- 1 + 0.5 * x + 0.7 * rnorm(N)[g] + 0.06 * rnorm(N)[g] * x + rnorm(N * n, 0, sd)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     s ~ half_normal(5)
@@ -103,12 +103,12 @@ test_that("cond_se() is right for a small SD of a random slope", {
 })
 
 bent_slope <- function(slope, funs = list()) {
-  old <- options(jaba.ir.custom_funs = funs)
+  old <- options(jaba.graph.custom_funs = funs)
   on.exit(options(old))
   set.seed(11)
   x <- runif(150, -2, 2)
   y <- 0.5 + 1.4 * x + rnorm(150)
-  m <- eval(bquote(jaba.ir::jaba_model({
+  m <- eval(bquote(jaba.graph::jaba_model({
     a ~ normal(0.4, 0.8)
     k ~ normal(0, 3)
     s ~ half_normal(2)
@@ -141,7 +141,7 @@ test_that("cond_se(): a bend inside a function that your function calls, or with
 
 test_that("may_bend() follows the functions of the user and lets smooth ones pass", {
   helper <- function(x) abs(x)
-  old <- options(jaba.ir.custom_funs = list(f_abs = function(x) helper(x) + 1, f_smooth = function(x) {
+  old <- options(jaba.graph.custom_funs = list(f_abs = function(x) helper(x) + 1, f_smooth = function(x) {
     y <- exp(x)
     y / (1 + y)
   }, f_other = function(x) stats::spline(1:3, 1:3, xout = x)$y, f_self = function(x) if (length(x) > 1) f_self(x[1]) else x))
@@ -161,7 +161,7 @@ test_that("prior = \"ml\": elements behind a factor of 0 are not read", {
   J <- 8
   d <- list(N = N, J = J, p = rep(1:N, J), it = rep(1:J, each = N), q1 = c(1, 1, 1, 1, 1, 0, 0, 0), q2 = c(0, 0, 0, 1, 1, 1, 1, 1))
   d$y <- rbinom(N * J, 1, plogis(1.2 * d$q1[d$it] * rnorm(N)[d$p] + d$q2[d$it] * rnorm(N)[d$p] - seq(-1, 1, length = J)[d$it]))
-  masked <- caught(cond_ecm(cond_model(jaba.ir::jaba_model({
+  masked <- caught(cond_ecm(cond_model(jaba.graph::jaba_model({
     a1 ~ normal(1, 1, dim = J)
     a2 ~ normal(1, 1, dim = J)
     b ~ normal(0, 2, dim = J)
@@ -180,7 +180,7 @@ test_that("counted_rows(): products, quotients, ifelse() and fixed elements", {
   d <- list(x = rnorm(40), zero = rep(0, 40), g = rep(0:1, 20), it = rep(1:4, 10), fa = c(0, NA, NA, NA))
   d$y <- rnorm(40)
   df <- function(eta) {
-    fit <- caught(cond_ecm(cond_model(eval(bquote(jaba.ir::jaba_model({
+    fit <- caught(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       k ~ normal(0, 5)
       w ~ normal(0.5, 1)
       s ~ half_normal(2)
@@ -195,7 +195,7 @@ test_that("counted_rows(): products, quotients, ifelse() and fixed elements", {
   }
   for (eta in expression(k + w * g * x, k + (zero + 1) * w * x, k + ifelse(g == 1, w, x), k + ifelse(g == 1, 0, w) * x)) expect_equal(df(eta)$df, 3)
   # 固定在 0 的負荷後面的元素
-  fit <- caught(cond_ecm(cond_model(jaba.ir::jaba_model({
+  fit <- caught(cond_ecm(cond_model(jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = 4) |> fix(fa)
     c0 ~ normal(1, 1, dim = 4)
     s ~ half_normal(2)
@@ -209,7 +209,7 @@ test_that("a parameter on a flat piece: the message says so, and a higher point 
   x <- rnorm(150)
   y <- 0.3 + rnorm(150)
   fit <- function(e, prior, y) {
-    caught(cond_ecm(cond_model(eval(bquote(jaba.ir::jaba_model({
+    caught(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       k ~ normal(0, 2)
       a ~ normal(-0.09, 0.4)
       y ~ normal(k + .(e) * x, 1, observed = TRUE)
@@ -237,7 +237,7 @@ test_that("a scale on the log scale that starts on the flat side of pmax() reach
   e <- 500 + 60 * rnorm(200)
   for (unit in c(1e-3, 0.1)) for (prior in c("ml", "map")) {
     y <- unit * e
-    r <- caught(cond_ecm(cond_model(eval(bquote(jaba.ir::jaba_model({
+    r <- caught(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       mu ~ normal(0, .(5000 * unit))
       ls ~ normal(0, 50)
       y ~ normal(mu, exp(pmax(ls, .(log(20 * unit)))), observed = TRUE)

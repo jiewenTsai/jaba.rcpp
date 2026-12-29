@@ -2,7 +2,7 @@
 
 ## New
 
-- `ecm()` and `gibbs()` are methods for `fit()` of jaba.ir: `fit(jaba_graph(model, data) |> integrate_out(theta), ecm())`.
+- `ecm()` and `gibbs()` are methods for `fit()` of jaba.graph: `fit(jaba_graph(model, data) |> integrate_out(theta), ecm())`.
 
 ## Changes that need your attention
 
@@ -44,12 +44,12 @@
   Newton step that needs millions of evaluations. A 2PL model with 2,000 persons and 20 items did not finish; it takes
   about 5 seconds now. The step is still taken for up to 22 elements. Fits in which more elements moved together can
   change within the convergence tolerance.
-- `cond_model()` is faster with jaba.ir 0.7.1. `bench/speed.R` measures time and memory of usual models and compares two
+- `cond_model()` is faster with jaba.graph 0.7.1. `bench/speed.R` measures time and memory of usual models and compares two
   versions.
 
 # jaba 0.11.0
 
-Needs jaba.ir 0.7.0 or later.
+Needs jaba.graph 0.7.0 or later.
 
 ## Changes that need your attention
 
@@ -200,7 +200,7 @@ Fit these models again.
 
 ## Smooth curves
 
-- A smooth curve of a covariate (age, time, position) on a response, an ability or a speed. `smooth_basis()` in jaba.ir
+- A smooth curve of a covariate (age, time, position) on a response, an ability or a speed. `smooth_basis()` in jaba.graph
   makes the data, the model has four lines for the curve, and `smooth_curve(fit, basis)` gives the curve with its band,
   for `cond_ecm()` and `cond_gibbs()` fits. How much the curve bends is learned from the data. See
   `inst/examples/smooth_curve.R`.
@@ -464,7 +464,7 @@ Fit these models again.
 - **位置的參數擴展**：能力先驗的平均用 `fix()` 固定一個元素時（參照組），ML 先放開它收斂，再平移回來，概似不變。少了這一步，EM 沿整體平移的方向每步只走一點點。
 - **多群組的 Gibbs 移動**：整體平移會帶著各群的平均走。和其他群連結弱的群，連同主要由它們作答的題目一起移動，方向在燒入期由作答資訊算出。
 - **標準誤**：`cond_se(fit)`，ECM 的 ML 或 MAP 用觀察資訊（數值 Hessian）加 delta 法。`method = "xpd"` 是分數外積。不可識別的元素給 NA。Gibbs 用事後標準差，不需要這個。
-- **貝氏 lasso**：`b ~ double_exponential(0, s)`（要 jaba.ir 0.4.2）。ECM 是軟門檻，Gibbs 是 Park 與 Casella 的尺度混合。
+- **貝氏 lasso**：`b ~ double_exponential(0, s)`（要 jaba.graph 0.4.2）。ECM 是軟門檻，Gibbs 是 Park 與 Casella 的尺度混合。
 - **尖峰與厚板**：`gam ~ bernoulli(pi)` 與 `lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))` 是 SSVS。`gam` 加 `|> enumerate()` 是 EMVS，要從好的起始值（例如 ML）開始，不然會停在全部是尖峰的局部極大。
 - **bifactor**：一般因素 `g ~ normal(0, 1, dim = N) |> quadrature()` 加特定因素 `s ~ normal(0, 1, dim = c(N, S)) |> quadrature()` 自動做維度縮減，每人的成本是 S Q^2。
 - **Stroud 7**：`cond_ecm(n_nodes = "stroud7")` 給 3 到 6 維的 multi_normal，3 維 27 點。不做適應時偏粗，不是預設。

@@ -69,7 +69,7 @@ test_that("quantile models have the conditional likelihood", {
   u <- d$lt - (p$lam[d$item] - p$zeta[d$person] - p$rho[d$item] * p$theta[d$person])
   s <- p$s2[d$item]
   row <- dbinom(d$y, 1, plogis(p$a[d$item] * (p$theta[d$person] - p$b[d$item])), log = TRUE) + log(0.25 * 0.75 / s) - u * (0.25 - (u < 0)) / s
-  expect_equal(unname(jaba:::unit_draws(fit, "conditional", Inf)$loglik[1, ]), as.vector(rowsum(row, d$person)), tolerance = 1e-10)
+  expect_equal(unname(jaba.rcpp:::unit_draws(fit, "conditional", Inf)$loglik[1, ]), as.vector(rowsum(row, d$person)), tolerance = 1e-10)
 })
 
 test_that("ECM fits have logLik, AIC and BIC, with priors too", {
@@ -89,12 +89,12 @@ test_that("anova() compares draws of different models, not of different data", {
   set.seed(6)
   x <- rnorm(40)
   y <- x + rnorm(40)
-  small <- jaba.ir::jaba_model({
+  small <- jaba.graph::jaba_model({
     a ~ normal(0, 10)
     s ~ half_normal(5)
     y ~ normal(a, s, observed = TRUE)
   })
-  large <- jaba.ir::jaba_model({
+  large <- jaba.graph::jaba_model({
     a ~ normal(0, 10)
     b ~ normal(0, 10)
     s ~ half_normal(5)
@@ -122,7 +122,7 @@ test_that("classes have no mean: no pD and DIC, and no scores", {
   z <- rep(1:2, length.out = N)
   d <- list(N = N, J = 4, K = 2, person = rep(1:N, 4), item = rep(1:4, each = N))
   d$y <- rbinom(4 * N, 1, c(0.2, 0.8)[z[d$person]])
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     w ~ dirichlet(rep(2, K))
     p ~ beta(2, 2, dim = c(J, K))
     cls ~ categorical(w, dim = N) |> enumerate()

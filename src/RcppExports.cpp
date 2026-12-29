@@ -13,7 +13,7 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 
 // ald_speed_loglik
 Rcpp::NumericMatrix ald_speed_loglik(const Rcpp::NumericMatrix& B, const Rcpp::NumericVector& g, const Rcpp::NumericVector& q, const Rcpp::IntegerVector& row, const Rcpp::IntegerVector& start, const Rcpp::NumericVector& v);
-RcppExport SEXP _jaba_ald_speed_loglik(SEXP BSEXP, SEXP gSEXP, SEXP qSEXP, SEXP rowSEXP, SEXP startSEXP, SEXP vSEXP) {
+RcppExport SEXP _jaba_rcpp_ald_speed_loglik(SEXP BSEXP, SEXP gSEXP, SEXP qSEXP, SEXP rowSEXP, SEXP startSEXP, SEXP vSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -29,7 +29,7 @@ END_RCPP
 }
 // draw_gauss
 arma::vec draw_gauss(const arma::vec& prec, const arma::vec& num);
-RcppExport SEXP _jaba_draw_gauss(SEXP precSEXP, SEXP numSEXP) {
+RcppExport SEXP _jaba_rcpp_draw_gauss(SEXP precSEXP, SEXP numSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -41,7 +41,7 @@ END_RCPP
 }
 // draw_tgauss
 arma::vec draw_tgauss(const arma::vec& prec, const arma::vec& num, const arma::vec& lower, const arma::vec& upper);
-RcppExport SEXP _jaba_draw_tgauss(SEXP precSEXP, SEXP numSEXP, SEXP lowerSEXP, SEXP upperSEXP) {
+RcppExport SEXP _jaba_rcpp_draw_tgauss(SEXP precSEXP, SEXP numSEXP, SEXP lowerSEXP, SEXP upperSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -55,7 +55,7 @@ END_RCPP
 }
 // draw_tnorm
 arma::vec draw_tnorm(const arma::vec& mean, const arma::vec& sd, const arma::vec& lower, const arma::vec& upper);
-RcppExport SEXP _jaba_draw_tnorm(SEXP meanSEXP, SEXP sdSEXP, SEXP lowerSEXP, SEXP upperSEXP) {
+RcppExport SEXP _jaba_rcpp_draw_tnorm(SEXP meanSEXP, SEXP sdSEXP, SEXP lowerSEXP, SEXP upperSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -69,7 +69,7 @@ END_RCPP
 }
 // draw_pg
 arma::vec draw_pg(const arma::vec& n, const arma::vec& z);
-RcppExport SEXP _jaba_draw_pg(SEXP nSEXP, SEXP zSEXP) {
+RcppExport SEXP _jaba_rcpp_draw_pg(SEXP nSEXP, SEXP zSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -81,7 +81,7 @@ END_RCPP
 }
 // draw_probit_z
 arma::vec draw_probit_z(const arma::vec& y, const arma::vec& eta);
-RcppExport SEXP _jaba_draw_probit_z(SEXP ySEXP, SEXP etaSEXP) {
+RcppExport SEXP _jaba_rcpp_draw_probit_z(SEXP ySEXP, SEXP etaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -93,7 +93,7 @@ END_RCPP
 }
 // draw_invgamma
 arma::vec draw_invgamma(const arma::vec& shape, const arma::vec& scale);
-RcppExport SEXP _jaba_draw_invgamma(SEXP shapeSEXP, SEXP scaleSEXP) {
+RcppExport SEXP _jaba_rcpp_draw_invgamma(SEXP shapeSEXP, SEXP scaleSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -105,7 +105,7 @@ END_RCPP
 }
 // draw_aug_stream
 arma::vec draw_aug_stream(int what, const arma::vec& a, const arma::vec& eta, double s1, double s2);
-RcppExport SEXP _jaba_draw_aug_stream(SEXP whatSEXP, SEXP aSEXP, SEXP etaSEXP, SEXP s1SEXP, SEXP s2SEXP) {
+RcppExport SEXP _jaba_rcpp_draw_aug_stream(SEXP whatSEXP, SEXP aSEXP, SEXP etaSEXP, SEXP s1SEXP, SEXP s2SEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -120,7 +120,7 @@ END_RCPP
 }
 // draw_invgauss
 arma::vec draw_invgauss(const arma::vec& mean, const arma::vec& shape);
-RcppExport SEXP _jaba_draw_invgauss(SEXP meanSEXP, SEXP shapeSEXP) {
+RcppExport SEXP _jaba_rcpp_draw_invgauss(SEXP meanSEXP, SEXP shapeSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -132,7 +132,7 @@ END_RCPP
 }
 // cml_score
 Rcpp::List cml_score(const Rcpp::NumericMatrix& delta, const Rcpp::NumericMatrix& m, const Rcpp::List& patterns, const Rcpp::List& counts, bool hess);
-RcppExport SEXP _jaba_cml_score(SEXP deltaSEXP, SEXP mSEXP, SEXP patternsSEXP, SEXP countsSEXP, SEXP hessSEXP) {
+RcppExport SEXP _jaba_rcpp_cml_score(SEXP deltaSEXP, SEXP mSEXP, SEXP patternsSEXP, SEXP countsSEXP, SEXP hessSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -147,7 +147,7 @@ END_RCPP
 }
 // expr_eval
 Rcpp::NumericVector expr_eval(const Rcpp::List& prog, const Rcpp::List& values, int n);
-RcppExport SEXP _jaba_expr_eval(SEXP progSEXP, SEXP valuesSEXP, SEXP nSEXP) {
+RcppExport SEXP _jaba_rcpp_expr_eval(SEXP progSEXP, SEXP valuesSEXP, SEXP nSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -160,7 +160,7 @@ END_RCPP
 }
 // cat_loglik
 Rcpp::NumericVector cat_loglik(const Rcpp::NumericMatrix& z, const Rcpp::NumericVector& x);
-RcppExport SEXP _jaba_cat_loglik(SEXP zSEXP, SEXP xSEXP) {
+RcppExport SEXP _jaba_rcpp_cat_loglik(SEXP zSEXP, SEXP xSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -172,7 +172,7 @@ END_RCPP
 }
 // ordinal_loglik
 Rcpp::NumericVector ordinal_loglik(int type, const arma::vec& eta, const arma::mat& cut, const arma::mat& disc, const arma::vec& x);
-RcppExport SEXP _jaba_ordinal_loglik(SEXP typeSEXP, SEXP etaSEXP, SEXP cutSEXP, SEXP discSEXP, SEXP xSEXP) {
+RcppExport SEXP _jaba_rcpp_ordinal_loglik(SEXP typeSEXP, SEXP etaSEXP, SEXP cutSEXP, SEXP discSEXP, SEXP xSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -187,7 +187,7 @@ END_RCPP
 }
 // loglik_by
 Rcpp::NumericVector loglik_by(int kind, int otype, const Rcpp::List& args, const Rcpp::List& values, const Rcpp::NumericVector& y, const Rcpp::IntegerVector& group, int n_group);
-RcppExport SEXP _jaba_loglik_by(SEXP kindSEXP, SEXP otypeSEXP, SEXP argsSEXP, SEXP valuesSEXP, SEXP ySEXP, SEXP groupSEXP, SEXP n_groupSEXP) {
+RcppExport SEXP _jaba_rcpp_loglik_by(SEXP kindSEXP, SEXP otypeSEXP, SEXP argsSEXP, SEXP valuesSEXP, SEXP ySEXP, SEXP groupSEXP, SEXP n_groupSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -204,7 +204,7 @@ END_RCPP
 }
 // normal_part
 Rcpp::List normal_part(int kind, const Rcpp::List& eta0, const Rcpp::List& eta1, const Rcpp::List& a1, const Rcpp::List& values0, const Rcpp::List& values1, const Rcpp::NumericVector& y, const Rcpp::NumericVector& aug, const Rcpp::NumericVector& w, const Rcpp::IntegerVector& elem, int n_elem);
-RcppExport SEXP _jaba_normal_part(SEXP kindSEXP, SEXP eta0SEXP, SEXP eta1SEXP, SEXP a1SEXP, SEXP values0SEXP, SEXP values1SEXP, SEXP ySEXP, SEXP augSEXP, SEXP wSEXP, SEXP elemSEXP, SEXP n_elemSEXP) {
+RcppExport SEXP _jaba_rcpp_normal_part(SEXP kindSEXP, SEXP eta0SEXP, SEXP eta1SEXP, SEXP a1SEXP, SEXP values0SEXP, SEXP values1SEXP, SEXP ySEXP, SEXP augSEXP, SEXP wSEXP, SEXP elemSEXP, SEXP n_elemSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -225,7 +225,7 @@ END_RCPP
 }
 // score_by
 Rcpp::NumericMatrix score_by(int kind, const Rcpp::List& args, const Rcpp::List& values, const Rcpp::List& moved_args, const Rcpp::List& moved_values, double h, const Rcpp::NumericVector& y, const Rcpp::IntegerVector& group, int n_group);
-RcppExport SEXP _jaba_score_by(SEXP kindSEXP, SEXP argsSEXP, SEXP valuesSEXP, SEXP moved_argsSEXP, SEXP moved_valuesSEXP, SEXP hSEXP, SEXP ySEXP, SEXP groupSEXP, SEXP n_groupSEXP) {
+RcppExport SEXP _jaba_rcpp_score_by(SEXP kindSEXP, SEXP argsSEXP, SEXP valuesSEXP, SEXP moved_argsSEXP, SEXP moved_valuesSEXP, SEXP hSEXP, SEXP ySEXP, SEXP groupSEXP, SEXP n_groupSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -244,7 +244,7 @@ END_RCPP
 }
 // item_terms
 Rcpp::NumericMatrix item_terms(int link, const Rcpp::NumericVector& y, const Rcpp::NumericVector& size, const Rcpp::NumericVector& e0, const Rcpp::NumericVector& t, const Rcpp::NumericVector& s, const Rcpp::NumericVector& a, const Rcpp::NumericVector& d, const Rcpp::IntegerVector& elem);
-RcppExport SEXP _jaba_item_terms(SEXP linkSEXP, SEXP ySEXP, SEXP sizeSEXP, SEXP e0SEXP, SEXP tSEXP, SEXP sSEXP, SEXP aSEXP, SEXP dSEXP, SEXP elemSEXP) {
+RcppExport SEXP _jaba_rcpp_item_terms(SEXP linkSEXP, SEXP ySEXP, SEXP sizeSEXP, SEXP e0SEXP, SEXP tSEXP, SEXP sSEXP, SEXP aSEXP, SEXP dSEXP, SEXP elemSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -263,7 +263,7 @@ END_RCPP
 }
 // used_dims
 Rcpp::IntegerVector used_dims(const arma::mat& G);
-RcppExport SEXP _jaba_used_dims(SEXP GSEXP) {
+RcppExport SEXP _jaba_rcpp_used_dims(SEXP GSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -274,7 +274,7 @@ END_RCPP
 }
 // fold_nodes
 Rcpp::List fold_nodes(const arma::cube& T, const Rcpp::IntegerVector& dims);
-RcppExport SEXP _jaba_fold_nodes(SEXP TSEXP, SEXP dimsSEXP) {
+RcppExport SEXP _jaba_rcpp_fold_nodes(SEXP TSEXP, SEXP dimsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -286,7 +286,7 @@ END_RCPP
 }
 // fold_weights
 arma::mat fold_weights(const arma::mat& W, const Rcpp::IntegerVector& map, int n_node);
-RcppExport SEXP _jaba_fold_weights(SEXP WSEXP, SEXP mapSEXP, SEXP n_nodeSEXP) {
+RcppExport SEXP _jaba_rcpp_fold_weights(SEXP WSEXP, SEXP mapSEXP, SEXP n_nodeSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -299,7 +299,7 @@ END_RCPP
 }
 // node_moments
 arma::mat node_moments(const arma::cube& X, const arma::mat& W);
-RcppExport SEXP _jaba_node_moments(SEXP XSEXP, SEXP WSEXP) {
+RcppExport SEXP _jaba_rcpp_node_moments(SEXP XSEXP, SEXP WSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -311,7 +311,7 @@ END_RCPP
 }
 // gauss_rows
 Rcpp::NumericVector gauss_rows(const arma::vec& y, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::mat& M, const arma::vec& sd, const arma::vec& add, bool ss);
-RcppExport SEXP _jaba_gauss_rows(SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP MSEXP, SEXP sdSEXP, SEXP addSEXP, SEXP ssSEXP) {
+RcppExport SEXP _jaba_rcpp_gauss_rows(SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP MSEXP, SEXP sdSEXP, SEXP addSEXP, SEXP ssSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -329,7 +329,7 @@ END_RCPP
 }
 // gauss_block
 Rcpp::List gauss_block(const arma::vec& y, const arma::vec& A, const arma::vec& B, const arma::mat& C, const arma::mat& Dm, const Rcpp::IntegerVector& unit, const arma::mat& M, const arma::vec& sd);
-RcppExport SEXP _jaba_gauss_block(SEXP ySEXP, SEXP ASEXP, SEXP BSEXP, SEXP CSEXP, SEXP DmSEXP, SEXP unitSEXP, SEXP MSEXP, SEXP sdSEXP) {
+RcppExport SEXP _jaba_rcpp_gauss_block(SEXP ySEXP, SEXP ASEXP, SEXP BSEXP, SEXP CSEXP, SEXP DmSEXP, SEXP unitSEXP, SEXP MSEXP, SEXP sdSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -347,7 +347,7 @@ END_RCPP
 }
 // gauss_units
 arma::mat gauss_units(const arma::vec& y, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::cube& X, const arma::vec& sd, const arma::vec& add, int n_units, const arma::vec& freq);
-RcppExport SEXP _jaba_gauss_units(SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP sdSEXP, SEXP addSEXP, SEXP n_unitsSEXP, SEXP freqSEXP) {
+RcppExport SEXP _jaba_rcpp_gauss_units(SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP sdSEXP, SEXP addSEXP, SEXP n_unitsSEXP, SEXP freqSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -366,7 +366,7 @@ END_RCPP
 }
 // logit_units
 arma::mat logit_units(const arma::vec& y, const arma::vec& size, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::cube& X, int n_units, const Rcpp::IntegerVector& map, const arma::vec& freq);
-RcppExport SEXP _jaba_logit_units(SEXP ySEXP, SEXP sizeSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP n_unitsSEXP, SEXP mapSEXP, SEXP freqSEXP) {
+RcppExport SEXP _jaba_rcpp_logit_units(SEXP ySEXP, SEXP sizeSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP n_unitsSEXP, SEXP mapSEXP, SEXP freqSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -385,7 +385,7 @@ END_RCPP
 }
 // cum_split
 SEXP cum_split(const arma::vec& y, const arma::mat& cut);
-RcppExport SEXP _jaba_cum_split(SEXP ySEXP, SEXP cutSEXP) {
+RcppExport SEXP _jaba_rcpp_cum_split(SEXP ySEXP, SEXP cutSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -397,7 +397,7 @@ END_RCPP
 }
 // logit_score
 arma::mat logit_score(const arma::mat& base, const Rcpp::List& dir, const Rcpp::IntegerVector& group, int n_group, const arma::vec& freq, bool hess);
-RcppExport SEXP _jaba_logit_score(SEXP baseSEXP, SEXP dirSEXP, SEXP groupSEXP, SEXP n_groupSEXP, SEXP freqSEXP, SEXP hessSEXP) {
+RcppExport SEXP _jaba_rcpp_logit_score(SEXP baseSEXP, SEXP dirSEXP, SEXP groupSEXP, SEXP n_groupSEXP, SEXP freqSEXP, SEXP hessSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -413,7 +413,7 @@ END_RCPP
 }
 // louis_cross
 arma::mat louis_cross(const arma::mat& S, const arma::mat& W, const arma::vec& size);
-RcppExport SEXP _jaba_louis_cross(SEXP SSEXP, SEXP WSEXP, SEXP sizeSEXP) {
+RcppExport SEXP _jaba_rcpp_louis_cross(SEXP SSEXP, SEXP WSEXP, SEXP sizeSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -426,7 +426,7 @@ END_RCPP
 }
 // louis_scores
 arma::mat louis_scores(const Rcpp::List& tasks, const arma::cube& X, const arma::mat& W, const arma::vec& size, int p);
-RcppExport SEXP _jaba_louis_scores(SEXP tasksSEXP, SEXP XSEXP, SEXP WSEXP, SEXP sizeSEXP, SEXP pSEXP) {
+RcppExport SEXP _jaba_rcpp_louis_scores(SEXP tasksSEXP, SEXP XSEXP, SEXP WSEXP, SEXP sizeSEXP, SEXP pSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -441,7 +441,7 @@ END_RCPP
 }
 // unfold
 arma::mat unfold(const arma::mat& L, const Rcpp::IntegerVector& map);
-RcppExport SEXP _jaba_unfold(SEXP LSEXP, SEXP mapSEXP) {
+RcppExport SEXP _jaba_rcpp_unfold(SEXP LSEXP, SEXP mapSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -453,7 +453,7 @@ END_RCPP
 }
 // logit_base
 arma::mat logit_base(const arma::vec& y, const arma::vec& size, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::cube& X, const arma::mat& W, bool pg_only);
-RcppExport SEXP _jaba_logit_base(SEXP ySEXP, SEXP sizeSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP WSEXP, SEXP pg_onlySEXP) {
+RcppExport SEXP _jaba_rcpp_logit_base(SEXP ySEXP, SEXP sizeSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP XSEXP, SEXP WSEXP, SEXP pg_onlySEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -471,7 +471,7 @@ END_RCPP
 }
 // all_finite
 bool all_finite(const Rcpp::List& x);
-RcppExport SEXP _jaba_all_finite(SEXP xSEXP) {
+RcppExport SEXP _jaba_rcpp_all_finite(SEXP xSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -482,7 +482,7 @@ END_RCPP
 }
 // logit_near
 Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const arma::mat& bG, const arma::vec& g0, const arma::mat& G, const arma::vec& top, double limit);
-RcppExport SEXP _jaba_logit_near(SEXP BSEXP, SEXP b0SEXP, SEXP bGSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP topSEXP, SEXP limitSEXP) {
+RcppExport SEXP _jaba_rcpp_logit_near(SEXP BSEXP, SEXP b0SEXP, SEXP bGSEXP, SEXP g0SEXP, SEXP GSEXP, SEXP topSEXP, SEXP limitSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -499,7 +499,7 @@ END_RCPP
 }
 // logit_block
 Rcpp::List logit_block(const arma::mat& base, const arma::vec& y, const arma::vec& size, const arma::vec& A, const arma::vec& B, const arma::mat& C, const arma::mat& Dm, const Rcpp::IntegerVector& unit, const arma::mat& M);
-RcppExport SEXP _jaba_logit_block(SEXP baseSEXP, SEXP ySEXP, SEXP sizeSEXP, SEXP ASEXP, SEXP BSEXP, SEXP CSEXP, SEXP DmSEXP, SEXP unitSEXP, SEXP MSEXP) {
+RcppExport SEXP _jaba_rcpp_logit_block(SEXP baseSEXP, SEXP ySEXP, SEXP sizeSEXP, SEXP ASEXP, SEXP BSEXP, SEXP CSEXP, SEXP DmSEXP, SEXP unitSEXP, SEXP MSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -518,7 +518,7 @@ END_RCPP
 }
 // changed_rows
 SEXP changed_rows(const Rcpp::List& old, const Rcpp::List& now, int n, int most);
-RcppExport SEXP _jaba_changed_rows(SEXP oldSEXP, SEXP nowSEXP, SEXP nSEXP, SEXP mostSEXP) {
+RcppExport SEXP _jaba_rcpp_changed_rows(SEXP oldSEXP, SEXP nowSEXP, SEXP nSEXP, SEXP mostSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -532,7 +532,7 @@ END_RCPP
 }
 // node_posterior
 Rcpp::List node_posterior(const arma::mat& J, bool want_weights);
-RcppExport SEXP _jaba_node_posterior(SEXP JSEXP, SEXP want_weightsSEXP) {
+RcppExport SEXP _jaba_rcpp_node_posterior(SEXP JSEXP, SEXP want_weightsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -544,7 +544,7 @@ END_RCPP
 }
 // place_concave
 SEXP place_concave(const Rcpp::List& parts, const arma::mat& start, const arma::mat& Z, const Rcpp::IntegerVector& order, int max_iter);
-RcppExport SEXP _jaba_place_concave(SEXP partsSEXP, SEXP startSEXP, SEXP ZSEXP, SEXP orderSEXP, SEXP max_iterSEXP) {
+RcppExport SEXP _jaba_rcpp_place_concave(SEXP partsSEXP, SEXP startSEXP, SEXP ZSEXP, SEXP orderSEXP, SEXP max_iterSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -559,7 +559,7 @@ END_RCPP
 }
 // mvn_draw_prec
 arma::mat mvn_draw_prec(const arma::cube& Q, const arma::mat& num);
-RcppExport SEXP _jaba_mvn_draw_prec(SEXP QSEXP, SEXP numSEXP) {
+RcppExport SEXP _jaba_rcpp_mvn_draw_prec(SEXP QSEXP, SEXP numSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -571,7 +571,7 @@ END_RCPP
 }
 // pg_normal_nodes
 Rcpp::List pg_normal_nodes(const arma::mat& c0, const arma::mat& c1, const arma::vec& x, const arma::mat& W, const arma::mat& y, const arma::mat& size);
-RcppExport SEXP _jaba_pg_normal_nodes(SEXP c0SEXP, SEXP c1SEXP, SEXP xSEXP, SEXP WSEXP, SEXP ySEXP, SEXP sizeSEXP) {
+RcppExport SEXP _jaba_rcpp_pg_normal_nodes(SEXP c0SEXP, SEXP c1SEXP, SEXP xSEXP, SEXP WSEXP, SEXP ySEXP, SEXP sizeSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -587,7 +587,7 @@ END_RCPP
 }
 // logit_loglik_nodes
 arma::mat logit_loglik_nodes(const arma::mat& x, const arma::mat& eta, const arma::mat& size);
-RcppExport SEXP _jaba_logit_loglik_nodes(SEXP xSEXP, SEXP etaSEXP, SEXP sizeSEXP) {
+RcppExport SEXP _jaba_rcpp_logit_loglik_nodes(SEXP xSEXP, SEXP etaSEXP, SEXP sizeSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -600,7 +600,7 @@ END_RCPP
 }
 // ordinal_loglik_nodes
 arma::mat ordinal_loglik_nodes(int type, const arma::mat& eta, const arma::mat& cut, const arma::mat& disc, const arma::vec& x);
-RcppExport SEXP _jaba_ordinal_loglik_nodes(SEXP typeSEXP, SEXP etaSEXP, SEXP cutSEXP, SEXP discSEXP, SEXP xSEXP) {
+RcppExport SEXP _jaba_rcpp_ordinal_loglik_nodes(SEXP typeSEXP, SEXP etaSEXP, SEXP cutSEXP, SEXP discSEXP, SEXP xSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -615,7 +615,7 @@ END_RCPP
 }
 // cml_loglik
 double cml_loglik(Rcpp::NumericMatrix delta, Rcpp::NumericMatrix m, Rcpp::List patterns, Rcpp::List counts);
-RcppExport SEXP _jaba_cml_loglik(SEXP deltaSEXP, SEXP mSEXP, SEXP patternsSEXP, SEXP countsSEXP) {
+RcppExport SEXP _jaba_rcpp_cml_loglik(SEXP deltaSEXP, SEXP mSEXP, SEXP patternsSEXP, SEXP countsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -629,7 +629,7 @@ END_RCPP
 }
 // affine_loglik
 arma::mat affine_loglik(int kind, const arma::vec& y, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit, const arma::cube& T, const arma::vec& a1, const arma::vec& a2, int otype, const arma::mat& cut, const arma::mat& disc, const arma::mat& W, int n_units_in, const Rcpp::NumericVector& freq);
-RcppExport SEXP _jaba_affine_loglik(SEXP kindSEXP, SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP TSEXP, SEXP a1SEXP, SEXP a2SEXP, SEXP otypeSEXP, SEXP cutSEXP, SEXP discSEXP, SEXP WSEXP, SEXP n_units_inSEXP, SEXP freqSEXP) {
+RcppExport SEXP _jaba_rcpp_affine_loglik(SEXP kindSEXP, SEXP ySEXP, SEXP g0SEXP, SEXP GSEXP, SEXP unitSEXP, SEXP TSEXP, SEXP a1SEXP, SEXP a2SEXP, SEXP otypeSEXP, SEXP cutSEXP, SEXP discSEXP, SEXP WSEXP, SEXP n_units_inSEXP, SEXP freqSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -653,7 +653,7 @@ END_RCPP
 }
 // affine_normal_part
 Rcpp::List affine_normal_part(int kind, const arma::vec& A, const arma::vec& Bc, const arma::mat& C, const arma::mat& Dc, const arma::vec& x, const Rcpp::IntegerVector& unit, const arma::cube& T, const arma::mat& W, const arma::vec& y, const arma::vec& a1);
-RcppExport SEXP _jaba_affine_normal_part(SEXP kindSEXP, SEXP ASEXP, SEXP BcSEXP, SEXP CSEXP, SEXP DcSEXP, SEXP xSEXP, SEXP unitSEXP, SEXP TSEXP, SEXP WSEXP, SEXP ySEXP, SEXP a1SEXP) {
+RcppExport SEXP _jaba_rcpp_affine_normal_part(SEXP kindSEXP, SEXP ASEXP, SEXP BcSEXP, SEXP CSEXP, SEXP DcSEXP, SEXP xSEXP, SEXP unitSEXP, SEXP TSEXP, SEXP WSEXP, SEXP ySEXP, SEXP a1SEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -674,7 +674,7 @@ END_RCPP
 }
 // sum_by_cpp
 Rcpp::NumericVector sum_by_cpp(const Rcpp::NumericVector& x, const Rcpp::IntegerVector& group, int n);
-RcppExport SEXP _jaba_sum_by_cpp(SEXP xSEXP, SEXP groupSEXP, SEXP nSEXP) {
+RcppExport SEXP _jaba_rcpp_sum_by_cpp(SEXP xSEXP, SEXP groupSEXP, SEXP nSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -687,7 +687,7 @@ END_RCPP
 }
 // affine_score
 Rcpp::NumericMatrix affine_score(int kind, const arma::vec& y, const Rcpp::List& base, const Rcpp::List& moved, double h, const Rcpp::IntegerVector& unit, const arma::cube& T, const arma::mat& W, bool hess, const Rcpp::IntegerVector& group, int n_group, const Rcpp::NumericVector& freq);
-RcppExport SEXP _jaba_affine_score(SEXP kindSEXP, SEXP ySEXP, SEXP baseSEXP, SEXP movedSEXP, SEXP hSEXP, SEXP unitSEXP, SEXP TSEXP, SEXP WSEXP, SEXP hessSEXP, SEXP groupSEXP, SEXP n_groupSEXP, SEXP freqSEXP) {
+RcppExport SEXP _jaba_rcpp_affine_score(SEXP kindSEXP, SEXP ySEXP, SEXP baseSEXP, SEXP movedSEXP, SEXP hSEXP, SEXP unitSEXP, SEXP TSEXP, SEXP WSEXP, SEXP hessSEXP, SEXP groupSEXP, SEXP n_groupSEXP, SEXP freqSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -709,56 +709,56 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_jaba_ald_speed_loglik", (DL_FUNC) &_jaba_ald_speed_loglik, 6},
-    {"_jaba_draw_gauss", (DL_FUNC) &_jaba_draw_gauss, 2},
-    {"_jaba_draw_tgauss", (DL_FUNC) &_jaba_draw_tgauss, 4},
-    {"_jaba_draw_tnorm", (DL_FUNC) &_jaba_draw_tnorm, 4},
-    {"_jaba_draw_pg", (DL_FUNC) &_jaba_draw_pg, 2},
-    {"_jaba_draw_probit_z", (DL_FUNC) &_jaba_draw_probit_z, 2},
-    {"_jaba_draw_invgamma", (DL_FUNC) &_jaba_draw_invgamma, 2},
-    {"_jaba_draw_aug_stream", (DL_FUNC) &_jaba_draw_aug_stream, 5},
-    {"_jaba_draw_invgauss", (DL_FUNC) &_jaba_draw_invgauss, 2},
-    {"_jaba_cml_score", (DL_FUNC) &_jaba_cml_score, 5},
-    {"_jaba_expr_eval", (DL_FUNC) &_jaba_expr_eval, 3},
-    {"_jaba_cat_loglik", (DL_FUNC) &_jaba_cat_loglik, 2},
-    {"_jaba_ordinal_loglik", (DL_FUNC) &_jaba_ordinal_loglik, 5},
-    {"_jaba_loglik_by", (DL_FUNC) &_jaba_loglik_by, 7},
-    {"_jaba_normal_part", (DL_FUNC) &_jaba_normal_part, 11},
-    {"_jaba_score_by", (DL_FUNC) &_jaba_score_by, 9},
-    {"_jaba_item_terms", (DL_FUNC) &_jaba_item_terms, 9},
-    {"_jaba_used_dims", (DL_FUNC) &_jaba_used_dims, 1},
-    {"_jaba_fold_nodes", (DL_FUNC) &_jaba_fold_nodes, 2},
-    {"_jaba_fold_weights", (DL_FUNC) &_jaba_fold_weights, 3},
-    {"_jaba_node_moments", (DL_FUNC) &_jaba_node_moments, 2},
-    {"_jaba_gauss_rows", (DL_FUNC) &_jaba_gauss_rows, 8},
-    {"_jaba_gauss_block", (DL_FUNC) &_jaba_gauss_block, 8},
-    {"_jaba_gauss_units", (DL_FUNC) &_jaba_gauss_units, 9},
-    {"_jaba_logit_units", (DL_FUNC) &_jaba_logit_units, 9},
-    {"_jaba_cum_split", (DL_FUNC) &_jaba_cum_split, 2},
-    {"_jaba_logit_score", (DL_FUNC) &_jaba_logit_score, 6},
-    {"_jaba_louis_cross", (DL_FUNC) &_jaba_louis_cross, 3},
-    {"_jaba_louis_scores", (DL_FUNC) &_jaba_louis_scores, 5},
-    {"_jaba_unfold", (DL_FUNC) &_jaba_unfold, 2},
-    {"_jaba_logit_base", (DL_FUNC) &_jaba_logit_base, 8},
-    {"_jaba_all_finite", (DL_FUNC) &_jaba_all_finite, 1},
-    {"_jaba_logit_near", (DL_FUNC) &_jaba_logit_near, 7},
-    {"_jaba_logit_block", (DL_FUNC) &_jaba_logit_block, 9},
-    {"_jaba_changed_rows", (DL_FUNC) &_jaba_changed_rows, 4},
-    {"_jaba_node_posterior", (DL_FUNC) &_jaba_node_posterior, 2},
-    {"_jaba_place_concave", (DL_FUNC) &_jaba_place_concave, 5},
-    {"_jaba_mvn_draw_prec", (DL_FUNC) &_jaba_mvn_draw_prec, 2},
-    {"_jaba_pg_normal_nodes", (DL_FUNC) &_jaba_pg_normal_nodes, 6},
-    {"_jaba_logit_loglik_nodes", (DL_FUNC) &_jaba_logit_loglik_nodes, 3},
-    {"_jaba_ordinal_loglik_nodes", (DL_FUNC) &_jaba_ordinal_loglik_nodes, 5},
-    {"_jaba_cml_loglik", (DL_FUNC) &_jaba_cml_loglik, 4},
-    {"_jaba_affine_loglik", (DL_FUNC) &_jaba_affine_loglik, 14},
-    {"_jaba_affine_normal_part", (DL_FUNC) &_jaba_affine_normal_part, 11},
-    {"_jaba_sum_by_cpp", (DL_FUNC) &_jaba_sum_by_cpp, 3},
-    {"_jaba_affine_score", (DL_FUNC) &_jaba_affine_score, 12},
+    {"_jaba_rcpp_ald_speed_loglik", (DL_FUNC) &_jaba_rcpp_ald_speed_loglik, 6},
+    {"_jaba_rcpp_draw_gauss", (DL_FUNC) &_jaba_rcpp_draw_gauss, 2},
+    {"_jaba_rcpp_draw_tgauss", (DL_FUNC) &_jaba_rcpp_draw_tgauss, 4},
+    {"_jaba_rcpp_draw_tnorm", (DL_FUNC) &_jaba_rcpp_draw_tnorm, 4},
+    {"_jaba_rcpp_draw_pg", (DL_FUNC) &_jaba_rcpp_draw_pg, 2},
+    {"_jaba_rcpp_draw_probit_z", (DL_FUNC) &_jaba_rcpp_draw_probit_z, 2},
+    {"_jaba_rcpp_draw_invgamma", (DL_FUNC) &_jaba_rcpp_draw_invgamma, 2},
+    {"_jaba_rcpp_draw_aug_stream", (DL_FUNC) &_jaba_rcpp_draw_aug_stream, 5},
+    {"_jaba_rcpp_draw_invgauss", (DL_FUNC) &_jaba_rcpp_draw_invgauss, 2},
+    {"_jaba_rcpp_cml_score", (DL_FUNC) &_jaba_rcpp_cml_score, 5},
+    {"_jaba_rcpp_expr_eval", (DL_FUNC) &_jaba_rcpp_expr_eval, 3},
+    {"_jaba_rcpp_cat_loglik", (DL_FUNC) &_jaba_rcpp_cat_loglik, 2},
+    {"_jaba_rcpp_ordinal_loglik", (DL_FUNC) &_jaba_rcpp_ordinal_loglik, 5},
+    {"_jaba_rcpp_loglik_by", (DL_FUNC) &_jaba_rcpp_loglik_by, 7},
+    {"_jaba_rcpp_normal_part", (DL_FUNC) &_jaba_rcpp_normal_part, 11},
+    {"_jaba_rcpp_score_by", (DL_FUNC) &_jaba_rcpp_score_by, 9},
+    {"_jaba_rcpp_item_terms", (DL_FUNC) &_jaba_rcpp_item_terms, 9},
+    {"_jaba_rcpp_used_dims", (DL_FUNC) &_jaba_rcpp_used_dims, 1},
+    {"_jaba_rcpp_fold_nodes", (DL_FUNC) &_jaba_rcpp_fold_nodes, 2},
+    {"_jaba_rcpp_fold_weights", (DL_FUNC) &_jaba_rcpp_fold_weights, 3},
+    {"_jaba_rcpp_node_moments", (DL_FUNC) &_jaba_rcpp_node_moments, 2},
+    {"_jaba_rcpp_gauss_rows", (DL_FUNC) &_jaba_rcpp_gauss_rows, 8},
+    {"_jaba_rcpp_gauss_block", (DL_FUNC) &_jaba_rcpp_gauss_block, 8},
+    {"_jaba_rcpp_gauss_units", (DL_FUNC) &_jaba_rcpp_gauss_units, 9},
+    {"_jaba_rcpp_logit_units", (DL_FUNC) &_jaba_rcpp_logit_units, 9},
+    {"_jaba_rcpp_cum_split", (DL_FUNC) &_jaba_rcpp_cum_split, 2},
+    {"_jaba_rcpp_logit_score", (DL_FUNC) &_jaba_rcpp_logit_score, 6},
+    {"_jaba_rcpp_louis_cross", (DL_FUNC) &_jaba_rcpp_louis_cross, 3},
+    {"_jaba_rcpp_louis_scores", (DL_FUNC) &_jaba_rcpp_louis_scores, 5},
+    {"_jaba_rcpp_unfold", (DL_FUNC) &_jaba_rcpp_unfold, 2},
+    {"_jaba_rcpp_logit_base", (DL_FUNC) &_jaba_rcpp_logit_base, 8},
+    {"_jaba_rcpp_all_finite", (DL_FUNC) &_jaba_rcpp_all_finite, 1},
+    {"_jaba_rcpp_logit_near", (DL_FUNC) &_jaba_rcpp_logit_near, 7},
+    {"_jaba_rcpp_logit_block", (DL_FUNC) &_jaba_rcpp_logit_block, 9},
+    {"_jaba_rcpp_changed_rows", (DL_FUNC) &_jaba_rcpp_changed_rows, 4},
+    {"_jaba_rcpp_node_posterior", (DL_FUNC) &_jaba_rcpp_node_posterior, 2},
+    {"_jaba_rcpp_place_concave", (DL_FUNC) &_jaba_rcpp_place_concave, 5},
+    {"_jaba_rcpp_mvn_draw_prec", (DL_FUNC) &_jaba_rcpp_mvn_draw_prec, 2},
+    {"_jaba_rcpp_pg_normal_nodes", (DL_FUNC) &_jaba_rcpp_pg_normal_nodes, 6},
+    {"_jaba_rcpp_logit_loglik_nodes", (DL_FUNC) &_jaba_rcpp_logit_loglik_nodes, 3},
+    {"_jaba_rcpp_ordinal_loglik_nodes", (DL_FUNC) &_jaba_rcpp_ordinal_loglik_nodes, 5},
+    {"_jaba_rcpp_cml_loglik", (DL_FUNC) &_jaba_rcpp_cml_loglik, 4},
+    {"_jaba_rcpp_affine_loglik", (DL_FUNC) &_jaba_rcpp_affine_loglik, 14},
+    {"_jaba_rcpp_affine_normal_part", (DL_FUNC) &_jaba_rcpp_affine_normal_part, 11},
+    {"_jaba_rcpp_sum_by_cpp", (DL_FUNC) &_jaba_rcpp_sum_by_cpp, 3},
+    {"_jaba_rcpp_affine_score", (DL_FUNC) &_jaba_rcpp_affine_score, 12},
     {NULL, NULL, 0}
 };
 
-RcppExport void R_init_jaba(DllInfo *dll) {
+RcppExport void R_init_jaba_rcpp(DllInfo *dll) {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);
 }

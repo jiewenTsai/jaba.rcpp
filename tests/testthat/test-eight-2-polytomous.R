@@ -2,19 +2,19 @@
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 poly_models <- list(
-  pcm = jaba.ir::jaba_model({
+  pcm = jaba.graph::jaba_model({
     s ~ lognormal(0, 0.5)
     d ~ normal(0, 1, dim = c(J, L))
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = s, observed = TRUE)
   }),
-  gpcm = jaba.ir::jaba_model({
+  gpcm = jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     d ~ normal(0, 1, dim = c(J, L))
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item], observed = TRUE)
   }),
-  grm = jaba.ir::jaba_model({
+  grm = jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     d ~ normal(0, 2, dim = c(J, L)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()

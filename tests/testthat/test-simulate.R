@@ -40,7 +40,7 @@ test_that("truth, new persons, scalars in `at`, names", {
 
 test_that("own models: rows from the index, other distributions, compiled model with `at`", {
   set.seed(3)
-  M <- jaba.ir::jaba_model
+  M <- jaba.graph::jaba_model
   m <- M({
     beta ~ normal(0, 1, dim = 2)
     s ~ half_normal(1)
@@ -79,7 +79,7 @@ test_that("messages", {
   expect_error(cond_simulate(rt_model("irt", priors = rt_priors(b = "flat")), design), "`b` has a flat prior")
   expect_error(cond_simulate(rt_model("irt"), design, at = list(1)), "named list")
   expect_error(cond_simulate(3), "needs a model")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     m ~ normal(0, 1)
     y ~ normal(m, 1, observed = TRUE)
   })

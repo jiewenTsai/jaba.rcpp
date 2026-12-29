@@ -2,7 +2,7 @@
 # 這是 Jimenez、Balamuta 與 Culpepper（2023）的簡化版：沒有交互作用項、單調下界、序列（ordinal）反應與
 # Q 的可識別限制，所以屬性標籤可以對調，比對時先對齊欄
 
-model_ecdm2 <- jaba.ir::jaba_model({
+model_ecdm2 <- jaba.graph::jaba_model({
   b0 ~ normal(0, 2, dim = J)
   pg ~ beta(1, 1)
   g1 ~ bernoulli(pg, dim = J)

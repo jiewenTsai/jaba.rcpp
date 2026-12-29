@@ -50,7 +50,7 @@ jobs:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
 
-      # jaba.ir and libjaba come from GitHub (Remotes in DESCRIPTION)
+      # jaba.graph and libjaba come from GitHub (Remotes in DESCRIPTION)
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: '"hard"'

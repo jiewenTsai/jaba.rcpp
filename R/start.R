@@ -75,7 +75,7 @@ start_data <- function(cm, plan, n_pass = 5) {
   gauss <- \(k) identical(cm$families[[k]]$type, "gauss")
   # 截距：線性預測式對它的係數不含積分變數（斜率的係數含有，不算），而且它自己在模型的線性部分裡
   shift <- Filter(\(b) usable(b, c("normal", "mh")) && all(is.infinite(b$support)) && all(vapply(child_decls(b), \(k) {
-    lf <- jaba.ir::ir_linear_form(cm$families[[k]]$eta, b$var, env = cm$input_env)
+    lf <- jaba.graph::ir_linear_form(cm$families[[k]]$eta, b$var, env = cm$input_env)
     lf$ok && lf$single_elem && !any(latent %in% all.vars(lf$c1))
   }, logical(1))), plan)
   # 尺度：只出現在常態列的標準差裡
@@ -89,7 +89,7 @@ start_data <- function(cm, plan, n_pass = 5) {
   # t、logistic、非對稱 Laplace 的位置參數：同樣先當成沒有隨機效應。差分的步長用 0.1 個單位，尖點就被磨平
   heavy <- \(k) !is.null(location_scale[[cm$ir$decls[[k]]$dist]]) && !gauss(k)
   place <- Filter(\(b) usable(b, c("normal", "mh", "ald")) && all(is.infinite(b$support)) && is.null(b$unit) && !any(loads[[b$var]]) &&
-    all(vapply(child_decls(b), \(k) heavy(k) && b$var %in% all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[k]])[[location_scale[[cm$ir$decls[[k]]$dist]][1]]]),
+    all(vapply(child_decls(b), \(k) heavy(k) && b$var %in% all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])[[location_scale[[cm$ir$decls[[k]]$dist]][1]]]),
       logical(1))), plan)
   place <- with_units(place, param_units(cm, plan, cm$values))
   shift <- shift[setdiff(names(shift), names(place))]
@@ -101,7 +101,7 @@ start_data <- function(cm, plan, n_pass = 5) {
   }, latent)
   center <- lapply(means, \(v) Filter(\(b) b$update %in% c("normal", "mh") && all(is.infinite(b$support)) && !b$var %in% names(cm$ordered) && length(b$mvn_children) == 0 &&
     identical(as.integer(child_decls(b)), as.integer(plan[[v]]$prior_decl)) &&
-    b$var %in% all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean), plan))
+    b$var %in% all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean), plan))
   means <- means[lengths(center) > 0]
   center <- center[lengths(center) > 0]
   if (length(shift) + length(scale) + length(rate) + length(place) + length(means) == 0) return(NULL)
@@ -188,7 +188,7 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 6
   if (!is.finite(top)) return(init)
   slack <- 1e-6 * (1 + abs(top))
   # 積分變數先驗平均裡的係數也要一起變號
-  means <- unlist(lapply(setdiff(cm$latent$quadrature, cm$latent$sum), \(v) all.vars(jaba.ir::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean)))
+  means <- unlist(lapply(setdiff(cm$latent$quadrature, cm$latent$sum), \(v) all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean)))
   mirror <- init
   for (v in union(names(at), Filter(open, intersect(means, setup$params)))) mirror[[v]][] <- -mirror[[v]]
   if (abs(value(enforce_fixed(cm, mirror)) - top) <= slack) return(init)
@@ -301,7 +301,7 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   cm2 <- px$cm %||% cm
   plan2 <- px$plan %||% plan
   setup <- ecm_setup(cm2, plan2, "ml", NULL)
-  prior_vars <- unique(unlist(lapply(jaba.ir::ir_dist_args(cm$ir$decls[[lb$prior_decl]]), all.vars)))
+  prior_vars <- unique(unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[lb$prior_decl]]), all.vars)))
   setup$params <- intersect(setup$params, prior_vars)
   setup$adaptive <- TRUE
   col <- if (isTRUE(collapse)) collapse_setup(cm2, plan2, setup)
@@ -331,7 +331,7 @@ location_relax_impl <- function(cm, plan) {
   lb <- plan[[latent]]
   prior <- cm$ir$decls[[lb$prior_decl]]
   if (is.null(lb) || prior$dist != "dnorm" || prior$truncated) return(NULL)
-  mean_vars <- intersect(all.vars(jaba.ir::ir_dist_args(prior)$mean), names(cm$fixed))
+  mean_vars <- intersect(all.vars(jaba.graph::ir_dist_args(prior)$mean), names(cm$fixed))
   if (length(mean_vars) != 1) return(NULL)
   mu <- mean_vars
   at <- which(!free_mask(cm, mu, length(cm$values[[mu]])))
@@ -342,7 +342,7 @@ location_relax_impl <- function(cm, plan) {
   check <- which(vapply(seq_along(decls), \(k) decls[[k]]$type == "stoch" &&
     (k == lb$prior_decl || !decls[[k]]$target %in% cm$est_vars), logical(1)))
   total <- function(values) lapply(check, \(k) decl_loglik(cm, k, values))
-  item_vars <- setdiff(intersect(unlist(lapply(children, \(k) lapply(jaba.ir::ir_dist_args(decls[[k]]), all.vars))), cm$est_vars),
+  item_vars <- setdiff(intersect(unlist(lapply(children, \(k) lapply(jaba.graph::ir_dist_args(decls[[k]]), all.vars))), cm$est_vars),
     c(latent, mu))
   move <- function(values, v, sign, by) {
     values[[latent]][] <- values[[latent]] + by
@@ -357,7 +357,7 @@ location_relax_impl <- function(cm, plan) {
   # 式子裡有會變平的函數時，在一組值上總和不變說明不了別處：max(k - 5, 0) * theta 在 k 小的時候看不出來。拿掉外面的倍數，看裡面剩下的
   # 那一段（moved_core()）變不變，裡面有會變平的函數就不用這一招
   core_same <- function(values, moved_to, vars) {
-    for (k in check) for (e in jaba.ir::ir_dist_args(decls[[k]])) {
+    for (k in check) for (e in jaba.graph::ir_dist_args(decls[[k]])) {
       if (is.null(e) || !reads_any(e, vars) || length(bend_heads(e, cm$est_vars, flat_funs)) == 0) next
       if (k == lb$prior_decl) return(FALSE)
       e <- moved_core(e, vars)

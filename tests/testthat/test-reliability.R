@@ -47,7 +47,7 @@ test_that("collapsed draws, matrices of latent values and labels", {
   s <- cond_scores(g)
   expect_equal(s$theta, g$eap)
   expect_equal(s$unit[1:2], c("s01", "s02"))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     eta ~ multi_normal(m0, S0, dim = N) |> quadrature()
     y ~ bernoulli(logit = eta[person, dm[item]] - b[item], observed = TRUE)

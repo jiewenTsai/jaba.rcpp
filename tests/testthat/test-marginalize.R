@@ -1,6 +1,6 @@
 # 幾個區塊一起抽、把潛在變數積分掉、cut（R/marginalize.R、R/plan.R）
 
-model_speed <- jaba.ir::jaba_model({
+model_speed <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   lam ~ normal(0, 1, dim = J)
   rho ~ normal(0, 1, dim = J)
@@ -30,7 +30,7 @@ test_that("joint and marginalized draws match the augmented joint density", {
 test_that("a normal model has its closed-form posterior, and every group is drawn", {
   set.seed(3)
   d <- list(N = 12, J = 3, person = rep(1:12, 3), item = rep(1:3, each = 12), y = stats::rnorm(36, 1))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(0, 1, dim = J)
     tau ~ normal(0, 1, dim = N)
     y ~ normal(lam[item] - tau[person], 0.5, observed = TRUE)
@@ -56,7 +56,7 @@ test_that("a normal model has its closed-form posterior, and every group is draw
 })
 
 test_that("limits and fixed elements hold in a joint draw", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(0, 1, dim = J, lower = 0)
     g ~ normal(0, 1) |> fix(0.3)
     h ~ normal(0, 1)
@@ -84,10 +84,10 @@ test_that("cut: the times do not change the abilities", {
   expect_output(print(p), "marginalized: beta with tau summed out, then tau", fixed = TRUE)
   set.seed(1)
   expect_lt(max(cond_check_conditionals(cm, p)), tol_constant_spread)
-  moved <- lapply(jaba:::group_moves(cm, p), \(m) c(m$t, names(m$coef)))
+  moved <- lapply(jaba.rcpp:::group_moves(cm, p), \(m) c(m$t, names(m$coef)))
   expect_false("theta" %in% unlist(moved))
   # theta 與 b 的分配就是只用作答的那個模型的後驗
-  only_y <- jaba.ir::jaba_model({
+  only_y <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -103,7 +103,7 @@ test_that("cut: the times do not change the abilities", {
 })
 
 test_that("with a cut, the parameters that read the cut variable go with its new value", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     rho ~ normal(0, 1)
     theta ~ normal(0, 1, dim = N)
     x ~ normal(theta, 0.7, observed = TRUE)

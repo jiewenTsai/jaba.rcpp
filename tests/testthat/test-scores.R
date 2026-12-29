@@ -38,7 +38,7 @@ test_that("GRM and GPCM WLE and MAP equal mirt::fscores()", {
 })
 
 test_that("probit cumulative responses: Jeffreys MAP differs from Warm WLE", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()

@@ -16,7 +16,7 @@ test_that("add_move() finds the invariant directions and refuses the others", {
 })
 
 test_that("a multiplier can be another variable", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0)
     d ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
@@ -27,15 +27,15 @@ test_that("a multiplier can be another variable", {
   mv <- s$custom[[1]]$move
   v <- cm$values
   v$theta[] <- stats::rnorm(30)
-  new <- jaba:::apply_move(mv, v, 0.7)
+  new <- jaba.rcpp:::apply_move(mv, v, 0.7)
   k <- length(cm$ir$decls)
-  expect_equal(jaba:::decl_loglik(cm, k, new), jaba:::decl_loglik(cm, k, v))
+  expect_equal(jaba.rcpp:::decl_loglik(cm, k, new), jaba.rcpp:::decl_loglik(cm, k, v))
   expect_equal(as.vector(new$d), as.vector(v$d - 0.7 * v$a))
 })
 
 test_that("own moves and MALA leave the posterior unchanged; MALA without the correction does not", {
   skip_on_cran()
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N)

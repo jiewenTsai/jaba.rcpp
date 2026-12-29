@@ -2,7 +2,7 @@
 # 標準誤、多個起點、兩種 Gibbs 對手寫後驗、Geweke、壞資料要說
 source(test_path("test-eight-tools.R"), local = TRUE)
 
-rt_eight <- jaba.ir::jaba_model({
+rt_eight <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 1.5, dim = J)
   lam ~ normal(1, 1, dim = J)

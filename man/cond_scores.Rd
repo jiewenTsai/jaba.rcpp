@@ -57,7 +57,7 @@ known. After \code{\link[=cond_gibbs]{cond_gibbs()}} it includes their uncertain
 set.seed(1)
 d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
 d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

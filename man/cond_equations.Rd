@@ -10,7 +10,7 @@ cond_equations(x, format = c("unicode", "latex"), priors = TRUE, data = NULL)
 \method{print}{jaba_cond_equations}(x, ...)
 }
 \arguments{
-\item{x}{A model from \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}} or \code{\link[=rt_model]{rt_model()}}, a compiled model
+\item{x}{A model from \code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}} or \code{\link[=rt_model]{rt_model()}}, a compiled model
 from \code{\link[=cond_model]{cond_model()}}, or a fit.}
 
 \item{format}{\code{"unicode"} or \code{"latex"}. LaTeX gives an \code{aligned} block, to be put

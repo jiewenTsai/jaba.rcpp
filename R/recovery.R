@@ -105,7 +105,7 @@ ecm_persons <- function(fit) {
 #' its prior). A replication whose fit stops with an error keeps one row, with the
 #' message in the column `error`.
 #'
-#' @param model A model from [jaba.ir::jaba_model()] or [rt_model()].
+#' @param model A model from [jaba.graph::jaba_model()] or [rt_model()].
 #' @param data The design, as for [cond_simulate()].
 #' @param at True values, a named list.
 #' @param n_rep Number of replications.

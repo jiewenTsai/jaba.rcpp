@@ -1,12 +1,12 @@
 # 多一項的 LM 檢定：和 birtRcpp、概似比、直接加一題的模型比
 
-twopl <- jaba.ir::jaba_model({
+twopl <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
 })
-twopl_g <- jaba.ir::jaba_model({
+twopl_g <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   b ~ normal(0, 3, dim = J)
   g ~ normal(0, 1)
@@ -64,7 +64,7 @@ test_that("close to the likelihood ratio, and `model` gives the same as `add`", 
   d <- sim_dif(dif = 0.6, seed = 2)
   fit <- cond_ecm(cond_model(twopl, d[names(d) != "z"]), prior = "ml", tol = 1e-10)
   x <- cond_lm_test(fit, add = y ~ delta[item] * z[person], data = list(z = d$z))
-  larger <- jaba.ir::jaba_model({
+  larger <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 3, dim = J)
     delta ~ normal(0, 1, dim = J)
@@ -94,7 +94,7 @@ test_that("a Rasch model against the 2PL: null values other than 0, on the log s
   set.seed(4)
   z <- rep(0, 1500)
   d <- long_y(matrix(rbinom(7500, 1, plogis(outer(rnorm(1500), c(0.8, 0.9, 1, 1.1, 1.2)) + 0.3)), 1500), z)
-  rasch <- jaba.ir::jaba_model({
+  rasch <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = 1 * (theta[person] - b[item]), observed = TRUE)
@@ -141,7 +141,7 @@ test_that("items without information are empty, and wrong terms stop with the re
 
 test_that("a direction that the fitted model already has is refused", {
   d <- sim_dif(N = 300, impact = 0.5, seed = 3)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     g ~ normal(0, 1)
     theta ~ normal(g * z, 1, dim = N) |> quadrature()
@@ -156,7 +156,7 @@ test_that("without latent variables: the score test of glm()", {
   x <- rnorm(150)
   z <- rnorm(150)
   y <- rbinom(150, 1, plogis(0.2 + 0.5 * x + 0.3 * z))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     y ~ bernoulli(logit = b0 + b1 * x, observed = TRUE)
@@ -178,7 +178,7 @@ test_that("draws and fits with multi_normal() latent variables: marginal indices
   fac <- c(1, 1, 2, 2)
   d <- list(y = rbinom(N * J, 1, plogis(1.4 * E[cbind(person, fac[item])] - c(-1, 0, 0, 1)[item])), person = person, item = item, fac = fac,
     N = N, J = J, zero = c(0, 0), I2 = diag(2), g = rep(0:1, N / 2))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     Phi ~ inv_wishart(nu = 4, Sigma = I2)
     eta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
@@ -188,7 +188,7 @@ test_that("draws and fits with multi_normal() latent variables: marginal indices
   g <- cond_gibbs(cm, n_iter = 40, n_burn = 40)
   ll <- cond_marginal_loglik(g, n_draws = 2)
   # 第一次抽樣、前三個人，用密的格點直接加總
-  v <- jaba:::values_from_draw(cm, g, attr(ll, "draw")[1], jaba:::draw_index(cm, colnames(g$draws)))
+  v <- jaba.rcpp:::values_from_draw(cm, g, attr(ll, "draw")[1], jaba.rcpp:::draw_index(cm, colnames(g$draws)))
   z <- seq(-7, 7, length.out = 141)
   G <- as.matrix(expand.grid(z, z))
   X <- G %*% chol(v$Phi)

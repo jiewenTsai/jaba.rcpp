@@ -2,7 +2,7 @@
 % Please edit documentation in R/model.R
 \name{cond_model}
 \alias{cond_model}
-\title{Compile a jaba.ir model for conditional updating}
+\title{Compile a jaba.graph model for conditional updating}
 \usage{
 cond_model(
   model,
@@ -14,14 +14,14 @@ cond_model(
 )
 }
 \arguments{
-\item{model}{A \code{jaba_dsl} object from \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}}.}
+\item{model}{A \code{jaba_dsl} object from \code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}}.}
 
 \item{data}{A named list of data and constants, or a result of \code{\link[=cond_data]{cond_data()}},
 which brings its own \code{coords}.}
 
 \item{inits}{A named list of starting values (optional).}
 
-\item{strict}{Passed to \code{\link[jaba.ir:jaba_model]{jaba.ir::dsl_translate()}}.}
+\item{strict}{Passed to \code{\link[jaba.graph:jaba_model]{jaba.graph::dsl_translate()}}.}
 
 \item{cml}{Name of a person variable to condition out (conditional
 likelihood). The model must be of the Rasch family: the variable is read
@@ -41,7 +41,7 @@ its hyperparameters are not estimated. Fix one item parameter with
 An object of class \code{jaba_cond}.
 }
 \description{
-Translates a \code{\link[jaba.ir:jaba_model]{jaba.ir::jaba_model()}} blueprint with the data, compiles the
+Translates a \code{\link[jaba.graph:jaba_model]{jaba.graph::jaba_model()}} blueprint with the data, compiles the
 IR and records, for every stochastic declaration, how its likelihood
 depends on a linear predictor (its family). \code{\link[=cond_plan]{cond_plan()}} then reads this
 object to decide how each block is updated.
@@ -128,7 +128,7 @@ times the probability of the order. \code{\link[=cond_model]{cond_model()}} warn
 set.seed(1)
 d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
 d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   sigma ~ half_normal(2)
   theta ~ normal(0, sigma, dim = N) |> quadrature()

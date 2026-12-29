@@ -15,7 +15,7 @@
 #' written for its square root. A distribution without a notation of its own is
 #' written as `name(argument, argument)`.
 #'
-#' @param x A model from [jaba.ir::jaba_model()] or [rt_model()], a compiled model
+#' @param x A model from [jaba.graph::jaba_model()] or [rt_model()], a compiled model
 #'   from [cond_model()], or a fit.
 #' @param format `"unicode"` or `"latex"`. LaTeX gives an `aligned` block, to be put
 #'   in display math; it needs the amsmath package.
@@ -474,14 +474,14 @@ eq_statement <- function(s, eq) {
 # 切點：cut[item, ] 換成第 k 個；整個向量 cut 是 cut_k
 eq_cut <- function(e) if (is.name(e)) call("[", e, quote(expr = )) else e
 
-# 分配的參數，照 jaba.ir 的名稱
+# 分配的參數，照 jaba.graph 的名稱
 eq_args <- function(e, d) {
   a <- as.list(e)[-1]
   nm <- names(a) %||% rep("", length(a))
   drop <- nm %in% c("dim", "observed") | (nm %in% c("lower", "upper") & d != "uniform")
   a <- a[!drop]
   nm <- nm[!drop]
-  want <- jaba.ir::dsl_dist_table()[[d]]$args
+  want <- jaba.graph::dsl_dist_table()[[d]]$args
   free <- setdiff(want, nm)
   open <- which(nm == "")
   k <- seq_len(min(length(open), length(free)))

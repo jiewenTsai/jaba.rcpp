@@ -12,7 +12,7 @@ test_that("the rank diagnostics are those of posterior", {
   set.seed(1)
   for (n in c(100, 501)) for (k in c(1, 4)) {
     x <- cbind(ar = ar_draws(n, k), shifted = ar_draws(n, k, 0.3, 0.2), cauchy = stats::rcauchy(n * k), anti = ar_draws(n, k, -0.6), step = round(ar_draws(n, k)))
-    d <- jaba:::draws_diagnostics(x, rep(seq_len(k), each = n))
+    d <- jaba.rcpp:::draws_diagnostics(x, rep(seq_len(k), each = n))
     ref <- \(f) unname(apply(x, 2, \(v) f(matrix(v, n))))
     expect_equal(d$ess_bulk, ref(posterior::ess_bulk), tolerance = 1e-8)
     # posterior before 1.8.0 used <= for the upper tail, so compare the lower tails of x and -x
@@ -25,7 +25,7 @@ test_that("the rank diagnostics are those of posterior", {
 
 test_that("the effective sample size of a very long chain is a number", {
   set.seed(1)
-  expect_equal(jaba:::mcmc_ess(stats::rnorm(60000)) / 60000, 1, tolerance = 0.1)
+  expect_equal(jaba.rcpp:::mcmc_ess(stats::rnorm(60000)) / 60000, 1, tolerance = 0.1)
 })
 
 test_that("cond_convergence() gives shares by variable and the worst elements", {

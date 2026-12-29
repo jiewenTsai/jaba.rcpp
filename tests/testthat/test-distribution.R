@@ -1,6 +1,6 @@
 # cond_distribution()：使用者登記的分配
 
-skip_if(!exists("dsl_dist_table", asNamespace("jaba.ir")), "jaba.ir without custom distributions")
+skip_if(!exists("dsl_dist_table", asNamespace("jaba.graph")), "jaba.graph without custom distributions")
 
 register_test_dists <- function() {
   cond_distribution("t_gumbel", c("mu", "beta"),
@@ -18,12 +18,12 @@ test_that("a registered copy of a built-in distribution gives the same fit", {
   set.seed(1)
   g <- rep(1:3, each = 60)
   d <- list(y = stats::rlogis(180, c(-1, 0, 1)[g], 0.8), g = g, G = 3)
-  a <- cond_ecm(cond_model(jaba.ir::jaba_model({
+  a <- cond_ecm(cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 5, dim = G)
     s ~ gamma(2, 2)
     y ~ logistic(m[g], s, observed = TRUE)
   }), d))
-  b <- cond_ecm(cond_model(jaba.ir::jaba_model({
+  b <- cond_ecm(cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 5, dim = G)
     s ~ gamma(2, 2)
     y ~ t_logistic(m[g], s, observed = TRUE)
@@ -39,7 +39,7 @@ test_that("a new distribution: ECM finds the ML estimate, Gibbs agrees, and it c
   g <- rep(1:3, each = 80)
   y <- c(-1, 0, 1)[g] - 0.7 * log(-log(stats::runif(240)))
   d <- list(y = y, g = g, G = 3)
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 5, dim = G)
     s ~ gamma(2, 2)
     y ~ t_gumbel(m[g], s, observed = TRUE)
@@ -55,7 +55,7 @@ test_that("a new distribution: ECM finds the ML estimate, Gibbs agrees, and it c
   set.seed(3)
   gb <- cond_gibbs(cm, n_iter = 1500, n_burn = 500)
   expect_lt(max(abs(colMeans(gb$draws)[1:3] - fit$values$m)), 0.1)
-  cm2 <- cond_model(jaba.ir::jaba_model({
+  cm2 <- cond_model(jaba.graph::jaba_model({
     b ~ t_gumbel(0, 1, dim = G)
     y ~ normal(b[g], 1, observed = TRUE)
   }), d)
@@ -67,15 +67,15 @@ test_that("registration checks its arguments", {
   expect_error(cond_distribution("bad name", "mu", logd = function(x, mu) 0), "letters, digits")
   expect_error(cond_distribution("t_x", c("mu", "s"), logd = function(x, mu) 0), "function\\(x, mu, s\\)")
   cond_distribution("t_norand", "mu", logd = function(x, mu) stats::dnorm(x, mu, 1, log = TRUE))
-  cm <- cond_model(jaba.ir::jaba_model({
+  cm <- cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 1)
     y ~ t_norand(m, observed = TRUE)
   }), list(y = c(0.1, -0.2, 0.3)))
   expect_error(cond_simulate(cm), "without `rand`")
-  expect_error(jaba.ir::jaba_model({
+  expect_error(jaba.graph::jaba_model({
     y ~ normal(0, 1, observed = TRUE)
   }) |> (\(m) {
-    old <- options(jaba.ir.custom_dists = list(normal = c("a", "b")))
+    old <- options(jaba.graph.custom_dists = list(normal = c("a", "b")))
     on.exit(options(old))
     cond_model(m, list(y = 1))
   })(), "built-in")

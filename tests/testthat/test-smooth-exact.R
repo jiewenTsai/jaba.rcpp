@@ -4,7 +4,7 @@ quiet <- \(e) suppressMessages(suppressWarnings(e))
 smooth_binary <- function(seed, n, f, ...) {
   set.seed(seed)
   x <- runif(n)
-  b <- jaba.ir::smooth_basis(x, ...)
+  b <- jaba.graph::smooth_basis(x, ...)
   list(y = rbinom(n, 1, plogis(f(x))), line = b$line, wiggle = b$wiggle, K = b$K, basis = b)
 }
 
@@ -15,7 +15,7 @@ test_that("the fit is at the mode of the objective for logit and probit rows", {
       v$level[] <- p[1]
       v$slope[] <- p[2]
       v$curve_sd[] <- exp(p[3])
-      jaba:::ecm_objective(f$cm, f$setup, v)$value
+      jaba.rcpp:::ecm_objective(f$cm, f$setup, v)$value
     }
     p0 <- c(coef(f)[1:2], log(coef(f)[3]))
     o <- optim(p0, L, method = "BFGS", control = list(fnscale = -1, reltol = 1e-14))
@@ -24,7 +24,7 @@ test_that("the fit is at the mode of the objective for logit and probit rows", {
   }
   # 答對的人很少時，少了三階項會差到 5%
   at_mode(cond_ecm(smooth_cm(smooth_mB, smooth_binary(3, 600, \(x) -3 + 1.5 * sin(2 * pi * x)))))
-  probit <- jaba.ir::jaba_model({
+  probit <- jaba.graph::jaba_model({
     level ~ normal(0, 5)
     slope ~ normal(0, 2)
     curve_sd ~ gamma(2, 2)
@@ -36,7 +36,7 @@ test_that("the fit is at the mode of the objective for logit and probit rows", {
 
 test_that("a small binary sample converges and is not reported as a boundary", {
   # 以前每 25 輪被拉回一次，跑滿 1000 輪
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     level ~ normal(0, 5)
     slope ~ normal(0, 1)
     curve_sd ~ gamma(2, 2)
@@ -46,7 +46,7 @@ test_that("a small binary sample converges and is not reported as a boundary", {
   set.seed(1102)
   x <- runif(200)
   y <- rbinom(200, 1, plogis(x))
-  b <- jaba.ir::smooth_basis(x, range = c(0, 1))
+  b <- jaba.graph::smooth_basis(x, range = c(0, 1))
   f <- cond_ecm(cond_model(m, list(y = y, line = b$line, wiggle = b$wiggle, K = b$K)))
   expect_true(f$converged)
   expect_lt(f$iterations, 200)
@@ -58,11 +58,11 @@ test_that("rows that read the curve and an integrated variable: the SD climbs th
   set.seed(2)
   N <- 30
   J <- 8
-  s <- jaba.ir::smooth_basis(1:J, k = 7)
+  s <- jaba.graph::smooth_basis(1:J, k = 7)
   d <- list(person = rep(1:N, J), item = as.vector(t(replicate(N, sample(J)))), position = rep(1:J, each = N), N = N, J = J,
     line = s$line, wiggle = s$wiggle, K = s$K)
   d$y <- rbinom(N * J, 1, plogis(rnorm(N)[d$person] - 1 + cos(d$position)))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     slope ~ normal(0, 1)
     curve_sd ~ gamma(2, 2)
@@ -72,26 +72,26 @@ test_that("rows that read the curve and an integrated variable: the SD climbs th
     y ~ bernoulli(logit = theta[person] - b[item] + pos[position], observed = TRUE)
   })
   cm <- cond_model(m, d)
-  setup <- jaba:::ecm_setup(cm, jaba:::ald_blocks_numeric(cond_plan(cm)), "map", NULL)
+  setup <- jaba.rcpp:::ecm_setup(cm, jaba.rcpp:::ald_blocks_numeric(cond_plan(cm)), "map", NULL)
   setup$laplace$tol <- 1e-16
   v <- cm$values
   v$curve_sd[] <- 0.7
-  o <- jaba:::ecm_objective(cm, setup, v)
-  jaba:::laplace_use(setup, o)
+  o <- jaba.rcpp:::ecm_objective(cm, setup, v)
+  jaba.rcpp:::laplace_use(setup, o)
   b <- cond_plan(cm)$curve_sd
   at <- \(h) replace(o$values, "curve_sd", list(0.7 + h))
   slope <- \(f, h = 1e-4) (f(at(h)) - f(at(-h))) / (2 * h)
-  expect_equal(slope(\(v) jaba:::expected_block_target(cm, setup, b, v, o$weights)), slope(\(v) jaba:::ecm_objective(cm, setup, v)$value),
+  expect_equal(slope(\(v) jaba.rcpp:::expected_block_target(cm, setup, b, v, o$weights)), slope(\(v) jaba.rcpp:::ecm_objective(cm, setup, v)$value),
     tolerance = 1e-6)
   # 直線的捷徑和逐個節點求值相同
   slow <- setup
   slow$laplace$straight <- integer()
   expect_length(setup$laplace$straight, 1)
-  expect_equal(jaba:::ecm_objective(cm, slow, v)$x, o$x, tolerance = 1e-8)
+  expect_equal(jaba.rcpp:::ecm_objective(cm, slow, v)$x, o$x, tolerance = 1e-8)
 })
 
 test_that("standard errors and the band do not depend on the unit of the response", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     level ~ normal(M, 5 * S)
     slope ~ normal(0, S)
     curve_sd ~ gamma(2, 2 / S)
@@ -103,7 +103,7 @@ test_that("standard errors and the band do not depend on the unit of the respons
   fit_in <- function(unit) {
     y <- (d$y + 3) * unit
     f <- cond_ecm(cond_model(m, list(y = y, line = d$line, wiggle = d$wiggle, K = d$K, M = mean(y), S = sd(y))))
-    list(se = cond_se(f)$se_vector / unit, band = jaba.ir::smooth_curve(f, d$basis, at = c(7, 12, 17))$se / unit)
+    list(se = cond_se(f)$se_vector / unit, band = jaba.graph::smooth_curve(f, d$basis, at = c(7, 12, 17))$se / unit)
   }
   one <- fit_in(1)
   expect_true(all(is.finite(one$se)))
@@ -113,7 +113,7 @@ test_that("standard errors and the band do not depend on the unit of the respons
 })
 
 test_that("an SD whose mode is 0 ends at exactly 0", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     level ~ normal(0, 5)
     slope ~ normal(0, 1)
     curve_sd ~ half_normal(1)
@@ -124,13 +124,13 @@ test_that("an SD whose mode is 0 ends at exactly 0", {
   for (seed in 1:4) {
     set.seed(seed)
     x <- runif(300)
-    b <- jaba.ir::smooth_basis(x)
+    b <- jaba.graph::smooth_basis(x)
     cm <- cond_model(m, list(y = x + rnorm(300, 0, 0.3), line = b$line, wiggle = b$wiggle, K = b$K))
     expect_message(f <- cond_ecm(cm), "`curve_sd` is 0")
     expect_true(f$converged)
     expect_equal(as.numeric(f$values$curve_sd), 0)
     # 直線的帶子
-    expect_silent(cv <- jaba.ir::smooth_curve(f, b, at = c(0.2, 0.8)))
+    expect_silent(cv <- jaba.graph::smooth_curve(f, b, at = c(0.2, 0.8)))
     s <- summary(lm(f$cm$values$y ~ b$line))$coefficients[2, 2]
     expect_equal(cv$se, abs(predict(b, c(0.2, 0.8))$line) * s, tolerance = 0.02)
   }
@@ -143,9 +143,9 @@ test_that("smooth_curve() wants the basis of this curve", {
   n <- 200
   age <- runif(n, 6, 18)
   pos <- runif(n, 1, 40)
-  a <- jaba.ir::smooth_basis(age)
-  p <- jaba.ir::smooth_basis(pos)
-  m <- jaba.ir::jaba_model({
+  a <- jaba.graph::smooth_basis(age)
+  p <- jaba.graph::smooth_basis(pos)
+  m <- jaba.graph::jaba_model({
     level ~ normal(0, 5)
     sigma ~ half_normal(1)
     slope ~ normal(0, 1)
@@ -159,14 +159,14 @@ test_that("smooth_curve() wants the basis of this curve", {
   d <- list(y = sin(age / 2) + 0.5 * cos(pos / 6) + rnorm(n, 0, 0.4), line = a$line, wiggle = a$wiggle, K = a$K, p_line = p$line,
     p_wiggle = p$wiggle)
   cm <- cond_model(m, d)
-  curve <- jaba.ir::smooth_curve
+  curve <- jaba.graph::smooth_curve
   for (f in list(cond_ecm(cm), cond_gibbs(cm, n_iter = 20, n_burn = 5), cond_gibbs(cm, n_iter = 10, n_burn = 5, chains = 2))) {
     expect_equal(nrow(curve(f, a)), 101)
     expect_equal(nrow(curve(f, p, slope = "p_slope", w = "v", at = c(2, 30))), 2)
     expect_error(curve(f, p), "In the model `w` is multiplied by `wiggle`, which is not the `wiggle` of the basis", fixed = TRUE)
     expect_error(curve(f, p, w = "v"), "`slope` is multiplied by `line`, which is not the `line` of the basis", fixed = TRUE)
     expect_error(curve(f, p, slope = "p_slope"), "does not belong to this curve")
-    expect_error(curve(f, jaba.ir::smooth_basis(age[age < 14])), "does not belong to this curve")
+    expect_error(curve(f, jaba.graph::smooth_basis(age[age < 14])), "does not belong to this curve")
   }
   # 少了幾列、多了新的 x 都是同一條曲線
   new <- predict(a, c(7, 8))
@@ -187,10 +187,10 @@ test_that("no band when the slope has no standard error, and a warning when the 
   d <- smooth_data1()
   cm <- smooth_cm(smooth_m1, d)
   f <- cond_ecm(cm, bounds = list(slope = c(-0.02, 0.02)))
-  expect_warning(cv <- jaba.ir::smooth_curve(f, d$basis, at = c(7, 12)), "no standard error for `slope`", fixed = TRUE)
+  expect_warning(cv <- jaba.graph::smooth_curve(f, d$basis, at = c(7, 12)), "no standard error for `slope`", fixed = TRUE)
   expect_true(all(is.na(cv$se)) && all(is.na(cv$upper)) && all(is.finite(cv$curve)))
   f <- suppressWarnings(cond_ecm(cm, max_iter = 2))
-  expect_warning(jaba.ir::smooth_curve(f, d$basis, at = 7), "did not converge", fixed = TRUE)
+  expect_warning(jaba.graph::smooth_curve(f, d$basis, at = 7), "did not converge", fixed = TRUE)
   # 標準誤只算一次，換一個估計值就重算
   f <- cond_ecm(cm)
   first <- cond_se(f)
@@ -205,7 +205,7 @@ test_that("an effect per person, u[person] |> laplace(), is the same as an indic
   id <- rep(1:G, 6)
   x <- runif(90)
   y <- 0.5 * x + rnorm(G, 0, 0.7)[id] + rnorm(90, 0, 0.5)
-  by_index <- jaba.ir::jaba_model({
+  by_index <- jaba.graph::jaba_model({
     level ~ normal(0, 5)
     b ~ normal(0, 1)
     u_sd ~ gamma(2, 2)
@@ -213,7 +213,7 @@ test_that("an effect per person, u[person] |> laplace(), is the same as an indic
     u ~ normal(0, u_sd, dim = G) |> laplace()
     y ~ normal(level + b * x + u[id], s, observed = TRUE)
   })
-  by_matrix <- jaba.ir::jaba_model({
+  by_matrix <- jaba.graph::jaba_model({
     level ~ normal(0, 5)
     b ~ normal(0, 1)
     u_sd ~ gamma(2, 2)
@@ -232,7 +232,7 @@ test_that("an effect per person, u[person] |> laplace(), is the same as an indic
   r <- y - v$level - v$b * x
   expect_equal(as.numeric(logLik(f)), -0.5 * (90 * log(2 * pi) + as.numeric(determinant(V)$modulus) + sum(r * solve(V, r))), tolerance = 1e-8)
   # 沒有標記時，警告裡說可以標
-  plain <- jaba.ir::jaba_model({
+  plain <- jaba.graph::jaba_model({
     s ~ half_normal(1)
     u_sd ~ half_normal(1)
     u ~ normal(0, u_sd, dim = G)

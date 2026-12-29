@@ -1,6 +1,6 @@
 # 非對稱 Laplace 概似（分量迴歸）：Gibbs 用常態混合
 
-m_ald <- jaba.ir::jaba_model({
+m_ald <- jaba.graph::jaba_model({
   b0 ~ normal(0, 2)
   b1 ~ normal(0, 2)
   y ~ asymmetric_laplace(b0 + b1 * x, 0.5, 0.25, observed = TRUE)
@@ -50,7 +50,7 @@ test_that("Gibbs matches numerical integration for a quantile regression", {
 
 test_that("Geweke test with a latent ALD response", {
   skip_on_cran()
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     cc ~ normal(0, 1)
     s ~ gamma(4, 8)
     theta ~ normal(0, 1, dim = N)

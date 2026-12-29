@@ -43,7 +43,7 @@ test_that("both shapes equal a dense double sum", {
 test_that("a speed with another sign or scale, and no ability", {
   set.seed(4)
   d <- list(N = 6, J = 4, person = rep(1:6, 4), item = rep(1:4, each = 6), lt = rnorm(24, 3, 0.6))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(0, 10, dim = J)
     k ~ normal(1, 1, dim = J)
     s ~ half_normal(1)
@@ -74,7 +74,7 @@ test_that("fit indices of quantile draws, and the shapes without a closed form",
   ll <- cond_marginal_loglik(g, n_draws = 20)
   expect_equal(x$Deviance, -2 * mean(rowSums(ll)))
   expect_output(print(x), "different quantiles")
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     lam ~ normal(0, 10, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person], observed = TRUE)
@@ -96,7 +96,7 @@ test_that("shapes that only look like a quantile model of rt_model() are refused
   d <- birt_small("cross")
   d$other <- 8:1
   one <- function(zeta, theta = quote(theta ~ normal(0, 1, dim = N) |> quadrature())) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       lam ~ normal(0, 10, dim = J)
       .(theta)
       .(zeta)

@@ -26,7 +26,7 @@ test_that("a model is drawn from its graph plan, coloured by the update of each 
 
 test_that("a block without a closed form is marked", {
   d <- sim_2pl(N = 30, J = 4)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
@@ -34,9 +34,9 @@ test_that("a block without a closed form is marked", {
   })
   cm <- cond_model(m, d)
   plan <- cond_plan(cm)
-  gd <- jaba:::model_graph_data(cm, "plan")
+  gd <- jaba.rcpp:::model_graph_data(cm, "plan")
   i <- match("a", gd$nodes$id)
   expect_identical(gd$nodes$role[i], plan$a$update)
-  open <- !plan$a$update %in% jaba:::viz_closed_updates
+  open <- !plan$a$update %in% jaba.rcpp:::viz_closed_updates
   expect_identical(gd$nodes$fill[i], if (open) "#FFF5F5" else "#E6FFFA")
 })

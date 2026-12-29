@@ -484,7 +484,7 @@ warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
     if (!b$update %in% c("normal", "mh", "coef", "curve")) next
     d <- cm$ir$decls[[b$prior_decl]]
     if (d$dist != "dnorm") next
-    on <- Filter(\(v) is_discrete_var(cm, v), intersect(all.vars(jaba.ir::ir_dist_args(d)$sd), names(plan)))
+    on <- Filter(\(v) is_discrete_var(cm, v), intersect(all.vars(jaba.graph::ir_dist_args(d)$sd), names(plan)))
     for (g in on) {
       s2 <- vapply(range(plan[[g]]$levels), \(l) {
         v <- cm$values
@@ -718,7 +718,7 @@ is_quadratic <- function(cm, plan, move) {
   if (!all(normal)) return(FALSE)
   moved <- c(move$t, names(move$coef))
   if (!all(vapply(move$priors, \(k) {
-    a <- jaba.ir::ir_dist_args(cm$ir$decls[[k]])
+    a <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])
     affine_in(a$mean, moved) && !reads_any(a$sd, moved)
   }, logical(1)))) return(FALSE)
   step <- move_step(move)
@@ -755,9 +755,9 @@ carry_means <- function(cm, plan, move) {
     b <- plan[[v]]
     b$update %in% c("normal", "mh", "coef", "curve") && all(is.infinite(b$support)) && is.null(b$cut) && !v %in% c(names(cm$ordered), names(move$coef)) &&
       length(b$mvn_children) == 0 && length(b$children) == 1 && b$children[[1]]$decl == k0
-  }, intersect(all.vars(jaba.ir::ir_dist_args(d)$mean), names(plan)))
+  }, intersect(all.vars(jaba.graph::ir_dist_args(d)$mean), names(plan)))
   # 平均要正好跟著平移（迴歸係數不會）
-  vars <- Filter(\(v) mean_follows(cm, jaba.ir::ir_dist_args(d)$mean, v), vars)
+  vars <- Filter(\(v) mean_follows(cm, jaba.graph::ir_dist_args(d)$mean, v), vars)
   if (length(vars) != 1) return(NULL)
   move$coef[[vars]] <- 1
   move$mask <- stats::setNames(list(as.numeric(free_mask(cm, vars, length(cm$values[[vars]])))), vars)

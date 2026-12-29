@@ -1,6 +1,6 @@
 # CM 步停下來的地方要是極大點：從很多個起點出發，和另外算的最大值比
 
-nn_reg <- jaba.ir::jaba_model({
+nn_reg <- jaba.graph::jaba_model({
   be ~ normal(0, 100, dim = 2, lower = 0)
   y ~ normal(X %*% be, 1, observed = TRUE)
 })
@@ -34,7 +34,7 @@ test_that("non-negative regression: 40 random starts reach the maximum", {
 test_that("bounds: ECM does not stay at a corner that is not the constrained maximum", {
   d <- nn_data()
   best <- nn_best(d)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     be ~ normal(0, 100, dim = 2)
     y ~ normal(be[1] * x1 + be[2] * x2, 1, observed = TRUE)
   })
@@ -51,7 +51,7 @@ test_that("bounds: ECM does not stay at a corner that is not the constrained max
 })
 
 test_that("3PL MAP: random starts stop only where the hand-written objective is flat", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 1, dim = J)
     b ~ normal(0, 2, dim = J)
     c0 ~ beta(5, 17, dim = J)
@@ -97,7 +97,7 @@ test_that("3PL MAP: random starts stop only where the hand-written objective is 
 })
 
 test_that("ordered() means read through a class index are estimated", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10, dim = 2) |> ordered()
     k ~ categorical(c(0.4, 0.6), dim = N) |> enumerate()
     y ~ normal(mu[k[id]], 1, observed = TRUE)

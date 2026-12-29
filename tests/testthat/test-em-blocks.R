@@ -2,7 +2,7 @@
 
 test_that("an M step from the pieces, inside cond_fit(), gives the solution of cond_ecm(), ml and map", {
   d <- birt_long_format(birt_ref("vi")$irt$Y)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()

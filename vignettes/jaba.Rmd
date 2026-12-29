@@ -21,8 +21,8 @@ This vignette fits one model both ways, looks at the steps of the fit, and shows
 The data are simulated here: a two-parameter logistic (2PL) model with 500 persons and 6 items, in long format with one row per response.
 
 ```{r data}
-library(jaba.ir)   # jaba_model()
-library(jaba)
+library(jaba.graph)   # jaba_model()
+library(jaba.rcpp)
 
 set.seed(1)
 N <- 500

@@ -4,7 +4,7 @@
 # "gibbs": a, b, theta are normal blocks given Polya-Gamma variables (a truncated at 0); theta is sampled.
 # "collapse": theta is summed out on a Gauss-Hermite grid and (a, b) are sampled from the marginal
 # posterior by independence / random-walk Metropolis-Hastings and data augmentation sweeps.
-suppressPackageStartupMessages({library(jaba.ir); library(jaba)})
+suppressPackageStartupMessages({library(jaba.graph); library(jaba.rcpp)})
 cond_threads(1)   # one thread per replication; the replications run in parallel
 here <- local({a <- grep("^--file=", commandArgs(FALSE), value = TRUE); if (length(a)) dirname(normalizePath(sub("^--file=", "", a[1]))) else "bench/sbc"})
 source(file.path(here, "sbc_common.R"))
@@ -17,7 +17,7 @@ name <- if (length(args) >= 4) args[4] else paste0("gibbs_2pl_", variant)
 set <- list(variant = variant, N = 100L, J = 5L, n_iter = 5000L, n_burn = 1000L, retry_mult = 4L, seed0 = 20261224L,
   call = if (variant == "gibbs") "cond_gibbs(cm, n_iter = 5000, n_burn = 1000)" else
     "cond_gibbs(cm, n_iter = 5000, n_burn = 1000, collapse = TRUE)")
-model <- jaba.ir::jaba_model({
+model <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()

@@ -1,6 +1,6 @@
 # 貝氏 lasso：double_exponential() 先驗。ECM 的 CM 步是軟門檻，Gibbs 是常態尺度混合
 
-model_lasso_toy <- jaba.ir::jaba_model({
+model_lasso_toy <- jaba.graph::jaba_model({
   d ~ double_exponential(0, s, dim = J)
   y ~ normal(d[item], 1, observed = TRUE)
 })
@@ -51,7 +51,7 @@ test_that("Gibbs lasso matches the posterior mean by numerical integration", {
 })
 
 # DIF lasso：焦點組的題目偏移 delta[item]，theta 用積分
-model_dif_lasso <- jaba.ir::jaba_model({
+model_dif_lasso <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   delta ~ double_exponential(0, s, dim = J)
@@ -80,7 +80,7 @@ test_that("DIF lasso: monotone ECM, exact zeros, and a local maximum of the MAP 
   # 懲罰會把 DIF 縮小（1.2 縮到 0.4 到 0.8），但不會縮到 0
   expect_true(all(abs(fit$values$delta[7:8]) > 0.2))
   # 每個 delta 往兩邊移一點，邊際 MAP 目標都不會變高
-  obj <- \(v) jaba:::ecm_objective(cm, fit$setup, v)$value
+  obj <- \(v) jaba.rcpp:::ecm_objective(cm, fit$setup, v)$value
   f0 <- obj(fit$values)
   for (j in seq_len(J)) for (h in c(-1e-3, 1e-3)) {
     v <- fit$values

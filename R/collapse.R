@@ -189,7 +189,7 @@ det_probe_values <- function(cm, v, step_id) {
 # 倍數可以是要估的參數（所有題目共用一個斜率），但每題各有斜率時不行：總分的權重會隨參數變。
 row_score <- function(cm, v, k, probes) {
   d <- cm$ir$decls[[k]]
-  args <- jaba.ir::ir_dist_args(d)
+  args <- jaba.graph::ir_dist_args(d)
   fam <- cm$families[[k]]
   if (d$truncated || d$target %in% unlist(lapply(args, all.vars))) return(NULL)
   pcm <- d$dist %in% c("dpcm", "dtppcm")
@@ -204,13 +204,13 @@ row_score <- function(cm, v, k, probes) {
   }
   # 總分只在整條直線上才是充分統計量：由式子的結構決定，不看代入的幾個點
   if (!affine_in(eta, v)) return(NULL)
-  slope <- jaba.ir::ir_linear_form(eta, v, env = cm$input_env)
+  slope <- jaba.graph::ir_linear_form(eta, v, env = cm$input_env)
   # 斜率要寫成「已知的數 × 所有列共用的一個數」。兩組參數值的比例相同說明不了別處（max(a[item], .5)、1 + ilogit(k[item])）
   if (!slope$ok || !slope$single_elem || !shared_factor(cm, d, slope$c1) || !shared_factor(cm, d, args$disc)) return(NULL)
   # 符號快速判定：eta 對 v 為單一元素仿射，且斜率與 disc 完全不含自由估計參數時，無需多點探測
   if (all(expr_call_heads(eta) %in% std_ast_funs) &&
       (is.null(args$disc) || all(expr_call_heads(args$disc) %in% std_ast_funs))) {
-    lf <- jaba.ir::ir_linear_form(eta, v, env = cm$input_env)
+    lf <- jaba.graph::ir_linear_form(eta, v, env = cm$input_env)
     if (!lf$ok || !lf$single_elem || !identical(lf$degree, 1L)) return(NULL)
     if (!expr_reads_free_est(cm, list(lf$c1, args$disc))) {
       vals0 <- probes[[1]]

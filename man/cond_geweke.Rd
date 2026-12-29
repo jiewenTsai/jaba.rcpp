@@ -73,7 +73,7 @@ as \code{inv_gamma(3, 1)}, on the variances.
 }
 \examples{
 # your own step for mu in a small normal model, tested with the rest of the sweep
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   mu ~ normal(0, 1)
   y ~ normal(mu, 1, observed = TRUE)
 })

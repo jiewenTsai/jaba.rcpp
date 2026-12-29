@@ -19,7 +19,7 @@ sim_mgrm <- function(N = 500, J = 6, K = 4, seed = 8) {
   list(y = y, person = person, item = item, N = N, J = J, L = L, R = R, zero = c(0, 0), fa = free, A = A)
 }
 
-model_mgrm <- jaba.ir::jaba_model({
+model_mgrm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = c(J, 2)) |> fix(fa)
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
   theta ~ multi_normal(zero, cov = R, dim = N) |> quadrature()

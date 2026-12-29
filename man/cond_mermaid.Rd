@@ -23,7 +23,7 @@ cond_dot(x, ...)
 
 \item{...}{\code{direction} (\code{"TD"} or \code{"LR"}) for \code{cond_mermaid()}, \code{rankdir}
 (\code{"TB"} or \code{"LR"}) for \code{cond_dot()}, and \code{main} or \code{engine} for \code{plot()};
-see \code{\link[jaba.ir:ir_graph_data]{jaba.ir::ir_plot()}}.}
+see \code{\link[jaba.graph:ir_graph_data]{jaba.graph::ir_plot()}}.}
 
 \item{view}{For a model: \code{"plan"} (the default), \code{"dag"} (the variables
 as declared) or \code{"moral"} (adds a dashed line between unknown variables
@@ -59,7 +59,7 @@ node does (\code{draw}, \code{mode}, \verb{sum out}) and its place in one pass.
 The last two need the jaba.code package.
 }
 \examples{
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = 2)
   theta ~ normal(0, 1, dim = 3) |> quadrature()
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)

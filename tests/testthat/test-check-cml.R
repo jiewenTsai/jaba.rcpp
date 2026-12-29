@@ -1,7 +1,7 @@
 # CML 的檢查要真的比較兩個算式：正確時只剩捨入誤差，算錯時看得出來
 
 test_that("cond_check_conditionals() compares the conditional likelihood with the full model", {
-  rasch <- jaba.ir::jaba_model({
+  rasch <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J) |> fix(c(0, NA, NA, NA, NA))
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -19,7 +19,7 @@ test_that("cond_check_conditionals() compares the conditional likelihood with th
   bad$cml$m[2, 1] <- bad$cml$m[2, 1] - 1
   expect_gt(max(cond_check_conditionals(bad)), 0.01)
 
-  pcm <- jaba.ir::jaba_model({
+  pcm <- jaba.graph::jaba_model({
     d ~ normal(0, 2, dim = c(J, L)) |> fix(fx)
     theta ~ normal(0, 1, dim = N)
     y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)

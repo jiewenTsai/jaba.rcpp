@@ -6,7 +6,7 @@ persons <- function(N = 400, J = 8, seed = 1) {
   list(y = rbinom(N * J, 1, plogis(0.8 * rnorm(N)[rep(1:N, J)])), person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J)
 }
 one_slope <- function(e, prior = quote(normal(0.4, 1))) {
-  eval(bquote(jaba.ir::jaba_model({
+  eval(bquote(jaba.graph::jaba_model({
     a ~ .(prior)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -47,7 +47,7 @@ test_that("normal rows update a slope that starts on its flat part", {
   d <- persons()
   set.seed(2)
   d$lt <- 1 - 0.6 * rnorm(d$N)[d$person] + rnorm(length(d$person), 0, 0.5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 5)
     a ~ normal(0.4, 1)
     s ~ half_normal(1)
@@ -62,8 +62,8 @@ test_that("normal rows update a slope that starts on its flat part", {
 })
 
 test_that("the variables read by a slope and by an intercept come from the expression", {
-  s <- \(e, v = "theta") sort(jaba:::slope_reads(e, v))
-  o <- \(e, v = "theta") sort(jaba:::offset_reads(e, v))
+  s <- \(e, v = "theta") sort(jaba.rcpp:::slope_reads(e, v))
+  o <- \(e, v = "theta") sort(jaba.rcpp:::offset_reads(e, v))
   expect_identical(s(quote(pmin(a, 1) * theta + b[i])), "a")
   expect_identical(o(quote(pmin(a, 1) * theta[p] + b[i])), sort(c("b", "i")))
   expect_identical(s(quote(a[i] * (theta - b[i]) / k)), sort(c("a", "i", "k")))
@@ -71,17 +71,17 @@ test_that("the variables read by a slope and by an intercept come from the expre
   expect_identical(s(quote(b[i] - 3)), character())
   # 不是仿射：全部都算
   expect_identical(s(quote(exp(k) * theta^2 + b)), sort(c("k", "b")))
-  expect_true(jaba:::zero_with(quote(a * theta[p] / s), "theta"))
-  expect_false(jaba:::zero_with(quote(a * theta[p] + b), "theta"))
-  expect_false(jaba:::only_reads(quote(pmax(s, 0.1)), "s"))
-  expect_true(jaba:::only_reads(quote(s[g[i]]), "s"))
+  expect_true(jaba.rcpp:::zero_with(quote(a * theta[p] / s), "theta"))
+  expect_false(jaba.rcpp:::zero_with(quote(a * theta[p] + b), "theta"))
+  expect_false(jaba.rcpp:::only_reads(quote(pmax(s, 0.1)), "s"))
+  expect_true(jaba.rcpp:::only_reads(quote(s[g[i]]), "s"))
 })
 
 test_that("a prior SD max(s, 0.1) of a curve weight is not taken as s", {
   set.seed(3)
   X <- cbind(1, rnorm(80), rnorm(80))
   d <- list(X = X, K = 3, y = drop(X %*% c(0.2, 0.3, -0.2)) + rnorm(80, 0, 0.5))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     s ~ half_normal(1)
     b ~ normal(0, pmax(s, 0.6), dim = K)
     k ~ half_normal(1)
@@ -109,7 +109,7 @@ test_that("a joint move carries the likelihood when a term that is 0 now can bre
   d <- list(N = 100, J = 5, person = rep(1:100, 5), item = rep(1:5, each = 100))
   d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person]))
   moves <- function(e) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       k ~ normal(0, 1)
       b ~ normal(0, 2, dim = J)
       mu ~ normal(0, 2)
@@ -117,7 +117,7 @@ test_that("a joint move carries the likelihood when a term that is 0 now can bre
       y ~ bernoulli(logit = .(e), observed = TRUE)
     })))
     cm <- cond_model(m, d)
-    lengths(lapply(jaba:::group_moves(cm, cond_plan(cm)), `[[`, "lik"))
+    lengths(lapply(jaba.rcpp:::group_moves(cm, cond_plan(cm)), `[[`, "lik"))
   }
   expect_setequal(moves(quote(theta[person] - b[item] + k)), 0L)
   expect_setequal(moves(quote(theta[person] - b[item] + pmax(k - 5, 0) * theta[person])), 1L)
@@ -125,12 +125,12 @@ test_that("a joint move carries the likelihood when a term that is 0 now can bre
 
 test_that("a power, a repeated factor and a product of three slopes have a sensible size", {
   d <- persons()
-  size <- \(m, d2 = d) unlist(jaba:::param_sizes(cond_model(m, d2))$size[c("a", "k1", "k2", "k3")])
+  size <- \(m, d2 = d) unlist(jaba.rcpp:::param_sizes(cond_model(m, d2))$size[c("a", "k1", "k2", "k3")])
   for (e in expression(a^3 * theta[person] + b[item], a * a * a * theta[person] + b[item], theta[person] / a + b[item], a^-2 * theta[person] + b[item])) {
     s <- size(one_slope(e))
     expect_true(all(s > 0.1 & s < 10))
   }
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     k1 ~ normal(0.5, 1)
     k2 ~ normal(0.5, 1)
     k3 ~ normal(0.5, 1)
@@ -141,7 +141,7 @@ test_that("a power, a repeated factor and a product of three slopes have a sensi
   s <- size(m)
   expect_true(all(s > 0.1 & s < 10))
   # 三個相乘的大小等於 theta 那一項的大小，和資料的單位一起變
-  m2 <- jaba.ir::jaba_model({
+  m2 <- jaba.graph::jaba_model({
     k1 ~ normal(1, 1)
     k2 ~ normal(1, 1)
     k3 ~ normal(1, 1)
@@ -185,14 +185,14 @@ test_that("cond_se() gives NA in a flat direction, the same on every call and fo
     for (x in out[-1]) expect_equal(x, out[[1]], tolerance = 0.15)
   }
   every <- c("auto", "auto", "louis", "hessian", "xpd", "sandwich")
-  all_se(jaba.ir::jaba_model({
+  all_se(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     mu ~ normal(0, 1)
     s ~ half_normal(2)
     theta ~ normal(mu, s, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   }), every, c("b", "mu"), "s")
-  all_se(jaba.ir::jaba_model({
+  all_se(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     s ~ half_normal(2)
@@ -203,7 +203,7 @@ test_that("cond_se() gives NA in a flat direction, the same on every call and fo
   L <- cbind(c(1, 0.8, 0.9, 0, 0, 0), c(0, 0, 0, 1, 0.8, 0.7))
   d$yy <- as.vector(cbind(th, t2) %*% t(L) + matrix(rnorm(N * J, 0, 0.6), N))
   # 沒有轉軸的二因素模型：格點讓平的方向看起來有曲率
-  all_se(jaba.ir::jaba_model({
+  all_se(jaba.graph::jaba_model({
     mu ~ normal(0, 5, dim = J)
     l1 ~ normal(0, 1, dim = J)
     l2 ~ normal(0, 1, dim = J)
@@ -220,7 +220,7 @@ test_that("the Hamiltonian move is used only when a gradient is cheap enough", {
   b <- cbind(rnorm(N, 1), rnorm(N, 0.5))
   d <- list(person = rep(1:N, 4), occ = rep(1:4, each = N), time = 0:3, N = N, I2 = diag(2))
   d$y <- b[cbind(d$person, 1)] + b[cbind(d$person, 2)] * d$time[d$occ] + rnorm(4 * N, 0, 0.5)
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 2, dim = 2)
     Phi ~ inv_wishart(nu = 4, Sigma = I2)
     psi ~ inv_gamma(2, 1)
@@ -245,7 +245,7 @@ test_that("elements on the bounds of the user give no warning, and the default s
   J <- 6
   d <- list(person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J)
   d$y <- rbinom(N * J, 1, plogis(rnorm(N)[d$person] * c(1, 1.5, 0.7, 2, 1, 0.3)[d$item] + c(-1, 0, 1, 0.5, 0, -0.5)[d$item]))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -293,7 +293,7 @@ test_that("a jump that is closed at the starting value is still found", {
   set.seed(1)
   d <- list(N = 60, J = 4, person = rep(1:60, 4), item = rep(1:4, each = 60), y = rbinom(240, 1, 0.5))
   fit <- function(e, start) {
-    m <- eval(bquote(jaba.ir::jaba_model({
+    m <- eval(bquote(jaba.graph::jaba_model({
       a ~ normal(1, 1)
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -313,7 +313,7 @@ test_that("a nearly collinear polynomial still climbs to the maximum", {
   z <- rnorm(200)
   x <- 2005 + 9 * z
   y <- rpois(200, exp(1 + 0.4 * z - 0.2 * z^2))
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 1000)
     b1 ~ normal(0, 1000)
     b2 ~ normal(0, 1000)

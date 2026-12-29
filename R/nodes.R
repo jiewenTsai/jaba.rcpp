@@ -120,7 +120,7 @@ decl_loglik_nodes <- function(cm, setup, k, values, stacked) {
     if (is.null(eta)) return(NULL)
     return(matrix(stats::pnorm(ifelse(x > 0.5, eta, -eta), log.p = TRUE), nrow(x)))
   }
-  exprs <- jaba.ir::ir_dist_args(d)
+  exprs <- jaba.graph::ir_dist_args(d)
   args <- lapply(exprs, ev)
   if (any(vapply(args, is.null, logical(1)))) return(NULL)
   out <- dist_entry(d$dist)$logd(as.vector(x), lapply(args, as.vector))

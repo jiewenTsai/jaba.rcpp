@@ -16,14 +16,14 @@
 cml_setup <- function(cm, latent, any_slope = FALSE) {
   if (!latent %in% cm$est_vars) stop(sprintf("jaba: cml = `%s` is not an estimated variable", latent), call. = FALSE)
   decls <- cm$ir$decls
-  reads <- lapply(decls, \(d) unique(unlist(lapply(jaba.ir::ir_dist_args(d), all.vars))))
+  reads <- lapply(decls, \(d) unique(unlist(lapply(jaba.graph::ir_dist_args(d), all.vars))))
   readers <- which(vapply(seq_along(decls), \(k) decls[[k]]$type == "stoch" && latent %in% reads[[k]], logical(1)))
   if (length(readers) != 1 || decls[[readers]]$target %in% cm$est_vars) {
     stop(sprintf("jaba: CML needs `%s` to be read by exactly one observed declaration", latent), call. = FALSE)
   }
   k <- readers
   d <- decls[[k]]
-  rt <- jaba.ir::ir_rasch_trait(cm$ir, k, latent, any_slope = any_slope, est_vars = cm$est_vars, templates = list())
+  rt <- jaba.graph::ir_rasch_trait(cm$ir, k, latent, any_slope = any_slope, est_vars = cm$est_vars, templates = list())
   if (!rt$ok) {
     if (identical(rt$reason, "non-unit disc")) {
       stop("jaba: CML needs the Rasch family; remove disc (the slope must be 1)", call. = FALSE)
@@ -31,7 +31,7 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
     if (identical(rt$reason, "unsupported distribution")) {
       stop("jaba: CML is available for partial_credit() without disc and bernoulli(logit = )", call. = FALSE)
     }
-    if (!any_slope || !all(expr_call_heads(jaba.ir::ir_dist_args(d)$eta %||% jaba.ir::ir_dist_args(d)$prob) %in% std_ast_funs)) {
+    if (!any_slope || !all(expr_call_heads(jaba.graph::ir_dist_args(d)$eta %||% jaba.graph::ir_dist_args(d)$prob) %in% std_ast_funs)) {
       stop(sprintf("jaba: CML needs `%s` to enter as %s[person] with slope 1", latent, latent), call. = FALSE)
     }
   }
@@ -386,7 +386,7 @@ cml_prior_derivs <- function(cm, unpack, h = 1e-4, b = NULL) {
   own <- Filter(\(kk) {
     d <- cm$ir$decls[[kk]]
     d$target %in% cml$item_vars && !d$dist %in% vec_dists &&
-      !any(unlist(lapply(jaba.ir::ir_dist_args(d), all.vars)) %in% cml$item_vars) &&
+      !any(unlist(lapply(jaba.graph::ir_dist_args(d), all.vars)) %in% cml$item_vars) &&
       length(cm$elem_of_row[[kk]]) == d$n_rows
   }, cml$other_decls)
   rest <- setdiff(cml$other_decls, own)

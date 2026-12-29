@@ -66,7 +66,7 @@ J <- 10
 d <- list(person = rep(1:N, J), item = rep(1:J, each = N), N = N, J = J)
 d$y <- rbinom(N * J, 1, plogis(rnorm(N)[d$person] - seq(-1, 1, length.out = J)[d$item]))
 d$lt <- rnorm(N * J, 4 - rnorm(N, 0, 0.3)[d$person], 0.5)
-m <- jaba.ir::jaba_model({
+m <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   lam ~ normal(0, 10, dim = J)
   s ~ half_t(3, 1, dim = J)

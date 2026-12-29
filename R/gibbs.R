@@ -222,7 +222,7 @@
 #' set.seed(1)
 #' d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
 #' d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.ir::jaba_model({
+#' m <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   sigma ~ half_normal(2)
 #'   theta ~ normal(0, sigma, dim = N) |> quadrature()
@@ -882,16 +882,16 @@ block_logtarget <- function(cm, b, values) {
   out
 }
 
-# 支撐 (lower, upper) 和無界尺度之間的轉換（直接委派 jaba.ir 0.6.0 統一雙射原語）。
+# 支撐 (lower, upper) 和無界尺度之間的轉換（直接委派 jaba.graph 0.6.0 統一雙射原語）。
 # s 是兩個數，或每個元素一列的矩陣（各元素的界不同，見 elem_support()）
-to_free <- function(x, s) if (is.matrix(s)) map_elem(jaba.ir::ir_to_free, x, s) else jaba.ir::ir_to_free(x, s)
+to_free <- function(x, s) if (is.matrix(s)) map_elem(jaba.graph::ir_to_free, x, s) else jaba.graph::ir_to_free(x, s)
 
-from_free <- function(u, s) if (is.matrix(s)) map_elem(jaba.ir::ir_from_free, u, s) else jaba.ir::ir_from_free(u, s)
+from_free <- function(u, s) if (is.matrix(s)) map_elem(jaba.graph::ir_from_free, u, s) else jaba.graph::ir_from_free(u, s)
 
 # log |dx / du|
-log_jacobian <- function(u, s) if (is.matrix(s)) map_elem(jaba.ir::ir_log_jacobian, u, s) else jaba.ir::ir_log_jacobian(u, s)
+log_jacobian <- function(u, s) if (is.matrix(s)) map_elem(jaba.graph::ir_log_jacobian, u, s) else jaba.graph::ir_log_jacobian(u, s)
 
-in_open_support <- function(x, s) if (is.matrix(s)) is.finite(x) & is.finite(to_free(x, s)) else jaba.ir::ir_in_open_support(x, s)
+in_open_support <- function(x, s) if (is.matrix(s)) is.finite(x) & is.finite(to_free(x, s)) else jaba.graph::ir_in_open_support(x, s)
 
 # 每個元素用自己的界。界相同的元素一起算
 map_elem <- function(f, x, s) {
@@ -916,7 +916,7 @@ elem_support <- function(cm, k) {
   e <- cm$elem_of_row[[k]]
   out <- cbind(rep(s[1], n), rep(s[2], n))
   if (d$dist == "dunif") {
-    args <- jaba.ir::ir_dist_args(d)
+    args <- jaba.graph::ir_dist_args(d)
     if (known(args$min)) out[e, 1] <- pmax(out[e, 1], eval_decl(cm, k, args$min, cm$values))
     if (known(args$max)) out[e, 2] <- pmin(out[e, 2], eval_decl(cm, k, args$max, cm$values))
   }

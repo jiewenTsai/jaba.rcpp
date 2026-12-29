@@ -13,7 +13,7 @@ test_that("a lognormal prior sends a to MH and probit children stay normal", {
 })
 
 test_that("a block in a denominator is not affine and goes to MH", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     s ~ normal(1, 0.3, dim = J, lower = 0)
     theta ~ normal(0, 1, dim = N)
     y ~ bernoulli(logit = theta[person] / s[item], observed = TRUE)
@@ -30,11 +30,11 @@ test_that("a precision with a gamma prior is planned as a gamma block", {
 })
 
 test_that("a gamma prior goes to MH when the block is an sd or also in the mean", {
-  m_sd <- jaba.ir::jaba_model({
+  m_sd <- jaba.graph::jaba_model({
     s ~ gamma(3, 2, dim = J)
     log_t ~ normal(0.5, s[item], observed = TRUE)
   })
-  m_mean <- jaba.ir::jaba_model({
+  m_mean <- jaba.graph::jaba_model({
     tau ~ gamma(3, 2, dim = J)
     log_t ~ normal(tau[item], 1 / sqrt(tau[item]), observed = TRUE)
   })

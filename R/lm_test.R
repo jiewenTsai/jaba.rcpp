@@ -74,7 +74,7 @@
 #' @param fit A fit from [cond_ecm()] with `prior = "ml"`: the smaller model.
 #' @param add A formula, see above.
 #' @param data A named list with data that the model does not have yet.
-#' @param model The larger model, from [jaba.ir::jaba_model()]. Not together with
+#' @param model The larger model, from [jaba.graph::jaba_model()]. Not together with
 #'   `add`.
 #' @param null For `model`: the values of its new parameters under the null
 #'   hypothesis, by name.
@@ -104,7 +104,7 @@
 #' z <- rbinom(N, 1, 0.5)
 #' eta <- rnorm(N)[person] - c(-1, -0.5, 0, 0.5, 1)[item]
 #' y <- rbinom(N * 5, 1, plogis(eta + (item == 2) * z[person]))
-#' model <- jaba.ir::jaba_model({
+#' model <- jaba.graph::jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   theta ~ normal(0, 1, dim = N) |> quadrature()
 #'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
@@ -243,7 +243,7 @@ index_size <- function(cm, name, x) {
 
 # model = m1：新參數的虛無值要全部給
 larger_model <- function(fit, model, null, data) {
-  if (!inherits(model, "jaba_dsl")) stop("jaba: `model` must come from jaba.ir::jaba_model()", call. = FALSE)
+  if (!inherits(model, "jaba_dsl")) stop("jaba: `model` must come from jaba.graph::jaba_model()", call. = FALSE)
   cm <- suppressMessages(rebuild_model(fit$cm, align_data(fit$cm, model$expr, data), model, values = fit$values))
   check_pairs(cm, fit$cm)
   new <- setdiff(cm$est_vars, fit$cm$est_vars)

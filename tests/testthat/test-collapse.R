@@ -46,7 +46,7 @@ test_that("collapsing PCM and GRM gives the uncollapsed fit", {
   expect_same_fit(r$a, r$b)
 })
 
-model_2pl_group <- jaba.ir::jaba_model({
+model_2pl_group <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   g ~ normal(0, 2)
@@ -117,7 +117,7 @@ test_that("standard errors, scores and checks work on a collapsed fit", {
   expect_lt(chk$optim_gain, 1e-6)
 })
 
-model_wave <- jaba.ir::jaba_model({
+model_wave <- jaba.graph::jaba_model({
   mu ~ normal(0, 10, dim = G) |> fix(fixmu)
   s2 ~ inv_gamma(1, 1, dim = G)
   d ~ normal(0, 10, dim = c(J, L))
@@ -173,7 +173,7 @@ test_that("score vectors differ inside a class, so xpd standard errors go person
 
 test_that("free item slopes, and covariates in the prior, keep separate persons apart", {
   # 每題一個斜率：總分不是充分統計量，只合併完全相同的作答
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0)
     mu ~ normal(0, 10)
     d ~ normal(0, 3, dim = c(J, L))
@@ -195,7 +195,7 @@ test_that("free item slopes, and covariates in the prior, keep separate persons 
 })
 
 test_that("known item weights enter the total score", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = w[item] * theta[person] - b[item], observed = TRUE)

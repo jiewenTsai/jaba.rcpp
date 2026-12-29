@@ -1,7 +1,7 @@
 # ordered() 的密度沒有除以遞增的機率
 
 test_that("ordered() with element-specific priors: a warning, and no simulation from the prior", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     k ~ normal(mu * x, 1, dim = 3) |> ordered()
     y ~ normal(k[g], 1, observed = TRUE)
@@ -19,7 +19,7 @@ test_that("ordered() with element-specific priors: a warning, and no simulation 
 })
 
 test_that("ordered() with one shared prior gives no warning and passes the Geweke test", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     k ~ normal(mu, 1, dim = 3) |> ordered()
     y ~ normal(k[g], 1, observed = TRUE)
@@ -31,7 +31,7 @@ test_that("ordered() with one shared prior gives no warning and passes the Gewek
 })
 
 test_that("known but different priors: the simulation is conditional on the order, not sorted", {
-  m <- jaba.ir::jaba_model({
+  m <- jaba.graph::jaba_model({
     k ~ normal(x, 1, dim = 3) |> ordered()
     y ~ normal(k[g], 1, observed = TRUE)
   })

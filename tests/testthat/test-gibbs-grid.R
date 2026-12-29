@@ -214,9 +214,9 @@ grid_parts <- function(cm) {
   old <- options(jaba.rng = "stream")
   on.exit(options(old))
   plan <- cond_plan(cm)
-  st <- jaba:::grid_start(cm, plan)
+  st <- jaba.rcpp:::grid_start(cm, plan)
   cur <- st$m$lp(st$lap$mode)
-  da <- jaba:::grid_da(cm, plan, st$start, st$setup, st$m, cur, st$lap)
+  da <- jaba.rcpp:::grid_da(cm, plan, st$start, st$setup, st$m, cur, st$lap)
   list(m = st$m, lap = st$lap, cur = cur, da = da, values = st$m$values_at(st$lap$mode))
 }
 
@@ -281,7 +281,7 @@ test_that("slopes that a Metropolis block leaves at 1e-100 count as on the bound
   expect_lt(max(abs(parts$m$grad(parts$lap$mode)) * sqrt(diag(parts$lap$cov))), 0.1)
   expect_lt(max(sqrt(diag(parts$lap$cov))), 5)
   # 只有一個參數、起點是鏡像的鞍點：負 Hessian 的特徵值全部不是正的
-  one <- jaba.ir::jaba_model({
+  one <- jaba.graph::jaba_model({
     s ~ normal(0, 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = s * theta[person], observed = TRUE)
@@ -293,7 +293,7 @@ test_that("slopes that a Metropolis block leaves at 1e-100 count as on the bound
 })
 
 # Rasch，能力的標準差要估
-model_ri <- jaba.ir::jaba_model({
+model_ri <- jaba.graph::jaba_model({
   sg ~ normal(0, 1, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, sg, dim = N) |> quadrature()
@@ -357,7 +357,7 @@ test_that("a grid that depends on the parameters is placed again for every set o
 })
 
 test_that("a parameter far from its bound is not taken to be on it (a variance of 1e14)", {
-  model_big <- jaba.ir::jaba_model({
+  model_big <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     m0 ~ normal(0, 10)
     s2 ~ inv_gamma(2, 1)
@@ -381,7 +381,7 @@ test_that("a parameter far from its bound is not taken to be on it (a variance o
 })
 
 test_that("a hierarchical scale that the ECM fit sends to 0: restart from other values, or stop", {
-  model_h <- jaba.ir::jaba_model({
+  model_h <- jaba.graph::jaba_model({
     sg ~ normal(0, 1, lower = 0)
     b ~ normal(0, sg, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -439,7 +439,7 @@ test_that("the sweep starts its Metropolis steps from the normal approximation a
 
 test_that("the sweep draws the lasso scale variable again: what an earlier sweep left does not matter", {
   # 兩個區塊互相牽動（theta - b - dl）。中間參數會被別的動作改掉，沿用上一次掃描的尺度變數目標就不對
-  model_conf <- jaba.ir::jaba_model({
+  model_conf <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     dl ~ double_exponential(0, s, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -604,7 +604,7 @@ test_that("the Hamiltonian move keeps a known distribution, also with a wrong gr
     x <- matrix(0, 20000, 2)
     hits <- 0
     for (i in seq_len(nrow(x))) {
-      at <- jaba:::grid_hmc(m, u, cur, chol(S), 0.7)
+      at <- jaba.rcpp:::grid_hmc(m, u, cur, chol(S), 0.7)
       if (at$ok) {
         u <- at$u
         cur <- at$state
@@ -624,7 +624,7 @@ test_that("the Hamiltonian move keeps a known distribution, also with a wrong gr
   }
   # 梯度算不出來：不接受，不停下來
   bad <- list(p = 2, lp = lp, grad = \(u) stop("no"))
-  expect_false(jaba:::grid_hmc(bad, u, cur, chol(S), 0.7)$ok)
+  expect_false(jaba.rcpp:::grid_hmc(bad, u, cur, chol(S), 0.7)$ok)
 })
 
 test_that("collapse = TRUE uses Hamiltonian moves when every person has their own grid, with the same posterior", {
