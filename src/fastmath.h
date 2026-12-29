@@ -1,15 +1,16 @@
 #ifndef JABA_FASTMATH_H
 #define JABA_FASTMATH_H
 // 陣列版的 exp 與 log(1 + v)，寫成編譯器可以向量化的樣子。相對（exp）與絕對（log）誤差都在 1e-15 以內
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
-// out = exp(-|x|)。|x| 超過 700 時當成 700
+// out = exp(-|x|)。|x| 超過 700 時當成 700，NaN 透傳不轉成有限值
 static inline void exp_neg_abs(const double* x, double* out, int n) {
   const double shift = 6755399441055744.0;  // 1.5 * 2^52
   for (int i = 0; i < n; ++i) {
     double a = x[i] < 0 ? x[i] : -x[i];
-    a = a > -700.0 ? a : -700.0;
+    a = a < -700.0 ? -700.0 : a;
     const double t = a * 1.4426950408889634 + shift;
     std::int64_t k;
     std::memcpy(&k, &t, 8);
@@ -22,7 +23,7 @@ static inline void exp_neg_abs(const double* x, double* out, int n) {
     const std::int64_t b = (std::int64_t) ((std::uint64_t) (k + 1023) << 52);
     double s;
     std::memcpy(&s, &b, 8);
-    out[i] = e * s;
+    out[i] = std::isnan(x[i]) ? x[i] : (e * s);
   }
 }
 
