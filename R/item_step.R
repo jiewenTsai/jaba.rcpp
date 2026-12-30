@@ -147,24 +147,3 @@ item_step <- function(cm, plan, g, state) {
   state
 }
 
-# 對照整個模型的對數聯合密度：只動一部分題目，目標的變化（扣掉 Jacobian）要等於聯合密度的變化
-item_spread <- function(cm, plan, g, values, n_points = 6) {
-  target <- item_target(cm, plan, g, values)
-  a <- as.vector(values[[g$vars[1]]])
-  b <- as.vector(values[[g$vars[2]]])
-  product <- g$form == "product"
-  f_at <- function(a, b) target(cbind(a, if (product) a * b else b))$f + (if (product) log(abs(a)) else 0)
-  f0 <- f_at(a, b)
-  l0 <- full_logjoint(cm, values)
-  max(vapply(seq_len(n_points), \(i) {
-    on <- stats::runif(length(a)) < 0.5
-    on[sample.int(length(a), 1)] <- TRUE
-    new <- values
-    for (v in g$vars) {
-      on_v <- on & free_mask(cm, v, length(a))
-      new[[v]][on_v] <- random_point_block(cm, plan[[v]], values)[on_v]
-    }
-    d <- f_at(as.vector(new[[g$vars[1]]]), as.vector(new[[g$vars[2]]])) - f0
-    max(abs(sum(d) - (full_logjoint(cm, new) - l0)), abs(d[!on]), 0)
-  }, numeric(1)))
-}

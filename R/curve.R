@@ -210,37 +210,3 @@ curve_blocks_numeric <- function(plan) {
   plan
 }
 
-# 檢查：計畫的 (sd, w) 對數密度減掉整個模型的（擴充）對數聯合密度是常數。一個標準差一次，其他的固定
-curve_spread <- function(cm, b, values, aug, aug_decls, n_points) {
-  part <- curve_parts(cm, b, values, aug)
-  prior <- curve_prior(cm, b, values)
-  w0 <- as.numeric(values[[b$var]])
-  spread <- function(log_q) {
-    d <- vapply(seq_len(n_points), \(p) {
-      x <- log_q()
-      x$log_q - full_augmented_logjoint(cm, x$values, aug, aug_decls)
-    }, numeric(1))
-    diff(range(d))
-  }
-  out <- vapply(b$curve$joint, \(j) {
-    p <- curve_group(cm, values, part, prior, j, w0)
-    spread(\() {
-      s <- stats::runif(1, 0.3, 1.5)
-      q <- p$l + 1 / s^2
-      z <- stats::rnorm(length(q))
-      values[[j$var]][j$elem] <- s
-      values[[b$var]][j$cols] <- prior$mean[j$cols] + drop(p$Q %*% (p$g / q + z / sqrt(q)))
-      list(values = values, log_q = p$log_sd(s) + 0.5 * sum(log(q)) - 0.5 * sum(z^2))
-    })
-  }, numeric(1))
-  i <- curve_rest(b)
-  if (length(i) > 0) {
-    p <- curve_rest_part(b, part, prior, i, w0)
-    out <- c(out, spread(\() {
-      z <- stats::rnorm(length(i))
-      values[[b$var]][i] <- backsolve(p$R, forwardsolve(t(p$R), p$h) + z)
-      list(values = values, log_q = -0.5 * sum(z^2))
-    }))
-  }
-  max(out)
-}

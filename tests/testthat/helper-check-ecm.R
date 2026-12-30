@@ -1,4 +1,4 @@
-# ECM 結果的檢查：單調、梯度、用 optim() 再找一次、別的起始值、界上的導數、格點、壓縮 ------------
+# 檢查 ECM 的結果：單調、梯度、用 optim() 再找一次、別的起始值、界上的導數、格點、壓縮
 
 #' Checks of an ECM fit
 #'
@@ -88,14 +88,6 @@ cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
   out <- as_cond_check(out, title = sprintf("Checks of a cond_ecm() fit (converged = %s)", fit$converged %||% NA))
   attr(out, "better") <- starts$better
   out
-}
-
-# 檢查的名稱也可以用 $ 取，得到它的 worst
-#' @export
-`$.jaba_cond_check` <- function(x, name) {
-  if (name %in% names(x)) return(x[[name]])
-  if (all(c("check", "worst") %in% names(x)) && name %in% x[["check"]]) return(x[["worst"]][match(name, x[["check"]])])
-  NULL
 }
 
 # 從隨機的起始值再跑：模型自己的起始值在自由尺度上打散。目標函數比原來高多少
@@ -214,6 +206,55 @@ check_ecm_values <- function(fit) {
   ), more)
 }
 
+#' Marginal log-likelihood of every person for every draw
+#'
+#' For posterior draws of [cond_gibbs()], the log-likelihood of each person's
+#' data given the parameters, with the variables marked `quadrature()` or
+#' `enumerate()` (ability, speed, class) integrated out by the same quadrature
+#' as in [cond_ecm()]. The drawn values of these variables are not used.
+#'
+#' This is the likelihood that WAIC and leave-one-out cross-validation need
+#' to compare models with different latent variables (Merkle, Furr and
+#' Rabe-Hesketh, 2019). `loo::loo()` and `loo::waic()` use it.
+#'
+#' The model must say what to integrate: `theta ~ normal(0, 1, dim = N) |>
+#' quadrature()`. [cond_gibbs()] ignores the mark, so it costs nothing. In a
+#' model without a mark every observed row is a unit.
+#' Data that do not depend on the integrated variables get one more column per
+#' row.
+#'
+#' The number of nodes is checked against a finer grid at the posterior mean and
+#' at four draws (the lowest and the highest likelihood, the first and the
+#' last), and raised until no person changes by
+#' more than 1e-6. A warning tells when a change is above 0.01.
+#'
+#' **Quantile models.** The density of `asymmetric_laplace()` has kinks, which nodes do
+#' not integrate well. The speed is therefore integrated in closed form, for the two shapes of
+#' the usual response time models:
+#' `asymmetric_laplace()` times that are linear in a normal speed, or normal times with a
+#' speed from `asymmetric_laplace()`. The ability has equally spaced nodes, 81 or more.
+#' Other models with `asymmetric_laplace()` are refused with the reason; use
+#' `type = "conditional"` in `loo::loo()` for them. The values of two
+#' quantiles, or of a quantile model and a model for the mean, cannot be compared.
+#'
+#' @param fit The result of [cond_gibbs()]. All parameters must be monitored.
+#' @param n_draws Number of draws to use, evenly spaced. `Inf` uses all.
+#' @param n_nodes Nodes per integrated variable, as in [cond_ecm()]. Chosen
+#'   automatically by default.
+#' @return A matrix with one row per draw and one column per person. The attribute
+#'   `draw` has the row numbers of the draws, `n_nodes` the nodes, and `error`
+#'   the largest change of a person's value on a finer grid.
+#' @references
+#' Merkle, E. C., Furr, D., and Rabe-Hesketh, S. (2019). Bayesian comparison of
+#' latent variable models: Conditional versus marginal likelihoods.
+#' *Psychometrika*, 84, 802-829. \doi{10.1007/s11336-019-09679-0}
+#' @noRd
+cond_marginal_loglik <- function(fit, n_draws = 200, n_nodes = NULL) {
+  check_draws(fit, "cond_marginal_loglik()")
+  out <- keep_seed(marginal_draws(fit, n_draws, n_nodes))
+  structure(out$loglik, draw = out$draw, n_nodes = out$n_nodes, error = out$error)
+}
+
 # 停在界上的元素往範圍裡面走的單邊導數（原尺度），取最大的。Dirichlet 的 0 是把一點機率分給那一類。
 # 沒有元素在界上時回傳 0
 bound_gradient <- function(blocks, values, value_at) {
@@ -248,3 +289,33 @@ bound_gradient <- function(blocks, values, value_at) {
   }
   if (length(out) == 0) 0 else max(out)
 }
+
+# NA（沒有做的檢查）不算失敗
+check_passed <- function(x) {
+  if (is.null(x[["passed"]])) attr(x, "passed") else all(x[["passed"]] %in% c(TRUE, NA))
+}
+
+#' @rdname jaba-tables
+print.jaba_cond_check <- function(x, digits = 3, n = 40, ...) {
+  NextMethod()
+  passed <- check_passed(x)
+  bad <- if (!is.null(x[["passed"]])) which(x[["passed"]] %in% FALSE)
+  what <- if (!is.null(x[["check"]])) x[["check"]][bad] else as.character(bad)
+  if (isTRUE(passed)) {
+    cat("All checks passed\n")
+  } else if (isFALSE(passed)) {
+    cat("Failed", if (length(bad) > 0) paste0(": ", paste(utils::head(what, 8), collapse = ", "), if (length(bad) > 8) ", ..."), "\n", sep = "")
+  }
+  invisible(x)
+}
+
+# 檢查的名稱也可以用 $ 取，得到它的 worst
+`$.jaba_cond_check` <- function(x, name) {
+  if (name %in% names(x)) return(x[[name]])
+  if (all(c("check", "worst") %in% names(x)) && name %in% x[["check"]]) return(x[["worst"]][match(name, x[["check"]])])
+  NULL
+}
+
+
+.S3method("print", "jaba_cond_check", print.jaba_cond_check)
+.S3method("$", "jaba_cond_check", `$.jaba_cond_check`)

@@ -1,7 +1,7 @@
 # 不動的鏈與 NaN 要停下來，不能把常數當成抽樣結果
 
 test_that("a density that is NaN at the starting values stops the sampler", {
-  cond_distribution("jm_nan", "mu", logd = \(x, mu) x * 0 / 0, center = \(mu) 0)
+  jaba.graph::register_distribution("jm_nan", "mu", \(x, mu) x * 0 / 0, init = \(mu) 0)
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     y ~ jm_nan(a, observed = TRUE)
@@ -12,7 +12,7 @@ test_that("a density that is NaN at the starting values stops the sampler", {
 
 test_that("a chain whose proposals are all rejected stops", {
   # 密度只在一個點上是有限的
-  cond_distribution("jm_point", "mu", logd = \(x, mu) ifelse(mu == 0, 0, -Inf))
+  jaba.graph::register_distribution("jm_point", "mu", log_prob = \(x, mu) ifelse(mu == 0, 0, -Inf))
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     y ~ jm_point(a, observed = TRUE)

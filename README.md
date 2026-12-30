@@ -44,7 +44,7 @@ remotes::install_github("jiewenTsai/jaba.rcpp")
 | **[jaba.graph](https://github.com/jiewenTsai/jaba.graph)** | R | Shared model DSL, `jaba_graph()`, 5-slot GLLVAM view/spec exporter, and post-processing generics. |
 | **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`cvb`, `iwvi`), `jaba.graph`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
 | **[jaba.torch](https://github.com/jiewenTsai/jaba.torch)** | R | Thin R bridge (`cmdstanr`-style) running a fork-safe persistent Python worker synced from `pyjaba` (`cvb()`, `iwvi()`). |
-| **[jaba.nuts](https://github.com/jiewenTsai/jaba.nuts)** | R | Lightweight direct `jaba_graph()` → `RTMB` → `tmbstan` HMC/NUTS backend (`laplace = FALSE/TRUE`) covering both GLLVAM and general models. |
+| **[jaba.nuts](https://github.com/jiewenTsai/jaba.nuts)** | R | Writes a `jaba_graph()` as a Stan program (`stan_code()`) and samples it with CmdStan: `nuts()`. |
 | **[jaba](https://github.com/jiewenTsai/jaba.rcpp)** | R / Rcpp | **This package.** Self-contained C++ `gibbs()` (universal MCMC fallback) and `ecm()` (MAP/ML/CML) engine planned from the graph. |
 | **[jw.tutor](https://github.com/jiewenTsai/jw.tutor)** | R | Tutorials for `jaba` in English and in Chinese. |
 
@@ -135,7 +135,7 @@ c(map = coef(f)[["b[2]"]], ml = coef(f_ml)[["b[2]"]])
 #> 2.734537 5.509149
 ```
 
-`fit(g, gibbs(start = f))` starts the chains at a fit. `fit(g |> integrate_out(theta), gibbs())` draws the parameters with the ability integrated out.
+`fit(g, gibbs(init = f))` starts the chains at a fit. `fit(g |> integrate_out(theta), gibbs())` draws the parameters with the ability integrated out.
 
 The four chains start at different points. An R-hat close to 1 says that they agree; a common rule asks for less than 1.01 and at least 400 effective draws. When a relabelling of the classes, or a change of all signs, gives the same posterior, the chains are put on one labelling (`align = TRUE`).
 

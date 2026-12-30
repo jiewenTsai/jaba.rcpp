@@ -201,8 +201,7 @@
 #'   column per element), `accept` (MH acceptance rates by block), `values`
 #'   (the last state) and `plan`. `summary()` gives posterior means, standard
 #'   deviations, quantiles, effective sample sizes and split R-hat; see
-#'   [jaba-methods]. [cond_continue()] runs more
-#'   sweeps. Also `cm` (the model) and, with `keep_mean`, `mean`: a data frame
+#'   [jaba-methods]. Also `cm` (the model) and, with `keep_mean`, `mean`: a data frame
 #'   with `mean` and `sd` for each of these variables.
 #'   With `chains` above 1 also `chain` and `n_chains`;
 #'   `values`, `accept` and the other fields are those of the first chain,
@@ -253,7 +252,7 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
 }
 
 # 一條鏈。s 是 gibbs_settings() 的結果。which 是第幾條鏈與總數（只用來印進度）。
-# resume：接著跑的鏈（cond_continue()），不再有燒入期
+# resume：接著跑的鏈（continue_draws()），不再有燒入期
 gibbs_run <- function(cm, plan, s, init = NULL, which = c(1, 1), resume = NULL) {
   old <- options(jaba.rng = s$rng)
   on.exit(options(old), add = TRUE)
@@ -569,12 +568,6 @@ gamma_draw <- function(cm, b, values) {
   g <- stats::rgamma(b$n_elem, shape = part$shape, rate = part$rate)
   values[[b$var]][] <- if (b$update == "gamma") g else 1 / g
   enforce_fixed(cm, values)
-}
-
-# 條件分配的對數密度（cond_check_conditionals() 用）
-gamma_logq <- function(b, part, x) {
-  if (b$update == "gamma") return(stats::dgamma(x, shape = part$shape, rate = part$rate, log = TRUE))
-  stats::dgamma(1 / x, shape = part$shape, rate = part$rate, log = TRUE) - 2 * log(x)
 }
 
 # ---- 擴充變數 -----------------------------------------------------------------

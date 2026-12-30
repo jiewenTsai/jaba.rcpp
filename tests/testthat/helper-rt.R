@@ -24,3 +24,10 @@ rt_index <- function(N, J) {
   i <- rep(seq_len(J), each = N)
   list(N = N, J = J, person = p, item = i, person_t = p, item_t = i)
 }
+
+# 由模型、設計與真值產生資料。設計裡沒有的反應補上長度
+sim_data <- function(model, design, at = list()) {
+  n <- length(design$person)
+  for (v in c("y", "lt")) if (is.null(design[[v]])) design[[v]] <- rep(NA, n)
+  simulate(jaba.graph::jaba_graph(model, design), at = at)[[1]]
+}

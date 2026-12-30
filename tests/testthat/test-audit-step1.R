@@ -333,8 +333,8 @@ test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_
   )
   cm_mg <- cond_model(m_mg, dat_mg)
   fit_mg <- cond_ecm(cm_mg, prior = "map", n_nodes = 11, max_iter = 20, saddle = FALSE)
-  for (mth in c("eap", "map", "wle", "jeffreys")) {
-    sc <- cond_scores(fit_mg, method = mth)
+  for (mth in c("map", "wle", "jeffreys")) {
+    sc <- person_scores(fit_mg, method = mth)
     expect_equal(nrow(sc), 10L)
   }
 

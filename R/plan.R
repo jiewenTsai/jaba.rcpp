@@ -431,30 +431,13 @@ child_maps <- function(cm, v, skip = integer()) {
   out
 }
 
-# 先驗的支撐（MH 轉換用）：先看 cm$transforms（含截斷界交集與動態界防護）
+# 先驗的支撐（MH 轉換用），已經和 lower、upper、uniform() 的已知界取交集。讀到未知數的界不算
 block_support <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "ddirch") return(c(0, 1))
   if (d$dist %in% c("dmnorm", mat_dists)) return(c(-Inf, Inf))
   if (is_cat_dist(d$dist)) return(c(1, ncol(cat_prob_matrix(cm, k, cm$values))))
-  tr_v <- cm$transforms[[d$target]]
-  if (!is.null(tr_v) && !is.null(tr_v$support)) return(tr_v$support)
-  base <- dist_entry(d$dist)$support
-  lo <- if (is.na(base[1])) -Inf else base[1]
-  hi <- if (is.na(base[2])) Inf else base[2]
-  if (d$dist == "dunif") {
-    args <- jaba.graph::ir_dist_args(d)
-    a <- decl_args(cm, k, cm$values)
-    if (!any(all.vars(args$min) %in% cm$est_vars)) lo <- max(lo, min(a$min))
-    if (!any(all.vars(args$max) %in% cm$est_vars)) hi <- min(hi, max(a$max))
-  }
-  if (d$truncated) {
-    rhs <- as.list(d$rhs)
-    b <- decl_bounds(cm, k, cm$values)
-    if (!any(all.vars(rhs$lower_) %in% cm$est_vars)) lo <- max(lo, min(b$lower))
-    if (!any(all.vars(rhs$upper_) %in% cm$est_vars)) hi <- min(hi, max(b$upper))
-  }
-  c(lo, hi)
+  cm$transforms[[d$target]]$support
 }
 
 # 線性預測式在 v 上是不是仿射，而且尺度（sd、size）不依賴 v。只看式子

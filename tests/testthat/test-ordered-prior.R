@@ -14,7 +14,7 @@ test_that("ordered() with element-specific priors: a warning, and no simulation 
   v$k[] <- c(-1, 0.2, 0.5)
   hand <- dnorm(0.7, log = TRUE) + sum(dnorm(v$k, 0.7 * d$x, 1, log = TRUE)) + sum(dnorm(d$y, v$k[d$g], 1, log = TRUE))
   expect_equal(full_logjoint(cm, v), hand, tolerance = 1e-10)
-  expect_error(cond_simulate(cm), "ordered")
+  expect_error(simulate_values(cm, cm$values), "ordered")
   expect_error(cond_geweke(cm, n_iter = 10, n_forward = 10, n_warmup = 10), "ordered")
 })
 
@@ -37,7 +37,7 @@ test_that("known but different priors: the simulation is conditional on the orde
   })
   set.seed(2)
   cm <- cond_model(m, list(y = rnorm(6), g = rep(1:3, 2), x = c(1, 0, -1)))
-  sim <- t(replicate(4000, cond_simulate(cm)$k))
+  sim <- t(replicate(4000, simulate_values(cm, cm$values)$k))
   z <- sweep(matrix(rnorm(6e5), ncol = 3), 2, c(1, 0, -1), "+")
   ref <- z[z[, 1] < z[, 2] & z[, 2] < z[, 3], ]
   expect_lt(max(abs(colMeans(sim) - colMeans(ref)) / sqrt(apply(sim, 2, var) / 4000 + apply(ref, 2, var) / nrow(ref))), 4)

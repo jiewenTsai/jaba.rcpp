@@ -9,20 +9,6 @@ as_cond_table <- function(x, title = NULL, note = NULL) {
   structure(x, class = c("jaba_cond_table", "data.frame"), title = title, note = note)
 }
 
-# 檢查的結果：一列一項檢查。欄自由，慣用 check、worst、limit、passed、detail。
-# attr(x, "passed") 是全部通過與否，預設看 passed 這一欄
-as_cond_check <- function(x, passed = NULL, title = NULL, note = NULL) {
-  x <- as_cond_table(x, title, note)
-  class(x) <- c("jaba_cond_check", class(x))
-  attr(x, "passed") <- passed %||% check_passed(x)
-  x
-}
-
-# NA（沒有做的檢查）不算失敗
-check_passed <- function(x) {
-  if (is.null(x[["passed"]])) attr(x, "passed") else all(x[["passed"]] %in% c(TRUE, NA))
-}
-
 # 一欄的文字
 format_column <- function(x, name = "", digits = 3) {
   if (!is.numeric(x)) return(ifelse(is.na(x), "", as.character(x)))
@@ -82,21 +68,6 @@ print.jaba_cond_table <- function(x, digits = 3, n = 40, ...) {
   if (!is.null(attr(x, "title"))) cat(attr(x, "title"), "\n", sep = "")
   cat(format_cond_table(x, digits, n), sep = "\n")
   if (!is.null(attr(x, "note"))) cat(attr(x, "note"), sep = "\n")
-  invisible(x)
-}
-
-#' @rdname jaba-tables
-#' @export
-print.jaba_cond_check <- function(x, digits = 3, n = 40, ...) {
-  NextMethod()
-  passed <- check_passed(x)
-  bad <- if (!is.null(x[["passed"]])) which(x[["passed"]] %in% FALSE)
-  what <- if (!is.null(x[["check"]])) x[["check"]][bad] else as.character(bad)
-  if (isTRUE(passed)) {
-    cat("All checks passed\n")
-  } else if (isFALSE(passed)) {
-    cat("Failed", if (length(bad) > 0) paste0(": ", paste(utils::head(what, 8), collapse = ", "), if (length(bad) > 8) ", ..."), "\n", sep = "")
-  }
   invisible(x)
 }
 

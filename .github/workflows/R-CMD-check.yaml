@@ -3,7 +3,7 @@
 # The tests take about 25 minutes on one core of an Apple M4, and longer on a runner. So each platform has four jobs, and
 # each job runs one quarter of the test files (JABA_TEST_PART, read by tests/testthat.R).
 #
-# The suggested packages are listed here, because pgladder and jaba.code are not on CRAN. The tests that need a package
+# The suggested packages are listed here, because pgladder is not on CRAN. The tests that need a package
 # that is missing are skipped.
 name: R-CMD-check
 
@@ -50,7 +50,7 @@ jobs:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
 
-      # jaba.graph and libjaba come from GitHub (Remotes in DESCRIPTION)
+      # jaba.graph comes from GitHub (Remotes in DESCRIPTION)
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: '"hard"'

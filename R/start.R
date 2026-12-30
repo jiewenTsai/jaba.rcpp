@@ -57,7 +57,39 @@ cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
   if (!is.null(first)) cm$values <- first
   out <- tryCatch(keep_seed(start_cml(cm, plan, collapse)), error = function(e) NULL)
   out <- out %||% tryCatch(start_data(cm, plan), error = function(e) NULL)
-  out %||% cm$values
+  start_classes(cm, plan, out %||% cm$values)
+}
+
+# 類別的參數（p[item, z[person]] 的 p）從各類相同的值出發時，每個人屬於各類的機率都一樣，EM 永遠停在那裡。
+# 哪一軸是類別看式子的索引。各類在無界尺度上排開，從低到高，再加一點隨元素變化的差別。使用者給了起始值的不動
+start_classes <- function(cm, plan, values) {
+  at <- list()
+  walk <- function(e) {
+    if (!is.call(e)) return()
+    if (identical(e[[1]], as.name("[")) && is.name(e[[2]])) for (j in seq_along(e)[-(1:2)]) {
+      if (!identical(e[[j]], quote(expr = )) && any(all.vars(e[[j]]) %in% cm$latent$sum)) at[[as.character(e[[2]])]] <<- j - 2L
+    }
+    for (p in as.list(e)[-1]) if (!missing(p)) walk(p)
+  }
+  for (d in cm$ir$decls) walk(d$rhs)
+  units <- param_units(cm, plan, values)
+  for (v in setdiff(intersect(names(at), cm$est_vars), c(names(cm$source$inits), names(cm$ordered)))) {
+    b <- plan[[v]]
+    if (!b$update %in% grid_updates || length(b$mvn_children) > 0) next
+    x <- values[[v]]
+    dims <- dim(x) %||% length(x)
+    where <- arrayInd(seq_along(x), dims)
+    class <- where[, at[[v]]]
+    K <- dims[at[[v]]]
+    cell <- apply(where[, -at[[v]], drop = FALSE], 1, paste, collapse = ",")
+    if (K < 2 || any(tapply(as.vector(x), cell, \(y) diff(range(y))) > 1e-8)) next
+    # 尺度參數（下界是 0、沒有上界）各類差一點就好
+    far <- if (identical(as.numeric(b$support), c(0, Inf))) 0.2 else 1
+    move <- far * (2 * class - K - 1) / (K - 1) + 0.2 * far * cos(2.4 * seq_along(x))
+    size <- if (all(sup_open(b$support))) rep_len(units[[v]] %||% 1, length(x)) else 1
+    values[[v]][] <- from_free(to_free(as.vector(x), b$support) + move * size, b$support)
+  }
+  enforce_fixed(cm, values)
 }
 
 # 截距與殘差變異數從資料開始：積分變數放在先驗平均，截距取使期望目標最大的值（常態的列是平均，logit 的列是

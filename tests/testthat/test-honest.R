@@ -151,7 +151,7 @@ test_that("messages use the names of the model language", {
     y ~ normal(b[item] + theta[person], s, observed = TRUE) |> censor(upper = 0.8)
   })
   f <- cond_ecm(cond_model(m, d), prior = "map")
-  e <- expect_error(cond_scores(f, "wle"), "`y` has censored rows")
+  e <- expect_error(person_scores(f, "wle"), "`y` has censored rows")
   expect_no_match(conditionMessage(e), "d_cens|dnorm")
   expect_equal(dist_label("d_cens_dnorm"), "normal()")
   expect_equal(dist_label("dtppcm"), "partial_credit()")

@@ -21,22 +21,21 @@ test_that("thin keeps every k-th sweep, and keep_mean uses all of them", {
   expect_equal(two$mean$theta$sd, unname(apply(two$draws[, col], 2, stats::sd)))
 })
 
-test_that("cond_continue() goes on where the chains stopped", {
+test_that("continue_draws() goes on where the chains stopped", {
   cm <- cm_small()
   set.seed(1)
   whole <- cond_gibbs(cm, n_iter = 100, n_burn = 250, thin = 3, keep_mean = "theta")
   set.seed(1)
   first <- cond_gibbs(cm, n_iter = 40, n_burn = 250, thin = 3, keep_mean = "theta")
-  both <- cond_continue(first, 60)
+  both <- continue_draws(first, 60)
   expect_identical(both$draws, whole$draws)
   expect_equal(both$mean, whole$mean)
   expect_equal(both$accept, whole$accept)
   set.seed(2)
-  two <- cond_continue(cond_gibbs(cm, n_iter = 30, n_burn = 20, chains = 2), 20)
+  two <- continue_draws(cond_gibbs(cm, n_iter = 30, n_burn = 20, chains = 2), 20)
   expect_equal(as.vector(table(two$chain)), c(50, 50))
-  expect_error(cond_continue(cond_ecm(cm), 10), "must come from cond_gibbs()")
   col <- cond_gibbs(cm, n_iter = 40, n_burn = 40, collapse = TRUE, n_weights = 0)
-  expect_error(cond_continue(col, 10), "cannot be continued")
+  expect_error(continue_draws(col, 10), "cannot be continued")
 })
 
 test_that("chains start apart by default, and from a fit or a list on request", {
@@ -91,7 +90,7 @@ test_that("the progress line names the chain and the time left", {
   expect_equal(jaba.rcpp:::progress_line(c(1, 1), 1500, 3000, 1000, 600), "chain 1 of 1:  50%, 10 min left")
 })
 
-test_that("cond_continue() gives aligned draws after an aligned fit", {
+test_that("gibbs(init = fit) goes on with the chains, and the result is a fit like any other", {
   skip_if_not_installed("jaba.graph")
   set.seed(3)
   N <- 150
@@ -105,11 +104,17 @@ test_that("cond_continue() gives aligned draws after an aligned fit", {
   }), d)
   # two chains that start on the two sides of the sign symmetry
   start <- lapply(c(1, -1), \(s) list(a = rep(s * 1.5, J)))
-  fit <- jaba.graph::fit(g, gibbs(draws = 100, warmup = 100, chains = 2, start = start))
-  more <- cond_continue(fit, 100)
+  fit <- jaba.graph::fit(g, gibbs(draws = 100, warmup = 100, chains = 2, init = start))
+  more <- jaba.graph::fit(g, gibbs(draws = 100, init = fit))
+  expect_equal(nrow(more$draws), 400)
+  expect_true(all(is.finite(diag(vcov(more)))))
+  expect_equal(nrow(predict(more, type = "theta")), N)
+  other <- jaba.graph::jaba_graph(g$model, utils::modifyList(d, list(y = 1 - d$y)))
+  expect_error(jaba.graph::fit(other, gibbs(init = fit)), "another graph")
+  expect_error(jaba.graph::fit(g, gibbs(chains = 3, init = start)), "2 sets of values for 3 chains")
   expect_identical(class(more), class(fit))
   expect_equal(nrow(more$draws), 400)
   expect_true(all(more$draws[, "a[1]"] > 0) || all(more$draws[, "a[1]"] < 0))
-  raw <- jaba.graph::fit(g, gibbs(draws = 50, warmup = 50, chains = 2, start = start, align = FALSE))
-  expect_null(cond_continue(raw, 10)$alignment)
+  raw <- jaba.graph::fit(g, gibbs(draws = 50, warmup = 50, chains = 2, init = start, align = FALSE))
+  expect_null(jaba.graph::fit(g, gibbs(draws = 10, init = raw, align = FALSE))$alignment)
 })

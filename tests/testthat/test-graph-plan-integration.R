@@ -14,7 +14,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     beta_lasso ~ double_exponential(0, 1)
     tau ~ gamma(2, 2)
     s2 ~ inv_gamma(3, 2)
-    theta ~ normal(0, 1, dim = N) |> quadrature(points = 9)
+    theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 9)
     y ~ bernoulli(logit = theta[person] - b[item] + beta_lasso, observed = TRUE)
     z_cont ~ normal(theta[person], 1 / sqrt(tau), observed = TRUE)
     w_lat ~ normal(0, sqrt(s2), dim = J)
@@ -78,8 +78,8 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     dat_bf <- c(dat_irt, list(S = 2L, sub = c(1L, 1L, 2L)[dat_irt$item]))
     m_bf <- jaba.graph::jaba_model({
       b ~ normal(0, 2, dim = J)
-      g ~ normal(0, 1, dim = N) |> quadrature(points = 5)
-      s ~ normal(0, 1, dim = c(N, S)) |> quadrature(points = 5)
+      g ~ normal(0, 1, dim = N) |> quadrature(n_points = 5)
+      s ~ normal(0, 1, dim = c(N, S)) |> quadrature(n_points = 5)
       y ~ bernoulli(logit = g[person] + s[person, sub] - b[item], observed = TRUE)
     })
     cm_bf <- cond_model(m_bf, dat_bf)
@@ -97,7 +97,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     m_nrm <- jaba.graph::jaba_model({
       sl ~ normal(0, 1, dim = c(J, K)) |> fix(matrix(c(0, NA, NA, 0, NA, NA), 2, 3, byrow = TRUE))
       ic ~ normal(0, 1, dim = c(J, K)) |> fix(matrix(c(0, NA, NA, 0, NA, NA), 2, 3, byrow = TRUE))
-      theta ~ normal(0, 1, dim = N) |> quadrature(points = 7)
+      theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 7)
       y ~ categorical(logit = sl[item, ] * theta[person] + ic[item, ], observed = TRUE)
     })
     cm_nrm <- cond_model(m_nrm, dat_nrm, inits = list(sl = matrix(0, 2, 3), ic = matrix(0, 2, 3)))
@@ -131,7 +131,7 @@ test_that("3-backend ML parity holds across jaba, jaba.rtmb, and jaba.torch on j
   dat <- list(N = N, J = J, person = person, item = item, y = y)
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
-    theta ~ normal(0, 1, dim = N) |> quadrature(points = 21)
+    theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 21)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })
   f_cond <- cond_ecm(cond_model(m, dat), prior = "ml", n_nodes = 21)
@@ -164,7 +164,7 @@ test_that("ordered() unconstrained bijection gives finite SE and exact EM-identi
   m_grm <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     kap ~ normal(0, 2, dim = c(J, 2)) |> ordered()
-    theta ~ normal(0, 1, dim = N) |> quadrature(points = 11)
+    theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 11)
     y ~ ordered_logistic(a[item] * theta[person], kap[item, ], observed = TRUE)
   })
   cm <- cond_model(m_grm, dat)
@@ -215,7 +215,7 @@ test_that("collapse_patterns, is_prob_identity, is_mvn_affine, and is_mvn_mean_a
                   y = rep_len(c(0L, 1L, 1L, 0L, 1L, 0L), 60L))
     m_r <- jaba.graph::jaba_model({
       b ~ normal(0, 2, dim = J)
-      theta ~ normal(0, 1, dim = N) |> quadrature(points = 9)
+      theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 9)
       y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
     })
     f_r <- cond_ecm(cond_model(m_r, dat_r), collapse = TRUE)
@@ -233,7 +233,7 @@ test_that("collapse_patterns, is_prob_identity, is_mvn_affine, and is_mvn_mean_a
     dat_m <- c(dat_r, list(P0 = diag(2), z_mvn = seq(-1, 1, length.out = 60L)))
     m_mvn <- jaba.graph::jaba_model({
       mu ~ normal(0, 2, dim = 2)
-      eta ~ multi_normal(mu, prec = P0, dim = N) |> quadrature(points = 5)
+      eta ~ multi_normal(mu, prec = P0, dim = N) |> quadrature(n_points = 5)
       z_mvn ~ normal(eta[person, 1] + 0.5 * eta[person, 2], 1, observed = TRUE)
     })
     pl_mvn <- cond_plan(cond_model(m_mvn, dat_m))
@@ -263,7 +263,7 @@ test_that("the structure of a block comes from its expression, whatever the star
   # 平均讀到的群：固定的那一群不算未知
   grp <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2) |> fix(c(0, NA))
-    theta ~ normal(mu[g], 1, dim = N) |> quadrature(points = 7)
+    theta ~ normal(mu[g], 1, dim = N) |> quadrature(n_points = 7)
     y ~ bernoulli(logit = theta[person], observed = TRUE)
   }), d)
   k <- which(vapply(grp$ir$decls, `[[`, "", "target") == "theta")
@@ -276,7 +276,7 @@ test_that("a common slope that starts at 0 still lets equal answers share their 
   cm <- cond_model(jaba.graph::jaba_model({
     s ~ normal(0, 2)
     b ~ normal(0, 2, dim = J)
-    theta ~ normal(0, 1, dim = N) |> quadrature(points = 9)
+    theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 9)
     y ~ bernoulli(logit = s * theta[person] - b[item], observed = TRUE)
   }), d)
   expect_equal(as.numeric(cm$values$s), 0)

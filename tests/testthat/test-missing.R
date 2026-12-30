@@ -19,7 +19,7 @@ test_that("rows with a missing response are left out, for every fit", {
   expect_equal(coef(ea), coef(eb))
   expect_equal(logLik(ea), logLik(eb))
   expect_equal(BIC(ea), BIC(eb))
-  expect_equal(cond_scores(ea), cond_scores(eb))
+  expect_equal(cbind(ea$eap, ea$psd), cbind(eb$eap, eb$psd))
   expect_equal(cond_se(ea)$se_vector, cond_se(eb)$se_vector)
   for (args in list(list(), list(rng = "r", mh = "rw"), list(collapse = TRUE, n_nodes = 31))) {
     run <- \(cm) {

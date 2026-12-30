@@ -605,9 +605,6 @@ trial_sizes <- function(cm, plan) {
   out
 }
 
-# 平移的單位（縮放是比例，沒有單位）
-move_step <- function(move) if (move$type == "scale") 1 else move$sizes[[move$t]] %||% 1
-
 # 切片抽樣的寬度要乘上的倍數：起始值附近，沿軌道的目標在預設寬度上的變化太小或太大時才改（10 的次方）
 move_size <- function(cm, plan, move, values = cm$values) {
   if (move$type == "scale") return(1)
@@ -655,8 +652,6 @@ move_target <- function(cm, plan, move, values) {
     out
   }
 }
-
-move_logtarget <- function(cm, plan, move, values, delta) move_target(cm, plan, move, values)(delta)
 
 # 平移與剪切時，動到的變數的先驗都是沒有截斷的常態，沿軌道的目標就是二次式。
 # 有次序限制的變數要整段一起平移才算。只看式子
@@ -749,81 +744,6 @@ slice_draw <- function(f, width, max_out = 20) {
 }
 
 # ---- 引擎 B：和完整的對數聯合密度比 ----------------------------------------------------
-
-# 一組的目標：只動一部分單位時，總和的變化等於完整對數聯合密度的變化，沒動的單位不變
-group_spread <- function(cm, g, values, n_points = 4) {
-  u <- group_free(g, values)
-  f0 <- group_logtarget(cm, g, values, u)
-  jac <- \(u) sum(vapply(seq_along(g$vars), \(i) sum(log_jacobian(group_raw(g, u)[g$tab$var == i], g$blocks[[i]]$support)), numeric(1)))
-  l0 <- full_logjoint(cm, values)
-  max(vapply(seq_len(n_points), \(i) {
-    on <- stats::runif(g$n_unit) < 0.5
-    v <- u + on[g$tab$unit] * stats::rnorm(length(u), 0, 0.01)
-    f1 <- group_logtarget(cm, g, values, v)
-    l1 <- full_logjoint(cm, group_set(g, values, v))
-    max(abs(sum(f1 - f0) - (l1 - l0 + jac(v) - jac(u))), abs((f1 - f0)[!on]), 0)
-  }, numeric(1)))
-}
-
-# 群移動：沿軌道的目標減掉完整對數聯合密度（縮放先扣 Jacobian）是常數；並檢查二次式與縮放 Jacobian
-move_spread <- function(cm, plan, move, values, n_points = 6) {
-  step <- move_step(move)
-  d <- step * c(0, stats::rnorm(n_points, 0, 0.1))
-  diffs <- vapply(d, \(x) move_logtarget(cm, plan, move, values, x) -
-    (if (move$type == "scale") move$n_scaled * x else 0) - full_logjoint(cm, apply_move(move, values, x)), numeric(1))
-  err <- diff(range(diffs))
-  if (move$type == "scale") {
-    # 檢查 n_scaled 等於自由元素對數體積的變化率
-    moved <- c(move$t, names(move$coef))
-    vol <- function(vals) {
-      sum(vapply(moved, \(v) {
-        fr <- rep_len(plan[[v]]$free %||% TRUE, plan[[v]]$n_elem)
-        sum(log(abs(vals[[v]][fr])))
-      }, numeric(1)))
-    }
-    err <- max(err, abs((vol(apply_move(move, values, 0.1)) - vol(values)) / 0.1 - move$n_scaled))
-  }
-  if (isTRUE(move$quadratic)) {
-    f <- vapply(c(-1, 0, 1), \(x) move_logtarget(cm, plan, move, values, x * step), numeric(1))
-    quad_err <- max(vapply(d / step, \(x) abs(move_logtarget(cm, plan, move, values, x * step) -
-      (f[2] + (f[3] - f[1]) / 2 * x + (f[3] - 2 * f[2] + f[1]) / 2 * x^2)), numeric(1)))
-    err <- max(err, quad_err)
-  }
-  err
-}
-
-#' Checks of the MH groups and group moves against the full joint density
-#'
-#' Engine B for the steps of [cond_gibbs()] that have no closed form. For each
-#' group of MH blocks, the change of the group target must equal the
-#' change of the full log joint density, and units that did not move must not
-#' change. For each group move (`shift`, `scale`, `shear`), the target along the move must equal the full
-#' log joint density up to a constant.
-#'
-#' @param cm A `jaba_cond` object.
-#' @param plan A plan from [cond_plan()].
-#' @param values Values to check at (default: perturbed starting values).
-#' @return A named vector of absolute errors (rounding error when correct).
-#' @noRd
-cond_check_mixing <- function(cm, plan = cond_plan(cm), values = NULL) {
-  plan <- gibbs_plan(plan, "newton")
-  groups <- mh_groups(cm, plan)
-  if (is.null(values)) values <- sorted_jitter(cm, trial_sizes(cm, plan))
-  moves <- group_moves(cm, plan)
-  out <- c(vapply(groups, \(g) group_spread(cm, g, values), numeric(1)),
-    vapply(moves, \(m) move_spread(cm, plan, m, values), numeric(1)))
-  names(out) <- c(names(groups), vapply(moves, \(m) sprintf("%s(%s)", m$type, paste(c(m$t, m$by, names(m$mask)), collapse = ", ")), character(1)))
-  out
-}
-
-# 起始值加擾動，再把有次序限制的變數排回來。sizes：擾動要放大幾倍（trial_sizes()）
-sorted_jitter <- function(cm, sizes = list()) {
-  values <- jitter_values(cm, cm$values)
-  for (v in names(sizes)) values[[v]][] <- as.vector(cm$values[[v]]) + sizes[[v]] * as.vector(values[[v]] - cm$values[[v]])
-  values <- enforce_fixed(cm, values)
-  for (v in names(cm$ordered)) values[[v]][] <- sort_along(values[[v]], cm$ordered[[v]]$axis)
-  values
-}
 
 # ---- 連結弱的群一起移動 ------------------------------------------------------------------
 # 多群組模型的各群靠共同題目連起來。連結弱的時候，某幾群的能力、平均，連同主要由它們作答的題目

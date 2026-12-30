@@ -3,12 +3,9 @@
 \name{jaba-tables}
 \alias{jaba-tables}
 \alias{print.jaba_cond_table}
-\alias{print.jaba_cond_check}
 \title{Printing of tables and checks}
 \usage{
 \method{print}{jaba_cond_table}(x, digits = 3, n = 40, ...)
-
-\method{print}{jaba_cond_check}(x, digits = 3, n = 40, ...)
 }
 \arguments{
 \item{x}{A table or a check.}

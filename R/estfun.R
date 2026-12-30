@@ -44,11 +44,11 @@ need_ml <- function(fit, what) {
   no_laplace(fit$cm, what)
   if (!identical(fit$prior, "ml")) {
     stop(sprintf(paste0("jaba: %s needs the maximum of the likelihood, and this fit is a posterior mode. ",
-      "Fit it again: fit(g, ecm(\"ml\", start = f)), where f is this fit"), what), call. = FALSE)
+      "Fit it again: fit(g, ecm(\"ml\", init = f)), where f is this fit"), what), call. = FALSE)
   }
   if (!isTRUE(fit$converged)) {
     stop(sprintf(paste0("jaba: %s needs a fit that converged. Continue it: ",
-      "fit(g, ecm(\"ml\", start = f, max_iter = 10000)), where f is this fit"), what), call. = FALSE)
+      "fit(g, ecm(\"ml\", init = f, max_iter = 10000)), where f is this fit"), what), call. = FALSE)
   }
   if (data_kinks(fit)) {
     stop(sprintf("jaba: %s is not available for %s data: the log-likelihood has kinks. Compare models by gibbs()",

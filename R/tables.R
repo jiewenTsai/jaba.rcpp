@@ -92,9 +92,7 @@ knit_print.jaba_cond_table <- function(x, digits = 3, n = 40, ...) {
   rows <- attr(x, "row.names")
   if (is.character(rows) && !identical(rows, as.character(seq_along(rows)))) text <- cbind(` ` = rows[seq_len(nrow(shown))], text)
   align <- ifelse(c(if (ncol(text) > ncol(x)) FALSE, vapply(as.list(shown), is.numeric, TRUE)), "r", "l")
-  passed <- if (inherits(x, "jaba_cond_check")) check_passed(x)
-  after <- c(attr(x, "note"), if (nrow(x) > n) sprintf("The first %d of %d rows.", n, nrow(x)),
-    if (isTRUE(passed)) "All checks passed." else if (isFALSE(passed)) "Some checks failed.")
+  after <- c(attr(x, "note"), if (nrow(x) > n) sprintf("The first %d of %d rows.", n, nrow(x)))
   out <- c(knitr::kable(text, format = "pipe", align = align, caption = attr(x, "title"), row.names = FALSE), "", after)
   knitr::asis_output(paste0("\n\n", paste(out, collapse = "\n"), "\n\n"))
 }

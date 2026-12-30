@@ -57,5 +57,4 @@ test_that("classes: loo works with both likelihoods, and there are no scores", {
   })
   g <- cond_gibbs(cond_model(m, d), n_iter = 80, n_burn = 40)
   for (type in c("marginal", "conditional")) expect_true(all(is.finite(suppressWarnings(loo::waic(g, type = type))$estimates)))
-  expect_error(cond_scores(g, vars = "cls"), "`cls` is a class.*== 1")
 })

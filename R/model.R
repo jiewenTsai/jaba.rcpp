@@ -105,7 +105,8 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   ir_data <- missing$data
   sw <- switch_links(missing$code, names(ir_data))
   translated$code <- sw$code
-  ir <- with_censored(censored$dists, jaba.graph::ir_compile(translated$code, ir_data, inits = held_inits(translated$fixed, inits)))
+  register_censored(censored$dists)
+  ir <- jaba.graph::ir_compile(translated$code, ir_data, inits = held_inits(translated$fixed, inits))
   est_vars <- estimated_vars(ir, missing$partial)
   check_ir_support(ir, est_vars)
   check_partial(ir, missing$partial)
@@ -143,12 +144,10 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   ord_raw <- translated$ordered[intersect(names(translated$ordered), cm$est_vars)]
   cm$ordered <- ord_raw
   # 每個未知數的支撐與無界尺度，和畫圖用的小表（IR 之後會瘦身，要先算好）
-  with_censored(censored$dists, {
-    cm$transforms <- lapply(stats::setNames(nm = est_vars), \(v) {
-      jaba.graph::ir_var_transform(ir, v, fix = cm$fixed[[v]], ordered = ord_raw[[v]], est_vars = est_vars)
-    })
-    cm$outline <- jaba.graph::ir_outline(ir, cm$rules)
+  cm$transforms <- lapply(stats::setNames(nm = est_vars), \(v) {
+    jaba.graph::ir_var_transform(ir, v, fix = cm$fixed[[v]], ordered = ord_raw[[v]], est_vars = est_vars)
   })
+  cm$outline <- jaba.graph::ir_outline(ir, cm$rules)
   cm$values <- enforce_fixed(cm, initial_values(cm, ir$values, inits))
   check_quantiles(cm)
   for (v in names(cm$ordered)) cm$ordered[[v]] <- order_pairs(cm$values[[v]], cm$ordered[[v]])
@@ -746,8 +745,7 @@ clamp_prob <- function(p) {
 }
 
 dist_entry <- function(dist) {
-  entry <- dist_table[[dist]] %||% custom_dists[[dist]]
-  if (is.null(entry) && startsWith(dist, "d_cens_")) entry <- censored_entry(dist)
+  entry <- dist_table[[dist]] %||% jaba.graph::registered_distributions()[[dist]]
   if (is.null(entry)) stop(sprintf("jaba: the distribution %s() is not available; `?jaba.rcpp::ecm` lists the distributions", dist), call. = FALSE)
   entry
 }
@@ -1342,92 +1340,6 @@ log_trunc_mass <- function(entry, b, args) {
   low <- lu + log1mexp(ll - lu)
   up <- uu + log1mexp(ul - uu)
   ifelse(lu < uu, low, up)
-}
-
-
-# ---- 使用者登記的分配 ------------------------------------------------------------
-
-custom_dists <- new.env(parent = emptyenv())
-
-#' Register a distribution for the model language
-#'
-#' After `cond_distribution("gumbel", c("mu", "beta"), logd = ...)` a model can
-#' say `y ~ gumbel(mu, beta, observed = TRUE)` or `b ~ gumbel(0, 1, dim = J)`.
-#' The distribution is for one number per row with scalar arguments. Nothing is
-#' known about its form, so a variable with this prior, and every parameter
-#' inside its arguments, is updated by Metropolis-Hastings in Gibbs and by a
-#' numerical Newton step in ECM.
-#'
-#' The registration lasts for the R session. It sets the option
-#' `jaba.graph.custom_dists`, which is how `jaba.graph::jaba_model()` learns the name.
-#'
-#' jaba registers two distributions when it loads. `half_t(df, scale)` is the
-#' prior of a standard deviation. `half_t_var(df, scale)` is the same prior
-#' written for the variance: `v ~ half_t_var(3, 1)` says that `sqrt(v)` is
-#' half-t with 3 degrees of freedom and scale 1. Load jaba before you write a
-#' [jaba.graph::jaba_model()] that uses them.
-#'
-#' @param name The name used in the model (letters, digits and `_`).
-#' @param args Names of the arguments, in order.
-#' @param logd `function(x, ...)` with the arguments in `args`: the log density,
-#'   vectorized over `x` and the arguments. Normalizing terms that involve the
-#'   arguments must be included.
-#' @param rand `function(n, ...)`: `n` draws. Needed for [cond_simulate()] and
-#'   [cond_geweke()], and for starting values when `center` is not given.
-#' @param support `c(lower, upper)` of `x`.
-#' @param center `function(...)`: a typical value, used as the starting value.
-#' @return The name, invisibly.
-#' @noRd
-cond_distribution <- function(name, args, logd, rand = NULL, support = c(-Inf, Inf), center = NULL) {
-  if (!is.character(name) || length(name) != 1 || !grepl("^[A-Za-z][A-Za-z0-9_]*$", name)) {
-    stop("jaba: `name` must be one name made of letters, digits and _", call. = FALSE)
-  }
-  args <- as.character(args)
-  if (!is.function(logd) || !all(args %in% names(formals(logd)))) {
-    stop(sprintf("jaba: `logd` must be function(x, %s)", paste(args, collapse = ", ")), call. = FALSE)
-  }
-  if (!is.numeric(support) || length(support) != 2 || !(support[1] < support[2])) {
-    stop("jaba: `support` must be c(lower, upper)", call. = FALSE)
-  }
-  pick <- function(a) {
-    miss <- setdiff(args, names(a))
-    if (length(miss) > 0) stop(sprintf("jaba: %s() needs the argument %s", name, miss[1]), call. = FALSE)
-    a[args]
-  }
-  call_with_args <- function(fn, first, a) {
-    pa <- pick(a)
-    if (!all(args %in% names(formals(fn)))) pa <- unname(pa)
-    do.call(fn, c(first, pa))
-  }
-  entry <- list(
-    logd = function(x, a) {
-      out <- call_with_args(logd, list(x), a)
-      if (length(out) != length(x)) {
-        stop(sprintf("jaba: the log density of %s() returned %d values for %d rows", name, length(out), length(x)), call. = FALSE)
-      }
-      out
-    },
-    rand = function(n, a) {
-      if (is.null(rand)) stop(sprintf("jaba: %s() was registered without `rand`, so it cannot be simulated", name), call. = FALSE)
-      call_with_args(rand, list(n), a)
-    },
-    support = support,
-    center = if (!is.null(center)) function(a) call_with_args(center, list(), a) else if (is.null(rand)) function(a) {
-      if (all(is.finite(support))) mean(support) else if (is.finite(support[1])) support[1] + 1 else if (is.finite(support[2])) support[2] - 1 else 0
-    }
-  )
-  assign(paste0("d_", name), entry, envir = custom_dists)
-  known <- getOption("jaba.graph.custom_dists", list())
-  known[[name]] <- args
-  options(jaba.graph.custom_dists = known)
-  known_sup <- getOption("jaba.graph.custom_dists_support", list())
-  known_sup[[name]] <- as.numeric(support)
-  options(jaba.graph.custom_dists_support = known_sup)
-  # simulate() 在 jaba.graph 裡抽
-  known_rand <- getOption("jaba.graph.custom_rand", list())
-  known_rand[[name]] <- entry$rand
-  options(jaba.graph.custom_rand = known_rand)
-  invisible(name)
 }
 
 # 每一列的 log-sum-exp（整列皆為 -Inf 時回傳 -Inf 而非 NaN）

@@ -1,12 +1,5 @@
 # 給 loo 套件的逐單位對數概似：邊際的（R/marginal_loglik.R）或條件的，以及單位怎麼數（nobs()）
 
-# 值是類別（列舉的或名目的）的未知數
-class_vars <- function(cm) {
-  dist <- vapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && d$target %in% cm$est_vars) d$dist else "", "")
-  target <- vapply(cm$ir$decls, `[[`, "", "target")
-  unique(target[is_cat_dist(dist) | dist %in% c("dbern", "dbin")])
-}
-
 # 抽樣 × 單位的對數概似
 unit_draws <- function(fit, type, n_draws, n_nodes = NULL) {
   if (type == "marginal") return(keep_seed(marginal_draws(fit, n_draws, n_nodes))$loglik)

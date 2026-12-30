@@ -284,22 +284,3 @@ group_draw <- function(cm, plan, g, values, aug) {
   values
 }
 
-# 對照整個模型的擴充對數聯合密度：log p(x) + log p(z | x) 減掉它要是常數
-group_draw_spread <- function(cm, plan, g, values, aug, aug_decls, n_points = 6) {
-  s <- group_system(cm, plan, g, values, aug)
-  z_free <- if (!is.null(g$out)) free_mask(cm, g$out, length(values[[g$out]]))
-  part <- group_marginal(g, s, if (!is.null(g$out)) as.vector(values[[g$out]]), z_free)
-  diffs <- vapply(seq_len(n_points), \(i) {
-    for (v in c(g$vars, g$out)) values[[v]][] <- random_point_block(cm, plan[[v]], values)
-    values <- enforce_fixed(cm, values)
-    x <- group_get(g, values)
-    log_q <- sum(x * part$num) - 0.5 * (if (is.matrix(part$prec)) sum(x * (part$prec %*% x)) else sum(part$prec * x^2))
-    if (!is.null(g$out)) {
-      z <- as.vector(values[[g$out]])
-      m <- group_given(g, s, x) / s$qz
-      log_q <- log_q - 0.5 * sum((s$qz * (z - m)^2)[z_free])
-    }
-    log_q - full_augmented_logjoint(cm, values, aug, aug_decls)
-  }, numeric(1))
-  diff(range(diffs))
-}

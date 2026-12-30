@@ -91,7 +91,7 @@ test_that("scores refuse a posterior mode, a fit that did not converge and kinks
   d <- sim_2pl(N = 60, J = 4)
   cm <- cond_model(model_2pl, d)
   fit <- cond_ecm(cm)
-  expect_error(estfun.jaba_cond_ecm(fit), "posterior mode.*fit\\(g, ecm\\(\"ml\", start = f\\)\\)")
+  expect_error(estfun.jaba_cond_ecm(fit), "posterior mode.*fit\\(g, ecm\\(\"ml\", init = f\\)\\)")
   # 訊息裡說的作法真的能跑
   fit_ml <- cond_ecm(fit$cm, prior = "ml", init = fit$values)
   expect_equal(dim(estfun.jaba_cond_ecm(fit_ml)), c(60, 8))

@@ -294,35 +294,29 @@ join_censored <- function(code, data, ir_data) {
   list(code = code, data = ir_data, dists = dists)
 }
 
-# 在 jaba.graph 認得這些名稱的情況下執行 expr
-with_censored <- function(dists, expr) {
-  if (length(dists) == 0) return(expr)
-  sup <- lapply(dists, \(a) NULL)
-  for (nm in names(dists)) sup[[nm]] <- dist_table[[sub("^cens_", "", nm)]]$support
-  old <- options(jaba.graph.custom_dists = c(getOption("jaba.graph.custom_dists", list()), dists),
-    jaba.graph.custom_dists_support = c(getOption("jaba.graph.custom_dists_support", list()), sup))
-  on.exit(options(old))
-  expr
-}
-
-censored_entry <- function(dist) {
-  base <- dist_table[[sub("^d_cens_", "", dist)]]
-  own <- \(a) a[setdiff(names(a), c("cens_lo", "cens_hi"))]
-  list(
-    logd = \(x, a) {
-      p <- own(a)
-      out <- base$logd(x, p)
-      low <- x <= a$cens_lo
-      high <- x >= a$cens_hi
-      if (any(low)) out[low] <- base$cdf_log(pmax(a$cens_lo, base$support[1]), p, TRUE)[low]
-      if (any(high)) out[high] <- base$cdf_log(pmin(a$cens_hi, base$support[2]), p, FALSE)[high]
-      out
-    },
-    # 重抽的資料照同樣的界限記錄
-    rand = \(n, a) pmin(pmax(base$rand(n, own(a)), a$cens_lo), a$cens_hi),
-    support = base$support,
-    center = \(a) base$center(own(a))
-  )
+# 登記設限的分配：dists 的名稱是 cens_<底下的分配>，值是引數名稱
+register_censored <- function(dists) {
+  for (nm in setdiff(names(dists), sub("^d_", "", names(jaba.graph::registered_distributions())))) local({
+    base <- dist_table[[sub("^cens_", "", nm)]]
+    own <- \(a) a[setdiff(names(a), c("cens_lo", "cens_hi"))]
+    jaba.graph::register_distribution(nm, dists[[nm]], support = base$support,
+      log_prob = \(x, ...) {
+        a <- list(...)
+        p <- own(a)
+        out <- base$logd(x, p)
+        low <- x <= a$cens_lo
+        high <- x >= a$cens_hi
+        if (any(low)) out[low] <- base$cdf_log(pmax(a$cens_lo, base$support[1]), p, TRUE)[low]
+        if (any(high)) out[high] <- base$cdf_log(pmin(a$cens_hi, base$support[2]), p, FALSE)[high]
+        out
+      },
+      # 重抽的資料照同樣的界限記錄
+      random = \(n, ...) {
+        a <- list(...)
+        pmin(pmax(base$rand(n, own(a)), a$cens_lo), a$cens_hi)
+      },
+      init = \(...) base$center(own(list(...))))
+  })
 }
 
 # ---- 缺失值與索引（翻譯之後、編譯之前）----------------------------------------------------------
@@ -547,7 +541,7 @@ check_partial <- function(ir, partial) {
   for (v in partial) {
     ds <- Filter(\(d) d$type == "stoch" && d$target == v, ir$decls)
     dist <- unique(vapply(ds, `[[`, character(1), "dist"))
-    if (length(ds) != 1 || !dist %in% c(censor_dists, "dald", "dunif", "dshash", names(as.list(custom_dists)))) {
+    if (length(ds) != 1 || !dist %in% c(censor_dists, "dald", "dunif", "dshash", names(jaba.graph::registered_distributions()))) {
       stop(sprintf(paste("jaba: `%s` has missing values that other statements read. gibbs() can draw them only when `%s` has",
         "one continuous univariate distribution, such as normal(). Drop these rows"), v, v), call. = FALSE)
     }
@@ -570,7 +564,7 @@ check_ir_support <- function(ir, est_vars) {
   for (d in ir$decls) {
     if (d$type != "stoch") next
     known <- d$dist %in% c(names(dist_table), "dcat", "dcatlogit", "dtppcm", "ddirch", "dmnorm", mat_dists, ordinal_dists) ||
-      startsWith(d$dist, "d_cens_") || !is.null(custom_dists[[d$dist]])
+      startsWith(d$dist, "d_cens_") || d$dist %in% names(jaba.graph::registered_distributions())
     if (!known) {
       stop(sprintf("jaba: the distribution %s of `%s` is not available; `?jaba.rcpp::ecm` lists the distributions", dist_label(d$dist), d$target),
         call. = FALSE)

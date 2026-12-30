@@ -65,7 +65,7 @@ test_that("the joint draw leaves the posterior unchanged", {
   steps <- jaba.rcpp:::gibbs_steps(cm, plan)
   set.seed(12)
   out <- t(replicate(1000, {
-    v <- cond_simulate(cm, cm$values, "all")
+    v <- simulate_values(cm, cm$values, cm$held_data)
     st <- jaba.rcpp:::gibbs_state(cm, own, v)
     st$steps <- steps
     for (i in 1:5) {

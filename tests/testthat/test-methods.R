@@ -107,8 +107,8 @@ test_that("a mixture left at the symmetric point is reported", {
     y ~ bernoulli(p[z[person], item], observed = TRUE)
   })
   cm <- cond_model(lca, list(y = y, person = person, item = item, N = N, J = J))
-  # 預設起始值兩類相同：停在對稱點，以前回報收斂而沒有任何訊息
-  expect_warning(fit <- cond_ecm(cm, prior = "ml"), "classes are identical")
+  # 兩類相同的起始值：停在對稱點
+  expect_warning(fit <- cond_ecm(cm, prior = "ml", init = cm$values), "classes are identical")
   expect_true(fit$identical_classes)
   expect_false(fit$converged)
   expect_output(print(fit), "The classes are identical")
@@ -118,6 +118,9 @@ test_that("a mixture left at the symmetric point is reported", {
   expect_false(fit2$identical_classes)
   expect_gt(utils::tail(fit2$objective, 1), utils::tail(fit$objective, 1) + 50)
   expect_equal(sort(rowMeans(fit2$values$p)), c(0.2, 0.8), tolerance = 0.1)
+  # 預設的起始值把各類排開
+  expect_no_warning(own <- cond_ecm(cm, prior = "ml"))
+  expect_equal(utils::tail(own$objective, 1), utils::tail(fit2$objective, 1), tolerance = 1e-6)
 })
 
 test_that("printing a model shows its variables, not the data", {

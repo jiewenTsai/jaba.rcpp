@@ -264,7 +264,7 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   expect_error(cond_ecm(cm, bounds = list(w = c(-1, 1))), "cannot have `bounds`", fixed = TRUE)
   # 其他方法照常能用
   fit <- cond_ecm(cm)
-  expect_equal(nrow(cond_scores(fit)), 40)
+  expect_length(fit$eap, 40)
   expect_equal(nrow(confint(fit)), length(coef(fit)))
   expect_true(is.finite(BIC(fit)))
 })

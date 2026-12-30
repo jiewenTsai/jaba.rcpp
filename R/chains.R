@@ -279,23 +279,12 @@ progress_line <- function(which, i, total, burn, left) {
 
 # ---- 接著跑 -----------------------------------------------------------------------------
 
-#' Run more sweeps of a Gibbs fit
-#'
-#' Continues every chain from its last state and appends the draws. There is
-#' no new burn-in, and the step sizes stay as they were. With one chain and an
-#' unbroken random number stream the result is the same as one longer run.
-#'
-#' @param fit Draws from [cond_gibbs()].
-#' @param n_iter Number of additional sweeps of each chain.
-#' @param progress Print the progress (see [cond_gibbs()]).
-#' @return The fit with more draws. `accept` counts all sweeps.
-#' @noRd
-cond_continue <- function(fit, n_iter, progress = interactive()) {
-  if (!inherits(fit, "jaba_cond_gibbs")) stop("jaba: `fit` must come from cond_gibbs()", call. = FALSE)
+# gibbs(init = 前一次的抽樣)：每條鏈從停下來的地方接著跑，新的抽樣接在後面。沒有新的燒入期，步長不變。
+# 一條鏈、亂數沒有斷時，和一次跑比較長的結果相同
+continue_draws <- function(fit, n_iter, progress = interactive()) {
   r <- fit$resume
   if (is.null(r)) {
-    stop("jaba: this fit cannot be continued. Draws with collapse = TRUE keep no state; run it again with a larger `n_iter`",
-      call. = FALSE)
+    stop("jaba: this fit cannot be continued: after integrate_out() the chains keep no state. Run it again with more `draws`", call. = FALSE)
   }
   s <- r$settings
   s$n_iter <- n_iter
@@ -312,8 +301,17 @@ cond_continue <- function(fit, n_iter, progress = interactive()) {
   })
   fits <- warn_slow(fits)
   out <- if (n == 1) fits[[1]] else gibbs_combine(fits)
-  g <- attr(fit, "jaba_graph")
-  if (is.null(g)) return(out)
-  if (!is.null(fit$alignment)) out <- align_fit(out, g)
-  structure(out, class = class(fit), jaba_graph = g)
+  out
+}
+
+# 沿 axis 由小到大排
+sort_along <- function(x, axis = NULL) {
+  dims <- dim(x) %||% length(x)
+  if (length(dims) == 1) return(sort(x))
+  axis <- axis %||% length(dims)
+  other <- setdiff(seq_along(dims), axis)
+  out <- apply(array(x, dims), other, sort)
+  out <- aperm(array(out, c(dims[axis], dims[other])), order(c(axis, other)))
+  x[] <- as.vector(out)
+  x
 }

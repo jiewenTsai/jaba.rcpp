@@ -204,8 +204,8 @@ test_that("two latent variables in min() use the dense fixed grid, and points ar
     eval(call("jaba_model", bquote({
       b1 ~ normal(0, 1, dim = J)
       b2 ~ normal(0, 1, dim = J)
-      t1 ~ normal(0, 1, dim = N) |> quadrature(points = .(p))
-      t2 ~ normal(0, 1, dim = N) |> quadrature(points = .(p))
+      t1 ~ normal(0, 1, dim = N) |> quadrature(n_points = .(p))
+      t2 ~ normal(0, 1, dim = N) |> quadrature(n_points = .(p))
       y ~ bernoulli(logit = min(t1[person] - b1[item], t2[person] - b2[item]), observed = TRUE)
     })), list(jaba_model = jaba.graph::jaba_model))
   }
@@ -232,10 +232,10 @@ test_that("two latent variables in min() use the dense fixed grid, and points ar
   expect_error(cond_ecm(cond_model(mk(9), d), adaptive = TRUE), "min\\(\\) has kinks")
 })
 
-test_that("quadrature(points = ) sets the number of nodes of a smooth model", {
+test_that("quadrature(n_points = ) sets the number of nodes of a smooth model", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
-    theta ~ normal(0, 1, dim = N) |> quadrature(points = 33)
+    theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 33)
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })
   cm <- cond_model(m, bb_data())

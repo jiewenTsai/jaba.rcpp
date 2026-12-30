@@ -62,8 +62,8 @@
 #'   9 per dimension and for more 5. When the likelihood has a kink in the integrated
 #'   variable (`asymmetric_laplace()`, `min(t1 - b1, t2 - b2)`, `max()`, `abs()`), the grid
 #'   is fixed and dense: 121 for one variable, 21 per dimension for two.
-#'   `quadrature(points = )` in the model replaces the default. When a posterior is too
-#'   narrow for the default or for `points`, the number is increased
+#'   `quadrature(n_points = )` in the model replaces the default. When a posterior is too
+#'   narrow for the default or for `n_points`, the number is increased
 #'   (one variable: at most 63 on an adaptive and 241 on a fixed grid; 31 or 11 per
 #'   dimension on a fixed grid with more dimensions, 61 for two dimensions with a kink);
 #'   your own number is never changed.
@@ -249,13 +249,14 @@
 cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes = NULL,
                      max_iter = 1000, tol = 1e-8, init = cm$values, accelerate = TRUE,
                      adaptive = NULL, max_phases = 6, bounds = NULL, newton = TRUE, cm_steps = 1,
-                     collapse = TRUE, saddle = TRUE, analytic = TRUE) {
+                     collapse = TRUE, saddle = TRUE, analytic = TRUE, m_step = NULL) {
   check_engine(cm, "ecm")
   check_plan(plan, "cond_ecm()")
   prior <- match.arg(prior)
   say_held(cm)
   fit_from <- function(init, like = NULL) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases,
-    bounds, newton, cm_steps, collapse, analytic = analytic, like = like)
+    bounds, newton, cm_steps, collapse && length(m_step) == 0, analytic = analytic, like = like, m_step = m_step)
+  check_m_step(cm, plan, m_step)
   fit <- fit_from(if (missing(init)) NULL else init)
   if (isTRUE(saddle)) fit <- ecm_leave_saddle(cm, fit, fit_from)
   ecm_report(fit)
@@ -265,7 +266,7 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
 # init 是 NULL 時用 cond_start() 的起始值。檢查的結果留在 fit 裡，要不要警告（ecm_report()）由呼叫端決定
 ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, bounds, newton,
                     cm_steps, collapse, analytic = TRUE, like = NULL,
-                    signs = is.null(init)) {
+                    signs = is.null(init), m_step = NULL) {
   force(signs)
   rivals <- NULL
   if (length(attr(plan, "cut")) > 0) {
@@ -292,7 +293,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   # 從前一次停下來的地方繼續時，停在 0 的標準差留在 0，不必再從正的值縮一次
   if (marked && is.null(like)) init <- laplace_start(cm, plan, init)
   # ML：先在放開位置限制的等價模型上收斂，再回到原來的模型收尾（見 location_relax()）
-  px <- if (prior == "ml" && is.null(bounds) && accelerate && !marked) location_relax(cm, plan)
+  px <- if (prior == "ml" && is.null(bounds) && accelerate && !marked && length(m_step) == 0) location_relax(cm, plan)
   if (!is.null(px)) {
     first <- ecm_fit(px$cm, px$plan, "ml", n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, NULL, newton,
       cm_steps, collapse, analytic = analytic, like = like, signs = signs)
@@ -320,6 +321,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     at$values[cm$est_vars] <- base[cm$est_vars]
     s <- keep_seed(ecm_setup(at, plan, prior, n, asked, analytic))
     s$grid_base <- base[cm$est_vars]
+    s$m_step <- m_step
     s
   }
   setup <- grid_at(n_nodes)
@@ -383,7 +385,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     if (auto && (!isTRUE(abs(chk$change) <= 0.1) || any(diff(fit$phases$objective[!fit$phases$stale]) < -0.1))) {
       auto <- FALSE
       fixed <- tryCatch(ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, first_init, accelerate, FALSE, max_phases, NULL, newton,
-        cm_steps, collapse, analytic = analytic), error = function(e) NULL)
+        cm_steps, collapse, analytic = analytic, m_step = m_step), error = function(e) NULL)
       # 兩邊都差超過 1（斜率跑到無窮大）：變化的大小看停在哪裡，差不到一倍就用固定的，標準誤才看得出沒有極大點
       slack <- if (isTRUE(abs(chk$change) > 1)) 2 else 1
       if (isTRUE(abs(fixed$grid_check$change) < slack * abs(chk$change)) || (!is.null(fixed) && !is.finite(chk$change %||% NA))) {
@@ -536,7 +538,7 @@ ecm_report <- function(fit) {
   asked <- model_points(fit$cm, names(chk$n_nodes)[!fit$setup$n_nodes_user])
   more <- names(asked)[chk$n_nodes[names(asked)] > asked]
   if (length(more) > 0) {
-    message(sprintf("jaba: quadrature(points = %d) is too few for `%s` on this grid; %d nodes were used. `n_nodes` sets a number that is not changed",
+    message(sprintf("jaba: quadrature(n_points = %d) is too few for `%s` on this grid; %d nodes were used. `n_nodes` sets a number that is not changed",
       as.integer(asked[[more[1]]]), more[1], chk$n_nodes[[more[1]]]))
   }
   if (isTRUE(chk$collapsed)) {
@@ -609,7 +611,7 @@ default_nodes <- function(D, moves = FALSE, kinks = FALSE) {
 most_nodes <- function(D, kinks = FALSE) c(241L, if (kinks) 61L else 31L, 11L)[min(max(D, 1), 3)]
 
 # 每個積分變數的節點數。n_nodes 是 NULL（用 default）、一個數，或有名字的向量 c(theta = 21, zeta = 3)，
-# 沒有寫到的變數用 default。default 是有名字的向量，model 是模型裡 quadrature(points = ) 寫的數（太疏時照樣加密）
+# 沒有寫到的變數用 default。default 是有名字的向量，model 是模型裡 quadrature(n_points = ) 寫的數（太疏時照樣加密）
 node_counts <- function(n_nodes, default, model = NULL) {
   base <- default
   default[names(model)] <- as.integer(model)
@@ -871,7 +873,7 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
   if (length(near_zero) > 0) hold(init)
   phases <- list()
   begins <- numeric()
-  n_escape <- n_before <- n_zero <- climbed <- n_shrink <- 0
+  n_before <- n_zero <- climbed <- n_shrink <- 0
   # max_iter 是所有階段合計
   left <- max_iter
   repeat {
@@ -898,15 +900,6 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     # 也看這個階段讓目標函數增加多少：不到 tol 就是已經停了
     gain <- utils::tail(fit$objective, 1) - fit$objective[1]
     settled <- isTRUE(gain < tol) || (change < still && isTRUE(gain < 1e-4))
-    if (n_escape < 10 && left >= 1) {
-      better <- latent_escape(cm, setup, plan, fit, adapt, stopped = !fit$stale && settled)
-      if (!is.null(better)) {
-        n_escape <- n_escape + 1
-        n_before <- n_full
-        init <- better
-        next
-      }
-    }
     if (!is.null(setup$laplace) && n_shrink < 8 && left >= 1 && isTRUE(gain < 0.1) && (length(near_zero) == 0 || !fit$stale && settled)) {
       small <- laplace_shrink(full$cm, setup, fit$values, near_zero)
       if (small$changed) {
@@ -953,71 +946,6 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
   fit$phases <- do.call(rbind, lapply(phases, as.data.frame))
   for (k in c("iterations", "n_steps", "n_accepted")) fit[[k]] <- sum(fit$phases[[k]])
   fit
-}
-
-# EM 會停住、但不是極大點的兩個地方，都和積分變數的先驗有關（起始值離得很遠時才走得到，例如資料的單位很大或很小）：
-#   1. 先驗的標準差遠小於資料看得出的範圍：每個人的事後分配就是先驗，E 步給不出訊息。把標準差放大 10、100、... 倍
-#   2. 標準差很大，積分變數的平均和先驗的平均差很多：平均與截距互相抵消，每一步只走一點點。整組平移那個差
-# 換了參數後重放格點，用觀察資料的目標函數比。有更高的點就回傳那裡的參數值，沒有就是 NULL
-# 還沒停的時候（stopped = FALSE）只看明顯的第 2 種
-latent_escape <- function(cm, setup, plan, fit, adapt, stopped = TRUE) {
-  if (!isTRUE(setup$joint)) return(NULL)
-  values <- fit$values
-  value_at <- function(v) {
-    out <- tryCatch({
-      s <- adapt(cm, setup, v)
-      s$stack_cache <- new.env(parent = emptyenv())
-      s$stack_init <- v
-      ecm_objective(cm, s, v)$value
-    }, error = function(e) -Inf)
-    if (is.finite(out)) out else -Inf
-  }
-  s0 <- setup
-  s0$stack_cache <- new.env(parent = emptyenv())
-  s0$stack_init <- values
-  W <- ecm_objective(cm, s0, values)$weights
-  W <- W / rowSums(W)
-  eta <- node_values(setup, nrow(W))
-  m <- latent_posterior_mean(setup, W)
-  at_mean <- set_joint(setup, values, m)
-  best <- top <- need <- NULL
-  try_at <- function(v) {
-    # 舊的格點可能已經不準，所以現在的點也重放格點再算
-    if (is.null(top)) {
-      top <<- value_at(values)
-      need <<- if (is.finite(top)) top + 1e-6 * (1 + abs(top)) else top
-    }
-    v <- enforce_fixed(cm, v)
-    new <- value_at(v)
-    if (new > need) {
-      best <<- v
-      need <<- new
-    }
-    new
-  }
-  for (i in seq_along(setup$parts)) {
-    p <- setup$parts[[i]]
-    if (p$discrete || !p$block$update %in% c("normal", "mh")) next
-    k <- p$block$prior_decl
-    a <- decl_args(cm, k, at_mean)
-    unit <- setup$row_unit[[as.character(k)]]
-    r <- (m[unit, p$cols] - a$mean) / a$sd
-    psd <- sqrt(pmax(rowSums(W * eta[, , p$cols]^2) - m[, p$cols]^2, 0))[unit] / a$sd
-    if (anyNA(r) || anyNA(psd)) next
-    if (stopped && min(psd) > 0.999) {
-      up <- Filter(\(v) identical(plan[[v]]$support, c(0, Inf)), intersect(all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])$sd), setup$params))
-      for (v in up) for (e in 1:8) {
-        if (try_at(replace(values, v, list(values[[v]] * 10^e))) < top - 1) break
-      }
-    }
-    if (abs(mean(r)) > if (stopped) 0.01 else 0.5) {
-      shift <- mean(m[unit, p$cols] - a$mean)
-      for (v in utils::head(Filter(\(v) all(is.infinite(plan[[v]]$support)) && plan[[v]]$update %in% grid_updates, setup$params), 10)) {
-        for (sign in c(1, -1)) try_at(replace(values, v, list(values[[v]] + sign * shift)))
-      }
-    }
-  }
-  best
 }
 
 # 適應式格點過時了沒有：每個人的事後平均相對這個階段開始時移動超過半個標準差，或標準差變了 1.5 倍以上。
@@ -1280,7 +1208,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
 closed_cm <- c("normal", "lasso", "gamma", "invgamma", "dirichlet", "mvnormal", "invwishart", "wishart", "beta")
 
 ecm_steps <- function(cm, setup, blocks, cm_steps = 1) {
-  groups <- Filter(\(g) g$D > 1, mh_groups(cm, blocks))
+  groups <- Filter(\(g) g$D > 1, mh_groups(cm, blocks[setdiff(names(blocks), names(setup$m_step))]))
   grouped <- unlist(lapply(groups, `[[`, "vars"))
   curvature <- new.env(parent = emptyenv())
   steps <- list()
@@ -1300,13 +1228,58 @@ ecm_steps <- function(cm, setup, blocks, cm_steps = 1) {
       run = \(values, weights) enforce_fixed(cm, update(cm, setup, b, values, weights)))
   }
   for (b in blocks) {
-    if (b$var %in% grouped) {
+    if (b$var %in% names(setup$m_step)) {
+      add(b$var, "own", run = own_m_step(cm, setup, b, setup$m_step[[b$var]]))
+    } else if (b$var %in% grouped) {
       for (g in Filter(\(g) g$vars[1] == b$var, groups)) add_group(g)
     } else {
       add_block(b)
     }
   }
   steps
+}
+
+# 使用者寫的 M 步。f(x, target, values, posterior) 回傳變數的新值。target(x) 是每個元素的期望對數密度（含先驗），
+# posterior 是 E 步的結果：nodes（人 × 節點 × 維度）與 weights（人 × 節點，每列加起來是 1）。
+# EM 要求期望對數密度不下降，下降就停下來說是哪個變數
+own_m_step <- function(cm, setup, b, f) {
+  force(b)
+  force(f)
+  function(values, weights) {
+    goal <- function(x) {
+      v <- values
+      v[[b$var]][] <- as.numeric(x)
+      if (is.null(b$unit)) expected_block_target(cm, setup, b, v, weights) else expected_unit_target(cm, setup, b, v, weights)
+    }
+    now <- values[[b$var]]
+    posterior <- if (!is.null(setup$latent)) list(nodes = node_values(setup, nrow(weights)), weights = weights / rowSums(weights))
+    new <- f(now, goal, values, posterior)
+    if (!is.numeric(new) || length(new) != length(now) || anyNA(new)) {
+      stop(sprintf("ecm(): the M step for `%s` must return %d numbers, without NA", b$var, length(now)), call. = FALSE)
+    }
+    out <- values
+    out[[b$var]][] <- as.numeric(new)
+    out <- enforce_fixed(cm, out)
+    before <- sum(goal(now))
+    after <- sum(goal(out[[b$var]]))
+    if (!isTRUE(after >= before - 1e-8 * (1 + abs(before)))) {
+      stop(sprintf("ecm(): the M step for `%s` lowered the expected log density from %.6g to %.6g", b$var, before, after), call. = FALSE)
+    }
+    out
+  }
+}
+
+check_m_step <- function(cm, plan, m_step) {
+  if (length(m_step) == 0) return(invisible())
+  if (!is.list(m_step) || is.null(names(m_step)) || !all(vapply(m_step, is.function, NA))) {
+    stop("ecm(): `m_step` must be a list of functions with the names of variables, such as list(b = f)", call. = FALSE)
+  }
+  for (v in names(m_step)) {
+    b <- plan[[v]]
+    if (is.null(b) || !b$update %in% grid_updates || length(b$mvn_children) > 0 || v %in% unlist(cm$latent)) {
+      stop(sprintf("ecm(): there is no M step of your own for `%s`. It must be a variable that is maximised, and not a matrix or a simplex", v), call. = FALSE)
+    }
+  }
 }
 
 # 收斂的第二個條件（一階條件）。權重固定時，期望目標的導數就是邊際目標的導數（EM 的恆等式），所以只要在每個

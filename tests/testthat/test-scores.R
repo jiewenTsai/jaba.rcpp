@@ -14,10 +14,10 @@ test_that("PCM WLE and its SE equal TAM::tam.wle(), and equal the Jeffreys MAP",
   f$values$s <- s
   f$values$d[] <- t(apply(ax, 1, \(r) diff(c(0, r)))) / s
   invisible(utils::capture.output(tw <- TAM::tam.wle(tam, progress = FALSE)))
-  wle <- cond_scores(f, "wle")
-  expect_close(wle$theta * s, tw$theta, 1e-5)
+  wle <- person_scores(f, "wle")
+  expect_close(wle$estimate * s, tw$theta, 1e-5)
   expect_close(wle$se * s, tw$error, 1e-4)
-  expect_close(cond_scores(f, "jeffreys")$theta, wle$theta, 1e-6)
+  expect_close(person_scores(f, "jeffreys")$estimate, wle$estimate, 1e-6)
 })
 
 test_that("GRM and GPCM WLE and MAP equal mirt::fscores()", {
@@ -30,10 +30,10 @@ test_that("GRM and GPCM WLE and MAP equal mirt::fscores()", {
     f <- shell_fit(get(paste0("model_", w)), d)
     f$values$a[] <- pars[, "a"]
     if (w == "grm") f$values$cc[] <- pars[, "a"] * b else f$values$d[] <- b
-    expect_close(cond_scores(f, "wle")$theta, mirt::fscores(mm, method = "WLE")[, 1], 1e-4)
-    expect_close(cond_scores(f, "map")$theta, mirt::fscores(mm, method = "MAP")[, 1], 1e-4)
+    expect_close(person_scores(f, "wle")$estimate, mirt::fscores(mm, method = "WLE")[, 1], 1e-4)
+    expect_close(person_scores(f, "map")$estimate, mirt::fscores(mm, method = "MAP")[, 1], 1e-4)
     # logit 累積模型：Jeffreys MAP 和 Warm WLE 相同（Σ p l' l'' = 0）
-    expect_close(cond_scores(f, "jeffreys")$theta, cond_scores(f, "wle")$theta, 1e-6)
+    expect_close(person_scores(f, "jeffreys")$estimate, person_scores(f, "wle")$estimate, 1e-6)
   }
 })
 
@@ -48,5 +48,5 @@ test_that("probit cumulative responses: Jeffreys MAP differs from Warm WLE", {
   f <- shell_fit(m, d)
   f$values$a[] <- 1.3
   f$values$cc[] <- matrix(c(-1, 0.2, 1), d$J, d$L, byrow = TRUE)
-  expect_gt(max(abs(cond_scores(f, "jeffreys")$theta - cond_scores(f, "wle")$theta)), 1e-3)
+  expect_gt(max(abs(person_scores(f, "jeffreys")$estimate - person_scores(f, "wle")$estimate)), 1e-3)
 })

@@ -16,28 +16,10 @@ test_that("every engine starts from a fit of another engine", {
   for (f in list(cond_ecm, cond_gibbs)) expect_error(f(other, init = fit), "cannot be used as `init`")
 })
 
-test_that("cond_derived() gives the quantities that a model carries, for both engines", {
-  set.seed(1)
-  truth <- list(a = 1.2, b = c(-0.5, 0, 0.5, 0), lambda = 3, sigma2 = 0.25, cc = 0.3, v = 0.2)
-  m <- rt_example("null")
-  attr(m, "derived") <- list(cor_ability_speed = quote(cc / sqrt(cc^2 + v)))
-  d <- cond_simulate(m, rt_index(150, 4), at = truth)
-  cm <- cond_model(m, d)
-  fit <- cond_ecm(cm)
-  r <- cond_derived(fit)
-  p <- coef(fit)
-  expect_equal(r$estimate[r$par == "cor_ability_speed"], p[["cc"]] / sqrt(p[["cc"]]^2 + p[["v"]]), tolerance = 1e-8)
-  set.seed(2)
-  g <- cond_gibbs(cm, n_iter = 60, n_burn = 40, monitor = c("cc", "v"))
-  by_hand <- g$draws[, "cc"] / sqrt(g$draws[, "cc"]^2 + g$draws[, "v"])
-  r <- cond_derived(g)
-  expect_equal(r$mean[r$par == "cor_ability_speed"], mean(by_hand), tolerance = 1e-10)
-})
-
 test_that("a speed variance that runs to 0 under half_t_var() is a clear warning, not an error", {
   set.seed(1)
   m <- rt_example("null")
-  d <- cond_simulate(m, rt_index(60, 5), at = list(a = 1, b = c(-1, -0.5, 0, 0.5, 1), lambda = 3, sigma2 = 0.25, v = 0.05))
+  d <- sim_data(m, rt_index(60, 5), at = list(a = 1, b = c(-1, -0.5, 0, 0.5, 1), lambda = 3, sigma2 = 0.25, v = 0.05))
   said <- character()
   fit <- withCallingHandlers(cond_ecm(cond_model(m, d)), warning = function(w) {
     said <<- c(said, conditionMessage(w))
@@ -55,7 +37,7 @@ test_that("a speed variance that runs to 0 under half_t_var() is a clear warning
 
 test_that("the refusals for a quantile model and for something that is no model name another way", {
   set.seed(1)
-  d <- cond_simulate(rt_example("null"), rt_index(30, 3), at = list(a = 1, b = 0, lambda = 3, sigma2 = 0.25, cc = 0.3, v = 0.2))
+  d <- sim_data(rt_example("null"), rt_index(30, 3), at = list(a = 1, b = 0, lambda = 3, sigma2 = 0.25, cc = 0.3, v = 0.2))
   cm <- cond_model(with_line(rt_example("null"), quote(zeta ~ quadrature(asymmetric_laplace(cc * theta, v, 0.5, dim = N)))), d)
   expect_error(cond_ecm(cm), "`zeta` is marked quadrature.*gibbs")
   g <- cond_gibbs(cm, n_iter = 20, n_burn = 10)

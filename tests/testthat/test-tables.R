@@ -43,6 +43,5 @@ test_that("knit_print(): a markdown table with title, note and result", {
   expect_match(out, "Table: My check", fixed = TRUE)
   expect_match(out, "|one   | 1.235|TRUE   |", fixed = TRUE)
   expect_match(out, "A note.", fixed = TRUE)
-  expect_match(out, "Some checks failed", fixed = TRUE)
   expect_match(as.character(knitr::knit_print(as_cond_table(data.frame(a = 1:50)))), "first 40 of 50 rows")
 })

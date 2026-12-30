@@ -6,60 +6,19 @@
 #   這一項是 0（Firth 1993）。logit 累積模型（GRM）數值上也是 0（三個 θ 都在 1e-8 內），
 #   probit 不是。kits 的「WLE」是這一種
 # - map：先驗（模型裡的常態先驗）的後驗眾數
-# - eap：ECM 已經算好的事後平均與標準差
 #
 # I(θ) = Σ_k p_k l′_k²，I′(θ) = Σ_k p_k l′_k (l′_k² + 2 l″_k)，J(θ) = Σ_k p_k l′_k (l″_k + l′_k²)，
 # l_k 是類別 k 的對數機率。離散反應列舉每個類別；常態反應的 l″ 是常數，只貢獻 S 與 I。
 
-#' Person scores
-#'
-#' One row per person with an estimate of each latent variable and its standard
-#' error. The posterior mean (`"eap"`) works for every [cond_ecm()] fit with
-#' `quadrature()` variables and for the draws of [cond_gibbs()].
-#'
-#' The other methods need a [cond_ecm()] fit with one one-dimensional latent
-#' variable. The item parameters stay at the ECM solution, and each person's value
-#' is estimated by Warm's weighted
-#' likelihood (`"wle"`), the posterior mode under the Jeffreys prior
-#' (`"jeffreys"`, the score `kits` calls WLE; it equals Warm's WLE when the
-#' latent value is the canonical parameter of an exponential family, as in
-#' Rasch, PCM, GPCM, 2PL logit and NRM; numerically also for the logistic graded
-#' response model, but not for probit models), or the
-#' posterior mode under the model's prior (`"map"`).
-#'
-#' The standard error of wle and jeffreys is the classical `1 / sqrt(I)` at the
-#' estimate (as in `TAM::tam.wle()`); `mirt::fscores()` reports a different one.
-#' After [cond_ecm()] the standard deviation of `"eap"` treats the parameters as
-#' known. After [cond_gibbs()] it includes their uncertainty.
-#'
-#' @param fit A fit from [cond_ecm()] or draws from [cond_gibbs()].
-#' @param method `"eap"`, `"wle"`, `"jeffreys"` or `"map"`.
-#' @param vars Latent variables, by name. By default all variables marked
-#'   `quadrature()`. Draws of a model without marks need it.
-#' @param range Search interval for the estimate (not for `"eap"`).
-#' @param tol Stop when the interval is shorter than `tol`.
-#'
-#' @return A data frame with one row per person. `unit` is the number or the label
-#'   of the person. With one latent variable the columns are `theta` and `se`
-#'   (`1 / sqrt(I)` for wle and jeffreys, `1 / sqrt(I + prior precision)` for
-#'   map, the posterior sd for eap). With several, each variable has two columns
-#'   with its own name, such as `theta`, `theta_se`, `zeta`, `zeta_se`; a
-#'   variable with several values per person has `theta_1`, `theta_1_se`, and so on.
-#' @noRd
-cond_scores <- function(fit, method = c("eap", "wle", "jeffreys", "map"), vars = NULL, range = c(-7, 7), tol = 1e-9) {
+# 標準誤是 1 / sqrt(I)（map 是 1 / sqrt(I + 先驗的精確度)），和 TAM::tam.wle() 相同，mirt::fscores() 的不同。
+# range：找解的區間。tol：區間比它短就停
+person_scores <- function(fit, method = c("wle", "jeffreys", "map"), range = c(-7, 7), tol = 1e-9) {
   method <- match.arg(method)
-  if (method == "eap") return(eap_table(person_moments(fit, vars, "cond_scores()")))
-  if (inherits(fit, "jaba_cond_gibbs")) {
-    stop(sprintf("jaba: method = \"%s\" needs a cond_ecm() fit; draws give the posterior mean, cond_scores(draws, \"eap\")", method),
-      call. = FALSE)
-  }
   setup <- fit$setup
   if (is.null(setup$latent) || length(setup$latent) != 1 || isTRUE(setup$has_discrete) || isTRUE(setup$discrete) ||
     ncol(setup$nodes) != 1 || length(fit$values[[setup$latent]]) != (setup$n_units %||% length(fit$values[[setup$latent]]))) {
-    stop(sprintf("jaba: cond_scores(method = \"%s\") needs one one-dimensional quadrature() variable. Use method = \"eap\"", method),
-      call. = FALSE)
+    stop(sprintf("jaba: predict(method = \"%s\") needs one latent variable with one value per person. Use method = \"mean\"", method), call. = FALSE)
   }
-  if (!is.null(vars)) known_latent(vars, setup$latent, "cond_scores()")
   cm <- fit$cm
   v <- setup$latent
   n <- length(fit$values[[v]])
@@ -94,133 +53,7 @@ cond_scores <- function(fit, method = c("eap", "wle", "jeffreys", "map"), vars =
   info <- p$I
   if (method == "map") info <- info + latent_prior_precision(cm, fit$values, v, theta)
   theta[p$I == 0 & method != "map"] <- NA
-  as_cond_table(data.frame(unit = unit_column(cm, v, n), theta = theta, se = 1 / sqrt(info)))
-}
-
-# ---- 事後平均與標準差 --------------------------------------------------------------
-
-# 人 × 潛在變數的事後平均（mean）與標準差（sd），欄名是變數名稱。cond_scores() 用
-person_moments <- function(fit, vars, what) {
-  if (inherits(fit, "jaba_cond_gibbs")) {
-    check_draws(fit, what)
-    # collapse = TRUE：潛在變數沒有抽，事後平均與標準差是積分出來的
-    if (!is.null(fit$start) && !is.null(fit$moves)) {
-      if (is.null(fit$eap)) stop(sprintf("jaba: %s has no person values for a bifactor model with collapse = TRUE. Use collapse = FALSE", what),
-        call. = FALSE)
-      return(grid_moments(fit$cm, fit$start$setup, fit$eap, fit$psd, vars, what))
-    }
-    return(draw_moments(fit, vars, what))
-  }
-  if (!inherits(fit, "jaba_cond_ecm") || inherits(fit, "jaba_cond_cml")) {
-    stop(sprintf("jaba: %s needs a cond_ecm() fit (not conditional ML) or the draws of cond_gibbs()", what), call. = FALSE)
-  }
-  if (is.null(fit$setup$latent)) {
-    stop(sprintf("jaba: %s needs a latent variable of the persons, and this model has no quadrature() variable", what), call. = FALSE)
-  }
-  grid_moments(fit$cm, fit$setup, fit$eap, fit$psd, vars, what)
-}
-
-grid_moments <- function(cm, setup, eap, psd, vars, what) {
-  parts <- setup$parts %||% stats::setNames(list(list(var = setup$latent, cols = 1L, discrete = isTRUE(setup$discrete))), setup$latent)
-  names(parts) <- vapply(parts, `[[`, "", "var")
-  discrete <- names(parts)[vapply(parts, \(p) isTRUE(p$discrete), TRUE)]
-  known <- setdiff(names(parts), discrete)
-  hit <- intersect(vars %||% if (length(known) == 0) discrete, discrete)
-  if (length(hit) > 0) {
-    stop(sprintf("jaba: `%s` is discrete, so it has probabilities and no mean. For one enumerate() variable they are in fit$posterior", hit[1]),
-      call. = FALSE)
-  }
-  use <- if (is.null(vars)) known else known_latent(vars, known, what)
-  eap <- as.matrix(eap)
-  psd <- as.matrix(psd)
-  gather(cm, use, function(v) {
-    p <- parts[[v]]
-    bf <- setup$bifactor
-    if (is.null(bf)) return(list(mean = eap[, p$cols, drop = FALSE], sd = psd[, p$cols, drop = FALSE]))
-    # bifactor 的一列是一個人的一組
-    if (v == setup$latent[1]) {
-      first <- match(seq_len(bf$n_person), bf$person)
-      return(list(mean = eap[first, p$cols, drop = FALSE], sd = psd[first, p$cols, drop = FALSE]))
-    }
-    x <- cm$values[[v]]
-    if (length(dim(x)) != 2 || nrow(x) != bf$n_person || any(bf$person != rep(seq_len(nrow(x)), ncol(x)))) {
-      stop(sprintf("jaba: `%s` does not have one row per person. Name the other variable: vars = \"%s\"", v, setup$latent[1]), call. = FALSE)
-    }
-    list(mean = matrix(eap[, p$cols], nrow(x)), sd = matrix(psd[, p$cols], nrow(x)))
-  }, what)
-}
-
-draw_moments <- function(fit, vars, what) {
-  cm <- fit$cm
-  marked <- intersect(cm$latent$quadrature, cm$est_vars)
-  if (is.null(vars) && length(marked) == 0) {
-    several <- Filter(\(v) length(cm$values[[v]]) > 1, cm$est_vars)
-    stop(sprintf("jaba: %s does not know which variables belong to persons. Name them, for example vars = \"%s\"", what,
-      if (length(several) > 0) several[length(several)] else "theta"), call. = FALSE)
-  }
-  use <- if (is.null(vars)) marked else known_latent(vars, cm$est_vars, what)
-  classes <- intersect(use, class_vars(cm))
-  if (length(classes) > 0) {
-    stop(sprintf("jaba: `%s` is a class, so it has probabilities and no mean. The share of the draws in class 1: mean(as.matrix(draws)[, \"%s\"] == 1)",
-      classes[1], elem_names(classes[1], length(cm$values[[classes[1]]]), cm)[1]), call. = FALSE)
-  }
-  index <- draw_index(cm, colnames(fit$draws))
-  check_monitored(cm, index, use)
-  plan <- fit$plan %||% cond_plan(cm)
-  gather(cm, use, function(v) {
-    e <- person_layout(cm, plan, v)
-    m <- as.numeric(cm$values[[v]])
-    fixed <- cm$fixed[[v]]
-    if (!is.null(fixed)) m[is.finite(fixed)] <- fixed[is.finite(fixed)]
-    s <- numeric(length(m))
-    D <- fit$draws[, index[[v]]$column, drop = FALSE]
-    m[index[[v]]$element] <- colMeans(D)
-    s[index[[v]]$element] <- apply(D, 2, stats::sd)
-    list(mean = matrix(m[e], nrow(e)), sd = matrix(s[e], nrow(e)))
-  }, what)
-}
-
-# 每個變數的 人 × 維度 接成一張表。每個人好幾個值的變數，欄名是 theta_1、theta_2（有標籤時 theta_math）
-gather <- function(cm, vars, moments, what) {
-  parts <- lapply(vars, function(v) {
-    m <- moments(v)
-    D <- ncol(m$mean)
-    labels <- if (length(cm$labels[[v]]) >= 2) cm$labels[[v]][[2]]
-    colnames(m$mean) <- colnames(m$sd) <- if (D == 1) v else paste(v, if (length(labels) == D) labels else seq_len(D), sep = "_")
-    m
-  })
-  n <- vapply(parts, \(p) nrow(p$mean), 1L)
-  if (any(n != n[1])) {
-    stop(sprintf("jaba: `%s` has %d units and `%s` has %d. Ask for one of them with `vars`", vars[1], n[1], vars[which(n != n[1])[1]],
-      n[n != n[1]][1]), call. = FALSE)
-  }
-  list(mean = do.call(cbind, lapply(parts, `[[`, "mean")), sd = do.call(cbind, lapply(parts, `[[`, "sd")), unit = unit_column(cm, vars[1], n[1]))
-}
-
-eap_table <- function(m) {
-  v <- colnames(m$mean)
-  out <- list(unit = m$unit)
-  for (j in seq_along(v)) {
-    out[[if (length(v) == 1) "theta" else v[j]]] <- m$mean[, j]
-    out[[if (length(v) == 1) "se" else paste0(v[j], "_se")]] <- m$sd[, j]
-  }
-  as_cond_table(as.data.frame(lapply(out, unname), optional = TRUE))
-}
-
-# 人的編號，有標籤時是標籤
-unit_column <- function(cm, v, n) {
-  labels <- cm$labels[[v]]
-  if (length(labels) >= 1 && length(labels[[1]]) == n) as.character(labels[[1]]) else seq_len(n)
-}
-
-known_latent <- function(vars, known, what) {
-  if (!is.character(vars) || length(vars) == 0) stop("jaba: `vars` must be names of variables, for example \"theta\"", call. = FALSE)
-  bad <- setdiff(vars, known)
-  if (length(bad) > 0) {
-    stop(sprintf("jaba: %s: `%s` is not one of the variables it can use.%s They are %s", what, bad[1], did_you_mean(bad[1], known),
-      paste0("`", known, "`", collapse = ", ")), call. = FALSE)
-  }
-  unique(vars)
+  data.frame(estimate = theta, se = 1 / sqrt(info))
 }
 
 # 每個人在 θ = t 的 S、I、I′、J（向量，長度 n）
@@ -284,7 +117,7 @@ category_logp <- function(cm, k, values) {
     return(list(logp = logp, index = x + 1))
   }
   if (cm$families[[k]]$type == "gauss") return(list(logp = NULL, obs = decl_loglik(cm, k, values)))
-  stop(sprintf("jaba: this score needs the density of every response, and `%s` %s. Use cond_scores(fit, \"eap\")", d$target,
+  stop(sprintf("jaba: this score needs the density of every response, and `%s` %s. Use method = \"mean\"", d$target,
     if (startsWith(d$dist, "d_cens_")) "has censored rows (censor())" else
       sprintf("has the distribution %s, which is not covered", dist_label(d$dist))), call. = FALSE)
 }

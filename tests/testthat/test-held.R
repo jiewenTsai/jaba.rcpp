@@ -179,7 +179,6 @@ test_that("a variable with all elements fixed keeps its name in tables, draws an
     expect_equal(attr(logLik(fit), "df"), 6)
     s <- as.data.frame(summary(fit))
     expect_true(all(is.na(s$se[startsWith(s$par, "a[")])))
-    expect_equal(cond_derived(fit, r = a[5] / a[2])$estimate, 1.5 / 0.8)
     set.seed(6)
     g <- quiet(cond_gibbs(cm, n_iter = 3000, n_burn = 100, monitor = c("la", "a", "b")))
     expect_equal(unname(g$draws[7, sprintf("a[%d]", 1:5)]), a0)
@@ -216,9 +215,9 @@ test_that("every fit prints which rule was used, once", {
 test_that("simulated data keep the fixed values, and the samplers pass the joint tests", {
   for (as_data in c(FALSE, TRUE)) {
     cm <- cond_model(held_model(as_data), held_data)
-    s <- cond_simulate(cm)
+    s <- simulate_values(cm, cm$values, cm$held_data)
     expect_equal(as.numeric(s$b[c(1, 4)]), c(-1, 0.6))
-    new <- cond_simulate(held_model(as_data), held_data, at = list(mu = 1, s2 = 1))
+    new <- sim_data(held_model(as_data), held_data, at = list(mu = 1, s2 = 1))
     expect_equal(as.numeric(attr(new, "truth")$b[c(1, 4)]), c(-1, 0.6))
     expect_false(any(grepl("_fixed", names(new))))
     small <- held_data

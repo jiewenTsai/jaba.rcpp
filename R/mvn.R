@@ -488,10 +488,6 @@ mat_draw <- function(cm, b, values) {
   values
 }
 
-mat_logq <- function(b, part, x) {
-  if (b$update == "invwishart") dinvwish_log(x, part$df, part$scale) else dwish_log(x, part$df, part$scale)
-}
-
 # ---- 無界尺度：對稱正定矩陣用 Cholesky 的對數對角（SQUAREM、cond_check_ecm()） ----------
 
 chol_to_free <- function(x) {

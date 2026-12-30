@@ -134,7 +134,7 @@ split R-hat of that chain (first half against second half; Gelman et
 al., 2013): it detects a chain that is still drifting, not a chain stuck
 in one of several modes. With \code{chains} above 1 every chain is split in
 two and \code{rhat} compares all the halves, so chains that sit in different
-places show up; give each chain its own starting values (\code{start}) for
+places show up; give each chain its own starting values (\code{init}) for
 that. \code{ess} uses the initial monotone sequence estimator of Geyer (1992),
 summed over the chains. Neither is rank-normalized. All of them are computed by the package posterior
 (\code{ess_basic()}, \code{rhat_basic()}).

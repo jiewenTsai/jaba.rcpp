@@ -4,55 +4,6 @@
 # 作法：第 i 次抽樣放回 cm$values，格點重新放在每個人自己的眾數上（從上一次抽樣的眾數出發），再用 ECM 的
 # 同一個積分 unit_loglik_at()。節點夠不夠由更密的格點檢查，不夠就加密。
 
-#' Marginal log-likelihood of every person for every draw
-#'
-#' For posterior draws of [cond_gibbs()], the log-likelihood of each person's
-#' data given the parameters, with the variables marked `quadrature()` or
-#' `enumerate()` (ability, speed, class) integrated out by the same quadrature
-#' as in [cond_ecm()]. The drawn values of these variables are not used.
-#'
-#' This is the likelihood that WAIC and leave-one-out cross-validation need
-#' to compare models with different latent variables (Merkle, Furr and
-#' Rabe-Hesketh, 2019). `loo::loo()` and `loo::waic()` use it.
-#'
-#' The model must say what to integrate: `theta ~ normal(0, 1, dim = N) |>
-#' quadrature()`. [cond_gibbs()] ignores the mark, so it costs nothing. In a
-#' model without a mark every observed row is a unit.
-#' Data that do not depend on the integrated variables get one more column per
-#' row.
-#'
-#' The number of nodes is checked against a finer grid at the posterior mean and
-#' at four draws (the lowest and the highest likelihood, the first and the
-#' last), and raised until no person changes by
-#' more than 1e-6. A warning tells when a change is above 0.01.
-#'
-#' **Quantile models.** The density of `asymmetric_laplace()` has kinks, which nodes do
-#' not integrate well. The speed is therefore integrated in closed form, for the two shapes of
-#' the usual response time models:
-#' `asymmetric_laplace()` times that are linear in a normal speed, or normal times with a
-#' speed from `asymmetric_laplace()`. The ability has equally spaced nodes, 81 or more.
-#' Other models with `asymmetric_laplace()` are refused with the reason; use
-#' `type = "conditional"` in `loo::loo()` for them. The values of two
-#' quantiles, or of a quantile model and a model for the mean, cannot be compared.
-#'
-#' @param fit The result of [cond_gibbs()]. All parameters must be monitored.
-#' @param n_draws Number of draws to use, evenly spaced. `Inf` uses all.
-#' @param n_nodes Nodes per integrated variable, as in [cond_ecm()]. Chosen
-#'   automatically by default.
-#' @return A matrix with one row per draw and one column per person. The attribute
-#'   `draw` has the row numbers of the draws, `n_nodes` the nodes, and `error`
-#'   the largest change of a person's value on a finer grid.
-#' @references
-#' Merkle, E. C., Furr, D., and Rabe-Hesketh, S. (2019). Bayesian comparison of
-#' latent variable models: Conditional versus marginal likelihoods.
-#' *Psychometrika*, 84, 802-829. \doi{10.1007/s11336-019-09679-0}
-#' @noRd
-cond_marginal_loglik <- function(fit, n_draws = 200, n_nodes = NULL) {
-  check_draws(fit, "cond_marginal_loglik()")
-  out <- keep_seed(marginal_draws(fit, n_draws, n_nodes))
-  structure(out$loglik, draw = out$draw, n_nodes = out$n_nodes, error = out$error)
-}
-
 # cond_gibbs() 的結果
 check_draws <- function(x, what) {
   if (!inherits(x, "jaba_cond_gibbs")) {

@@ -325,8 +325,8 @@ stop_truncated_latent <- function(cm, v, k) {
   stop(msg, call. = FALSE)
 }
 
-# 模型裡 quadrature(points = ) 寫的節點數，有名字的向量
+# 模型裡 quadrature(n_points = ) 寫的節點數，有名字的向量
 model_points <- function(cm, latent) {
-  out <- lapply(stats::setNames(latent, latent), \(v) cm$rules[[v]]$points)
+  out <- lapply(stats::setNames(latent, latent), \(v) cm$rules[[v]]$n_points)
   unlist(Filter(\(p) is.numeric(p) && length(p) == 1 && p >= 2, out))
 }

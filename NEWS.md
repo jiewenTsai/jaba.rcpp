@@ -30,10 +30,14 @@
   | `cond_recovery()`, `cond_simstudy()`, `cond_sbc()` | `simulate()`, the package SimDesign |
   | `rt_model()`, `rt_priors()` | the models in `inst/examples/rt_models.R` |
 
+- In place of others: `simulate(jaba_graph(model, design), at = )` for `cond_simulate()`, `confint(f, "r")` for a line `r <- ...` of
+  the model for `cond_derived()`, `predict(f, type = "theta", method = "wle")` (also `"jeffreys"`, `"map"`) for `cond_scores()`,
+  `gibbs(init = f)` for `cond_continue()`, and `jaba.graph::register_distribution()` for `cond_distribution()`.
+- New argument names: `init` for `start`, and `quadrature(n_points = )`. A former name stops and says the present one.
+- `ecm(m_step = list(b = f))`: your own M step for a variable. See `?ecm` and `inst/examples/m_step.R`.
+- `ecm()` starts the classes of a latent class or mixture model apart. It used to stop at once, where all classes are equal.
 - Without a replacement: your own update steps and callbacks, `cond_newton()`, `cond_fit_set()`, `cond_preknowledge()`,
-  `cond_equations()`, DIC, and `joint` and `marginalize` of `cond_plan()`. Also not available at the moment: the scores WLE,
-  Jeffreys and MAP, the delta method for functions of the parameters, `cond_simulate()` with values of your own, `cond_continue()`,
-  and `cond_distribution()`.
+  `cond_equations()` (now `jw.tutor::model_equations()`), DIC, and `joint` and `marginalize` of `cond_plan()`.
 - `ess` and `rhat` of `summary()` are computed by the package posterior. `rhat` is the same. `ess` differs by 1 to 3% in chains of a
   few hundred draws, sometimes more. The quadrature nodes come from statmod; estimates change by rounding only (below 1e-7).
 

@@ -24,3 +24,9 @@ element_names <- function(var, x, cm = NULL) elem_names(var, length(x), cm)
 block_names <- function(b, n = b$n_elem) {
   if (length(b$labels) == n) b$labels else elem_names(b$var, n)
 }
+
+# 人的編號，有標籤時是標籤
+unit_column <- function(cm, v, n) {
+  labels <- cm$labels[[v]]
+  if (length(labels) >= 1 && length(labels[[1]]) == n) as.character(labels[[1]]) else seq_len(n)
+}

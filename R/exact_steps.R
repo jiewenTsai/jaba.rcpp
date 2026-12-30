@@ -228,40 +228,6 @@ scale_draw <- function(cm, b, values) {
 
 # ---- 對照檢查（cond_check_conditionals()） -----------------------------------------------
 
-coef_spread <- function(cm, b, values, aug, aug_decls, n_points) {
-  part <- coef_conditional(cm, b, values, aug)
-  U <- part$unit_elems
-  lim <- normal_limits(cm, b, values)
-  diffs <- vapply(seq_len(n_points), \(p) {
-    x <- as.vector(random_point_block(cm, b, values))
-    values[[b$var]][] <- x
-    log_q <- sum(vapply(seq_len(nrow(U)), \(i) {
-      xi <- x[U[i, ]]
-      sum(xi * part$num[i, ]) - 0.5 * sum(xi * (matrix(part$Q[, , i], ncol(U)) %*% xi))
-    }, numeric(1)))
-    log_q - full_augmented_logjoint(cm, values, aug, aug_decls, b$cut)
-  }, numeric(1))
-  diff(range(diffs))
-}
-
-# 給定輔助變數 u：half-t 先驗換成 IG(df / 2, df / u)
-scale_spread <- function(cm, b, values, n_points) {
-  sd <- isTRUE(b$sd)
-  x0 <- as.vector(values[[b$var]])
-  prior <- scale_prior(cm, b, values, if (sd) x0^2 else x0)
-  part <- scale_part(cm, b, values)
-  log_ig <- \(s, shape, rate) sum(-(shape + 1) * log(s) - rate / s)
-  diffs <- vapply(seq_len(n_points), \(p) {
-    x <- as.vector(random_point_block(cm, b, values))
-    values[[b$var]][] <- x
-    s <- if (sd) x^2 else x
-    joint <- full_logjoint(cm, values, b$cut) - sum(decl_loglik(cm, b$prior_decl, values)) +
-      log_ig(s, prior$shape, prior$rate)
-    log_ig(s, prior$shape + part$shape, prior$rate + part$rate) - joint
-  }, numeric(1))
-  diff(range(diffs))
-}
-
 # ---- 尺度和它的潛在變數一起縮放 ----------------------------------------------------------
 #
 # z ~ N(mu, v) 或 ALD(mu, v, tau)，v 是 "scale" 區塊，或隨機漫步的標準差（half_normal() 之類的先驗）。給定 z 抽 v 時，v 一次只能走 1 / sqrt(z 的個數) 那麼遠；

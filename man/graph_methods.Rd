@@ -9,16 +9,18 @@
 ecm(
   objective = c("map", "ml"),
   integral = NULL,
-  start = NULL,
+  init = NULL,
   max_iter = 1000,
-  control = list()
+  m_step = NULL,
+  control = list(),
+  ...
 )
 
 gibbs(
   draws = 2000,
   warmup = 1000,
   chains = 4,
-  start = NULL,
+  init = NULL,
   integral = NULL,
   control = list(),
   align = TRUE,
@@ -32,11 +34,17 @@ maximised; variables that were integrated out keep their distribution.}
 \item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.graph:quadrature]{jaba.graph::quadrature()}}, \code{\link[jaba.graph:grid]{jaba.graph::grid()}} and
 \code{\link[jaba.graph:laplace]{jaba.graph::laplace()}}, or a list with a name for each variable.}
 
-\item{start}{Named list of starting values, or the result of \code{fit(g, ecm())}.}
+\item{init}{Named list of starting values, or the result of \code{fit(g, ecm())}. For \code{gibbs()} also a list with one such list for
+each chain, or a result of \code{gibbs()} for the same graph: the chains then go on where they stopped, without a new warmup,
+and the result has the old and the \code{draws} new draws.}
 
 \item{max_iter}{Largest number of rounds.}
 
+\item{m_step}{Your own M step for some variables, see below.}
+
 \item{control}{Named list of other settings, see below.}
+
+\item{...}{Not used; an unknown argument stops.}
 
 \item{draws, warmup}{Number of draws that are kept and that are thrown away first, for every chain.}
 
@@ -44,8 +52,6 @@ maximised; variables that were integrated out keep their distribution.}
 
 \item{align}{Logical; if \code{TRUE} (default), automatically aligns draws across detected posterior symmetries
 (label-switching, orthogonal rotation, and factor sign-flipping) via \code{\link[jaba.graph:align_draws]{jaba.graph::align_draws()}}.}
-
-\item{...}{Not used. \code{gibbs()} has no \code{objective}, and stops when you give one.}
 }
 \value{
 A method for \code{fit()}.
@@ -61,6 +67,23 @@ The result works with the functions of jaba.graph (\code{predict()}, \code{simul
 and \link{jaba-plot}, and with other packages: posterior and coda (\link{jaba-convert}), loo (\link{jaba-loo}), sandwich and strucchange
 (\link{estfun.jaba_cond_ecm}). \code{f$plan} shows how every variable is updated.
 }
+\section{Your own M step}{
+
+\code{ecm(m_step = list(b = f))} updates \code{b} with your function in every round. The E step, the other variables, the
+acceleration, the check of convergence and the standard errors stay as they are. When your step stops too early, that check
+notices it and goes on. \code{f(x, target, values, posterior)} returns the new values of the variable:
+\itemize{
+\item \code{x}: its present values.
+\item \code{target(x)}: the expected log density of each element, prior included, with everything else held.
+\item \code{values}: the present values of all variables.
+\item \code{posterior}: the result of the E step. \code{nodes} is an array (persons x nodes x dimensions) with the values of the integrated
+variables, \code{weights} a matrix (persons x nodes) with their probabilities.
+}
+
+The step may not lower the sum of \code{target()}; then the fit stops. It must look for the maximum over all values. A constraint
+belongs in the model, for example with \code{fix()}. \code{inst/examples/m_step.R} has a complete example.
+}
+
 \section{Settings of ecm() in control}{
 
 \itemize{
@@ -99,7 +122,8 @@ Each round computes the weights of the nodes of every person (E step) and then u
 steps): in closed form when the conditional distribution is known, by Newton steps otherwise. The objective does not go
 down. \code{quadrature()} places the nodes of every person at their own mode; \code{grid()} uses the same nodes for everybody (Bock and
 Aitkin, 1981). \code{f$converged} is \code{TRUE} only when the objective stopped changing and the point passed the check of
-\code{saddle}. It does not say that the highest of several maxima was found, so compare fits from different \code{start}.
+\code{saddle}. It does not say that the highest of several maxima was found, so compare fits from different \code{init}.
+That matters most for models with three or more classes.
 
 After the fit the objective is computed once more on a finer grid (\code{f$grid_gap}). A change above 0.1 gives a warning. A
 likelihood that jumps in an integrated variable, like \code{step(theta - b)}, stops: use \code{gibbs()}.

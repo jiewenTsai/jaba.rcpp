@@ -81,7 +81,7 @@ test_that("a class gets probabilities", {
     y ~ bernoulli(pi[item, z[person]], observed = TRUE)
   })
   start <- list(pi = cbind(rep(.3, J), rep(.7, J)))
-  f <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd) |> jaba.graph::integrate_out(z), ecm(start = start)))
+  f <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd) |> jaba.graph::integrate_out(z), ecm(init = start)))
   q <- as.matrix(predict(f, type = "z"))
   expect_equal(unname(q), unname(f$posterior), tolerance = 1e-12)
   by_hand <- rowSums(q[pd$person, ] * f$values$pi[pd$item, ])

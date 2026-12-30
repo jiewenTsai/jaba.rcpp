@@ -254,10 +254,6 @@ test_that("what has no version for laplace() stops and says so", {
   expect_error(cond_se(f, "xpd"), no, fixed = TRUE)
   expect_error(cond_se(f, "louis"), no, fixed = TRUE)
   expect_error(cond_check_grid(quiet(cond_ecm(smooth_cm(smooth_m2, smooth_data2(N = 40, J = 4))))), no, fixed = TRUE)
-  expect_error(cond_derived(f, both = w[1] + slope), no, fixed = TRUE)
-  # 只讀參數的可以
-  one <- cond_derived(f, ratio = slope / sigma)
-  expect_true(all(is.finite(as.data.frame(one)$se)))
   # 兩種算法的標準誤相同
   a <- cond_se(f)
   b <- cond_se(f, "hessian")

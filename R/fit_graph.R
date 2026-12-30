@@ -15,15 +15,31 @@
 #'   maximised; variables that were integrated out keep their distribution.
 #' @param integral How to integrate: `NULL` lets jaba choose, or one of [jaba.graph::quadrature()], [jaba.graph::grid()] and
 #'   [jaba.graph::laplace()], or a list with a name for each variable.
-#' @param start Named list of starting values, or the result of `fit(g, ecm())`.
+#' @param init Named list of starting values, or the result of `fit(g, ecm())`. For `gibbs()` also a list with one such list for
+#'   each chain, or a result of `gibbs()` for the same graph: the chains then go on where they stopped, without a new warmup,
+#'   and the result has the old and the `draws` new draws.
 #' @param max_iter Largest number of rounds.
+#' @param m_step Your own M step for some variables, see below.
 #' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.
 #' @param chains Number of chains. They run one after another and start at different points.
 #' @param control Named list of other settings, see below.
 #' @param align Logical; if `TRUE` (default), automatically aligns draws across detected posterior symmetries
 #'   (label-switching, orthogonal rotation, and factor sign-flipping) via [jaba.graph::align_draws()].
-#' @param ... Not used. `gibbs()` has no `objective`, and stops when you give one.
+#' @param ... Not used; an unknown argument stops.
 #' @return A method for `fit()`.
+#'
+#' @section Your own M step:
+#' `ecm(m_step = list(b = f))` updates `b` with your function in every round. The E step, the other variables, the
+#' acceleration, the check of convergence and the standard errors stay as they are. When your step stops too early, that check
+#' notices it and goes on. `f(x, target, values, posterior)` returns the new values of the variable:
+#' * `x`: its present values.
+#' * `target(x)`: the expected log density of each element, prior included, with everything else held.
+#' * `values`: the present values of all variables.
+#' * `posterior`: the result of the E step. `nodes` is an array (persons x nodes x dimensions) with the values of the integrated
+#'   variables, `weights` a matrix (persons x nodes) with their probabilities.
+#'
+#' The step may not lower the sum of `target()`; then the fit stops. It must look for the maximum over all values. A constraint
+#' belongs in the model, for example with `fix()`. `inst/examples/m_step.R` has a complete example.
 #'
 #' @section Settings of ecm() in control:
 #' * `tol` (1e-8): stop when the objective changes by less.
@@ -54,7 +70,8 @@
 #' steps): in closed form when the conditional distribution is known, by Newton steps otherwise. The objective does not go
 #' down. `quadrature()` places the nodes of every person at their own mode; `grid()` uses the same nodes for everybody (Bock and
 #' Aitkin, 1981). `f$converged` is `TRUE` only when the objective stopped changing and the point passed the check of
-#' `saddle`. It does not say that the highest of several maxima was found, so compare fits from different `start`.
+#' `saddle`. It does not say that the highest of several maxima was found, so compare fits from different `init`.
+#' That matters most for models with three or more classes.
 #'
 #' After the fit the objective is computed once more on a finer grid (`f$grid_gap`). A change above 0.1 gives a warning. A
 #' likelihood that jumps in an integrated variable, like `step(theta - b)`, stops: use `gibbs()`.
@@ -105,11 +122,13 @@ NULL
 
 #' @rdname graph_methods
 #' @export
-ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_iter = 1000, control = list()) {
+ecm <- function(objective = c("map", "ml"), integral = NULL, init = NULL, max_iter = 1000, m_step = NULL, control = list(), ...) {
   objective <- match.arg(objective)
+  jaba.graph::graph_method_dots("ecm", ...)
   jaba.graph::graph_method(
     "ecm", objective, integral,
-    list(start = start, max_iter = max_iter, control = check_control(control, cond_ecm, "ecm()", c("cm", "plan", "prior", "init", "max_iter", "n_nodes", "adaptive"))),
+    list(init = init, max_iter = max_iter, m_step = m_step,
+      control = check_control(control, cond_ecm, "ecm()", c("cm", "plan", "prior", "init", "max_iter", "n_nodes", "adaptive", "m_step"))),
     capabilities = list(
       mode = "point",
       supports_actions = c("integrate_out", "profile_out", "condition_out"),
@@ -126,11 +145,11 @@ ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_i
 
 #' @rdname graph_methods
 #' @export
-gibbs <- function(draws = 2000, warmup = 1000, chains = 4, start = NULL, integral = NULL, control = list(), align = TRUE, ...) {
+gibbs <- function(draws = 2000, warmup = 1000, chains = 4, init = NULL, integral = NULL, control = list(), align = TRUE, ...) {
   jaba.graph::graph_method_dots("gibbs", ...)
   jaba.graph::graph_method(
     "gibbs", NULL, integral,
-    list(draws = draws, warmup = warmup, chains = chains, start = start, align = isTRUE(align),
+    list(draws = draws, warmup = warmup, chains = chains, init = init, align = isTRUE(align),
          control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))),
     capabilities = list(
       mode = "mcmc",
@@ -158,8 +177,8 @@ check_control <- function(control, f, name, taken) {
 fit_graph.jaba_method_ecm <- function(method, g) in_new_words({
   how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
   cm <- graph_cond_model(g, method$integral)
-  fit <- do.call(cond_ecm, c(list(cm, prior = method$objective, max_iter = method$args$max_iter),
-    if (!is.null(method$args$start)) list(init = graph_start(cm, method$args$start)), how, method$args$control))
+  fit <- do.call(cond_ecm, c(list(cm, prior = method$objective, max_iter = method$args$max_iter, m_step = method$args$m_step),
+    if (!is.null(method$args$init)) list(init = graph_init(cm, method$args$init)), how, method$args$control))
   if (is.null(how$adaptive) && is.null(method$args$control$adaptive)) say_grid(fit, g)
   fit
 })
@@ -185,7 +204,6 @@ new_words <- c(
   "with collapse = TRUE" = "after integrate_out()",
   "collapse = TRUE" = "integrate_out()",
   "prior = \"(map|ml)\"" = "ecm(\"\\1\")",
-  "`init`" = "`start`",
   "`n_iter`" = "`draws`",
   "`n_burn`" = "`warmup`",
   "cond_(ecm|gibbs)\\(\\)" = "\\1()",
@@ -214,16 +232,24 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   cm <- graph_cond_model(g, method$integral)
   # 積掉的連續變數留在外面，只抽剩下的
   collapse <- !all(vapply(jaba.graph::graph_with(g, "integrate_out"), is_discrete_var, NA, cm = cm))
+  a <- method$args
+  if (inherits(a$init, "jaba_cond_gibbs")) {
+    old <- attr(a$init, "jaba_graph")
+    if (!identical(old[c("model", "data", "actions")], g[c("model", "data", "actions")])) {
+      stop("gibbs(init = ) goes on with the chains of a fit of the same graph; this fit is of another graph", call. = FALSE)
+    }
+    fit <- continue_draws(a$init, a$draws, a$control$progress %||% interactive())
+    return(if (isTRUE(a$align)) align_fit(fit, g) else fit)
+  }
   cuts <- Filter(\(a) a$do == "cut_from", g$actions)
   plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
   how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
-  a <- method$args
-  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = if (!is.null(a$start)) graph_start(cm, a$start), collapse = collapse),
+  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = gibbs_init(cm, a$init, a$chains), collapse = collapse),
     plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
   if (isTRUE(a$align)) align_fit(fit, g) else fit
 })
 
-# 各鏈的抽樣翻到同一邊；cond_continue() 接上新的抽樣之後再做一次
+# 各鏈的抽樣翻到同一邊；continue_draws() 接上新的抽樣之後再做一次
 align_fit <- function(fit, g) {
   if (length(fit$draws) == 0L) return(fit)
   aligned <- jaba.graph::align_draws(g, fit$draws, chains = fit$chain %||% 1L)
@@ -239,7 +265,7 @@ ecm_nodes <- function(how) {
   type <- vapply(how, `[[`, "", "name")
   if (any(vapply(how, \(x) !is.null(x$nodes), NA))) stop("jaba: grid(nodes = ) is not available in ecm(); give the number of nodes: grid(61)", call. = FALSE)
   if (all(c("grid", "quadrature") %in% type)) stop("jaba: ecm() uses one kind of nodes for all variables: write grid() or quadrature() for each", call. = FALSE)
-  n <- unlist(lapply(how, `[[`, "n"))
+  n <- unlist(lapply(how, `[[`, "n_points"))
   c(if (length(n) > 0L) list(n_nodes = n), if (any(c("grid", "quadrature") %in% type)) list(adaptive = "quadrature" %in% type))
 }
 
@@ -253,13 +279,22 @@ graph_cond_model <- function(g, integral) {
     message = \(m) if (grepl("rows are left out", conditionMessage(m), fixed = TRUE)) invokeRestart("muffleMessage"))
 }
 
-graph_start <- function(cm, start) {
+# 沒有名稱的清單：每條鏈一組
+gibbs_init <- function(cm, init, chains) {
+  if (is.null(init)) return(NULL)
+  if (inherits(init, "jaba_cond_ecm") || !is.null(names(init))) return(graph_init(cm, init))
+  if (length(init) != chains) stop(sprintf("gibbs(): `init` has %d sets of values for %d chains", length(init), as.integer(chains)), call. = FALSE)
+  lapply(init, graph_init, cm = cm)
+}
+
+graph_init <- function(cm, start) {
   if (inherits(start, "jaba_cond_ecm")) start <- start$values
+  if (!is.list(start) || is.null(names(start))) stop("`init` must be a list with names, such as list(b = 0), or a fit", call. = FALSE)
   bad <- setdiff(names(start), names(cm$values))
-  if (length(bad) > 0L) stop(sprintf("jaba: `start` names `%s`, which is not a variable of the model", bad[1L]), call. = FALSE)
+  if (length(bad) > 0L) stop(sprintf("jaba: `init` names `%s`, which is not a variable of the model", bad[1L]), call. = FALSE)
   out <- cm$values
   for (v in names(start)) {
-    if (length(start[[v]]) != length(out[[v]])) stop(sprintf("jaba: `start$%s` must have %d values", v, length(out[[v]])), call. = FALSE)
+    if (length(start[[v]]) != length(out[[v]])) stop(sprintf("jaba: `init$%s` must have %d values", v, length(out[[v]])), call. = FALSE)
     out[[v]][] <- start[[v]]
   }
   out
@@ -308,11 +343,14 @@ fit_worlds.jaba_cond_ecm <- function(f) {
 }
 
 # 先積掉再抽樣（collapse）時，每個人的平均和標準差已經算好，沒有抽樣
-fit_scores.jaba_cond_gibbs <- function(f, v) {
-  if (is.null(f$eap) || !v %in% f$cm$latent$quadrature || v %in% names(draw_reader(f)(1L))) return(NULL)
+fit_scores.jaba_cond_gibbs <- function(f, v, method = "mean") {
+  if (method != "mean" || is.null(f$eap) || !v %in% f$cm$latent$quadrature || v %in% names(draw_reader(f)(1L))) return(NULL)
   if (length(f$cm$latent$quadrature) != 1L || length(f$eap) != length(f$cm$values[[v]])) return(NULL)
   data.frame(mean = as.vector(f$eap), sd = as.vector(f$psd))
 }
+
+# predict(method = "wle")：最大值之後的個人分數，事後平均由 fit_worlds() 算
+fit_scores.jaba_cond_ecm <- function(f, v, method = "mean") if (method != "mean") person_scores(f, method)
 
 fit_worlds.jaba_cond_gibbs <- function(f) {
   # 每一次抽樣都要順著圖算一次，所以平均取 1000 次

@@ -21,9 +21,9 @@ test_that("fit(graph, ecm()) gives the numbers of cond_ecm()", {
   s <- list(b = rep(.1, 4))
   start <- cm$values
   start$b[] <- .1
-  expect_identical(jaba.graph::fit(m, ecm(start = s))$values, cond_ecm(cm, init = start)$values)
-  expect_error(jaba.graph::fit(m, ecm(start = list(bb = 1))), "`start` names `bb`", fixed = TRUE)
-  expect_error(jaba.graph::fit(m, ecm(start = list(b = 1))), "must have 4 values", fixed = TRUE)
+  expect_identical(jaba.graph::fit(m, ecm(init = s))$values, cond_ecm(cm, init = start)$values)
+  expect_error(jaba.graph::fit(m, ecm(init = list(bb = 1))), "`init` names `bb`", fixed = TRUE)
+  expect_error(jaba.graph::fit(m, ecm(init = list(b = 1))), "must have 4 values", fixed = TRUE)
   expect_error(ecm(control = list(n_nodes = 5)), "`control` has no setting `n_nodes`", fixed = TRUE)
   expect_error(jaba.graph::fit(g, ecm()), "Run: fit(g |> integrate_out(theta), ecm())", fixed = TRUE)
 })
@@ -58,9 +58,9 @@ test_that("fit() says when all persons share one grid, and its messages use the 
   })
   start <- list(b = cbind(rep(-1, 3), rep(1, 3)))
   g <- jaba.graph::jaba_graph(both, d) |> jaba.graph::integrate_out(z, theta)
-  expect_message(suppressWarnings(jaba.graph::fit(g, ecm(start = start, max_iter = 3))), "discrete and continuous variables are summed out together", fixed = TRUE)
+  expect_message(suppressWarnings(jaba.graph::fit(g, ecm(init = start, max_iter = 3))), "discrete and continuous variables are summed out together", fixed = TRUE)
   expect_error(in_new_words(stop("Use cond_gibbs() or n_nodes = c(theta = 41)", call. = FALSE)), "Use gibbs() or integral = list(theta = grid(41))", fixed = TRUE)
-  expect_warning(in_new_words(warning("Give `init`")), "Give `start`", fixed = TRUE)
+  expect_warning(in_new_words(warning("Give `n_iter`")), "Give `draws`", fixed = TRUE)
   expect_message(in_new_words(message("cond_ecm()")), "^ecm\\(\\)\n$")
   expect_error(in_new_words(stop("Use collapse = FALSE, or a larger `n_iter`")), "Leave integrate_out() out, or a larger `draws`", fixed = TRUE)
   # 警告的類別還在
@@ -84,7 +84,7 @@ test_that("fit(graph, gibbs(align = TRUE)) aligns multi-chain label-switching", 
   s1 <- list(w = c(0.5, 0.5), p = cbind(rep(0.2, J), rep(0.8, J)))
   s2 <- list(w = c(0.5, 0.5), p = cbind(rep(0.8, J), rep(0.2, J)))
   f_al <- suppressWarnings(jaba.graph::fit(g, gibbs(draws = 200, warmup = 100, chains = 2, align = TRUE,
-    start = NULL, control = list(mh = "rw"))))
+    control = list(mh = "rw"))))
   expect_true(is.list(f_al$alignment))
   expect_equal(f_al$alignment$n_groups, 1L)
   p_cols <- grep("^(w|p)\\[", colnames(f_al$draws))

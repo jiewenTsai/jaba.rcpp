@@ -1,16 +1,14 @@
-# cond_distribution()：使用者登記的分配
-
-skip_if(!exists("dsl_dist_table", asNamespace("jaba.graph")), "jaba.graph without custom distributions")
+# jaba.graph::register_distribution()：引擎用登記的分配
 
 register_test_dists <- function() {
-  cond_distribution("t_gumbel", c("mu", "beta"),
-    logd = function(x, mu, beta) {
+  jaba.graph::register_distribution("t_gumbel", c("mu", "beta"),
+    log_prob = function(x, mu, beta) {
       z <- (x - mu) / beta
       -z - exp(-z) - log(beta)
     },
-    rand = function(n, mu, beta) mu - beta * log(-log(stats::runif(n))), center = function(mu, beta) mu)
-  cond_distribution("t_logistic", c("mu", "s"), logd = function(x, mu, s) stats::dlogis(x, mu, s, log = TRUE),
-    rand = function(n, mu, s) stats::rlogis(n, mu, s), center = function(mu, s) mu)
+    random = function(n, mu, beta) mu - beta * log(-log(stats::runif(n))), init = function(mu, beta) mu)
+  jaba.graph::register_distribution("t_logistic", c("mu", "s"), log_prob = function(x, mu, s) stats::dlogis(x, mu, s, log = TRUE),
+    random = function(n, mu, s) stats::rlogis(n, mu, s), init = function(mu, s) mu)
 }
 
 test_that("a registered copy of a built-in distribution gives the same fit", {
@@ -63,20 +61,12 @@ test_that("a new distribution: ECM finds the ML estimate, Gibbs agrees, and it c
   expect_true(all(is.finite(cond_ecm(cm2)$values$b)))
 })
 
-test_that("registration checks its arguments", {
-  expect_error(cond_distribution("bad name", "mu", logd = function(x, mu) 0), "letters, digits")
-  expect_error(cond_distribution("t_x", c("mu", "s"), logd = function(x, mu) 0), "function\\(x, mu, s\\)")
-  cond_distribution("t_norand", "mu", logd = function(x, mu) stats::dnorm(x, mu, 1, log = TRUE))
+test_that("a distribution without `random` can be fitted but not simulated", {
+  jaba.graph::register_distribution("t_norand", "mu", \(x, mu) stats::dnorm(x, mu, 1, log = TRUE))
   cm <- cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 1)
     y ~ t_norand(m, observed = TRUE)
   }), list(y = c(0.1, -0.2, 0.3)))
-  expect_error(cond_simulate(cm), "without `rand`")
-  expect_error(jaba.graph::jaba_model({
-    y ~ normal(0, 1, observed = TRUE)
-  }) |> (\(m) {
-    old <- options(jaba.graph.custom_dists = list(normal = c("a", "b")))
-    on.exit(options(old))
-    cond_model(m, list(y = 1))
-  })(), "built-in")
+  expect_equal(cond_ecm(cm)$values$m, 0.05, tolerance = 1e-5)
+  expect_error(simulate_values(cm, cm$values), "without `random`")
 })

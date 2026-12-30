@@ -232,7 +232,7 @@ ecm_prior_part <- function(fit) {
 #'   al., 2013): it detects a chain that is still drifting, not a chain stuck
 #'   in one of several modes. With `chains` above 1 every chain is split in
 #'   two and `rhat` compares all the halves, so chains that sit in different
-#'   places show up; give each chain its own starting values (`start`) for
+#'   places show up; give each chain its own starting values (`init`) for
 #'   that. `ess` uses the initial monotone sequence estimator of Geyer (1992),
 #'   summed over the chains. Neither is rank-normalized. All of them are computed by the package posterior
 #'   (`ess_basic()`, `rhat_basic()`).
