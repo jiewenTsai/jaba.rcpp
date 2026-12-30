@@ -23,7 +23,8 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
   })
   dat_conj <- c(dat_irt, list(z2_obs = seq(-0.5, 0.5, length.out = 36L)))
   cm_conj <- cond_model(m_conj, dat_conj)
-  expect_s3_class(cm_conj$graph_plan, "jaba_ir_graph_plan")
+  expect_s3_class(cm_conj$outline, "jaba_outline")
+  expect_identical(cm_conj$transforms$tau$support, c(0, Inf))
 
   orig_jitter <- jaba.rcpp:::jitter_values
   local({
@@ -50,9 +51,8 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     expect_equal(pl$s2$update, "invgamma")
 
     su_ml <- ecm_setup(cm_conj, pl, "ml", 9L)
-    expect_equal(su_ml$contract$elim_kind, "independent_1d")
-    expect_equal(su_ml$contract$prior, "ml")
-    expect_false(su_ml$contract$has_discrete)
+    expect_false(su_ml$use_prior)
+    expect_false(su_ml$has_discrete)
 
     # 2. CML Rasch check & 2PL rejection at initial a == 1 without jitter_values()
     m_rasch <- jaba.graph::jaba_model({
@@ -85,8 +85,7 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     cm_bf <- cond_model(m_bf, dat_bf)
     pl_bf <- cond_plan(cm_bf)
     su_bf <- ecm_setup(cm_bf, pl_bf, "map", 5L)
-    expect_equal(cm_bf$graph_plan$elim_tree$kind, "bifactor")
-    expect_equal(su_bf$contract$elim_kind, "bifactor")
+    expect_false(is.null(su_bf$bifactor))
 
     # 4. NRM cat_affine_deps with zero initial slopes and zero jitter_values()
     dat_nrm <- list(

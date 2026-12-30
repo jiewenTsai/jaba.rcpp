@@ -165,7 +165,7 @@ det_probe_values <- function(cm, v, step_id) {
         u + 0.25 * pmax(1, abs(u)) * wave_fn(seq_along(u) + phase)
       }
       if (w %in% names(cm$ordered)) {
-        tr_w <- cm$graph_plan$transforms[[w]]
+        tr_w <- cm$transforms[[w]]
         if (!is.null(tr_w) && identical(tr_w$kind, "ordered") && !is.finite(sup[2])) {
           ord_tr <- list(blocks = tr_w$info$blocks, lower = tr_w$info$lower %||% -Inf)
           uw <- ordered_to_free(x, ord_tr)

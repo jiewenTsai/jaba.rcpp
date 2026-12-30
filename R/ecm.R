@@ -1945,26 +1945,6 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   setup$use_prior <- prior == "map"
   setup$active_decls <- union(setup$weighted_decls, setup$other_decls)
   setup$has_discrete <- isTRUE(setup$discrete) || length(setup$disc_cols) > 0
-  elim_kind <- if (!is.null(setup$bifactor)) {
-    "bifactor"
-  } else if (isTRUE(setup$joint)) {
-    cm$graph_plan$elim_tree$kind %||% "product"
-  } else if (isTRUE(setup$discrete)) {
-    "discrete_1d"
-  } else if (!is.null(setup$latent) && identical(plan[[setup$latent]]$update, "mvnormal")) {
-    "mvnormal"
-  } else if (!is.null(setup$latent)) {
-    "independent_1d"
-  } else {
-    "none"
-  }
-  setup$contract <- list(
-    elim_kind = elim_kind,
-    prior = prior,
-    has_discrete = setup$has_discrete,
-    active_decls = sort(setup$active_decls),
-    nz_pattern = cm$graph_plan$nz_pattern
-  )
   discrete_params <- Filter(\(v) plan[[v]]$update %in% c("discrete", "discrete_joint"), setup$params)
   if (length(discrete_params) > 0) {
     stop(sprintf("jaba: ECM needs the discrete variable `%s` integrated out with |> enumerate()", discrete_params[1]),

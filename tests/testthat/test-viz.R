@@ -2,7 +2,7 @@ test_that("a model is drawn from its graph plan, coloured by the update of each 
   d <- sim_2pl(N = 30, J = 4)
   cm <- cond_model(model_2pl, d)
   # 瘦身過的 IR 沒有宣告順序，圖要從計畫來；計畫也不能把整份 IR 帶回來
-  expect_null(cm$graph_plan$ir)
+  expect_null(cm$outline$ir)
   mm <- cond_mermaid(cm)
   expect_match(mm, "^flowchart TD")
   expect_match(mm, "n_theta((\"theta [30]<br/>normal (quadrature)\"))", fixed = TRUE)

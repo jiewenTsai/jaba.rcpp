@@ -468,13 +468,13 @@ child_maps <- function(cm, v, skip = integer()) {
   out
 }
 
-# 先驗的支撐（MH 轉換用）：優先讀取 jaba.graph::ir_graph_plan() 預算好的靜態支撐域（含截斷界交集與動態界防護）
+# 先驗的支撐（MH 轉換用）：先看 cm$transforms（含截斷界交集與動態界防護）
 block_support <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "ddirch") return(c(0, 1))
   if (d$dist %in% c("dmnorm", mat_dists)) return(c(-Inf, Inf))
   if (is_cat_dist(d$dist)) return(c(1, ncol(cat_prob_matrix(cm, k, cm$values))))
-  tr_v <- cm$graph_plan$transforms[[d$target]]
+  tr_v <- cm$transforms[[d$target]]
   if (!is.null(tr_v) && !is.null(tr_v$support)) return(tr_v$support)
   base <- dist_entry(d$dist)$support
   lo <- if (is.na(base[1])) -Inf else base[1]
@@ -707,7 +707,7 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
     ch
   })
   sup <- block_support(cm, prior_decl)
-  tr_v <- cm$graph_plan$transforms[[v]]
+  tr_v <- cm$transforms[[v]]
   ord_tr <- if (!is.null(ord) && !is.null(tr_v) && identical(tr_v$kind, "ordered") && !is.finite(sup[2])) {
     lo <- tr_v$info$lower %||% -Inf
     is_log <- logical(n)
