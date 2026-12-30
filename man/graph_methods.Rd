@@ -189,12 +189,12 @@ dirichlet \tab yes \tab yes \tab  \cr
 multi_normal \tab yes \tab yes \tab  \cr
 wishart \tab no \tab yes \tab a prior only \cr
 inv_wishart \tab no \tab yes \tab a prior only \cr
-lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior, or use jaba.torch or jaba.rtmb \cr
-ar1 \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
-random_walk \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
-markov \tab no \tab no \tab write \code{z[t]} given \code{z[t - 1]} on its own line for each step, or use jaba.rtmb::jaba() \cr
-mixture \tab no \tab no \tab write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or use jaba.torch or jaba.rtmb \cr
-loglik \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
+lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior, or use jaba.torch \cr
+ar1 \tab no \tab no \tab use jaba.torch \cr
+random_walk \tab no \tab no \tab use jaba.torch \cr
+markov \tab no \tab no \tab write \code{z[t]} given \code{z[t - 1]} on its own line for each step \cr
+mixture \tab no \tab no \tab write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or use jaba.torch \cr
+loglik \tab no \tab no \tab use jaba.torch \cr
 }
 }
 
@@ -211,8 +211,8 @@ quadrature() \tab yes \tab yes \tab gibbs() draws the variable, or sums it out a
 enumerate() \tab yes \tab yes \tab gibbs() draws the variable \cr
 laplace() \tab yes \tab yes \tab ecm(): for a vector with a normal prior that normal, logit or probit rows read as a sum (a matrix product) or through an index; gibbs() draws the variable \cr
 variational() \tab yes \tab no \tab gibbs() draws the variable; for ecm() write |> quadrature(); variational inference is in jaba.torch \cr
-tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch or jaba.rtmb \cr
-cut() \tab no \tab no \tab leave it out and write jaba_graph(model, data) |> cut_from(theta, lt) for gibbs(), or use jaba.torch or jaba.rtmb \cr
+tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch \cr
+cut() \tab no \tab no \tab leave it out and write jaba_graph(model, data) |> cut_from(theta, lt) for gibbs(), or use jaba.torch \cr
 missing responses \tab yes \tab yes \tab the rows are dropped, with a message \cr
 missing covariates with a distribution \tab yes \tab no \tab gibbs() draws them; continuous univariate distributions only \cr
 missing values elsewhere \tab no \tab no \tab drop the rows, or give the variable a distribution \cr

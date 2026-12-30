@@ -13,7 +13,7 @@ test_that("what the engines cannot compute stops in cond_model() with the user's
   expect_refused(M({ lt ~ random_walk(1, 1, dim = 4); y ~ normal(lt, 1, observed = TRUE) }), list(y = y), "`lt`", "random_walk", "jaba.torch")
   expect_refused(M({ e ~ ar1(0.5, 1, dim = 4); y ~ normal(e, 1, observed = TRUE) }), list(y = y), "`e`", "ar1")
   expect_refused(M({ st ~ markov(p0, P, dim = 4) |> enumerate(); y ~ normal(mu[st], 1, observed = TRUE) }),
-    list(y = y, p0 = c(0.5, 0.5), P = diag(2), mu = c(0, 1)), "`st`", "markov", "jaba.rtmb")
+    list(y = y, p0 = c(0.5, 0.5), P = diag(2), mu = c(0, 1)), "`st`", "markov", "own line for each step")
   expect_refused(M({ R ~ lkj_corr(2, dim = 2); Y ~ multi_normal(m0, sd = m1, corr = R, observed = TRUE) }),
     list(Y = matrix(y, 2), m0 = c(0, 0), m1 = c(1, 1)), "`R`", "lkj_corr", "inv_wishart")
   expect_refused(M({ m ~ normal(0, 1); y ~ loglik(-(y - m)^2 / 2, observed = TRUE) }), list(y = y), "`y`", "loglik", "jaba.torch")

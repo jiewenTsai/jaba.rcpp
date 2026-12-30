@@ -8,7 +8,7 @@ support_table <- local({
   row <- function(name, ir, observed, unknown, note = "") {
     data.frame(name = name, ir = ir, observed = observed, unknown = unknown, note = note)
   }
-  other <- "use jaba.torch or jaba.rtmb"
+  other <- "use jaba.torch"
   rbind(
     row("normal", "dnorm", "yes", "yes"),
     row("half_normal", "dnorm", "yes", "yes"),
@@ -47,7 +47,7 @@ support_table <- local({
     row("lkj_corr", "", "no", "no", paste0("give the covariance matrix an inv_wishart() prior, or ", other)),
     row("ar1", "", "no", "no", other),
     row("random_walk", "", "no", "no", other),
-    row("markov", "", "no", "no", "write `z[t]` given `z[t - 1]` on its own line for each step, or use jaba.rtmb::jaba()"),
+    row("markov", "", "no", "no", "write `z[t]` given `z[t - 1]` on its own line for each step"),
     row("mixture", "", "no", "no", paste0("write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or ", other)),
     row("loglik", "dloglik", "no", "no", other)
   )
@@ -63,7 +63,7 @@ dist_label <- function(dist) {
 
 support_modifiers <- local({
   row <- function(name, gibbs, ecm, note = "") data.frame(name = name, gibbs = gibbs, ecm = ecm, note = note)
-  other <- "use jaba.torch or jaba.rtmb"
+  other <- "use jaba.torch"
   rbind(
     row("fix()", "yes", "yes", paste("the fixed values are not data for the unknowns of the prior, unless you write as_data = TRUE;",
       "not with quadrature(), enumerate() or laplace(). A simplex or a matrix is fixed as a whole")),
@@ -242,7 +242,7 @@ fill_missing <- function(model, data) {
 
 check_censor <- function(v, fn, ir, arg_names) {
   if (!ir %in% censor_dists || fn == "half_normal" || any(c("lower", "upper") %in% arg_names)) {
-    stop(sprintf("jaba: `%s`: censor() is available for observed %s, without lower = or upper =; use jaba.torch or jaba.rtmb",
+    stop(sprintf("jaba: `%s`: censor() is available for observed %s, without lower = or upper =; use jaba.nuts",
       v, paste(unique(support_table$name[support_table$ir %in% censor_dists & support_table$name != "half_normal"]), collapse = ", ")),
       call. = FALSE)
   }

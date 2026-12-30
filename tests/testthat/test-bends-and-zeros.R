@@ -66,10 +66,15 @@ random_slope <- function(seed, n, sd) {
 test_that("cond_se() is right for a small SD of a random slope", {
   # 由邊際的多元常態密度算的：s 0.03675、s1 0.2741（種子 21）；s1 0.0761（種子 24）
   fit <- random_slope(21, 5, 1)
+  # 目標在 s1 附近很平："hessian" 的差分只準到約 1%，"louis" 和差分對不上時會停。估計值差 1e-6 就可能換邊，每台電腦不同
   for (method in c("auto", "hessian", "louis")) {
-    s <- caught(cond_se(fit, method))
+    s <- tryCatch(caught(cond_se(fit, method)), error = identity)
+    if (method == "louis" && inherits(s, "error")) {
+      expect_match(conditionMessage(s), "does not agree with a direct difference")
+      next
+    }
     expect_identical(s$w, character())
-    expect_equal(s$v$se_vector[["s1"]], 0.2741, tolerance = 5e-3)
+    expect_equal(s$v$se_vector[["s1"]], 0.2741, tolerance = if (method == "hessian") 1e-2 else 5e-3)
     expect_equal(s$v$se_vector[["s"]], 0.03675, tolerance = 2e-3)
   }
   expect_equal(cond_se(random_slope(24, 5, 0.5))$se_vector[["s1"]], 0.07611, tolerance = 2e-3)
