@@ -256,6 +256,16 @@ test_that("a jump in an integrated variable stops, a continuous ifelse() does no
     quote(ifelse(theta[person] > 0, 0.5, theta[person]) - b[item]))) {
     expect_error(cond_ecm(cond_model(mk(e), d)), "jumps at some value of `theta`.*cond_gibbs\\(\\)")
   }
+  # 接得起來的只是折點，寫法換個樣子也一樣
+  joins <- \(e) !jaba.rcpp:::jumps(cond_model(mk(quote(theta[person] - b[item])), d), e, "theta")
+  for (e in expression(ifelse(theta[person] > 1.2, 1.2, theta[person]), ifelse(b[item] <= theta[person], theta[person] - b[item], 0),
+    ifelse(2 * theta[person] < 3, 5 * theta[person] - 1, 6.5), pmax(theta[person], 0), ifelse(b[item] > 0, theta[person], 0))) {
+    expect_true(joins(e), label = deparse1(e))
+  }
+  for (e in expression(ifelse(theta[person] > 1.2, 1.3, theta[person]), ifelse(theta[person] > 0, b[item], 0), step(theta[person]),
+    ifelse(theta[person] == 1, 1, theta[person]), exp(ifelse(theta[person] > 1, theta[person]^2, theta[person] + 1)))) {
+    expect_false(joins(e), label = deparse1(e))
+  }
   # 兩個維度一起動時差不變，要一次動一個
   m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)

@@ -312,7 +312,7 @@ start_cml <- function(cm, plan, collapse = TRUE) {
 # 參數擴展（PX-EM，Liu、Rubin 與 Wu，1998）的位置版：能力先驗的平均裡有一個元素用 fix() 固定時，
 # 能力、難度、所有平均一起平移不改變概似，但固定住那個元素後 EM 沿這個方向每步只走一點點。
 # 所以 ML 先在放開固定的模型上跑，收斂後平移回固定值。回傳放開後的模型、計畫，以及平移的函數。
-# 平移不改變概似要用數值確認，任何一項不成立就回傳 NULL
+# 平移不改變概似從式子看（R/invariance.R），看不出來就回傳 NULL
 #
 # 檢查與放開後的計畫都要走過所有的列，而 cond_start() 與 cond_ecm() 各用一次，所以記住上次的結果
 location_relax <- function(cm, plan) {
@@ -337,50 +337,22 @@ location_relax_impl <- function(cm, plan) {
   if (length(at) != 1 || mu %in% names(cm$ordered)) return(NULL)
   children <- vapply(lb$children, `[[`, integer(1), "decl")
   decls <- cm$ir$decls
-  # 概似裡的宣告（目標不是要估的變數）加上能力的先驗
-  check <- which(vapply(seq_along(decls), \(k) decls[[k]]$type == "stoch" &&
-    (k == lb$prior_decl || !decls[[k]]$target %in% cm$est_vars), logical(1)))
-  total <- function(values) lapply(check, \(k) decl_loglik(cm, k, values))
+  # 能力先驗的平均跟著 mu 平移，標準差不變
+  args <- jaba.graph::ir_dist_args(prior)
+  if (!mean_follows(cm, args$mean, mu) || reads_any(args$sd, mu)) return(NULL)
+  observed <- which(vapply(decls, \(d) d$type == "stoch" && !d$target %in% cm$est_vars, logical(1)))
   item_vars <- setdiff(intersect(unlist(lapply(children, \(k) lapply(jaba.graph::ir_dist_args(decls[[k]]), all.vars))), cm$est_vars),
     c(latent, mu))
-  move <- function(values, v, sign, by) {
-    values[[latent]][] <- values[[latent]] + by
-    values[[mu]][] <- values[[mu]] + by
-    values[[v]][] <- values[[v]] + sign * by
-    values
-  }
-  base <- keep_seed({
-    set.seed(20261222)
-    jitter_values(cm, cm$values)
-  })
-  # 式子裡有會變平的函數時，在一組值上總和不變說明不了別處：max(k - 5, 0) * theta 在 k 小的時候看不出來。拿掉外面的倍數，看裡面剩下的
-  # 那一段（moved_core()）變不變，裡面有會變平的函數就不用這一招
-  core_same <- function(values, moved_to, vars) {
-    for (k in check) for (e in jaba.graph::ir_dist_args(decls[[k]])) {
-      if (is.null(e) || !reads_any(e, vars) || length(bend_heads(e, cm$est_vars, flat_funs)) == 0) next
-      if (k == lb$prior_decl) return(FALSE)
-      e <- moved_core(e, vars)
-      if (length(bend_heads(e, cm$est_vars, flat_funs)) > 0) return(FALSE)
-      x <- eval_decl_mat(cm, k, e, values)
-      y <- eval_decl_mat(cm, k, e, moved_to)
-      if (!isTRUE(max(abs(x - y)) <= 1e-9 * (1 + max(abs(x))))) return(FALSE)
-    }
-    TRUE
-  }
-  ll <- total(base)
-  # 步長要大到看得出能力動了（資料的單位很大時 0.731 動了也看不出來）
-  by <- 0.731
-  while (by < 1e20 && isTRUE(all.equal(total(replace(base, latent, list(base[[latent]] + by))), ll, tolerance = 1e-6))) by <- by * 10
   for (v in item_vars) {
-    if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !all(sup_open(plan[[v]]$support))) next
+    if (v %in% names(cm$fixed) || v %in% names(cm$ordered) || !all(sup_open(plan[[v]]$support)) || reads_any(args$mean, v) || reads_any(args$sd, v)) next
     for (sign in c(1, -1)) {
-      to <- move(base, v, sign, by)
-      if (!isTRUE(all.equal(total(to), ll, tolerance = 1e-10)) || !core_same(base, to, c(latent, mu, v))) next
+      move <- list(type = "shift", t = latent, coef = stats::setNames(list(1, sign), c(mu, v)))
+      if (!all(vapply(observed, \(k) decl_invariant(cm, move, k), logical(1)))) next
       cm2 <- cm
       cm2$fixed[[mu]] <- NULL
       target <- cm$values[[mu]][at]
       return(list(cm = cm2, plan = cond_plan(cm2), back = \(values) {
-        out <- move(values, v, sign, target - values[[mu]][at])
+        out <- apply_move(move, values, target - values[[mu]][at])
         out[[mu]][at] <- target
         out
       }))

@@ -437,7 +437,7 @@ group_set_some <- function(g, values, u, take) {
 # k * delta，k 是 1、-1 或另一個不動的變數。縮放：t * exp(kappa)，伴隨變數乘上 exp(s * kappa)，
 # s 是 -1 或 1。
 # 方向用數值挑：讀到這些變數的每個宣告，每一列的對數密度在起始值附近都不變。
-# 能從式子證明不變時（R/invariance.R），沿著軌道的目標只剩先驗。證不出來時目標再加上概似，所以挑錯方向也不會算錯。
+# 概似不變要從式子看得出來（R/invariance.R），看不出來就不做這個移動，所以沿著軌道的目標只剩先驗。
 # 目標是二次式時直接抽常態，其他用切片抽樣（Neal, 2003）抽 delta 或 kappa
 #
 # 挑方向的步長跟著變數的大小走（trial_sizes()）：資料的單位很大時，固定的步長動了看不出差別，什麼移動都像是不變
@@ -523,29 +523,18 @@ find_move <- function(cm, plan, t, near, others, readers, kind, sizes = list(), 
       move <- as_move(as.list(grid[i, , drop = FALSE]))
       if (length(move$coef) == 0 || moves_multiplier(move)) return(FALSE)
       move$decls <- k
-      likely_invariant(cm, move)
+      move_invariant(cm, move)
     }, logical(1))
     if (!any(ok)) return(NULL)
     found <- if (is.null(found)) grid[ok, , drop = FALSE] else merge(found, grid[ok, , drop = FALSE])
     if (nrow(found) == 0) return(NULL)
   }
   found <- found[order(rowSums(found > 1)), , drop = FALSE]
-  second <- NULL
   for (i in seq_len(min(nrow(found), 50))) {
     move <- as_move(as.list(found[i, , drop = FALSE]))
-    if (moves_multiplier(move) || !likely_invariant(cm, move)) next
-    move <- with_likelihood(cm, plan, move)
-    if (length(move$lik) == 0) return(move)
-    second <- second %||% move
+    if (!moves_multiplier(move) && move_invariant(cm, move)) return(move)
   }
-  second
-}
-
-# 移動的目標裡要算哪些宣告的概似：從式子證明不變的不用算（R/invariance.R），動到的變數自己的先驗本來就在目標裡
-with_likelihood <- function(cm, plan, move) {
-  priors <- vapply(plan[c(move$t, names(move$coef))], `[[`, integer(1), "prior_decl")
-  move$lik <- Filter(\(k) !decl_invariant(cm, move, k), setdiff(move$decls, priors))
-  move
+  NULL
 }
 
 # 係數用到的變數自己也在動：就不是單純的平移，不收
@@ -616,46 +605,6 @@ trial_sizes <- function(cm, plan) {
   out
 }
 
-# 起始值附近，移動前後的概似相同嗎。只用來挑方向：讀到 max(k, 0) 的項在別處可能會變，所以能不能省下概似的計算
-# 由 with_likelihood() 決定，不看這裡
-likely_invariant <- function(cm, move, n_state = 3) {
-  if (moves_fixed(cm, move)) return(FALSE)
-  for (s in seq_len(n_state)) {
-    values <- sorted_jitter(cm, move$sizes)
-    new <- apply_move(move, values, move_step(move) * c(0.37, -0.23, 0.11)[(s - 1) %% 3 + 1])
-    for (k in move$decls) {
-      a <- decl_loglik(cm, k, values)
-      b <- decl_loglik(cm, k, new)
-      if (!all(is.finite(a)) || !all(is.finite(b)) || max(abs(a - b)) > 1e-8 * (1 + max(abs(a)))) return(FALSE)
-    }
-  }
-  TRUE
-}
-
-# 式子裡讀到 moved 的最裡面一段：只有一個引數讀到它時往裡走。這一段不變，整個式子就不變
-moved_core <- function(e, moved) {
-  repeat {
-    if (!is.call(e) || call_name(e) %in% c("[", ".jc_slice")) return(e)
-    a <- call_args(e)
-    hit <- vapply(a, reads_any, logical(1), vars = moved)
-    if (sum(hit) != 1L) return(e)
-    e <- a[[which(hit)]]
-  }
-}
-
-# 沒有動的參數在無界尺度上換到 to 附近。算不出有限的對數密度時是 NULL
-far_values <- function(cm, values, moved, to) {
-  for (v in setdiff(moving_vars(cm), moved)) {
-    k <- defining_decl(cm, v)
-    if (cm$ir$decls[[k]]$dist %in% c("ddirch", mat_dists) || v %in% names(cm$ordered)) next
-    s <- block_support(cm, k)
-    values[[v]][] <- from_free(to * (0.8 + 0.3 * sin(1.3 * seq_along(values[[v]]) + 2.1 * match(v, cm$est_vars))), s)
-  }
-  values <- enforce_fixed(cm, values)
-  ll <- tryCatch(unlist(lapply(seq_along(cm$ir$decls), \(k) if (cm$ir$decls[[k]]$type == "stoch") decl_loglik(cm, k, values))), error = function(e) NaN)
-  if (all(is.finite(ll))) values
-}
-
 # 平移的單位（縮放是比例，沒有單位）
 move_step <- function(move) if (move$type == "scale") 1 else move$sizes[[move$t]] %||% 1
 
@@ -677,7 +626,7 @@ move_size <- function(cm, plan, move, values = cm$values) {
   size
 }
 
-# 沿著軌道的對數密度（到常數）：動到的變數的先驗，縮放再加 Jacobian。證不出概似不變時（move$lik）也加上概似。回傳 delta 的函數：
+# 沿著軌道的對數密度（到常數）：動到的變數的先驗，縮放再加 Jacobian。回傳 delta 的函數：
 # 一次移動要求好幾個 delta，沒讀到動的變數的先驗引數與截斷只算一次
 move_target <- function(cm, plan, move, values) {
   moved <- c(move$t, names(move$coef))
@@ -702,7 +651,6 @@ move_target <- function(cm, plan, move, values) {
     new <- apply_move(move, values, delta)
     out <- if (move$type == "scale") move$n_scaled * delta else 0
     for (f in priors) out <- out + f(new)
-    for (k in move$lik) out <- out + sum(decl_loglik(cm, k, new))
     for (v in ordered) out <- out + sum(order_penalty(cm, plan[[v]], new[[v]]))
     out
   }
@@ -711,9 +659,9 @@ move_target <- function(cm, plan, move, values) {
 move_logtarget <- function(cm, plan, move, values, delta) move_target(cm, plan, move, values)(delta)
 
 # 平移與剪切時，動到的變數的先驗都是沒有截斷的常態，沿軌道的目標就是二次式。
-# 有次序限制的變數要整段一起平移（大幅移動也不違反次序）才算，並數值檢查三點真在二次曲線上
+# 有次序限制的變數要整段一起平移才算。只看式子
 is_quadratic <- function(cm, plan, move) {
-  if (move$type == "scale" || length(move$lik) > 0) return(FALSE)
+  if (move$type == "scale") return(FALSE)
   normal <- vapply(move$priors, \(k) cm$ir$decls[[k]]$dist == "dnorm" && !cm$ir$decls[[k]]$truncated, logical(1))
   if (!all(normal)) return(FALSE)
   moved <- c(move$t, names(move$coef))
@@ -721,26 +669,9 @@ is_quadratic <- function(cm, plan, move) {
     a <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])
     affine_in(a$mean, moved) && !reads_any(a$sd, moved)
   }, logical(1)))) return(FALSE)
-  step <- move_step(move)
-  for (s in 1:2) {
-    values <- sorted_jitter(cm, move$sizes)
-    ord_vars <- intersect(c(move$t, names(move$coef)), names(cm$ordered))
-    if (!all(vapply(ord_vars, \(v) all(vapply(c(-50, 50), \(d)
-      all(order_penalty(cm, plan[[v]], apply_move(move, values, d * step)[[v]]) == 0), logical(1))), logical(1)))) {
-      return(FALSE)
-    }
-    f <- vapply(c(-1, 0, 1), \(d) move_logtarget(cm, plan, move, values, d * step), numeric(1))
-    if (!all(is.finite(f))) return(FALSE)
-    a0 <- f[2]
-    a1 <- (f[3] - f[1]) / 2
-    a2 <- (f[3] - 2 * f[2] + f[1]) / 2
-    for (d in c(-2.3, 1.7, 13.5)) {
-      fd <- move_logtarget(cm, plan, move, values, d * step)
-      pred <- a0 + a1 * d + a2 * d^2
-      if (!is.finite(fd) || abs(fd - pred) > 1e-7 * (1 + abs(a0) + abs(pred))) return(FALSE)
-    }
-  }
-  TRUE
+  # 整段一起平移不會違反次序
+  whole <- \(v) if (v == move$t) is.null(move$by) else is.numeric(move$coef[[v]]) && is.null(move$mask[[v]])
+  all(vapply(intersect(moved, names(cm$ordered)), whole, logical(1)))
 }
 
 # 平移 theta 時，把它的先驗平均讀到的參數（各群的平均）一起帶走。用 fix() 固定的元素不動。

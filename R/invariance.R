@@ -4,7 +4,7 @@
 # 平移把 theta[person] 換成 theta[person] + D，縮放把它換成 theta[person] * S。D 和 S 是符號，不代數字，
 # 所以證明的結果在所有的參數值都成立。展不開的函數（exp()、ilogit()、pmax()）要求每個引數自己不變。
 #
-# 證不出來不代表會變。這時候移動照做，但把概似算進目標（move$lik），答案一樣對，只是慢一點。
+# 證不出來就不做這個移動。
 #
 # 多項式：一個清單，每一項是 list(k = 係數, p = 指數)，p 的名稱是量的名稱（theta[person[i]]，D 和 S 寫成 <D>、<S>）
 
@@ -136,6 +136,9 @@ decl_invariant <- function(cm, move, k) {
     all(vapply(a, expr_invariant, logical(1), cm = cm, move = move, moved = moved))
   }, jaba_cannot_prove = function(e) FALSE)
 }
+
+# 這個移動不改變它動到的每一個宣告，也不動 fix() 固定的元素
+move_invariant <- function(cm, move) !moves_fixed(cm, move) && all(vapply(move$decls, \(k) decl_invariant(cm, move, k), logical(1)))
 
 # v 加上 D 時，這個先驗平均剛好也加上 D
 mean_follows <- function(cm, e, v) {

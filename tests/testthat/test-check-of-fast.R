@@ -104,7 +104,7 @@ test_that("a prior SD max(s, 0.1) of a curve weight is not taken as s", {
   expect_equal(mean(g$draws[, "s"] < 0.6), sum(w[s < 0.6]) / sum(w), tolerance = 0.06)
 })
 
-test_that("a joint move carries the likelihood when a term that is 0 now can break it later", {
+test_that("no joint move when a term that is 0 now can break it later", {
   set.seed(3)
   d <- list(N = 100, J = 5, person = rep(1:100, 5), item = rep(1:5, each = 100))
   d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person]))
@@ -117,10 +117,10 @@ test_that("a joint move carries the likelihood when a term that is 0 now can bre
       y ~ bernoulli(logit = .(e), observed = TRUE)
     })))
     cm <- cond_model(m, d)
-    lengths(lapply(jaba.rcpp:::group_moves(cm, cond_plan(cm)), `[[`, "lik"))
+    length(jaba.rcpp:::group_moves(cm, cond_plan(cm)))
   }
-  expect_setequal(moves(quote(theta[person] - b[item] + k)), 0L)
-  expect_setequal(moves(quote(theta[person] - b[item] + pmax(k - 5, 0) * theta[person])), 1L)
+  expect_gt(moves(quote(theta[person] - b[item] + k)), 0L)
+  expect_equal(moves(quote(theta[person] - b[item] + pmax(k - 5, 0) * theta[person])), 0L)
 })
 
 test_that("a power, a repeated factor and a product of three slopes have a sensible size", {

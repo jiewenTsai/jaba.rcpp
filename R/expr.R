@@ -85,53 +85,34 @@ loglik_by <- function(cm, k, values, group, n) {
   .loglik_by(kind, otype, args, values, dbl(decl_target(cm, k, values)), as.integer(group), as.integer(n))
 }
 
+# 怎麼算一個式子："const" 只讀資料，算一次；"vm" 編譯過的程式；"r" 整欄一起算；"rows" 一列一列算。後三種的值相同，差在速度。
+# 整欄一起算要每個函數都是逐元素的，看函數的名稱決定。不認得的函數就一列一列算
 expr_entry <- function(cm, k, expr, r_eval) {
   d <- cm$ir$decls[[k]]
-  n <- d$n_rows
   used <- all.vars(expr)
+  by_row <- any(used %in% d$index_names)
   const <- !any(used %in% changing_vars(cm))
-  # 使用者的函數裡有 max(x, 1)、sum(x)、if：整欄一起算是另一個數，抽幾列比對時可能剛好相同
-  if (!const && any(used %in% d$index_names) && mixes_rows(expr, d$index_names, cm$est_vars)) return(list(kind = "rows"))
-  # 沒有迴圈變數：整個式子只有一個值（或每列共用的一段），沒有逐列配對的問題
-  if (!any(used %in% d$index_names)) {
-    # jitter_values() 自己也要算這種式子，所以這裡只把讀到的參數各加一點不同的量
-    values <- cm$values
-    for (v in intersect(used, cm$est_vars)) values[[v]][] <- values[[v]] + 0.1 + 0.2 * seq_along(values[[v]]) / length(values[[v]])
-    ref <- tryCatch(as.numeric(eval(expr, list(), eval_env(cm, values))), error = function(e) NULL)
-    if (!is.null(ref) && !same_values(tryCatch(r_eval(values), error = function(e) NULL), ref)) return(list(kind = "rows"))
-    return(if (const) list(kind = "const", x = r_eval(cm$values)) else list(kind = "r"))
-  }
-  # 起始值常是 0，看不出錯：在擾動後的值上比對。只讀資料的式子不必擾動（截斷界也走這裡，擾動又要算截斷界）
-  values <- if (const) cm$values else jitter_values(cm, cm$values)
-  out <- tryCatch(r_eval(values), error = function(e) NULL)
-  rows <- unique(round(seq(1, n, length.out = min(n, 5))))
-  by_row <- tryCatch(eval_rows_vec(cm, k, expr, values, rows), error = function(e) NULL)
-  if (is.null(out)) return(list(kind = if (is.null(by_row)) "r" else "rows"))
-  M <- if (is.matrix(out) && nrow(out) == n) out else if (length(out) == n) matrix(out, n) else if (length(out) == 1) matrix(out, n, 1)
-  if (!is.null(by_row) && (is.null(M) || !same_values(M[rows, , drop = FALSE], by_row))) return(list(kind = "rows"))
-  if (is.null(M)) return(list(kind = "r"))
-  if (const) return(list(kind = "const", x = out))
-  prog <- tryCatch(expr_compile(cm, k, expr, values), error = function(e) NULL)
-  if (is.null(prog)) return(list(kind = "r"))
-  ok <- all(vapply(list(values, jitter_values(cm, cm$values)), \(v) {
-    a <- .expr_eval(prog, v, n)
-    b <- r_eval(v)
-    same_values(a, if (length(b) == 1) rep(b, n) else b)
+  if (by_row && (!by_element(expr) || (!const && mixes_rows(expr, d$index_names, cm$est_vars)))) return(list(kind = "rows"))
+  if (const) return(list(kind = "const", x = r_eval(cm$values)))
+  prog <- if (by_row) tryCatch(expr_compile(cm, k, expr, cm$values), error = function(e) NULL)
+  if (is.null(prog)) list(kind = "r") else list(kind = "vm", prog = prog)
+}
+
+# 每個函數都是逐元素的，或是 matrix_index() 會改成逐列的（sum()、max()、c()）。使用者的函數看它的內容，裡面不能有整欄變成
+# 一個數的函數
+by_element <- function(e, inside = character()) {
+  known <- c(elementwise_funs, smooth_funs, bend_funs, "sinh", "cosh", "asin", "acos", "asinh", "acosh", "atanh", "trigamma", "log2", "log10",
+    "lbeta", "lchoose", "choose", "")
+  if (length(inside) > 0) known <- c(setdiff(known, column_funs), "{", "<-", "=", "return")
+  own <- names(getOption("jaba.graph.custom_funs", list()))
+  all(vapply(setdiff(expr_call_heads(e), known), \(f) {
+    fun <- if (f %in% own) get0(f, envir = cond_fun_env(), mode = "function")
+    !is.null(fun) && !is.primitive(fun) && (f %in% inside || by_element(body(fun), c(inside, f)))
   }, logical(1)))
-  if (ok) list(kind = "vm", prog = prog) else list(kind = "r")
 }
 
 # 會變的是估計的變數與宣告左邊的變數（反應資料在 Geweke 檢查裡會重抽）。其餘是資料，只算一次
 changing_vars <- function(cm) c(cm$est_vars, vapply(cm$ir$decls, `[[`, character(1), "target"))
-
-same_values <- function(a, b, tol = 1e-10) {
-  a <- as.numeric(a)
-  b <- as.numeric(b)
-  if (length(a) != length(b)) return(FALSE)
-  fin <- is.finite(a) & is.finite(b)
-  all(fin | (is.na(a) & is.na(b)) | (!is.na(a) & !is.na(b) & a == b)) &&
-    all(abs(a[fin] - b[fin]) <= tol * (1 + abs(b[fin])))
-}
 
 # 編譯：不支援時用 stop() 跳出，呼叫端改走 R
 expr_compile <- function(cm, k, expr, values) {

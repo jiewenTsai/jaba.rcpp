@@ -57,17 +57,12 @@ add_move <- function(object, ..., .type = c("shift", "scale")) {
   # 動到的變數自己的先驗在目標裡，不必不變
   move$decls <- setdiff(sort(unique(children)), move$priors)
   move$n_scaled <- if (type == "scale") plan[[t]]$n_elem + sum(vapply(names(coef), \(v) coef[[v]] * plan[[v]]$n_elem, numeric(1))) else 0
-  bad <- keep_seed(Filter(\(k) {
-    one <- move
-    one$decls <- k
-    !likely_invariant(cm, one)
-  }, move$decls))
+  bad <- Filter(\(k) !decl_invariant(cm, move, k), move$decls)
   if (length(bad) > 0) {
     stop(sprintf("jaba: this move changes the likelihood of `%s`. add_move() needs multipliers that leave every linear predictor the same",
       cm$ir$decls[[bad[1]]]$target), call. = FALSE)
   }
-  move <- with_likelihood(cm, plan, move)
-  move$quadratic <- keep_seed(is_quadratic(cm, plan, move))
+  move$quadratic <- is_quadratic(cm, plan, move)
   move$size <- move_size(cm, plan, move)
   name <- move_label(by, type)
   object$custom[[name]] <- list(name = name, replaces = character(), about = NULL, vars = moved, move = move)

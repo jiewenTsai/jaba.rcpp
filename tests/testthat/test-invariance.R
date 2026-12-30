@@ -1,4 +1,4 @@
-# 群移動：從式子證明概似不變，證不出來時把概似算進目標（R/invariance.R）
+# 群移動：從式子看概似不變，看不出來就不做（R/invariance.R）
 
 inv_model <- function(e) {
   prior <- list(k = quote(k ~ normal(0, 1)), a = quote(a ~ lognormal(0, 0.5, dim = J)), b = quote(b ~ normal(0, 1, dim = J)),
@@ -60,27 +60,11 @@ test_that("a multiplier is matched to the element that it moves", {
   expect_false(jaba.rcpp:::decl_invariant(cm, move, length(cm$ir$decls)))
 })
 
-test_that("a move that cannot be proven carries the likelihood, and its target is the joint density", {
-  r <- inv_moves(quote(theta[person] - b[item] + pmax(k - 2, 0) * theta[person]))
-  expect_length(r$moves$shift$lik, 1)
-  expect_false(r$moves$shift$quadratic)
+test_that("a move that cannot be shown to keep the likelihood is not made", {
+  # k 小於 2 時平移不改變概似，大於時會
+  expect_null(inv_moves(quote(theta[person] - b[item] + pmax(k - 2, 0) * theta[person]))$moves$shift)
+  r <- inv_moves(quote(theta[person] - b[item] + k))
+  expect_true(r$moves$shift$quadratic)
   set.seed(1)
   expect_lt(max(cond_check_mixing(r$cm)), 1e-7)
-  v <- r$cm$values
-  v$k[] <- 3
-  expect_lt(max(cond_check_mixing(r$cm, values = v)), 1e-7)
-  # 以前這裡只算先驗
-  r <- inv_moves(quote(theta[person] - b[item] + k))
-  expect_length(r$moves$shift$lik, 0)
-  expect_true(r$moves$shift$quadratic)
-})
-
-test_that("Geweke test of a move whose likelihood is flat only near the start", {
-  skip_on_cran()
-  # k 小於 0.5 時平移不改變概似，大於時會
-  r <- inv_moves(quote(theta[person] - b[item] + pmax(k - 0.5, 0) * theta[person]))
-  expect_gt(length(r$moves$shift$lik), 0)
-  set.seed(4)
-  res <- cond_geweke(r$cm, n_iter = 15000, n_forward = 15000)
-  expect_lt(max(abs(res$z)), z_max)
 })
