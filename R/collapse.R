@@ -147,47 +147,10 @@ collapse_cached <- function(cm, v, kids, priors, N) {
   pat
 }
 
-# 確定性參數探測點（完全不呼叫亂數與 jitter_values，在自由尺度以確定性三角波微擾其他參數）。
-# 相位依變數而定：起始值相同的兩個純量係數，探測時也要不同。位移隨參數的大小放大
-det_probe_values <- function(cm, v, step_id) {
-  vals <- cm$values
-  if (step_id > 1L) {
-    wave_fn <- if (step_id == 2L) \(s) sin(1.7 * s + 0.3) else \(s) cos(2.3 * s + 0.7)
-    for (w in setdiff(cm$est_vars, v)) {
-      k <- defining_decl(cm, w)
-      d <- cm$ir$decls[[k]]
-      if (is_discrete_var(cm, w) || d$dist %in% c("ddirch", mat_dists)) next
-      sup <- block_support(cm, k)
-      x <- vals[[w]]
-      phase <- 4.326 * match(w, cm$est_vars)
-      move <- function(u) {
-        u <- ifelse(is.finite(u), u, 0)
-        u + 0.25 * pmax(1, abs(u)) * wave_fn(seq_along(u) + phase)
-      }
-      if (w %in% names(cm$ordered)) {
-        tr_w <- cm$transforms[[w]]
-        if (!is.null(tr_w) && identical(tr_w$kind, "ordered") && !is.finite(sup[2])) {
-          ord_tr <- list(blocks = tr_w$info$blocks, lower = tr_w$info$lower %||% -Inf)
-          uw <- ordered_to_free(x, ord_tr)
-          uw <- move(uw)
-          vals[[w]][] <- ordered_from_free(uw, ord_tr)
-          next
-        }
-      }
-      uw <- to_free(x, sup)
-      uw <- move(uw)
-      vals[[w]][] <- from_free(uw, sup)
-    }
-    vals <- enforce_fixed(cm, vals)
-  }
-  vals[[v]][] <- c(0.3173, -1.2871, 0.8641)[step_id]
-  vals
-}
-
 # 反應對積分變數的貢獻是不是「已知的分數 × 一個共同的倍數 × t」。是的話回傳每列的分數與基準反應，否則 NULL。
 #   部分給分：前 y - 1 個 disc 的和 × eta 對 t 的斜率，logit：y × 斜率
 # 倍數可以是要估的參數（所有題目共用一個斜率），但每題各有斜率時不行：總分的權重會隨參數變。
-row_score <- function(cm, v, k, probes) {
+row_score <- function(cm, v, k) {
   d <- cm$ir$decls[[k]]
   args <- jaba.graph::ir_dist_args(d)
   fam <- cm$families[[k]]
@@ -202,60 +165,26 @@ row_score <- function(cm, v, k, probes) {
   } else {
     return(NULL)
   }
-  # 總分只在整條直線上才是充分統計量：由式子的結構決定，不看代入的幾個點
-  if (!affine_in(eta, v)) return(NULL)
+  # 總分只在整條直線上才是充分統計量，而且斜率要寫成「已知的數 × 所有列共用的一個數」。只看式子：
+  # 代值看比例說明不了別處（max(a[item], .5)、1 + ilogit(k[item])）
   slope <- jaba.graph::ir_linear_form(eta, v, env = cm$input_env)
-  # 斜率要寫成「已知的數 × 所有列共用的一個數」。兩組參數值的比例相同說明不了別處（max(a[item], .5)、1 + ilogit(k[item])）
-  if (!slope$ok || !slope$single_elem || !shared_factor(cm, d, slope$c1) || !shared_factor(cm, d, args$disc)) return(NULL)
-  # 符號快速判定：eta 對 v 為單一元素仿射，且斜率與 disc 完全不含自由估計參數時，無需多點探測
-  if (all(expr_call_heads(eta) %in% std_ast_funs) &&
-      (is.null(args$disc) || all(expr_call_heads(args$disc) %in% std_ast_funs))) {
-    lf <- jaba.graph::ir_linear_form(eta, v, env = cm$input_env)
-    if (!lf$ok || !lf$single_elem || !identical(lf$degree, 1L)) return(NULL)
-    if (!expr_reads_free_est(cm, list(lf$c1, args$disc))) {
-      vals0 <- probes[[1]]
-      at0 <- function(t) { vals0[[v]][] <- t; eval_decl(cm, k, eta, vals0) }
-      b0 <- at0(1) - at0(0)
-      if (!all(is.finite(b0))) return(NULL)
-      A <- if (!pcm) {
-        matrix(b0)
-      } else {
-        disc <- if (is.null(args$disc)) 1 else eval_decl_mat(cm, k, args$disc, vals0)
-        out <- matrix(disc, d$n_rows, L) * b0
-        for (h in seq_len(L)[-1]) out[, h] <- out[, h] + out[, h - 1]
-        out
-      }
-      ref <- which.max(abs(A))
-      if (length(ref) == 0 || A[ref] == 0) return(NULL)
-      A <- signif(A / A[ref], 12)
-      y <- decl_target(cm, k, cm$values)
-      return(if (pcm) list(score = cbind(0, A)[cbind(seq_along(y), y)], base = 1) else list(score = y * A[, 1], base = 0))
-    }
+  if (!slope$single_elem || !identical(slope$degree, 1L) || !shared_factor(cm, d, slope$c1) || !shared_factor(cm, d, args$disc)) return(NULL)
+  # 每列每一類（基準類以外）的係數。共用的倍數不管是多少，除掉以後都一樣，所以設成 1（起始值可能是 0）
+  one <- cm$values
+  for (w in intersect(c(all.vars(slope$c1), all.vars(args$disc)), cm$est_vars)) one[[w]][free_mask(cm, w, length(one[[w]]))] <- 1
+  at <- function(t) {
+    one[[v]][] <- t
+    eval_decl(cm, k, eta, one)
   }
-  # 探測時不動的變數（離散、Dirichlet、矩陣值）進了斜率，比例不變就說明不了什麼
-  still <- Filter(\(w) is_discrete_var(cm, w) ||
-    cm$ir$decls[[defining_decl(cm, w)]]$dist %in% c("ddirch", mat_dists), setdiff(cm$est_vars, v))
-  if (any(still %in% c(all.vars(eta), all.vars(args$disc)))) return(NULL)
-  # 每列每一類（基準類以外）的係數（共用純量斜率參數或含自訂函數時用兩組確定性探測點比對比例不變性）
-  coefs <- lapply(probes[2:3], \(vals) {
-    at <- function(t) {
-      vals[[v]][] <- t
-      eval_decl(cm, k, eta, vals)
-    }
-    a0 <- at(0)
-    b <- at(1) - a0
-    if (!all(is.finite(b)) || !near(a0 - 2.3 * b, at(-2.3))) return(NULL)
-    if (!pcm) return(matrix(b))
-    disc <- if (is.null(args$disc)) 1 else eval_decl_mat(cm, k, args$disc, vals)
-    out <- matrix(disc, d$n_rows, L) * b
-    for (h in seq_len(L)[-1]) out[, h] <- out[, h] + out[, h - 1]
-    out
-  })
-  A <- coefs[[1]]
-  B <- coefs[[2]]
-  if (is.null(A) || is.null(B)) return(NULL)
+  b <- at(1) - at(0)
+  if (!pcm) {
+    A <- matrix(b)
+  } else {
+    A <- matrix(if (is.null(args$disc)) 1 else eval_decl_mat(cm, k, args$disc, one), d$n_rows, L) * b
+    for (h in seq_len(L)[-1]) A[, h] <- A[, h] + A[, h - 1]
+  }
   ref <- which.max(abs(A))
-  if (length(ref) == 0 || A[ref] == 0 || !near(B, A * (B[ref] / A[ref]))) return(NULL)
+  if (length(ref) == 0 || !all(is.finite(A)) || A[ref] == 0) return(NULL)
   # 去掉捨入誤差：同樣的總分要得到同一個數
   A <- signif(A / A[ref], 12)
   y <- decl_target(cm, k, cm$values)
@@ -309,7 +238,6 @@ collapse_patterns <- function(cm, v, kids, priors, N) {
   if (is.null(ir$reads)) return(NULL)
   # 一列讀到積分變數的兩個元素（例如 theta[p] - theta[q]）不處理
   if (anyDuplicated(var_reads(cm, v)$row)) return(NULL)
-  probes <- lapply(1:3, \(s) det_probe_values(cm, v, s))
   unit <- integer()
   code <- numeric()
   offset <- 0
@@ -319,7 +247,7 @@ collapse_patterns <- function(cm, v, kids, priors, N) {
     k <- ch$decl
     d <- ir$decls[[k]]
     is_prior <- d$target == v
-    suff <- if (!is_prior) tryCatch(row_score(cm, v, k, probes), error = function(e) NULL)
+    suff <- if (!is_prior) tryCatch(row_score(cm, v, k), error = function(e) NULL)
     if (!is.null(suff)) total <- c(total, list(round(sum_by(suff$score, ch$elem, N), 8)))
     cols <- if (is_prior || !is.null(suff)) list() else list(decl_target(cm, k, cm$values))
     key <- row_key(cm, v, k)

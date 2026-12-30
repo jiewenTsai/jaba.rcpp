@@ -253,35 +253,9 @@ simplex_ids <- function(cm, child, values) {
 # Beta 區塊：子宣告是沒有連結的 dbern／dbin，prob 就是元素本身，size 不依賴 v
 is_prob_identity <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
-  if (fam$type != "prob") return(FALSE)
-  # 乘上 min(1, a)、ilogit(a) 這種量時，代幾個點可能剛好相等
-  if (!affine_in(fam$prob, v) || any(value_reads(fam$prob) %in% setdiff(cm$est_vars, v))) return(FALSE)
-  if (!isTRUE(child$dynamic) && all(expr_call_heads(fam$prob) %in% std_ast_funs) &&
-      all(expr_call_heads(fam$size) %in% std_ast_funs)) {
-    if (v %in% all.vars(fam$size)) return(FALSE)
-    lf <- jaba.graph::ir_linear_form(fam$prob, v, env = cm$input_env)
-    is_id <- lf$ok && lf$single_elem && identical(lf$degree, 1L) &&
-      is.numeric(lf$c0) && length(lf$c0) == 1L && isTRUE(abs(lf$c0) < 1e-12) &&
-      is.numeric(lf$c1) && length(lf$c1) == 1L && isTRUE(abs(lf$c1 - 1) < 1e-12)
-    return(is_id)
-  }
-  for (state in 1:2) {
-    values <- jitter_values(cm, cm$values)
-    values[[v]][] <- stats::runif(length(values[[v]]), 0.05, 0.95)
-    ch <- child_at(cm, child, values)
-    if (is.null(ch$elem)) return(FALSE)
-    rows <- !is.na(ch$elem)
-    p <- eval_decl(cm, child$decl, fam$prob, values)[rows]
-    if (max(abs(p - values[[v]][ch$elem[rows]])) > 1e-12) return(FALSE)
-    if (!is.numeric(fam$size)) {
-      values_2 <- values
-      values_2[[v]][] <- stats::runif(length(values[[v]]), 0.05, 0.95)
-      if (max(abs(eval_decl(cm, child$decl, fam$size, values) - eval_decl(cm, child$decl, fam$size, values_2))) > 0) {
-        return(FALSE)
-      }
-    }
-  }
-  TRUE
+  if (fam$type != "prob" || reads_any(fam$size, v) || any(value_reads(fam$prob) %in% setdiff(cm$est_vars, v))) return(FALSE)
+  lf <- jaba.graph::ir_linear_form(fam$prob, v, env = cm$input_env)
+  lf$single_elem && identical(lf$degree, 1L) && identical(as.numeric(lf$c0), 0) && identical(as.numeric(lf$c1), 1)
 }
 
 # 變數 v 的先驗是不是離散（不參與擾動，也不走 MH）

@@ -90,20 +90,7 @@ coef_units <- function(b) {
 
 is_coef_affine <- function(cm, b, child) {
   fam <- cm$families[[child$decl]]
-  scales <- Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))
-  if (b$var %in% unlist(lapply(scales, all.vars)) || !affine_in(fam$eta, b$var)) return(FALSE)
-  rows <- !is.na(child$unit)
-  for (state in 1:2) {
-    values <- jitter_values(cm, cm$values)
-    co <- suppressWarnings(tryCatch(mvn_coef(cm, b, child, values), error = function(e) NULL))
-    if (is.null(co)) return(FALSE)
-    u <- matrix(stats::rnorm(length(b$unit_elems)), b$n_units)
-    values[[b$var]][as.vector(b$unit_elems)] <- as.vector(u)
-    eta <- eval_decl(cm, child$decl, fam$eta, values)[rows]
-    pred <- co$c0[rows] + rowSums(co$C[rows, , drop = FALSE] * u[child$unit[rows], , drop = FALSE])
-    if (!all(is.finite(eta)) || !all(is.finite(pred)) || !same_eta(eta, pred, co$c0[rows])) return(FALSE)
-  }
-  TRUE
+  !any(vapply(list(fam$scale, fam$size, fam$tau), reads_any, logical(1), vars = b$var)) && affine_in(fam$eta, b$var)
 }
 
 # 每個單位的精確度（D × D × 單位）與線性項（單位 × D）

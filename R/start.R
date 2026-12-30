@@ -275,12 +275,11 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   delta <- cml_delta(cml, values)
   th <- score_eap(cml, delta)
   a <- decl_args(cm, lb$prior_decl, cm$values)
-  a_jit <- decl_args(cm, lb$prior_decl, jitter_values(cm, cm$values))
   n <- length(th)
   mean0 <- numeric(n)
   mean0[cm$elem_of_row[[lb$prior_decl]]] <- rep_len(a$mean, cm$ir$decls[[lb$prior_decl]]$n_rows)
   same <- logical(n)
-  same[cm$elem_of_row[[lb$prior_decl]]] <- rep_len(a$mean == a_jit$mean, cm$ir$decls[[lb$prior_decl]]$n_rows)
+  same[cm$elem_of_row[[lb$prior_decl]]] <- !rows_with_unknowns(cm, lb$prior_decl, "mean")
   ref <- if (any(same & is.finite(th))) same & is.finite(th) else is.finite(th)
   shift <- mean(th[ref] - mean0[ref])
   if (all(unlist(free))) {
@@ -388,6 +387,17 @@ location_relax_impl <- function(cm, plan) {
     }
   }
   NULL
+}
+
+# 宣告 k 的每一列：引數 arg 讀不讀得到還沒固定的未知數。看讀取表，不代值
+rows_with_unknowns <- function(cm, k, arg) {
+  out <- logical(cm$ir$decls[[k]]$n_rows)
+  for (w in intersect(all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])[[arg]]), cm$est_vars)) {
+    r <- var_reads(cm, w)
+    r <- r[cm$ir$row_decl[r$row] == k & free_mask(cm, w, length(cm$values[[w]]))[r$elem], ]
+    out[r$row - cm$ir$gid0[k]] <- TRUE
+  }
+  out
 }
 
 # 每個人在平坦（標準差 5 的常態）先驗下的能力事後平均。Rasch 家族只看作答型態與總分

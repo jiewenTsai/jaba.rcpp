@@ -29,23 +29,10 @@ plan_curve <- function(cm, b) {
   b
 }
 
-# eta 是不是 c0 + Z w。NA：不是。TRUE：是，而且 Z 是常數。FALSE：是，但 Z 隨其他未知數改變
-# 由式子決定，代值只確認算得出來
+# eta 是不是 c0 + Z w。NA：不是。TRUE：是，而且 Z 是常數。FALSE：是，但 Z 隨其他未知數改變。只看式子
 curve_affine <- function(cm, v, k) {
   eta <- cm$families[[k]]$eta
   if (!affine_in(eta, v)) return(NA)
-  n <- length(cm$values[[v]])
-  probe <- list(numeric(n), stats::rnorm(n), stats::rnorm(n))
-  probe[[4]] <- probe[[2]] - 2.5 * probe[[3]]
-  slopes <- lapply(1:2, \(state) {
-    values <- jitter_values(cm, cm$values, include_discrete = TRUE)
-    e <- tryCatch(lapply(probe, \(u) curve_eta(cm, k, v, values, u)), error = function(e) NULL)
-    if (is.null(e) || !all(is.finite(unlist(e)))) return(NULL)
-    d <- lapply(e[2:4], \(x) x - e[[1]])
-    if (max(abs(d[[3]] - (d[[1]] - 2.5 * d[[2]]))) > 1e-8 * (1 + max(abs(unlist(e))))) return(NULL)
-    d[[1]]
-  })
-  if (any(vapply(slopes, is.null, logical(1)))) return(NA)
   reads <- intersect(slope_reads(eta, v), cm$est_vars)
   !any(vapply(reads, \(w) any(free_mask(cm, w, length(cm$values[[w]]))), logical(1)))
 }

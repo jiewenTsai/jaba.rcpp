@@ -102,7 +102,7 @@ laplace_node_term <- function(cm, setup, k, values) {
   X <- node_values(setup, nrow(now$weights))
   # 常態列：殘差 = e0 + C t，對節點的加總一次算完
   if (cm_is_gauss(cm, k)) {
-    line <- laplace_residual(cm, setup, k, values, check = FALSE)
+    line <- laplace_residual(cm, setup, k, values)
     w <- now$weights[unit, , drop = FALSE]
     wk <- w * now$kappa[[key]]
     out <- line$e0 * rowSums(wk) - 0.5 * now$var[[key]] * rowSums(w)

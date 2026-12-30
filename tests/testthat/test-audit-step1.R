@@ -259,7 +259,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
   fit_p <- cond_ecm(cm_p, prior = "map", saddle = FALSE)
   expect_null(ecm_downhill(fit_p)$downhill)
 
-  # NRM starting from sl = 0: cat_affine_deps detects `sl` in Z1 via jittered probe
+  # NRM starting from sl = 0: cat_affine_deps() finds `sl` in Z1 from the expression
   d_nrm <- sim_poly(N = 40, J = 3, K = 3, type = "tppcm", seed = 23)
   cm_nrm <- cond_model(model_nrm, d_nrm)
   init_zero <- cm_nrm$values

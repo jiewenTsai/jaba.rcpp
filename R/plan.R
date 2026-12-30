@@ -351,9 +351,6 @@ affine_step <- function(b, values) {
   if (is.finite(m) && m > 1e4) 2^ceiling(log2(m)) else 1
 }
 
-# 兩個預測值只差捨入誤差。容許的誤差跟著預測值的大小走：反應的單位很小時，用 1 當下限什麼都算相同
-same_eta <- function(eta, pred, c0 = 0) max(abs(eta - pred), 0) <= 1e-8 * max(abs(eta), abs(c0), 0)
-
 # 式子裡出現的所有函數名稱（用來判斷是否含使用者自訂 R 函數而需退回數值檢查）
 expr_call_heads <- function(e) {
   if (!is.call(e)) return(character())
@@ -384,48 +381,14 @@ is_laplace_prior <- function(cm, k) {
 }
 
 # 精確度與變異數區塊：子宣告是常態，平均不依賴 v，而且 sd^power = c * v[elem]（c 不依賴 v）。
-# power = -2：精確度（gamma 先驗）。power = 2：變異數（inv_gamma 先驗）。
-# 由 jaba.graph::ir_scale_trait() 看式子的結構；含自訂 R 函數或動態索引時再加數值檢查
+# power = -2：精確度（gamma 先驗）。power = 2：變異數（inv_gamma 先驗）。只看式子
 is_scale_linear <- function(cm, v, child, power) {
   fam <- cm$families[[child$decl]]
-  # power = 1（標準差、ALD 的尺度）：ir_scale_trait() 只認得變異數與精確度，看式子是不是 v 的一次式，再加數值檢查
-  if (v %in% all.vars(fam$eta)) return(FALSE)
-  if (power == 1) {
-    if (!affine_in(fam$scale, v) || !zero_with(fam$scale, v)) return(FALSE)
-  } else {
-    st <- jaba.graph::ir_scale_trait(fam$scale, v)
-    if (!st$ok || !identical(st$kind, if (power == -2) "precision" else "variance")) return(FALSE)
-  }
-  if (!isTRUE(child$dynamic) && power != 1) {
-    if (all(expr_call_heads(fam$scale) %in% std_ast_funs)) {
-      rows <- !is.na(child$elem)
-      v1 <- cm$values
-      v1[[v]][] <- 1
-      c1 <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, fam$scale, v1)[rows]^power, error = function(e) NA_real_))
-      e1 <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, fam$eta, v1), error = function(e) NA_real_))
-      return(all(is.finite(c1)) && all(c1 > 0) && all(is.finite(e1)))
-    }
-  }
-  rows <- !is.na(child$elem)
-  for (state in 1:2) {
-    values <- jitter_values(cm, cm$values)
-    child <- child_at(cm, child, values)
-    rows <- !is.na(child$elem)
-    values_1 <- values
-    values_1[[v]][] <- 1
-    c1 <- eval_decl(cm, child$decl, fam$scale, values_1)[rows]^power
-    u <- stats::runif(length(values[[v]]), 0.2, 5)
-    values_u <- values
-    values_u[[v]][] <- u
-    lhs <- eval_decl(cm, child$decl, fam$scale, values_u)[rows]^power
-    pred <- c1 * u[child$elem[rows]]
-    if (!all(is.finite(lhs)) || !all(is.finite(pred)) || any(c1 <= 0)) return(FALSE)
-    if (max(abs(lhs - pred)) > 1e-8 * max(abs(lhs))) return(FALSE)
-    eta_1 <- eval_decl(cm, child$decl, fam$eta, values_1)
-    eta_u <- eval_decl(cm, child$decl, fam$eta, values_u)
-    if (!all(is.finite(eta_1)) || !all(is.finite(eta_u)) || max(abs(eta_1 - eta_u)) > 0) return(FALSE)
-  }
-  TRUE
+  if (v %in% all.vars(fam$eta) || !one_element(cm, v, child)) return(FALSE)
+  # power = 1（標準差、ALD 的尺度）：ir_scale_trait() 只認得變異數與精確度，看式子是不是 v 的一次式
+  if (power == 1) return(affine_in(fam$scale, v) && zero_with(fam$scale, v))
+  st <- jaba.graph::ir_scale_trait(fam$scale, v)
+  st$ok && identical(st$kind, if (power == -2) "precision" else "variance")
 }
 
 # v 設成 1 時每列的 1 / sd^2（只取讀到 v 的列）。精確度區塊這是 c，變異數區塊這是 1 / c
@@ -494,66 +457,18 @@ block_support <- function(cm, k) {
   c(lo, hi)
 }
 
-# 線性預測式在 v 上是不是仿射，而且尺度（sd、size）不依賴 v
-# 由式子的結構決定（affine_in()、jaba.graph::ir_linear_form()）；含自訂 R 函數或動態索引時再加數值檢查
+# 線性預測式在 v 上是不是仿射，而且尺度（sd、size）不依賴 v。只看式子
 is_affine <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
-  scale_exprs <- Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))
-  scales_free <- !any(vapply(scale_exprs, \(se) v %in% all.vars(se), logical(1)))
-  if (!scales_free || !affine_in(fam$eta, v)) return(FALSE)
-  if (!isTRUE(child$dynamic)) {
-    lf <- jaba.graph::ir_linear_form(fam$eta, v, env = cm$input_env)
-    if (scales_free && lf$ok && lf$single_elem && all(expr_call_heads(fam$eta) %in% std_ast_funs)) {
-      coef0 <- suppressWarnings(tryCatch(affine_coef(cm, v, child, cm$values), error = function(e) NULL))
-      if (!is.null(coef0) && all(is.finite(coef0$c0)) && all(is.finite(coef0$c1))) {
-        s_ok <- all(vapply(scale_exprs, \(se) {
-          sv <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, se, cm$values), error = function(e) NA_real_))
-          all(is.finite(sv))
-        }, logical(1)))
-        if (s_ok) return(TRUE)
-      }
-    }
-    if ((!lf$ok || !lf$single_elem) &&
-        all(expr_call_heads(fam$eta) %in% std_ast_funs) &&
-        all(unlist(lapply(scale_exprs, expr_call_heads)) %in% std_ast_funs)) {
-      return(FALSE)
-    }
-  }
-  s <- block_support(cm, defining_decl(cm, v))
-  for (state in 1:2) {
-    values <- jitter_values(cm, cm$values, include_discrete = TRUE)
-    child <- child_at(cm, child, values)
-    if (is.null(child$elem)) return(FALSE)
-    n <- length(values[[v]])
-    rows <- !is.na(child$elem)
-    coef <- suppressWarnings(tryCatch(affine_coef(cm, v, child, values), error = function(e) NULL))
-    if (is.null(coef) || !all(is.finite(coef$c0)) || !all(is.finite(coef$c1))) return(FALSE)
-    # 涵蓋正負兩側（且留在支撐內），避免純量 abs(v) 或 sqrt(v) 造成假陽性或 NaN 當機
-    u <- if (is.finite(s[1]) && is.finite(s[2])) {
-      stats::runif(n, s[1] + 0.1 * (s[2] - s[1]), s[2] - 0.1 * (s[2] - s[1]))
-    } else if (is.finite(s[1]) && s[1] >= 0) {
-      s[1] + stats::runif(n, 0.2, 3.0)
-    } else if (is.finite(s[2]) && s[2] <= 0) {
-      s[2] - stats::runif(n, 0.2, 3.0)
-    } else {
-      (if (state == 1) -1 else 1) * stats::runif(n, 0.3, 2.5)
-    }
-    if (is.finite(s[1]) && s[1] < 0 && !is.finite(s[2])) {
-      u <- if (state == 1) stats::runif(n, s[1] * 0.8, s[1] * 0.1) else stats::runif(n, 0.3, 2.5)
-    }
-    values_u <- values
-    values_u[[v]][] <- u
-    eta_u <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, fam$eta, values_u)[rows], error = function(e) NA_real_))
-    pred <- coef$c0 + coef$c1 * u[child$elem[rows]]
-    if (!all(is.finite(eta_u)) || !all(is.finite(pred))) return(FALSE)
-    if (!same_eta(eta_u, pred, coef$c0)) return(FALSE)
-    for (scale_expr in Filter(Negate(is.null), list(fam$scale, fam$size, fam$tau))) {
-      s0 <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, scale_expr, values), error = function(e) NA_real_))
-      s_u <- suppressWarnings(tryCatch(eval_decl(cm, child$decl, scale_expr, values_u), error = function(e) NA_real_))
-      if (!all(is.finite(s0)) || !all(is.finite(s_u)) || max(abs(s0 - s_u)) > 0) return(FALSE)
-    }
-  }
-  TRUE
+  scales_free <- !any(vapply(list(fam$scale, fam$size, fam$tau), reads_any, logical(1), vars = v))
+  scales_free && affine_in(fam$eta, v) && one_element(cm, v, child)
+}
+
+# 每一列只讀 v 的一個元素。固定的索引看讀取表（child_maps() 把讀好幾個的標成 multi）。
+# 索引會隨類別改變時，式子裡每一處的索引都要寫得一樣：v[z[i]] - v[w[i]] 在 z、w 剛好相同時看不出來
+one_element <- function(cm, v, child) {
+  if (isTRUE(child$multi)) return(FALSE)
+  !isTRUE(child$dynamic) || length(unique(index_calls(cm$ir$decls[[child$decl]]$rhs, v))) == 1L
 }
 
 # eta = c0 + c1 * v[elem]：在支撐內取兩個不同點求 c0 與 c1（避免下界 > 0 時把 v 設成 0 跑到定義域外）

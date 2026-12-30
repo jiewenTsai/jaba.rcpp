@@ -59,6 +59,5 @@ test_that("multidimensional GRM uses the fast affine path (no node-by-node fallb
   init$a[] <- ifelse(is.na(d$fa), 1, 0)
   fit <- cond_ecm(cm, prior = "ml", max_iter = 2, init = init)
   keys <- ls(fit$setup$stack_cache)
-  expect_true(any(startsWith(keys, "aff:")))
-  expect_true(all(unlist(mget(keys[startsWith(keys, "aff:")], envir = fit$setup$stack_cache))))
+  expect_true(any(startsWith(keys, "load:")))
 })

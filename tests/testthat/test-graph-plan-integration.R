@@ -241,3 +241,44 @@ test_that("collapse_patterns, is_prob_identity, is_mvn_affine, and is_mvn_mean_a
     expect_equal(pl_mvn$mu$update, "normal")
   })
 })
+
+test_that("the structure of a block comes from its expression, whatever the starting values are", {
+  ns <- asNamespace("jaba.rcpp")
+  form <- \(e) ns$item_form(e, "a", "b")
+  expect_identical(form(quote(a[i] * t[p] - b[i])), "linear")
+  expect_identical(form(quote(a[i] * (t[p] - b[i]))), "first")
+  expect_identical(form(quote(b[i] * (t[p] - a[i]))), "second")
+  expect_identical(form(quote(a[i] * b[i] + a[i] + b[i])), "none")
+
+  d <- list(N = 6L, J = 2L, C = 2L, person = rep(1:6, each = 2L), item = rep(1:2, 6L), y = rep(0:1, 6L), g = rep(1:2, 3L))
+  # 兩個類別的起始值相同，式子仍然讀到兩個元素
+  two <- cond_model(jaba.graph::jaba_model({
+    v ~ normal(0, 1, dim = C)
+    z ~ categorical(c(0.5, 0.5), dim = N)
+    w ~ categorical(c(0.5, 0.5), dim = N)
+    y ~ normal(v[z[person]] - v[w[person]], 1, observed = TRUE)
+  }), d)
+  expect_false(ns$one_element(two, "v", list(decl = which(vapply(two$ir$decls, `[[`, "", "target") == "y"), dynamic = TRUE)))
+
+  # 平均讀到的群：固定的那一群不算未知
+  grp <- cond_model(jaba.graph::jaba_model({
+    mu ~ normal(0, 1, dim = 2) |> fix(c(0, NA))
+    theta ~ normal(mu[g], 1, dim = N) |> quadrature(points = 7)
+    y ~ bernoulli(logit = theta[person], observed = TRUE)
+  }), d)
+  k <- which(vapply(grp$ir$decls, `[[`, "", "target") == "theta")
+  expect_identical(ns$rows_with_unknowns(grp, k, "mean"), d$g == 2L)
+})
+
+test_that("a common slope that starts at 0 still lets equal answers share their work", {
+  set.seed(1)
+  d <- list(N = 200L, J = 5L, person = rep(1:200, each = 5L), item = rep(1:5, 200L), y = rbinom(1000L, 1L, 0.5))
+  cm <- cond_model(jaba.graph::jaba_model({
+    s ~ normal(0, 2)
+    b ~ normal(0, 2, dim = J)
+    theta ~ normal(0, 1, dim = N) |> quadrature(points = 9)
+    y ~ bernoulli(logit = s * theta[person] - b[item], observed = TRUE)
+  }), d)
+  expect_equal(as.numeric(cm$values$s), 0)
+  expect_lt(length(asNamespace("jaba.rcpp")$row_score(cm, "theta", which(vapply(cm$ir$decls, `[[`, "", "target") == "y"))$score |> unique()), 3L)
+})

@@ -12,18 +12,8 @@
 # 可以時回傳群組，否則回傳 NULL
 item_group <- function(cm, a, b) {
   if (is.null(item_key(a)) || !identical(item_key(a), item_key(b))) return(NULL)
-  forms <- unique(unlist(lapply(1:2, \(i) {
-    values <- jitter_values(cm, cm$values)
-    vapply(a$children, \(ch) item_form(item_parts(cm, a, b, ch, values)), character(1))
-  })))
+  forms <- unique(vapply(a$children, \(ch) item_form(cm$families[[ch$decl]]$eta, a$var, b$var), character(1)))
   if (length(forms) != 1 || forms == "none") return(NULL)
-  # 哪一項永遠是 0 由式子決定：係數裡有 max(k - 5, 0) 的項，代幾組值都是 0，之後不是
-  sure <- vapply(a$children, \(ch) {
-    eta <- cm$families[[ch$decl]]$eta
-    switch(forms, linear = affine_in(eta, c(a$var, b$var)), first = !b$var %in% offset_reads(eta, a$var),
-      second = !a$var %in% offset_reads(eta, b$var))
-  }, logical(1))
-  if (!all(sure)) return(NULL)
   vars <- c(a$var, b$var)
   if (forms == "second") vars <- rev(vars)
   list(kind = "item", vars = vars, form = if (forms == "linear") "linear" else "product", name = paste(vars, collapse = " + "))
@@ -36,27 +26,12 @@ item_key <- function(b) {
   if (ok) c(list(b$n_elem), lapply(b$children, \(ch) list(ch$decl, ch$elem)))
 }
 
-# 一個子宣告的預測式拆成 e0、t、u、w（每列一個數，乘上兩個變數的 affine_step()，只用來看哪一項是 0）
-item_parts <- function(cm, a, b, child, values) {
-  fam <- cm$families[[child$decl]]
-  ta <- affine_step(a, values)
-  tb <- affine_step(b, values)
-  eta <- function(x, y) {
-    values[[a$var]][] <- x * ta
-    values[[b$var]][] <- y * tb
-    eval_decl(cm, child$decl, fam$eta, values)
-  }
-  e0 <- eta(0, 0)
-  t <- eta(1, 0) - e0
-  u <- eta(0, 1) - e0
-  list(e0 = e0, t = t, u = u, w = eta(1, 1) - e0 - t - u, rows = !is.na(child$elem))
-}
-
-item_form <- function(p) {
-  zero <- \(x) max(abs(x[p$rows]), 0) <= 1e-10 * max(abs(p$e0[p$rows]), abs(p$t[p$rows]), abs(p$u[p$rows]), abs(p$w[p$rows]), 0)
-  if (zero(p$w)) return("linear")
-  if (zero(p$u)) return("first")
-  if (zero(p$t)) return("second")
+# 預測式的形式。兩個變數各自是線性的（item_key() 只收常態區塊），所以 eta = e0 + a t + b u + a b w，看哪一項一定是 0：
+# w = 0 是 "linear"，u = 0 是 "first"（a 是 0 時不讀 b），t = 0 是 "second"
+item_form <- function(eta, a, b) {
+  if (affine_in(eta, c(a, b))) return("linear")
+  if (!b %in% offset_reads(eta, a)) return("first")
+  if (!a %in% offset_reads(eta, b)) return("second")
   "none"
 }
 

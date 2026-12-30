@@ -251,34 +251,7 @@ mvn_coef <- function(cm, b, child, values) {
 is_mvn_affine <- function(cm, b, child) {
   fam <- cm$families[[child$decl]]
   if (!fam$type %in% c("logit", "probit", "gauss")) return(FALSE)
-  scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
-  scales_free <- is.null(scale_expr) || !(b$var %in% all.vars(scale_expr))
-  if (!scales_free || !affine_in(fam$eta, b$var)) return(FALSE)
-  if (all(expr_call_heads(fam$eta) %in% std_ast_funs) &&
-      (is.null(scale_expr) || all(expr_call_heads(scale_expr) %in% std_ast_funs))) {
-    lf <- jaba.graph::ir_linear_form(fam$eta, b$var, env = cm$input_env)
-    if (!lf$ok) return(FALSE)
-    co0 <- suppressWarnings(tryCatch(mvn_coef(cm, b, child, cm$values), error = function(e) NULL))
-    if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)
-  }
-  rows <- !is.na(child$unit)
-  for (state in 1:2) {
-    values <- jitter_values(cm, cm$values)
-    co <- mvn_coef(cm, b, child, values)
-    u <- matrix(stats::rnorm(length(b$unit_elems)), nrow(b$unit_elems))
-    values_u <- values
-    values_u[[b$var]][as.vector(b$unit_elems)] <- as.vector(u)
-    eta_u <- eval_decl(cm, child$decl, fam$eta, values_u)[rows]
-    pred <- co$c0[rows] + rowSums(co$C[rows, , drop = FALSE] * u[child$unit[rows], , drop = FALSE])
-    if (!all(is.finite(eta_u)) || !same_eta(eta_u, pred, co$c0[rows])) return(FALSE)
-    scale_expr <- if (fam$type == "gauss") fam$scale else fam$size
-    if (!is.null(scale_expr) && !is.numeric(scale_expr)) {
-      if (max(abs(eval_decl(cm, child$decl, scale_expr, values) - eval_decl(cm, child$decl, scale_expr, values_u))) > 0) {
-        return(FALSE)
-      }
-    }
-  }
-  TRUE
+  !reads_any(if (fam$type == "gauss") fam$scale else fam$size, b$var) && affine_in(fam$eta, b$var)
 }
 
 plan_mvn_block <- function(cm, v, prior_decl) {
@@ -573,25 +546,8 @@ mvn_mean_coef <- function(cm, v, child, values) {
 }
 
 is_mvn_mean_affine <- function(cm, v, child) {
-  d_ch <- cm$ir$decls[[child$decl]]
-  da <- jaba.graph::ir_dist_args(d_ch)
-  cov_expr <- da$cov %||% da$prec
-  if (v %in% all.vars(cov_expr) || !affine_in(da$mean, v)) return(FALSE)
-  if (all(expr_call_heads(da$mean) %in% std_ast_funs)) {
-    co0 <- suppressWarnings(tryCatch(mvn_mean_coef(cm, v, child, cm$values), error = function(e) NULL))
-    if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)
-  }
-  for (state in 1:2) {
-    values <- jitter_values(cm, cm$values)
-    co <- mvn_mean_coef(cm, v, child, values)
-    u <- stats::rnorm(length(values[[v]]))
-    values[[v]][] <- u
-    m <- mvn_prior(cm, child$decl, values)$mean
-    pred <- co$c0
-    for (j in seq_along(u)) pred <- pred + co$C[, , j] * u[j]
-    if (!all(is.finite(m)) || max(abs(m - pred)) > 1e-8 * (1 + max(abs(m)))) return(FALSE)
-  }
-  TRUE
+  da <- jaba.graph::ir_dist_args(cm$ir$decls[[child$decl]])
+  !reads_any(da$cov %||% da$prec, v) && affine_in(da$mean, v)
 }
 
 # 一個 multi_normal 子宣告對常態區塊的貢獻：Q += sum C_i' P_i C_i，num += sum C_i' P_i (z_i - c0_i)。

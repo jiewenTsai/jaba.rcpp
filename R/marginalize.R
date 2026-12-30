@@ -110,19 +110,6 @@ check_additive <- function(cm, g, members, fail) {
     if (length(use) < 2) next
     fam <- cm$families[[k]]
     if (!affine_in(fam$eta, use)) fail(sprintf("in `%s` they multiply each other", cm$ir$decls[[k]]$target))
-    for (state in 1:2) {
-      values <- jitter_values(cm, cm$values)
-      rows <- group_rows(cm, g, members, k, values, NULL)
-      eta <- eval_decl(cm, k, fam$eta, values)
-      pred <- rows$c0
-      for (col in rows$cols) if (!col$own) {
-        x <- as.vector(values[[col$var]])[col$elem]
-        pred <- pred + ifelse(is.na(col$elem), 0, col$coef * x)
-      }
-      if (!same_eta(eta, pred, rows$c0)) {
-        fail(sprintf("in `%s` they multiply each other", cm$ir$decls[[k]]$target))
-      }
-    }
   }
 }
 

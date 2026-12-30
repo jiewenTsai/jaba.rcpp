@@ -57,9 +57,9 @@ laplace_setup <- function(cm, plan, setup) {
   # 事後分配不是常態、或 u_hat 移動時節點權重跟著變：CM 步改用 laplace_tilt() 的權重
   setup$laplace$tilt <- length(setup$laplace$on_latent) > 0 && (setup$laplace$skew || !all(vapply(setup$weighted_decls, gauss, logical(1))))
   setup$laplace$straight <- if (!setup$laplace$closed) {
-    keep_seed(Filter(\(k) affine_in(cm$families[[k]]$eta, setup$latent) && !is.null(laplace_straight(cm, setup, k, jitter_values(cm, cm$values), TRUE)), setup$laplace$on_latent))
+    Filter(\(k) affine_in(cm$families[[k]]$eta, setup$latent), setup$laplace$on_latent)
   }
-  setup$laplace$slopes <- keep_seed(laplace_slopes(cm, setup, weighted))
+  setup$laplace$slopes <- laplace_slopes(cm, setup, weighted)
   setup
 }
 
@@ -92,15 +92,15 @@ laplace_slopes <- function(cm, setup, weighted) {
   out <- character()
   for (k in weighted) {
     eta <- cm$families[[k]]$eta
-    C <- if (affine_in(eta, latent)) laplace_residual(cm, setup, k, jitter_values(cm, cm$values))
-    if (is.null(C)) laplace_stop(setup$laplace$vars[1], sprintf("the mean of `%s` is not linear in the variable that is summed out", cm$ir$decls[[k]]$target))
+    # 反應取對數時，反應自己是積分變數就不是線性
+    if (!affine_in(eta, latent) || (cm$families[[k]]$log_response && cm$ir$decls[[k]]$target %in% latent)) laplace_stop(setup$laplace$vars[1], sprintf("the mean of `%s` is not linear in the variable that is summed out", cm$ir$decls[[k]]$target))
     out <- union(out, intersect(setdiff(slope_reads(eta, latent), setup$laplace$vars), setup$params))
   }
   out
 }
 
-# 宣告 k 的殘差 = e0 + C t。t 是這一列的人的積分變數（列 × 維度的 C）。不是線性時是 NULL
-laplace_residual <- function(cm, setup, k, values, check = TRUE) {
+# 宣告 k 的殘差 = e0 + C t。t 是這一列的人的積分變數（列 × 維度的 C）。laplace_slopes() 確認過是線性
+laplace_residual <- function(cm, setup, k, values) {
   n <- affine_n_units(setup, values)
   D <- ncol(setup$nodes)
   at <- function(Tm) {
@@ -113,25 +113,17 @@ laplace_residual <- function(cm, setup, k, values, check = TRUE) {
   e0 <- at(zero)
   C <- vapply(seq_len(D), \(d) at(replace(zero, cbind(seq_len(n), d), 1)) - e0, numeric(length(e0)))
   C <- matrix(C, ncol = D)
-  if (check) {
-    Tm <- probe_units(n, D)
-    if (!near(at(Tm), e0 + rowSums(C * Tm[latent_elem(setup, k), , drop = FALSE]))) return(NULL)
-  }
   list(e0 = e0, C = C)
 }
 
-# 列的線性預測式 = e0 + C t。是的話每個節點只要乘加，不必整個式子再算一次。不是線性時是 NULL
-laplace_straight <- function(cm, setup, k, values, check = FALSE) {
+# 列的線性預測式 = e0 + C t。是的話每個節點只要乘加，不必整個式子再算一次。只用在 setup$laplace$straight
+laplace_straight <- function(cm, setup, k, values) {
   n <- affine_n_units(setup, values)
   D <- ncol(setup$nodes)
   at <- \(Tm) eval_decl(cm, k, cm$families[[k]]$eta, set_latent_units(setup, values, Tm))
   zero <- matrix(0, n, D)
   e0 <- at(zero)
   C <- matrix(vapply(seq_len(D), \(d) at(replace(zero, cbind(seq_len(n), d), 1)) - e0, numeric(length(e0))), ncol = D)
-  if (check) {
-    Tm <- probe_units(n, D)
-    if (!near(at(Tm), e0 + rowSums(C * Tm[latent_elem(setup, k), , drop = FALSE]))) return(NULL)
-  }
   list(e0 = e0, C = C)
 }
 
@@ -200,7 +192,7 @@ laplace_fixed <- function(cm, setup, values, u) {
   res <- list()
   B <- rep(list(matrix(0, n, lap$K)), D)
   for (k in lap$weighted) {
-    r <- laplace_residual(cm, setup, k, values, check = FALSE)
+    r <- laplace_residual(cm, setup, k, values)
     r$prec <- 1 / eval_decl_short(cm, k, cm$families[[k]]$scale, values)^2
     r$unit <- latent_elem(setup, k)
     if (lap$closed && k %in% lap$on_latent) {
@@ -358,7 +350,7 @@ laplace_x <- function(cm, setup, k, values) {
   x <- now$rows[[as.character(k)]]
   if (is.null(x)) return(NULL)
   if (k %in% lap$weighted && any(lap$slopes %in% all.vars(cm$families[[k]]$eta))) {
-    x <- laplace_rows(setup, k, laplace_residual(cm, setup, k, values, check = FALSE)$C, now)
+    x <- laplace_rows(setup, k, laplace_residual(cm, setup, k, values)$C, now)
   }
   x
 }
