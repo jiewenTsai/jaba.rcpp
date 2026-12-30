@@ -79,3 +79,9 @@ test_that("wrongly merged persons and lost rows show", {
   f$rows_used$used[1] <- f$rows_used$used[1] - 4
   expect_equal(cond_check_ecm(f)$rows_wrong, 4)
 })
+
+test_that("cond_geweke() and cond_check_ecm() refuse settings and objects they cannot use", {
+  cm <- cond_model(model_2pl, sim_2pl(N = 10))
+  expect_error(cond_geweke(cm, n_iter = 100, n_forward = 10), "`n_iter` must be at least 10 times `n_starts`")
+  expect_error(cond_check_ecm(3), "needs a cond_ecm\\(\\) fit")
+})

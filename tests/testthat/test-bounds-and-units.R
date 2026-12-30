@@ -36,7 +36,7 @@ test_that("cond_se() gives NA with the reason when the likelihood bends in the i
     y ~ bernoulli(logit = min(theta[person] - b[item], 0.3), observed = TRUE)
   })
   fit <- cond_ecm(cond_model(m, d))
-  expect_warning(s <- cond_se(fit), "min\\(\\) of an integrated variable.*cond_gibbs\\(\\)")
+  expect_warning(s <- cond_se(fit), "min\\(\\) of an integrated variable.*gibbs\\(\\)")
   expect_true(all(is.na(s$se$b)))
 })
 

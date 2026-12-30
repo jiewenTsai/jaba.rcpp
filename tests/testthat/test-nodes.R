@@ -22,13 +22,3 @@ test_that("all-node evaluation equals the per-node loop (objective, weights, nor
     }
   }
 })
-
-test_that("the declaration graph keeps deterministic nodes and parent-child links", {
-  g <- cond_graph(cond_model(model_hodina, sim_hodina(N = 20)))
-  n <- g$nodes
-  expect_equal(n$type[n$target == "mastery"], "determ")
-  expect_equal(n$parents[n$target == "alpha"], "lam, theta, bk")
-  expect_equal(n$children[n$target == "alpha"], "mastery")
-  expect_true(all(c("mastery", "one_minus_slip", "guess") %in% strsplit(n$parents[n$target == "y"], ", ")[[1]]))
-  expect_output(print(g), "determ \\(inlined\\)")
-})

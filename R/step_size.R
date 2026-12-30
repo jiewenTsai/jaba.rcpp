@@ -261,7 +261,7 @@ drifting_draws <- function(cm, state, draws) {
   moving <- abs(rowSums(sign(d))) == 3 & abs(m[, 4] - m[, 1]) > 5 * s
   inside <- rowMeans(matrix(vapply(1:4, \(k) colMeans(sweep(part[[k]], 2, m[, k])^2), numeric(ncol(x))), ncol(x)))
   slow <- if (n < 1000) integer() else which(!moving & rowMeans((m - rowMeans(m))^2) > inside / 100)
-  ess <- vapply(slow, \(j) mcmc_ess(x[, j]), numeric(1))
+  ess <- vapply(slow, \(j) chain_ess(x[, j]), numeric(1))
   list(moving = colnames(x)[moving], stuck = colnames(x)[slow[ess < 10]], few = colnames(x)[slow[ess >= 10 & ess < 40]])
 }
 

@@ -14,7 +14,7 @@
 #' 1. every `"mh"` block, with the augmentation variables integrated out
 #'    (the target is the exact conditional of the block), and every scale
 #'    with an exact inverse gamma draw (`"scale"`, see [cond_plan()]); then the
-#'    item steps and your own steps;
+#'    item steps;
 #' 2. the augmentation variables of every logit child (Pólya–Gamma) and probit
 #'    child (Albert–Chib) of a `"normal"` block, given everything;
 #' 3. every `"normal"` block, given the augmentation variables, and the joint
@@ -68,7 +68,7 @@
 #' @param monitor Variables to store. The default is all of them. A variable
 #'   held completely by `fix()` has constant columns.
 #' @param rng `"stream"` (default) draws the augmentation variables
-#'   (Polya-Gamma, probit) on several threads (see [cond_threads()]): the rows
+#'   (Polya-Gamma, probit) on several threads: the rows
 #'   are split into batches of 4096, each with its own xoshiro256++ stream
 #'   seeded from R's generator. `"r"` uses R's generator, one row after
 #'   another, on one thread. Both are reproducible with `set.seed()`, and
@@ -95,16 +95,6 @@
 #'   information with the others can drift together with the items mostly they
 #'   answered; the directions in which this is slowest (up to three) are found
 #'   during burn-in and get a random walk step of their own.
-#' @section Graphs and rules:
-#' `cm` can also be a graph from [jaba.code::cond_messages()] (with your changes to
-#' messages and nodes) or rules from [jaba.code::cond_rules()] that draw. The sampler is
-#' then the program [jaba.code::cond_code()] writes, run in plain R: with the same seed
-#' the draws of an unchanged graph are those of `cond_gibbs(cm, rng = "r",
-#' mh = "rw", moves = FALSE)`. Only `n_iter`, `n_burn` and `init` are used.
-#' The result also has `code` and `rules`. An unchanged graph with the
-#' built-in `"gibbs"` rules is what this function does already: it is run as
-#' `cond_gibbs(cm, ...)`, with all settings. Rules with a summed-out node
-#' (`"marginal"`) are always run as the written program.
 #' @param collapse `TRUE` samples the parameters from their marginal posterior:
 #'   the `quadrature()` variable is summed out on the grid that [cond_ecm()]
 #'   uses, and persons with the same posterior are merged (see `collapse` in
@@ -211,54 +201,18 @@
 #'   column per element), `accept` (MH acceptance rates by block), `values`
 #'   (the last state) and `plan`. `summary()` gives posterior means, standard
 #'   deviations, quantiles, effective sample sizes and split R-hat; see
-#'   [jaba-methods] and [cond_convergence()]. [cond_continue()] runs more
+#'   [jaba-methods]. [cond_continue()] runs more
 #'   sweeps. Also `cm` (the model) and, with `keep_mean`, `mean`: a data frame
 #'   with `mean` and `sd` for each of these variables.
 #'   With `chains` above 1 also `chain` and `n_chains`;
 #'   `values`, `accept` and the other fields are those of the first chain,
 #'   except `eap` and `psd` (`collapse = TRUE`), which pool the chains.
-#' @examples
-#' # A Rasch model with an estimated SD of theta: 100 persons, 5 items
-#' set.seed(1)
-#' d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
-#' d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.graph::jaba_model({
-#'   b ~ normal(0, 2, dim = J)
-#'   sigma ~ half_normal(2)
-#'   theta ~ normal(0, sigma, dim = N) |> quadrature()
-#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-#' })
-#' cm <- cond_model(m, d)
-#' # set.seed() before it makes the draws reproducible
-#' draws <- cond_gibbs(cm, n_iter = 1000, n_burn = 500, monitor = c("b", "sigma"))
-#' summary(draws)
-#' @export
+#' @noRd
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
                        init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
                        chains = 1, thin = 1, keep_mean = NULL, keep_burn = FALSE, progress = interactive()) {
   chains <- check_count(chains)
-  if (inherits(cm, c("jaba_cond_messages", "jaba_cond_rules"))) {
-    if (!requireNamespace("jaba.code", quietly = TRUE)) {
-      stop("jaba: install 'jaba.code' to run message graphs or rules", call. = FALSE)
-    }
-    # 沒改過的圖配內建的 "gibbs" 規則：就是套件引擎做的事，交給引擎（所有設定都適用）
-    g <- jaba.code::code_graph_engine(cm, "gibbs")
-    if (is.null(g)) {
-      if (length(keep_mean) > 0) stop("jaba: `keep_mean` is not available for rules; the program is in `fit$code`", call. = FALSE)
-      if (!is.null(init) && !is.list(init)) stop("jaba: for rules `init` must be a list of starting values", call. = FALSE)
-      check_kept(n_iter, thin)
-      per_chain <- is_per_chain(init)
-      if (per_chain && length(init) != chains) {
-        stop(sprintf("jaba: `init` holds %d sets of starting values but `chains` is %d", length(init), chains), call. = FALSE)
-      }
-      fits <- lapply(seq_len(chains), \(k) thin_draws(jaba.code::code_graph_fit(cm, "gibbs", n_iter = n_iter, n_burn = n_burn,
-        init = (if (per_chain) init[[k]] else init) %||% list()), thin))
-      return(if (chains == 1L) fits[[1]] else gibbs_combine(fits))
-    }
-    if (missing(plan)) plan <- g$plan
-    cm <- g$cm
-  }
   check_engine(cm, "gibbs")
   if (!is.list(plan)) stop("jaba: the second argument of cond_gibbs() is the plan, from cond_plan(cm). Write the others with their names, for example n_iter = 2000", call. = FALSE)
   say_held(cm)
@@ -285,7 +239,7 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
     if (!is.null(init)) init <- init[intersect(names(init), setdiff(names(init), cm$latent$quadrature))]
     thin_draws(gibbs_grid(cm, plan, n_iter, n_burn, o$monitor, o$n_nodes, n_weights = o$n_weights, init = init), thin)
   })
-  # 走不動時摘要會差很多，不能只等使用者自己去看 cond_convergence()
+  # 走不動時摘要會差很多，不能只等使用者自己去看診斷
   if (NROW(fit$draws) >= 500) {
     d <- draws_diagnostics(fit$draws, fit$chain)
     ess <- pmin(d$ess_bulk, d$ess_tail)
@@ -298,15 +252,14 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
   fit
 }
 
-# 一條鏈。custom：使用者的步驟（R/fit.R），callbacks：回呼。兩者都沒有時不建 ctx。
-# s 是 gibbs_settings() 的結果。which 是第幾條鏈與總數（只用來印進度）。
+# 一條鏈。s 是 gibbs_settings() 的結果。which 是第幾條鏈與總數（只用來印進度）。
 # resume：接著跑的鏈（cond_continue()），不再有燒入期
-gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = list(), which = c(1, 1), resume = NULL) {
+gibbs_run <- function(cm, plan, s, init = NULL, which = c(1, 1), resume = NULL) {
   old <- options(jaba.rng = s$rng)
   on.exit(options(old), add = TRUE)
   shown <- plan
   plan <- gibbs_plan(plan, s$mh)
-  own <- own_blocks(plan, custom)
+  own <- curve_own(plan)
   n_burn <- s$n_burn
   n_iter <- s$n_iter
   if (is.null(resume)) {
@@ -322,7 +275,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
     done <- resume$kept
   }
   start <- state$it %||% 0L
-  state$steps <- gibbs_steps(cm, plan, custom)
+  state$steps <- gibbs_steps(cm, plan)
   state$rescale <- keep_seed(rescale_pairs(cm, own))
   col_names <- unlist(lapply(s$monitor, \(v) elem_names(v, length(state$values[[v]]), cm)))
   # 接著跑時 thin 照原來的節奏數
@@ -330,34 +283,18 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
   draws <- matrix(NA_real_, n_keep, length(col_names), dimnames = list(NULL, col_names))
   burn <- if (isTRUE(s$keep_burn) && n_burn >= s$thin) matrix(NA_real_, n_burn %/% s$thin, length(col_names), dimnames = list(NULL, col_names))
   mean_acc <- resume$mean_acc %||% mean_start(cm, s$keep_mean, state$values)
-  ctx <- NULL
-  if (any(vapply(custom, \(x) is.null(x$move), logical(1))) || length(callbacks) > 0) {
-    ctx <- new_ctx(cm, plan, "gibbs", callbacks)
-    ctx$n_iter <- n_iter
-    ctx$n_burn <- n_burn
-    ctx$iter <- start
-    ctx$memory <- resume$memory %||% list()
-    state$ctx <- ctx
-  }
-  state <- ctx_call(state, "on_fit_begin")
   tell <- if (s$progress) progress_printer(which, n_burn + n_iter, n_burn)
   kept <- 0L
   sweeps <- 0L
   for (i in seq_len(n_burn + n_iter)) {
     it <- start + i
     state$it <- it
-    if (!is.null(ctx)) {
-      ctx$iter <- it
-      ctx$burn <- i <= n_burn
-    }
-    state <- ctx_call(state, "on_iter_begin")
     state <- gibbs_sweep(cm, plan, state)
     if (i <= n_burn) state <- link_learn(cm, newton_learn(cm, state, i, n_burn), i, n_burn)
     if (i <= n_burn) state <- rescale_learn(cm, plan, steps_learn(cm, plan, state, i, n_burn), i, n_burn)
     if (i <= n_burn && i %% 50 == 0) state <- adapt_steps(state)
     if (i == n_burn) state <- steps_freeze(state)
     if (it %% 50 == 0 || i == n_burn + n_iter) check_state(cm, state, it)
-    state <- ctx_call(state, "on_iter_end")
     if (!is.null(burn) && i <= n_burn && i %% s$thin == 0) burn[i %/% s$thin, ] <- unlist(state$values[s$monitor], use.names = FALSE)
     if (i > n_burn) {
       sweeps <- i - n_burn
@@ -368,7 +305,6 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
       mean_acc <- mean_add(mean_acc, state$values)
     }
     if (!is.null(tell)) tell(i)
-    if (isTRUE(ctx$stop)) break
   }
   check_moved(cm, state)
   accept <- vapply(names(state$tries), \(v) {
@@ -379,20 +315,11 @@ gibbs_run <- function(cm, plan, s, init = NULL, custom = list(), callbacks = lis
   out <- structure(list(draws = draws[seq_len(kept), , drop = FALSE], accept = accept, values = state$values, plan = shown,
     cm = cm), class = "jaba_cond_gibbs")
   if (!is.null(burn)) out$burn <- burn
-  if (!isTRUE(ctx$stop)) {
-    out$slow <- slow_steps(cm, state)
-    out[c("moving", "stuck", "few")] <- drifting_draws(cm, state, out$draws)[c("moving", "stuck", "few")]
-  }
+  out$slow <- slow_steps(cm, state)
+  out[c("moving", "stuck", "few")] <- drifting_draws(cm, state, out$draws)[c("moving", "stuck", "few")]
   if (length(s$keep_mean) > 0) out$mean <- mean_result(cm, mean_acc)
-  memory <- ctx$memory
-  if (!is.null(ctx)) {
-    ctx$fit <- out
-    state <- ctx_call(state, "on_fit_end")
-    out$records <- ctx_records(ctx)
-  }
-  state$steps <- state$ctx <- state$rescale <- NULL
-  out$resume <- list(settings = s, custom = custom, callbacks = callbacks,
-    chains = list(list(state = state, kept = done + sweeps, mean_acc = mean_acc, memory = memory)))
+  state$steps <- state$rescale <- NULL
+  out$resume <- list(settings = s, chains = list(list(state = state, kept = done + sweeps, mean_acc = mean_acc)))
   out
 }
 
@@ -455,20 +382,10 @@ gibbs_state <- function(cm, plan, values) {
     batch_accepted = zeros, batch_tries = zeros)
 }
 
-#' @rdname cond_gibbs
 #' @param state A sampler state (internal).
-#' @export
+#' @noRd
 gibbs_sweep <- function(cm, plan, state) {
-  steps <- state$steps %||% gibbs_steps(cm, plan)
-  for (s in steps) {
-    if (is.null(state$ctx)) {
-      state <- s$run(state)
-      next
-    }
-    state$ctx$step <- s$name
-    state <- ctx_call(state, "on_step_begin")
-    state <- ctx_call(s$run(state), "on_step_end")
-  }
+  for (s in state$steps %||% gibbs_steps(cm, plan)) state <- s$run(state)
   # 擴充變數與「這次掃描已經更新過的區塊」只在一次掃描內有效
   state$aug <- NULL
   state$done <- NULL
@@ -477,11 +394,9 @@ gibbs_sweep <- function(cm, plan, state) {
 
 # 一次掃描的步驟，照執行順序排好。每個步驟是 list(name, update, vars, run)，run(state) 回傳新的狀態。
 # 順序（和 cond_gibbs() 的說明相同）：離散 → Dirichlet 與 Beta → MH（先整組的 Newton 提議，再逐區塊）
-# → 使用者的步驟 → 擴充變數 → 常態類 → 精確度、變異數與共變數矩陣 → 連動群組 → 群移動。
-# custom：使用者的步驟（R/fit.R 的 set_step()、add_step()）。它們取代的區塊不再有內建步驟，
-# 而且排在擴充變數之前：使用者的步驟不讀擴充變數，所以和 MH 區塊一樣要先做，掃描才保持不變分配
-gibbs_steps <- function(cm, plan, custom = list()) {
-  own <- own_blocks(plan, custom)
+# → 擴充變數 → 常態類 → 精確度、變異數與共變數矩陣 → 連動群組 → 群移動。
+gibbs_steps <- function(cm, plan) {
+  own <- curve_own(plan)
   groups <- plan_groups(plan, own)
   normal_groups <- Filter(\(g) g$kind == "normal", groups)
   # 合併步驟已經抽過的區塊不再有自己的步驟（題目步驟是額外的一步，a 與 b 照抽）
@@ -533,7 +448,6 @@ gibbs_steps <- function(cm, plan, custom = list()) {
       add(g$name, "item", \(state) item_step(cm, plan, g, state), vars = g$vars)
     })
   }
-  for (s in custom) if (is.null(s$move)) steps[[length(steps) + 1]] <- custom_gibbs_step(cm, plan, s)
   if (length(augmented_decls(own)) > 0) {
     targets <- vapply(cm$ir$decls[augmented_decls(own)], `[[`, character(1), "target")
     add("(augment)", "augment", vars = unique(targets), run = function(state) {
@@ -602,18 +516,7 @@ gibbs_steps <- function(cm, plan, custom = list()) {
     for (m in state$moves) state$values <- move_draw(cm, plan, m, state$values)
     state
   })
-  for (s in custom) if (!is.null(s$move)) steps[[length(steps) + 1]] <- own_move_step(cm, plan, s)
-  order <- attr(custom, "order")
-  if (is.null(order)) return(steps)
-  if (any(!vapply(own, \(b) is.null(b$cut), logical(1)))) stop("jaba: the order of the steps cannot be changed in a plan with `cut`", call. = FALSE)
-  out <- put_in_order(steps, order)
-  check_order(steps, out)
-  out
-}
-
-# 使用者沒有取代的區塊
-own_blocks <- function(plan, custom = list()) {
-  curve_own(plan[setdiff(names(plan), unlist(lapply(custom, `[[`, "replaces")))])
+  steps
 }
 
 # ---- 精確度與變異數區塊（Gamma、逆 Gamma 共軛）-----------------------------------------------------

@@ -104,16 +104,12 @@ test_that("prior = \"ml\" reads the fixed values only with as_data = TRUE", {
   expect_equal(as.numeric(a$b[free]), sqrt(diag(solve(num))), tolerance = 1e-3)
 })
 
-test_that("tests of a fit: score tests stop with as_data = TRUE, the Lagrange multiplier test does not change", {
+test_that("the scores of a fit stop with as_data = TRUE", {
   no <- quiet(cond_ecm(cond_model(held_model(FALSE), held_data), prior = "ml", tol = 1e-9))
   yes <- quiet(cond_ecm(cond_model(held_model(TRUE), held_data), prior = "ml", tol = 1e-9))
-  z <- rep(0:1, 30)
   expect_equal(ncol(sandwich::estfun(no)), 3)
   expect_lt(max(abs(colSums(sandwich::estfun(no)))), 1e-3)
-  expect_equal(nrow(as.data.frame(quiet(cond_score_test(no, z, pars = "b[2]")))) > 0, TRUE)
-  expect_error(quiet(cond_score_test(yes, z)), "as_data = TRUE", fixed = TRUE)
-  lm_of <- \(f) as.data.frame(cond_lm_test(f, add = y ~ delta[item] * z[person], data = list(z = z), information = "observed"))
-  expect_equal(lm_of(no)$statistic, lm_of(yes)$statistic, tolerance = 1e-3)
+  expect_error(sandwich::estfun(yes), "as_data = TRUE", fixed = TRUE)
 })
 
 test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameters", {
@@ -189,7 +185,6 @@ test_that("a variable with all elements fixed keeps its name in tables, draws an
     expect_equal(unname(g$draws[7, sprintf("a[%d]", 1:5)]), a0)
     expect_lt(abs(mean(g$draws[, "la"]) - coef(fit)[["la"]]), 0.08)
     expect_lt(abs(stats::sd(g$draws[, "la"]) * sqrt(1 + n / 0.25) - 1), 0.08)
-    expect_error(set_step(cond_setup(cm, "gibbs"), "a", function(ctx) NULL), "holds all elements")
   }
 })
 
@@ -205,7 +200,7 @@ test_that("every fit prints which rule was used, once", {
     out
   }
   runs <- list(\(cm) cond_ecm(cm), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, collapse = TRUE),
-    \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2), \(cm) cond_newton(cm))
+    \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2))
   for (run in runs) {
     a <- notes(run(no))
     expect_length(a, 1)
@@ -234,32 +229,11 @@ test_that("simulated data keep the fixed values, and the samplers pass the joint
     g <- quiet(cond_geweke(cond_model(held_model(as_data), small), n_iter = 6000, n_forward = 6000))
     expect_true(all(g$passed))
     expect_false(any(grepl("b[1]", g$check, fixed = TRUE)))
-    study <- quiet(cond_simstudy(held_model(as_data), held_data, at = list(mu = 0, s2 = 1), n_rep = 1))
-    expect_true(all(is.na(study$error)))
   }
   set.seed(8)
   small$N <- 8
-  r <- quiet(cond_sbc(cond_model(held_model(TRUE), small), n_rep = 20, n_draws = 9, fit = \(cm) cond_gibbs(cm, n_iter = 60, n_burn = 40)))
-  expect_true(all(r$p.holm > 1e-4))
-})
-
-test_that("callbacks and own steps see the fixed values and cannot move them", {
-  cm <- cond_model(held_model(FALSE), held_data)
-  seen <- NULL
-  cb <- cond_callback(on_iter_end = function(ctx) {
-    seen <<- rbind(seen, ctx$values$b)
-    ctx$values$b[] <- ctx$values$b + 0.01
-  })
-  fit <- quiet(cond_fit(cond_setup(cm, "gibbs"), n_iter = 10, n_burn = 5, callbacks = list(cb)))
-  expect_true(all(seen[, 1] == -1) && all(seen[, 4] == 0.6))
-  expect_true(all(fit$draws[, "b[1]"] == -1))
-  own <- set_step(cond_setup(cm, "gibbs"), "b", function(ctx) ctx$values$b <- ctx$values$b + stats::rnorm(5, 0, 0.1))
-  expect_equal(own$plan$b$free, is.na(held_data$fb))
-  fit <- quiet(cond_fit(own, n_iter = 10, n_burn = 5))
-  expect_true(all(fit$draws[, "b[4]"] == 0.6) && stats::sd(fit$draws[, "b[2]"]) > 0)
-  start <- quiet(cond_start(cm))
-  expect_equal(as.numeric(start$b[c(1, 4)]), c(-1, 0.6))
-  expect_equal(nrow(quiet(cond_scores(cond_ecm(cm)))), 60)
+  p <- quiet(calibration_p(cond_model(held_model(TRUE), small), \(cm) cond_gibbs(cm, n_iter = 60, n_burn = 40)$draws, n_rep = 20, n_draws = 9))
+  expect_gt(min(p), 1e-4)
 })
 
 test_that("multi_normal(): some elements of a row are fixed", {
@@ -351,24 +325,4 @@ test_that("one free element: the SD of the prior goes to 0 and the fit says so",
   })))
   expect_warning(suppressMessages(fit <- cond_ecm(cond_model(m(FALSE), d))), "count the fixed values with fix(as_data = TRUE)", fixed = TRUE)
   expect_false(fit$converged)
-})
-
-test_that("the drawing of a model shows the fixed elements", {
-  d <- list(N = 4, J = 3, person = rep(1:4, 3), item = rep(1:3, each = 4), y = rep(0:1, 6), fa = c(1, 1, 1.5), fb = c(0, NA, NA))
-  m <- function(as_data) eval(bquote(jaba.graph::jaba_model({
-    m ~ normal(0, 1)
-    a ~ lognormal(m, 0.5, dim = J) |> fix(fa, as_data = .(as_data))
-    b ~ normal(0, 1.5, dim = J) |> fix(fb)
-    theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
-  })))
-  for (view in c("plan", "dag", "moral")) for (as_data in c(FALSE, TRUE)) {
-    x <- model_graph_data(cond_model(m(as_data), d), view)
-    expect_match(x$nodes$label[x$nodes$id == "b"], "1 of 3 fixed")
-    expect_identical(x$nodes$label[x$nodes$id == "a"], "a [3]\nfixed")
-    expect_identical(x$edges$to[x$edges$from == "a"], "y")
-    expect_identical("a_fixed" %in% x$nodes$id, as_data)
-    expect_identical(any(x$edges$from == "m"), as_data)
-  }
-  expect_match(cond_mermaid(cond_model(m(FALSE), d)), "a [3]<br/>fixed", fixed = TRUE)
 })

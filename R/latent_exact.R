@@ -4,14 +4,6 @@
 # 這時適應式格點把它排在最後：尺度矩陣是下三角，節點正好放在條件平均與條件標準差上，3 個節點就是精確的
 # 積分（對數邊際概似 2 個就夠，標準誤要 3 個）。cond_ecm(analytic = FALSE) 不用這條規則
 
-# 模型裡哪些積分變數有這個性質。其他積分變數至少留一個在格點上
-exact_latent <- function(cm, plan = cond_plan(cm)) {
-  latent <- cm$latent$quadrature
-  if (length(latent) < 2 || length(cm$latent$sum) > 0 || any(!latent %in% names(plan))) return(character())
-  setup <- keep_seed(ecm_setup(cm, plan, "map", 2, TRUE))
-  setup$exact_vars %||% character()
-}
-
 # 哪些一維常態的積分變數，在給定參數與其他積分變數時是常態，平均是其他積分變數的線性函數，變異數是常數：
 # 讀到它的每一列（含先驗）都是常態，平均對所有積分變數是仿射，標準差不讀積分變數。decls 是所有子宣告與先驗
 normal_given_rest <- function(cm, parts, decls) {

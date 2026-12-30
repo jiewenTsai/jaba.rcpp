@@ -24,7 +24,7 @@ test_that("coefficient vectors, half-t scales and asymmetric Laplace parts are d
     cm <- cond_model(list(m1, m2, m3)[[i]], d)
     p <- cond_plan(cm)
     expect_equal(vapply(p, `[[`, "", "exact")[names(kinds[[i]])], kinds[[i]])
-    # ECM 與產生的程式仍然看到 mh
+    # ECM 仍然看到 mh
     expect_true(all(vapply(p, `[[`, "", "update") == "mh"))
     expect_lt(max(cond_check_conditionals(cm, p)), tol_constant_spread)
   }
@@ -78,7 +78,7 @@ test_that("Geweke: regression of a latent quantile, with the rescaling step", {
   })
   set.seed(1)
   cm <- cond_model(m, list(x = c(-1, 0, 1, 2), N = 4, id = 1:4, y = stats::rnorm(4)))
-  expect_true("rescale" %in% cond_steps(cond_setup(cm, "gibbs"))$update)
+  expect_true("rescale" %in% sweep_steps(cm)$update)
   set.seed(2)
   for (p in list(cond_plan(cm), cond_plan(cm, marginalize = list(g = "z")))) {
     r <- cond_geweke(cm, p, n_iter = 8000, n_forward = 20000)
@@ -93,7 +93,7 @@ test_that("random draws at the edges of the parameter space", {
   x <- 1 / jaba.rcpp:::.draw_invgauss(rep(1e6, 2e5), rep(1, 2e5))
   expect_equal(unname(stats::quantile(x, c(0.1, 0.5, 0.9))), stats::qchisq(c(0.1, 0.5, 0.9), 1), tolerance = 0.03)
   # 離平均 8 個標準差以外的截斷常態
-  z <- cond_draw_tnorm(rep(0, 1e5), 1, lower = 8)
+  z <- jaba.rcpp:::.draw_tgauss(rep(1, 1e5), rep(0, 1e5), rep(8, 1e5), rep(Inf, 1e5))
   expect_gte(min(z), 8)
   expect_equal(mean(z), 8.12137, tolerance = 1e-4)
 })

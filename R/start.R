@@ -51,7 +51,7 @@
 #' @param collapse Group persons with the same posterior, as in [cond_ecm()].
 #' @return Starting values in the form of `cm$values`; `cm$values` itself when
 #'   the model has no such parameters.
-#' @export
+#' @noRd
 cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
   first <- if (is.null(cm$cml)) tryCatch(start_scale(cm, plan), error = function(e) NULL)
   if (!is.null(first)) cm$values <- first

@@ -30,18 +30,7 @@
 #' @param method How to compute the standard errors, passed to [cond_se()].
 #' @return A data frame. For a fit: `par`, `estimate`, `se`, `lower`, `upper`.
 #'   For draws: the columns of [summary()][jaba-methods].
-#' @examples
-#' set.seed(1)
-#' x <- rnorm(100)
-#' y <- 0.5 * x + rnorm(100)
-#' model <- jaba.graph::jaba_model({
-#'   b ~ normal(0, 10)
-#'   v ~ half_t_var(3, 1)
-#'   y ~ normal(b * x, sqrt(v), observed = TRUE)
-#' })
-#' fit <- cond_ecm(cond_model(model, list(y = y, x = x)))
-#' cond_derived(fit, r2 = b^2 / (b^2 + v), limits = list(r2 = c(0, 1)))
-#' @export
+#' @noRd
 cond_derived <- function(fit, ..., limits = NULL, level = 0.95, method = "auto") {
   exprs <- as.list(substitute(list(...)))[-1]
   if (inherits(fit, "jaba_cond_cml") || !inherits(fit, c("jaba_cond_ecm", "jaba_cond_gibbs"))) {

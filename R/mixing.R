@@ -732,7 +732,7 @@ move_width <- function(move, values) {
 slice_draw <- function(f, width, max_out = 20) {
   f_na <- \(x) { y <- f(x); if (is.na(y)) -Inf else y }
   level <- f_na(0) - stats::rexp(1)
-  # 目前的狀態密度是 0（例如使用者的步驟把參數推到很遠）：沒有切片可抽，不移動
+  # 目前的狀態密度是 0：沒有切片可抽，不移動
   if (!is.finite(level)) return(0)
   lo <- -width * stats::runif(1)
   hi <- lo + width
@@ -804,7 +804,7 @@ move_spread <- function(cm, plan, move, values, n_points = 6) {
 #' @param plan A plan from [cond_plan()].
 #' @param values Values to check at (default: perturbed starting values).
 #' @return A named vector of absolute errors (rounding error when correct).
-#' @export
+#' @noRd
 cond_check_mixing <- function(cm, plan = cond_plan(cm), values = NULL) {
   plan <- gibbs_plan(plan, "newton")
   groups <- mh_groups(cm, plan)

@@ -50,11 +50,7 @@ test_that("the fused Newton CM step reaches the same ML and MAP estimates", {
 test_that("fused scores do not depend on the number of threads", {
   cm <- poly_case("gpcm", N = 3000)
   g <- mh_groups(cm, cond_plan(cm))[[1]]
-  run <- function(n) {
-    old <- cond_threads(n)
-    on.exit(cond_threads(old))
-    group_score(cm, g, cm$values, group_free(g, cm$values))
-  }
+  run <- function(n) with_threads(n, group_score(cm, g, cm$values, group_free(g, cm$values)))
   expect_identical(run(1), run(4))
 })
 

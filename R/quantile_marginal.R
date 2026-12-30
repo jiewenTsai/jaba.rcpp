@@ -14,7 +14,7 @@ quantile_frame <- function(cm) {
   ald <- which(dist == "dald" & lengths(reads) > 0)
   if (length(ald) == 0) return(NULL)
   fail <- function(why) {
-    stop(sprintf("jaba: the marginal likelihood of this quantile model is not available: %s. cond_fit_indices(type = \"conditional\") works", why),
+    stop(sprintf("jaba: the marginal likelihood of this quantile model is not available: %s. loo::loo(fit, type = \"conditional\") works", why),
       call. = FALSE)
   }
   if (length(latent) > 2) fail("it has more than two integrated variables")
@@ -229,11 +229,9 @@ quantile_draws <- function(fit, fr, n_draws, n_nodes, tol = 1e-5) {
     warning(sprintf("jaba: the quadrature is not accurate: with %d nodes for `%s` the log-likelihood of one unit changes by %.2g on a finer grid. Use more `n_nodes`",
       as.integer(Q), fr$theta, error), call. = FALSE)
   }
-  mid <- at(centre, Q)
-  names <- c(as.character(unit_column(cm, fr$z, fr$n)), unlist(lapply(fr$rest, \(k) {
+  colnames(ll) <- c(as.character(unit_column(cm, fr$z, fr$n)), unlist(lapply(fr$rest, \(k) {
     v <- cm$ir$decls[[k]]$target
     elem_names(v, length(cm$values[[v]]))[cm$elem_of_row[[k]]]
   })))
-  colnames(ll) <- names(mid) <- names
-  list(loglik = ll, centre = mid, draw = rows, n_nodes = if (length(fr$theta) == 1) stats::setNames(Q, fr$theta), error = error)
+  list(loglik = ll, draw = rows, n_nodes = if (length(fr$theta) == 1) stats::setNames(Q, fr$theta), error = error)
 }

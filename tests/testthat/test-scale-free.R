@@ -113,7 +113,7 @@ test_that("asymmetric Laplace models get no standard errors, and the message say
     y ~ asymmetric_laplace(mu, s, 0.5, observed = TRUE)
   })
   f <- suppressWarnings(cond_ecm(cond_model(m, list(y = y))))
-  expect_warning(s <- cond_se(f), "cond_gibbs")
+  expect_warning(s <- cond_se(f), "gibbs")
   expect_true(all(is.na(s$se_vector)))
 })
 

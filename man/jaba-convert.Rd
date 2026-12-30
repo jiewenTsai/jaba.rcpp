@@ -11,7 +11,7 @@
 \method{as_draws}{jaba_cond_gibbs}(x, ...)
 }
 \arguments{
-\item{x}{Draws from \code{\link[=cond_gibbs]{cond_gibbs()}} or \code{\link[=cond_fit]{cond_fit()}}.}
+\item{x}{The result of \code{fit(g, gibbs())}.}
 
 \item{...}{Not used.}
 }
@@ -20,7 +20,7 @@ An \code{mcmc.list}, or a \code{draws_array}.
 }
 \description{
 \code{coda::as.mcmc.list()} and \code{posterior::as_draws()} work on the result of
-\code{\link[=cond_gibbs]{cond_gibbs()}} and \code{\link[=cond_fit]{cond_fit()}}, with one chain per chain. So the functions
+\code{fit(g, gibbs())}, one chain per chain. So the functions
 of these packages can be used on the draws, such as
 \code{posterior::summarise_draws(posterior::as_draws(fit))} or
 \code{coda::gelman.diag(coda::as.mcmc.list(fit))}.

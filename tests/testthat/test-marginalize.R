@@ -114,7 +114,7 @@ test_that("with a cut, the parameters that read the cut variable go with its new
   d <- list(N = 15, x = stats::rnorm(15, th, 0.7), y = stats::rnorm(15, th, 0.3))
   cm <- cond_model(m, d)
   p <- cond_plan(cm, cut = list(theta = "y"))
-  steps <- cond_steps(cond_setup(cm, "gibbs", p))$step
+  steps <- sweep_steps(cm, p)$step
   expect_lt(match("theta", steps), match("rho", steps))
   set.seed(2)
   f <- cond_gibbs(cm, p, n_iter = 20000, n_burn = 10)$draws

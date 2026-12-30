@@ -1,24 +1,21 @@
 # 轉成 coda 與 posterior 的物件 -----------------------------------------------------------
 
-# 每條鏈一個矩陣，長度相同。回呼提早結束時各鏈長度不同，取最短的
+# 每條鏈一個矩陣
 chain_draws <- function(fit) {
-  if (ncol(fit$draws) == 0) stop("jaba: no variable was stored; give `monitor` in cond_gibbs()", call. = FALSE)
+  if (ncol(fit$draws) == 0) stop("jaba: no variable was stored; run gibbs() again without control = list(monitor = character())", call. = FALSE)
   chain <- fit$chain %||% rep(1L, nrow(fit$draws))
-  parts <- lapply(unique(chain), \(k) fit$draws[chain == k, , drop = FALSE])
-  n <- vapply(parts, nrow, integer(1))
-  if (length(unique(n)) > 1) message(sprintf("jaba: the chains have different lengths; the first %d draws of each are used", min(n)))
-  lapply(parts, \(x) x[seq_len(min(n)), , drop = FALSE])
+  lapply(unique(chain), \(k) fit$draws[chain == k, , drop = FALSE])
 }
 
 #' Draws for coda and posterior
 #'
 #' `coda::as.mcmc.list()` and `posterior::as_draws()` work on the result of
-#' [cond_gibbs()] and [cond_fit()], with one chain per chain. So the functions
+#' `fit(g, gibbs())`, one chain per chain. So the functions
 #' of these packages can be used on the draws, such as
 #' `posterior::summarise_draws(posterior::as_draws(fit))` or
 #' `coda::gelman.diag(coda::as.mcmc.list(fit))`.
 #'
-#' @param x Draws from [cond_gibbs()] or [cond_fit()].
+#' @param x The result of `fit(g, gibbs())`.
 #' @param ... Not used.
 #' @return An `mcmc.list`, or a `draws_array`.
 #' @name jaba-convert

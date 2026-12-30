@@ -62,7 +62,7 @@ coordinate_names <- function(blocks) {
 #   point(v)           有 laplace() 的向量 u 時才有：目標函數、梯度、u 的眾數與共變數（laplace_points()）
 fit_frame <- function(fit, collapse = TRUE, follow = FALSE) {
   if (!inherits(fit, "jaba_cond_ecm") || inherits(fit, "jaba_cond_cml")) {
-    stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
+    stop("jaba: this needs an ecm() fit (not conditional ML)", call. = FALSE)
   }
   small <- isTRUE(collapse) && !is.null(fit$collapse)
   cm <- if (small) fit$collapse$cm else fit$cm

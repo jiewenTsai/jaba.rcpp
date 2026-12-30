@@ -14,15 +14,15 @@ options(width = 100)
 
 jaba reads a model written with `jaba_model()` and plans how each block of parameters is updated. The same plan runs an ECM algorithm (a posterior mode or marginal maximum likelihood) and a Gibbs sampler. You write the model. You do not derive the conditional distributions.
 
-This vignette fits one model both ways, looks at the steps of the fit, and shows the standard methods.
+This vignette fits one model both ways and shows what can be done with the results.
 
 ## 1. Data and model
 
-The data are simulated here: a two-parameter logistic (2PL) model with 500 persons and 6 items, in long format with one row per response.
+The data are simulated here: a two-parameter logistic (2PL) model with 500 persons and 6 items, in long format with one row per response. `jaba_data()` makes such a list from a wide or a long table.
 
-```{r data}
-library(jaba.graph)   # jaba_model()
-library(jaba.rcpp)
+```{r data, message = FALSE}
+library(jaba.graph)   # jaba_model(), jaba_graph(), fit()
+library(jaba.rcpp)    # ecm(), gibbs()
 
 set.seed(1)
 N <- 500
@@ -36,149 +36,106 @@ y <- rbinom(N * J, 1, plogis(a_true[item] * (theta[person] - b_true[item])))
 dat <- list(y = y, person = person, item = item, N = N, J = J)
 ```
 
-The model has a slope `a` and a difficulty `b` per item, and an ability `theta` per person. The pipe `|> quadrature()` marks `theta` as the variable that ECM integrates out. `y` is in the data, so its line says `observed = TRUE`.
+The model has a slope `a` and a difficulty `b` per item, and an ability `theta` per person. `y` is in the data, so its line says `observed = TRUE`. `jaba_graph()` puts the model and the data together.
 
 ```{r model}
 model <- jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
-  theta ~ normal(0, 1, dim = N) |> quadrature()
+  theta ~ normal(0, 1, dim = N)
   y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
 })
-
-cm <- cond_model(model, dat)
+g <- jaba_graph(model, dat)
 ```
 
-## 2. The plan
+## 2. Fitting with ECM
 
-`cond_plan()` gives one row per block: its size, its support, the declarations that read it, and how it is updated.
+`integrate_out(theta)` says that the ability is integrated out. `ecm()` then finds the posterior mode of `a` and `b`. `ecm("ml")` drops the priors and gives the marginal maximum likelihood estimate.
+
+```{r ecm}
+f <- fit(g |> integrate_out(theta), ecm())
+f
+```
+
+The plan has one row per block: its size, its support, the declarations that read it, and how it is updated.
 
 ```{r plan}
-plan <- cond_plan(cm)
-plan
+f$plan
 ```
 
 All three blocks get the update `normal`. Their priors are normal (the prior of `a` is truncated at 0), the response has a logit link, and each block enters the linear predictor linearly when the others are held fixed.
 
-## 3. Fitting with ECM
-
-The result is the posterior mode of `a` and `b`, with `theta` integrated out. `prior = "ml"` drops the priors and gives the marginal maximum likelihood estimate.
-
-```{r ecm}
-fit <- cond_ecm(cm, plan)
-fit
-```
-
-## 4. The steps the fit took
-
-`cond_ecm()` runs a fixed loop over steps that the plan decides. `cond_setup()` shows these steps. `accelerate = FALSE` turns the SQUAREM acceleration off, so that every iteration is one plain ECM pass. `adaptive = FALSE` keeps the nodes of the integral in one place, so that the objective is the same function in every iteration.
-
-```{r setup-ecm}
-s <- cond_setup(cm, "ecm", accelerate = FALSE, adaptive = FALSE)
-s
-cond_steps(s)[, c("step", "update", "variables")]
-```
-
-One pass is an E step and one CM step per block. `cond_fit()` runs the loop. A callback is called at fixed points of the loop. `cond_callback_history()` stores the parameters and the objective after every iteration:
-
-```{r history}
-fit_plain <- cond_fit(s, callbacks = cond_callback_history())
-rec <- fit_plain$records
-names(rec)
-length(rec$objective)                 # iterations
-round(head(rec$objective, 5), 3)      # the objective rises
-round(tail(rec$objective, 2), 6)
-all(diff(rec$objective) > -1e-8)      # at every iteration
-```
-
-```{r history-plot, fig.alt = "Two panels. Left: the objective rises steeply in the first iterations and then levels off. Right: the six difficulty estimates move to their final values."}
-old <- par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
-plot(rec$objective, type = "l", xlab = "iteration", ylab = "log posterior", main = "Objective")
-matplot(rec$b, type = "l", lty = 1, xlab = "iteration", ylab = "b", main = "Difficulties")
-par(old)
-```
-
-Plain ECM and the accelerated fit of section 3 end at the same place:
-
-```{r same}
-c(accelerated = as.numeric(logLik(fit)), plain = as.numeric(logLik(fit_plain)))
-max(abs(coef(fit) - coef(fit_plain)))
-c(accelerated = fit$n_steps, plain = fit_plain$n_steps)   # ECM passes
-```
-
-You can write your own callback with `cond_callback()`, and replace a step with `set_step()`. See `?cond_callback` and `?set_step`.
-
-## 5. Standard methods
+## 3. The results
 
 ```{r methods}
-coef(fit)
-logLik(fit)
-nobs(fit)          # persons
-AIC(fit)
-BIC(fit)
+coef(f)
+logLik(f)
+AIC(f)
+BIC(f)
 ```
 
 `vcov()`, `confint()` and `summary()` use the observed information. The intervals of a positive parameter are computed on the log scale, so they stay above 0.
 
 ```{r methods-se}
-round(vcov(fit)[1:3, 1:3], 4)
-confint(fit, parm = c("a[1]", "b[1]"))
-summary(fit)
+summary(f)
+as.data.frame(summary(f), wide = TRUE)     # one row per item
 ```
 
 The estimates next to the values that generated the data:
 
 ```{r truth}
-sm <- summary(fit)
+sm <- summary(f)
 data.frame(par = sm$par, true = c(a_true, b_true), estimate = round(sm$estimate, 3),
   inside_interval = sm$lower < c(a_true, b_true) & c(a_true, b_true) < sm$upper)
 ```
 
-## 6. Gibbs sampling
+`predict()` gives the persons, and `reliability()` how well their abilities are measured:
 
-The same plan gives a Gibbs sampler. Its steps:
-
-```{r setup-gibbs}
-cond_steps(cond_setup(cm, "gibbs"))[, c("step", "update", "variables")]
+```{r persons}
+head(predict(f, type = "theta"), 3)
+reliability(f)
 ```
 
-The slope and the difficulty of an item are strongly correlated, so the first step proposes them together. The second step draws the Polya-Gamma variables that make the logit likelihood conditionally normal. Then `a`, `b` and `theta` are each drawn from their normal conditional distribution. The last two steps move whole vectors together. Printing the setup describes every step.
+Two models fitted by maximum likelihood are compared by `anova()`:
 
-`chains = 2` runs two chains, each with 1000 burn-in sweeps and 2000 kept sweeps (the defaults of `n_burn` and `n_iter`). `monitor` chooses what is stored. Here the abilities are left out.
+```{r anova}
+rasch <- jaba_model({
+  b ~ normal(0, 1.5, dim = J)
+  theta ~ normal(0, 1, dim = N)
+  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+})
+f_1pl <- fit(jaba_graph(rasch, dat) |> integrate_out(theta), ecm("ml"))
+f_2pl <- fit(g |> integrate_out(theta), ecm("ml"))
+anova(f_1pl, f_2pl)
+```
+
+## 4. Gibbs sampling
+
+Without `integrate_out()` the abilities are drawn too. `chains = 2` runs two chains, each with 1000 draws that are thrown away (`warmup`) and 1000 that are kept (`draws`). `control` holds the other settings; `monitor` chooses what is stored.
 
 ```{r gibbs}
 set.seed(2)
-draws <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000, chains = 2, monitor = c("a", "b"))
-draws
+s <- fit(g, gibbs(draws = 1000, warmup = 1000, chains = 2, control = list(monitor = c("a", "b"))))
 ```
 
-`summary()` gives the posterior mean, SD and quantiles of every stored element, with the effective sample size `ess` and `rhat`. With two chains, each chain is split in two and `rhat` compares the four halves. Values close to 1 say that the halves agree. A common rule asks for `rhat` below 1.01 (Vehtari et al., 2021). With a larger value, run more sweeps.
+`summary()` gives the posterior mean, SD and quantiles of every stored element. `diagnostics = "rank"` adds the rank-normalized effective sample sizes and R-hat of the package posterior (Vehtari et al., 2021). An R-hat below 1.01 says that the chains agree.
 
 ```{r rhat}
-sg <- summary(draws)
-sg[which.max(sg$rhat), c("par", "ess", "rhat")]   # the element with the largest rhat
-range(sg$ess)
+sg <- summary(s, diagnostics = "rank")
+sg
 ```
 
-`r if (max(sg$rhat) > 1.01) "Here the largest value is above 1.01. These draws are enough to show the output, but an analysis would run longer." else "Here every value is below 1.01."`
+`r if (max(sg$rhat) > 1.01) "Here the largest R-hat is above 1.01. These draws are enough to show the output, but an analysis would run longer." else "Here every value is below 1.01."`
 
-The two chains above start from different random points. You can also give the starting values yourself with `init = list(init_1, init_2)`, or start near a fit with `init = fit`.
-
-The other methods work on the draws too:
-
-```{r gibbs-methods}
-round(coef(draws), 3)            # posterior means
-dim(as.matrix(draws))            # draws x elements
-round(sqrt(diag(vcov(draws))), 3)  # posterior SDs
-```
+Other packages work on the draws: `posterior::as_draws(s)`, `coda::as.mcmc.list(s)`, and `loo::loo()` after `integrate_out(theta)`.
 
 Both fits use the priors of the model. The posterior means next to the posterior modes:
 
 ```{r compare}
-round(rbind(posterior_mode = coef(fit), posterior_mean = coef(draws)), 3)
+round(rbind(posterior_mode = coef(f), posterior_mean = coef(s)), 3)
 ```
 
-## 7. A smooth curve
+## 5. A smooth curve
 
 A covariate can have a curved effect. Here the ability changes with age. `smooth_basis()` turns age into data for the model: `line` is the standardized age, and the columns of `wiggle` are bends. Give one age per person, not one per response.
 
@@ -203,19 +160,19 @@ curve_model <- jaba_model({
   d ~ normal(0, 2, dim = J)
   slope    ~ normal(0, 1)
   curve_sd ~ gamma(2, 2)
-  w        ~ normal(0, curve_sd, dim = K) |> laplace()
+  w        ~ normal(0, curve_sd, dim = K)
   curve   <- slope * line + wiggle %*% w
-  theta    ~ normal(curve, 1, dim = N) |> quadrature()
+  theta    ~ normal(curve, 1, dim = N)
   y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
 })
-curve_cm <- cond_model(curve_model, list(y = right, person = child, item = task, N = n_child, J = n_task,
+curve_graph <- jaba_graph(curve_model, list(y = right, person = child, item = task, N = n_child, J = n_task,
   line = sm$line, wiggle = sm$wiggle, K = sm$K))
-curve_fit <- cond_ecm(curve_cm)
+curve_fit <- fit(curve_graph |> integrate_out(w, theta), ecm(integral = list(w = laplace(), theta = quadrature())))
 curve_fit
 round(coef(curve_fit)[c("slope", "curve_sd")], 3)
 ```
 
-`curve_sd` is the typical distance of the curve from a straight line, and the data decide it. `|> laplace()` integrates the weights out before `curve_sd` is estimated. Estimated together, they would pull `curve_sd` toward 0. The curve with its 95% band, and the true curve in grey:
+`curve_sd` is the typical distance of the curve from a straight line, and the data decide it. `laplace()` integrates the weights out before `curve_sd` is estimated. Estimated together, they would pull `curve_sd` toward 0. The curve with its 95% band, and the true curve in grey:
 
 ```{r curve-plot, fig.width = 6, fig.height = 4}
 cv <- smooth_curve(curve_fit, sm)
@@ -227,13 +184,11 @@ The curve has mean 0 over the persons, because the item parameters `d` hold the 
 
 ## Where to go next
 
+- `?ecm` for the settings of both methods and the distributions they know.
 - `?smooth_basis` for a curve on a response, one curve per group, and the choice of the priors.
-- `?cond_ecm` and `?cond_gibbs` for the settings of the two algorithms.
-- `?cond_setup`, `?set_step` and `?cond_callback` to change a step or to watch a fit.
-- `?cond_geweke`, `?cond_check_ecm` and `?cond_check_conditionals` for checks that run on any planned model.
-- `?cond_se` and `?cond_scores` for standard errors and person scores.
+- `system.file("examples", package = "jaba.rcpp")` has complete scripts: five models of responses and response times (`rt_models.R`), tests for differential item functioning from one fit (`score_test.R`), and models from the literature.
 - The package jw.tutor has tutorials, in English and in Chinese.
 
 ## Reference
 
-Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., and Bürkner, P.-C. (2021). Rank-normalization, folding, and localization: An improved R-hat for assessing convergence of MCMC. *Bayesian Analysis*, 16(2), 667-718. The `rhat` of `summary()` is the split R-hat without rank normalization; `cond_convergence()` gives the rank-normalized one.
+Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., and Bürkner, P.-C. (2021). Rank-normalization, folding, and localization: An improved R-hat for assessing convergence of MCMC. *Bayesian Analysis*, 16(2), 667-718.

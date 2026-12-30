@@ -66,18 +66,18 @@ data("CredentialForm1", package = "LNIRT")
 form <- CredentialForm1[CredentialForm1$Pretest == 6, ]    # 723 test takers
 time <- as.matrix(form[paste0("idur.", 1:170)])
 time[time == 0] <- NA                                      # a time of 0 is a missing time
-d <- cond_data(as.matrix(form[paste0("iraw.", 1:170)]), time = time)
+d <- jaba_data(as.matrix(form[paste0("iraw.", 1:170)]), time = time)
 
 published <- c(
   var_theta = .093, cov = .022, var_zeta = .022, SI_a = .287, SI_b = .24, SI_phi = .115, SI_lambda = .103,
   cor_a_b = -.236, cor_a_phi = .501, cor_a_lambda = .076, cor_b_phi = -.421, cor_b_lambda = .464, cor_phi_lambda = -.322, rho = .486
 )
 set.seed(1)
-fit <- cond_gibbs(cond_model(lnirt_model, c(unclass(d), lnirt_priors)), n_iter = getOption("rt.n_iter", 5000), n_burn = getOption("rt.n_burn", 1000),
-  monitor = c("xi", "sigma2", "SP", "SI", "eta"))
-draws <- lnirt_table(fit)
+f <- fit(jaba_graph(lnirt_model, c(unclass(d), lnirt_priors)),
+  gibbs(draws = getOption("rt.n_iter", 5000), warmup = getOption("rt.n_burn", 1000), chains = 1))
+draws <- lnirt_table(f)
 print(round(cbind(published, jaba = colMeans(draws), sd = apply(draws, 2, sd)), 3))
 
-pf <- rt_person_fit(fit, d)
+pf <- rt_person_fit(f, d)
 flagged <- pf$l_t > qchisq(0.95, pf$n_times)
 cat(sprintf("times that do not fit: %d of %d test takers, %.1f%% (published: 124, 17.15%%)\n", sum(flagged), d$N, 100 * mean(flagged)))

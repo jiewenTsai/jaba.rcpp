@@ -23,20 +23,21 @@ model <- jaba_model({
   d ~ normal(0, 2, dim = J)
   slope    ~ normal(0, 1)
   curve_sd ~ gamma(2, 2)                                 # 曲線離直線的典型距離
-  w        ~ normal(0, curve_sd, dim = K) |> laplace()   # 彎曲的部分，積分掉
+  w        ~ normal(0, curve_sd, dim = K)                # 彎曲的部分
   curve   <- slope * line + wiggle %*% w
-  theta    ~ normal(curve, 1, dim = N) |> quadrature()
+  theta    ~ normal(curve, 1, dim = N)
   y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
 })
 
-cm <- cond_model(model, list(y = y, person = person, item = item, N = n_person, J = n_item,
+g <- jaba_graph(model, list(y = y, person = person, item = item, N = n_person, J = n_item,
   line = sm$line, wiggle = sm$wiggle, K = sm$K))
 
-fit_ecm <- cond_ecm(cm)
+# ECM 把 w 和 theta 積分掉
+fit_ecm <- fit(g |> integrate_out(w, theta), ecm(integral = list(w = laplace(), theta = quadrature())))
 print(fit_ecm)
 print(round(coef(fit_ecm)[c("slope", "curve_sd")], 3))
 
-fit_gibbs <- cond_gibbs(cm, n_iter = 2000, n_burn = 1000, monitor = c("slope", "curve_sd", "w"))
+fit_gibbs <- fit(g, gibbs(draws = 2000, warmup = 1000, chains = 1, control = list(monitor = c("slope", "curve_sd", "w"))))
 
 # 曲線的平均是 0：題目參數 d 決定水準
 ages <- seq(6, 18, by = 2)

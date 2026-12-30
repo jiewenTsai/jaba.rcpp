@@ -82,12 +82,13 @@ test_that("draws: the expression is computed for every draw", {
   expect_equal(cond_derived(only, twice = 2 * b)$mean, 2 * mean(only$draws[, "b"]))
 })
 
-test_that("the correlation of rt_model() stays inside -1 and 1, also with the fixed variance", {
+test_that("a correlation stays inside -1 and 1 near its limit", {
   set.seed(1)
-  d <- cond_simulate(rt_model("null", speed_var = "fixed"), rt_design(60, 5), at = list(a = 1.2, cc = 0.93, lambda = 3, sigma2 = 0.4, b = c(-1, -0.5, 0, 0.5, 1)))
-  fit <- cond_ecm(cond_model(rt_model("null", speed_var = "fixed"), d))
-  r <- cond_derived(fit)
-  k <- r$par == "cor_ability_speed"
+  m <- birt_model("null", speed = "fixed")
+  d <- cond_simulate(m, rt_index(60, 5), at = list(a = 1.2, cc = 0.93, lam = 3, s2 = 0.4, b = c(-1, -0.5, 0, 0.5, 1)))
+  fit <- cond_ecm(cond_model(m, d))
+  r <- cond_derived(fit, cor = cc, limits = list(cor = c(-1, 1)))
+  k <- r$par == "cor"
   expect_gt(r$estimate[k], 0.7)
   expect_gt(r$estimate[k] + 1.96 * r$se[k], 1)
   expect_lt(max(r[k, grepl("lower|upper|^q|%", names(r))]), 1)

@@ -5,17 +5,9 @@ test_that("the weights of a curve and their SD are drawn together", {
   plan <- cond_plan(cm)
   expect_equal(plan$w$update, "curve")
   expect_true(plan$w$curve$constant)
-  s <- cond_steps(cond_setup(cm, "gibbs"))
+  s <- sweep_steps(cm)
   expect_equal(s$variables[s$step == "w"], "curve_sd, w")
   expect_false("curve_sd" %in% s$step)
-  expect_true(all(nzchar(s$about)))
-  # 使用者換掉標準差的步驟：w 照抽，標準差用使用者的
-  own <- set_step(cond_setup(cm, "gibbs"), "curve_sd", \(ctx) ctx$values$curve_sd <- 0.3)
-  s <- cond_steps(own)
-  expect_equal(s$variables[s$step == "w"], "w")
-  expect_equal(sum(s$step == "curve_sd"), 1)
-  own <- set_step(cond_setup(cm, "gibbs"), "w", \(ctx) NULL)
-  expect_true("curve_sd" %in% cond_steps(own)$step)
 })
 
 test_that("which SDs are drawn with the weights", {
@@ -69,7 +61,7 @@ test_that("the joint draw leaves the posterior unchanged", {
   d <- smooth_data2(N = 60, J = 5)
   cm <- smooth_cm(smooth_m2, d)
   plan <- cond_plan(cm)
-  own <- jaba.rcpp:::own_blocks(plan)
+  own <- jaba.rcpp:::curve_own(plan)
   steps <- jaba.rcpp:::gibbs_steps(cm, plan)
   set.seed(12)
   out <- t(replicate(1000, {

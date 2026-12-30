@@ -1,4 +1,4 @@
-# 模擬校準與 Geweke 檢定的介面（R/sbc.R、R/checks.R）
+# collapse = TRUE 的模擬校準，與 Geweke 檢定的介面
 
 model_mean <- jaba.graph::jaba_model({
   mu ~ normal(0, 1)
@@ -6,27 +6,7 @@ model_mean <- jaba.graph::jaba_model({
   y ~ normal(mu, sqrt(s2), observed = TRUE)
 })
 
-test_that("cond_sbc() passes the right posterior and fails a wrong one", {
-  set.seed(1)
-  cm <- cond_model(model_mean, list(y = stats::rnorm(6)))
-  short <- \(cm) cond_gibbs(cm, n_iter = 400, n_burn = 20)
-  r <- cond_sbc(cm, n_rep = 100, n_draws = 39, fit = short)
-  expect_s3_class(r, "jaba_cond_check")
-  expect_equal(r$check, c("mu", "s2"))
-  expect_true(attr(r, "passed"))
-  expect_equal(dim(attr(r, "ranks")), c(100, 2))
-  narrow <- function(cm) {
-    f <- short(cm)
-    f$draws[, "mu"] <- mean(f$draws[, "mu"]) + 0.4 * (f$draws[, "mu"] - mean(f$draws[, "mu"]))
-    f
-  }
-  r <- cond_sbc(cm, n_rep = 100, n_draws = 39, fit = narrow)
-  expect_equal(r$passed, c(FALSE, TRUE))
-  expect_error(cond_sbc(cm, n_rep = 20, fit = \(cm) cond_gibbs(cm, n_iter = 10, n_burn = 5)), "returned 10 draws, fewer than n_draws = 99")
-  expect_error(cond_sbc(cm, n_rep = 5), "20 or more")
-})
-
-test_that("cond_sbc() covers collapse = TRUE", {
+test_that("collapse = TRUE is calibrated", {
   skip_on_cran()
   cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
@@ -34,8 +14,8 @@ test_that("cond_sbc() covers collapse = TRUE", {
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   }), sim_2pl(N = 30, J = 3))
   set.seed(2)
-  r <- cond_sbc(cm, n_rep = 40, n_draws = 19, fit = \(cm) cond_gibbs(cm, n_iter = 500, n_burn = 300, collapse = TRUE, n_weights = 0))
-  expect_true(attr(r, "passed"))
+  p <- calibration_p(cm, \(cm) cond_gibbs(cm, n_iter = 500, n_burn = 300, collapse = TRUE, n_weights = 0)$draws, n_rep = 40, n_draws = 19)
+  expect_gt(min(p), 0.01)
 })
 
 test_that("cond_geweke() reports p-values, and fails for a sampler with another prior", {

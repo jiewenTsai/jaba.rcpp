@@ -62,6 +62,9 @@ test_that("fit() says when all persons share one grid, and its messages use the 
   expect_error(in_new_words(stop("Use cond_gibbs() or n_nodes = c(theta = 41)", call. = FALSE)), "Use gibbs() or integral = list(theta = grid(41))", fixed = TRUE)
   expect_warning(in_new_words(warning("Give `init`")), "Give `start`", fixed = TRUE)
   expect_message(in_new_words(message("cond_ecm()")), "^ecm\\(\\)\n$")
+  expect_error(in_new_words(stop("Use collapse = FALSE, or a larger `n_iter`")), "Leave integrate_out() out, or a larger `draws`", fixed = TRUE)
+  # 警告的類別還在
+  expect_warning(in_new_words(warn_as("jaba_boundary", "Use prior = \"map\"")), "Use ecm(\"map\")", fixed = TRUE, class = "jaba_boundary")
 })
 
 test_that("fit(graph, gibbs(align = TRUE)) aligns multi-chain label-switching", {

@@ -33,18 +33,6 @@ arma::vec draw_tgauss(const arma::vec& prec, const arma::vec& num,
   return x;
 }
 
-// N(mean, sd) 截斷在 (lower, upper)，逐元素。cond_code() 產生的程式用它（和 .draw_tgauss、.draw_probit_z
-// 抽到同樣的值：兩者都是照元素順序呼叫 rtnorm）
-// [[Rcpp::export(.draw_tnorm)]]
-arma::vec draw_tnorm(const arma::vec& mean, const arma::vec& sd, const arma::vec& lower, const arma::vec& upper) {
-  if (sd.n_elem != mean.n_elem || lower.n_elem != mean.n_elem || upper.n_elem != mean.n_elem) {
-    Rcpp::stop("draw_tnorm: mean, sd, lower and upper must have the same length");
-  }
-  arma::vec x(mean.n_elem);
-  for (arma::uword j = 0; j < x.n_elem; ++j) x(j) = libjaba::rtnorm<B>(mean(j), sd(j), lower(j), upper(j));
-  return x;
-}
-
 // PG(n, z)：n 是非負整數時，等於 n 個 PG(1, z) 的和
 // [[Rcpp::export(.draw_pg)]]
 arma::vec draw_pg(const arma::vec& n, const arma::vec& z) {
@@ -72,15 +60,6 @@ arma::vec draw_probit_z(const arma::vec& y, const arma::vec& eta) {
     }
   }
   return z;
-}
-
-// 反 Gamma(shape, scale)，逐元素
-// [[Rcpp::export(.draw_invgamma)]]
-arma::vec draw_invgamma(const arma::vec& shape, const arma::vec& scale) {
-  if (shape.n_elem != scale.n_elem) Rcpp::stop("draw_invgamma: shape and scale must have the same length");
-  arma::vec x(shape.n_elem);
-  for (arma::uword j = 0; j < x.n_elem; ++j) x(j) = libjaba::rinvgamma<B>(shape(j), scale(j));
-  return x;
 }
 
 // ---- 平行抽樣（批次亂數流）------------------------------------------------------------

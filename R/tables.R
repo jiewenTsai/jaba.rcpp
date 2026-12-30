@@ -8,8 +8,8 @@
 #' (`_sd`). A matrix such as `L[item01,2]` gives one column per second index
 #' (`L.2`).
 #'
-#' In an R Markdown or Quarto document the tables, checks and equations of jaba
-#' print as real tables and equations. That needs the knitr package.
+#' In an R Markdown or Quarto document the tables of jaba print
+#' as real tables. That needs the knitr package.
 #'
 #' @param x A table, for example `summary(fit)`.
 #' @param row.names,optional As in [as.data.frame()].
@@ -21,10 +21,16 @@
 #' @return A plain data frame. The wide one has the column `index` first.
 #' @examples
 #' set.seed(1)
-#' m <- rt_model("irt")
-#' d <- cond_simulate(m, rt_design(N = 200, J = 4), at = list(a = 1, b = c(-1, 0, 0, 1)))
-#' fit <- cond_ecm(cond_model(m, d))
-#' as.data.frame(summary(fit), wide = TRUE)
+#' library(jaba.graph)
+#' m <- jaba_model({
+#'   a ~ normal(1, 1, dim = J, lower = 0)
+#'   b ~ normal(0, 3, dim = J)
+#'   theta ~ normal(0, 1, dim = N)
+#'   y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+#' })
+#' Y <- matrix(rbinom(800, 1, plogis(outer(rnorm(200), c(-1, 0, 0, 1), "-"))), 200)
+#' f <- fit(jaba_graph(m, jaba_data(Y)) |> integrate_out(theta), ecm())
+#' as.data.frame(summary(f), wide = TRUE)
 #' @export
 as.data.frame.jaba_cond_table <- function(x, row.names = NULL, optional = FALSE, ..., wide = FALSE, by = NULL) {
   class(x) <- "data.frame"
@@ -91,12 +97,4 @@ knit_print.jaba_cond_table <- function(x, digits = 3, n = 40, ...) {
     if (isTRUE(passed)) "All checks passed." else if (isFALSE(passed)) "Some checks failed.")
   out <- c(knitr::kable(text, format = "pipe", align = align, caption = attr(x, "title"), row.names = FALSE), "", after)
   knitr::asis_output(paste0("\n\n", paste(out, collapse = "\n"), "\n\n"))
-}
-
-#' @exportS3Method knitr::knit_print
-knit_print.jaba_cond_equations <- function(x, ...) {
-  if (identical(attr(x, "format"), "unicode")) {
-    return(knitr::asis_output(paste0("\n\n```\n", paste(x, collapse = "\n"), "\n```\n\n")))
-  }
-  knitr::asis_output(paste0("\n\n$$\n", paste(x, collapse = "\n"), "\n$$\n\n"))
 }

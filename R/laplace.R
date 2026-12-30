@@ -18,12 +18,12 @@
 # 要補的項在 R/laplace_skew.R。標準誤與最後的檢查在 R/laplace_se.R。
 
 laplace_text <- function(v) {
-  sprintf(paste("jaba: cond_ecm() can integrate `%s` with laplace() only when it has a normal prior and enters normal, logit or",
+  sprintf(paste("jaba: ecm() can integrate `%s` with laplace() only when it has a normal prior and enters normal, logit or",
     "probit rows through a sum such as Z %%*%% %s or as %s[index]"), v, v, v)
 }
 
 laplace_stop <- function(v, why = NULL) {
-  stop(laplace_text(v), if (!is.null(why)) paste0(". Here ", why), ". Use cond_gibbs()", call. = FALSE)
+  stop(laplace_text(v), if (!is.null(why)) paste0(". Here ", why), ". Use gibbs()", call. = FALSE)
 }
 
 # ecm_setup() 的最後：u 離開參數，它的先驗離開目標函數（laplace_objective() 自己算）
@@ -418,12 +418,10 @@ no_laplace <- function(cm, what, instead = NULL) {
     if (is.null(instead)) "" else paste0(". ", instead)), call. = FALSE)
 }
 
-laplace_options <- function(cm, bounds, custom) {
+laplace_options <- function(cm, bounds) {
   vars <- cm$latent$laplace
   v <- intersect(vars, names(bounds))
   if (length(v) > 0) stop(sprintf("jaba: `%s` is integrated out with laplace(), so it cannot have `bounds`", v[1]), call. = FALSE)
-  v <- intersect(vars, unlist(lapply(custom, `[[`, "replaces")))
-  if (length(v) > 0) stop(sprintf("jaba: `%s` is integrated out with laplace(), so it has no step to replace", v[1]), call. = FALSE)
 }
 
 # ---- 標準差變成 0 -------------------------------------------------------------------
@@ -464,17 +462,17 @@ report_zero_sd <- function(fit) {
   sd_of <- \(v) paste(sprintf("`%s`", intersect(all.vars(fit$cm$families[[fit$plan[[v]]$prior_decl]]$scale), fit$cm$est_vars)), collapse = ", ")
   for (v in setdiff(found$joint, found$zero)) {
     warn_as("jaba_boundary", sprintf(paste("`%s` and its SD %s are estimated together, and the SD is then too small or 0. Write",
-      "%s ~ normal(0, %s, dim = K) |> laplace(), or use cond_gibbs()"), v, sd_of(v), v, gsub("`", "", sd_of(v))))
+      "%s ~ normal(0, %s, dim = K) |> laplace(), or use gibbs()"), v, sd_of(v), v, gsub("`", "", sd_of(v))))
   }
   for (v in found$zero) {
     if (!is.null(fit$cm$fixed[[v]])) {
       warn_as("jaba_not_converged", sprintf(paste("the SD of `%s` went to 0. This is not an estimate: the joint density has no upper limit there",
-        "(converged = FALSE). Use cond_gibbs()%s"), v,
+        "(converged = FALSE). Use gibbs()%s"), v,
         if (isFALSE(fit$cm$held[[v]]$as_data)) ", or count the fixed values with fix(as_data = TRUE)" else ""))
       next
     }
     warn_as("jaba_not_converged", sprintf(paste("the SD of `%s` went to 0. This is not an estimate: the joint density has no upper limit there",
-      "(converged = FALSE). %s"), v, if (v %in% found$joint || can_laplace(fit$cm, fit$plan[[v]])) "Write |> laplace() after its prior, or use cond_gibbs()" else "Use cond_gibbs()"))
+      "(converged = FALSE). %s"), v, if (v %in% found$joint || can_laplace(fit$cm, fit$plan[[v]])) "Write |> laplace() after its prior, or use gibbs()" else "Use gibbs()"))
   }
   for (s in found$flat) {
     message(sprintf(paste("jaba: `%s` is 0, so the curve is a straight line and its band ignores any bend. gamma(2, 2) keeps the",

@@ -84,12 +84,10 @@ test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
   expect_gt(cor(as.numeric(fit$eap), as.numeric(tapply(d$y, d$person, sum))), 0.9)
   # 新的解是眾數：再檢查一次沒有往上彎的方向
   expect_null(ecm_downhill(fit)$downhill)
-  # ML 也一樣；cond_fit() 沒有自己的步驟與回呼時走同一條路
+  # ML 也一樣
   ml <- cond_ecm(cm, prior = "ml", init = zero)
   expect_equal(ml$left_saddle, 1L)
   expect_true(all(as.numeric(ml$values$sl)[4:9] > 0.3))
-  expect_equal(cond_fit(cond_setup(cm, "ecm", init = zero))$values, fit$values)
-  expect_lt(max(abs(cond_fit(cond_setup(cm, "ecm", saddle = FALSE, init = zero))$values$sl)), 1e-6)
   # 從鏡像的眾數附近出發的人，留在那個眾數（那不是鞍點）
   init <- fit$values
   init$sl <- -init$sl
@@ -155,13 +153,12 @@ test_that("a slope that runs away between two nodes is not a solution", {
     expect_false(fit$converged)
     expect_match(w, "a\\[3\\] goes to infinity.*bounds = list\\(a = c\\(0, 20\\)\\)", all = FALSE)
     expect_warning(logLik(fit), "log-likelihood is not accurate")
-    expect_output(print(suppressWarnings(cond_fit_indices(fit))), "Do not use these values")
   } else expect_equal(as.numeric(logLik(fit)), -898.123, tolerance = 1e-4)
   inside <- cond_ecm(cond_model(m, d), prior = "ml", bounds = list(a = c(0, 50)))
   expect_equal(as.numeric(logLik(inside)), -898.123, tolerance = 1e-5)
 })
 
-test_that("few persons that differ little: no crash, and a message that names rt_priors()", {
+test_that("few persons that differ little: no crash, and a message that names a prior", {
   set.seed(15003)
   N <- 15
   p <- expand.grid(person = 1:N, item = 1:5)
@@ -170,11 +167,12 @@ test_that("few persons that differ little: no crash, and a message that names rt
   y <- rbinom(nrow(p), 1, plogis(th[p$person] - seq(-1, 1, length.out = 5)[p$item]))
   d <- list(N = N, J = 5, person = p$person, item = p$item, y = y, person_t = p$person, item_t = p$item,
     lt = 3 - ze[p$person] + rnorm(nrow(p), 0, 0.4))
-  w <- capture_warnings(fit <- cond_ecm(cond_model(rt_model("cross"), d)))
+  w <- capture_warnings(fit <- cond_ecm(cond_model(rt_example("cross"), d)))
   expect_false(fit$converged)
-  expect_match(w, "rt_priors\\(s.* = c\\(shape = 2, scale = 0.1\\)", all = FALSE)
+  expect_match(w, "a prior that is 0 at 0, for example .* ~ inv_gamma\\(2, 1\\)", all = FALSE)
   expect_false(any(grepl("prior = \"map\"", w)))
-  good <- cond_ecm(cond_model(rt_model("cross", priors = rt_priors(speed = c(shape = 2, scale = 0.1), sigma = c(shape = 2, scale = 0.1))), d))
+  proper <- rt_example("cross") |> with_line(quote(v ~ inv_gamma(2, 0.1))) |> with_line(quote(sigma2 ~ inv_gamma(2, 0.1, dim = J)))
+  good <- cond_ecm(cond_model(proper, d))
   expect_true(good$converged)
   expect_gt(good$values$v, 0.01)
 })
@@ -184,4 +182,29 @@ test_that("what is given in the wrong place stops with what to write", {
   expect_error(cond_ecm(model_2pl), "from cond_model\\(\\).*cm <- cond_model\\(model, data\\)")
   expect_error(cond_ecm(cm, "ml"), "second argument.*prior = \"ml\"")
   expect_error(cond_gibbs(cm, 100), "second argument.*n_iter = ")
+})
+
+test_that("ECM moves when a probability reaches 0 or 1 at some nodes", {
+  # 互補 log-log 連結寫成一般的式子：能力很高的節點上 1 - p 在數值上是 0，對數概似是 -Inf。
+  # 以前這些節點的權重 0 乘上 -Inf 變成 NaN，CM 步不動，卻回報收斂
+  set.seed(1)
+  N <- 300
+  J <- 5
+  b0 <- seq(-1, 1, length.out = J)
+  d <- list(N = N, J = J, person = rep(seq_len(N), J), item = rep(seq_len(J), each = N))
+  d$y <- stats::rbinom(N * J, 1, 1 - exp(-exp(stats::rnorm(N)[d$person] - b0[d$item])))
+  model <- jaba.graph::jaba_model({
+    b ~ normal(0, 1.5, dim = J)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(1 - exp(-exp(theta[person] - b[item])), observed = TRUE)
+  })
+  cm <- cond_model(model, d)
+  fit <- cond_ecm(cm, prior = "ml")
+  # 不合併、不加速的路徑要到同一個解
+  plain <- cond_ecm(cm, prior = "ml", collapse = FALSE, accelerate = FALSE)
+  expect_lt(max(abs(fit$values$b - plain$values$b)), 1e-3)
+  expect_true(fit$converged)
+  expect_gt(fit$iterations, 3)
+  expect_lt(max(abs(fit$values$b - b0)), 0.4)
+  expect_lt(cond_check_ecm(fit)$gradient, 1e-2)
 })

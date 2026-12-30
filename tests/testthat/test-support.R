@@ -16,7 +16,7 @@ test_that("what the engines cannot compute stops in cond_model() with the user's
     list(y = y, p0 = c(0.5, 0.5), P = diag(2), mu = c(0, 1)), "`st`", "markov", "jaba.rtmb")
   expect_refused(M({ R ~ lkj_corr(2, dim = 2); Y ~ multi_normal(m0, sd = m1, corr = R, observed = TRUE) }),
     list(Y = matrix(y, 2), m0 = c(0, 0), m1 = c(1, 1)), "`R`", "lkj_corr", "inv_wishart")
-  expect_refused(M({ m ~ normal(0, 1); y ~ loglik(-(y - m)^2 / 2, observed = TRUE) }), list(y = y), "`y`", "loglik", "cond_distribution")
+  expect_refused(M({ m ~ normal(0, 1); y ~ loglik(-(y - m)^2 / 2, observed = TRUE) }), list(y = y), "`y`", "loglik", "jaba.torch")
   expect_refused(M({ m ~ normal(0, 1); y ~ mixture(normal(m, 1), normal(0, 3), weights = c(0.5, 0.5), observed = TRUE) }),
     list(y = y), "mixture", "enumerate")
   expect_refused(M({ k ~ poisson(2, dim = 4); y ~ normal(k, 1, observed = TRUE) }), list(y = y), "`k`", "poisson", "categorical")
@@ -33,7 +33,7 @@ test_that("a bound that depends on an unknown: exact in Gibbs, refused for ECM",
   })
   y <- c(0.5, -0.4, 0.3, 0.1)
   cm <- cond_model(m, list(y = y))
-  expect_error(cond_setup(cm, "ecm"), "`b2`.*unknown")
+  expect_error(cond_ecm(cm), "`b2`.*unknown")
   g <- seq(-5, 5, 0.02)
   w <- outer(g, g, \(a, b) dnorm(a) * ifelse(b > a, dnorm(b) / pnorm(a, lower.tail = FALSE), 0) * exp(-2 * (a + b - mean(y))^2))
   ref <- c(sum(w * g), sum(t(w) * g)) / sum(w)
@@ -51,7 +51,7 @@ test_that("data truncated at an unknown bound: the normalizing constant is in th
   y <- c(0.5, 1, 2, 0.7)
   x <- c(-0.4, 0.2)
   cm <- cond_model(m, list(y = y, x = x))
-  expect_error(cond_setup(cm, "ecm"), "`y` depends on an unknown")
+  expect_error(cond_ecm(cm), "`y` depends on an unknown")
   f <- \(a) dnorm(a, log = TRUE) + sum(dnorm(x, a, 1, log = TRUE)) + sum(dnorm(y, log = TRUE) - pnorm(a, lower.tail = FALSE, log.p = TRUE))
   v <- cm$values
   v$a[] <- -0.3
@@ -75,7 +75,7 @@ test_that("the table and the densities agree", {
 })
 
 test_that("the help page shows the table of the code", {
-  rd <- test_path("../../man/cond_support.Rd")
+  rd <- test_path("../../man/graph_methods.Rd")
   skip_if_not(file.exists(rd), "man/ is not here")
   # roxygen 把 `x` 寫成 \\code{x}
   plain <- function(x) trimws(gsub("\\\\code\\{([^}]*)\\}", "`\\1`", x))
@@ -91,10 +91,9 @@ test_that("cond_ecm() refuses what only cond_gibbs() can compute", {
     y ~ normal(b * x, 1, observed = TRUE)
   })
   cm <- cond_model(m, list(x = c(NA, 0.2, 1, -0.4), y = c(1, 0.4, 0.7, 0)))
-  expect_error(check_engine(cm, "ecm"), "`x` has missing values.*cond_gibbs")
-  expect_error(cond_setup(cm, "ecm"), "`x` has missing values.*cond_gibbs")
+  expect_error(check_engine(cm, "ecm"), "`x` has missing values.*gibbs")
   # cond_ecm() 自己要呼叫 check_engine()（R/ecm.R 的一行）
-  expect_error(cond_ecm(cm), "`x` has missing values.*cond_gibbs")
+  expect_error(cond_ecm(cm), "`x` has missing values.*gibbs")
 })
 
 test_that("a response above the number of categories stops", {
@@ -130,6 +129,5 @@ test_that("variational() is refused by cond_ecm(), with the package that has it"
   })
   cm <- cond_model(m, d)
   expect_error(cond_ecm(cm), "`u` is marked variational().*jaba.torch")
-  expect_error(cond_newton(cm), "`u` is marked variational().*jaba.torch")
   expect_equal(dim(cond_gibbs(cm, n_iter = 5, n_burn = 5)$draws), c(5L, 11L))
 })

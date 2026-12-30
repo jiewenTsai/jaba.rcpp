@@ -1,7 +1,7 @@
 # 停下來的點是不是極大點 ------------------------------------------------------------------
 #
-# EM 停住時只知道這一步沒有讓目標函數變高。這裡在停下來的點算觀察資料目標函數的梯度與曲率（marginal_frame()，
-# 和 cond_newton() 同一套），問三件事，都和參數的單位無關：
+# EM 停住時只知道這一步沒有讓目標函數變高。這裡在停下來的點算觀察資料目標函數的梯度與曲率（marginal_frame()），
+# 問三件事，都和參數的單位無關：
 #   1. 有沒有往上彎的方向（鞍點）。看相關尺度上的負 Hessian：對角化成 1 之後的特徵值
 #   2. 走一步牛頓能讓目標函數增加多少（g' H^-1 g / 2）。增加得多就從那裡繼續
 #   3. 停在 0 的標準差或斜率，往裡面走一點目標函數會不會變高。那裡的導數是 0，所以直接試幾個點
@@ -700,4 +700,12 @@ sunk_scales <- function(cm, setup, values) {
     if (isTRUE(now < 1e-3 * stats::median(param_sizes(cm)$size[[d$target]]))) out <- c(out, d$target)
   }
   out
+}
+
+# v 上的 Hessian：格點停在 v 的位置
+frozen_hessian <- function(cm, setup, blocks, m, v, placed) {
+  setup <- placed %||% setup
+  setup$adaptive <- FALSE
+  if (m$adaptive) m <- marginal_frame(cm, setup, blocks, m$values_at(v), with_jacobian = FALSE, free = m$free)
+  marginal_hessian_louis(m, v) %||% marginal_hessian_dense(m, v)
 }

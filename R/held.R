@@ -52,12 +52,12 @@ explain_fix <- function(e) {
   text <- conditionMessage(e)
   v <- sub("^[^`]*`([^`]*)`.*$", "\\1", text)
   if (grepl("cannot combine ordered() with fix()", text, fixed = TRUE)) {
-    stop(sprintf(paste0("jaba: `%s` cannot have both ordered() and fix(). Leave ordered() out, and give increasing starting values: ",
-      "cond_model(model, data, inits = list(%s = ...), strict = FALSE)"), v, v), call. = FALSE)
+    stop(sprintf(paste0("jaba: `%s` cannot have both ordered() and fix(). Leave ordered() out, set options(jaba.graph.strict = FALSE), ",
+      "and give increasing starting values: start = list(%s = ...)"), v, v), call. = FALSE)
   }
   if (grepl("cannot combine integration", text, fixed = TRUE) && grepl("fix()", text, fixed = TRUE)) {
     stop(sprintf(paste0("jaba: `%s` is integrated out (quadrature(), laplace() or enumerate()), so fix(), tie(), ordered() and cut() cannot ",
-      "hold it. For persons with a known value, leave the integration out and use cond_gibbs()"), v), call. = FALSE)
+      "hold it. For persons with a known value, leave the integration out and use gibbs()"), v), call. = FALSE)
   }
 }
 
@@ -158,18 +158,8 @@ held_blocks <- function(cm) {
 held_notes <- function(cm) unname(vapply(cm$held, `[[`, character(1), "note"))
 
 say_held <- function(cm) {
-  if (!isTRUE(held_state$quiet)) for (n in held_notes(cm)) message("jaba: ", n)
+  for (n in held_notes(cm)) message("jaba: ", n)
   invisible()
-}
-
-# 一次跑很多個擬合時只印第一次
-held_state <- new.env(parent = emptyenv())
-
-quiet_held <- function(expr, quiet = TRUE) {
-  old <- held_state$quiet
-  on.exit(held_state$quiet <- old)
-  if (quiet) held_state$quiet <- TRUE
-  expr
 }
 
 print_held <- function(cm) for (n in held_notes(cm)) cat("note: ", n, "\n", sep = "")

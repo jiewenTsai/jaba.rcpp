@@ -127,11 +127,11 @@ test_that("two groups without an anchor and collinear covariates have no standar
   expect_true(all(is.na(c(s$se$b1, s$se$b2))) && all(is.finite(c(s$se$s, s$se$d))))
 })
 
-test_that("cond_sbc(): collapse = TRUE is calibrated for the latent regression", {
+test_that("collapse = TRUE is calibrated for the latent regression", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
   k <- ability_case("regression", N = 40, J = 3, seed = 17)
   set.seed(18)
-  r <- cond_sbc(k$cm, n_rep = 100, n_draws = 39, progress = FALSE,
-    fit = \(cm) suppressWarnings(cond_gibbs(cm, n_iter = 800, n_burn = 300, collapse = TRUE, n_weights = 0)))
-  expect_true(attr(r, "passed"))
+  p <- calibration_p(k$cm, \(cm) suppressWarnings(cond_gibbs(cm, n_iter = 800, n_burn = 300, collapse = TRUE, n_weights = 0))$draws,
+    n_rep = 100, n_draws = 39)
+  expect_gt(min(p), 0.01)
 })

@@ -1,5 +1,4 @@
 # 幾條鏈、起始值、稀釋、逐次平均、進度與接著跑 ---------------------------------------------
-# cond_gibbs() 與 cond_fit() 都走 gibbs_chains()，所以同樣的亂數種子給同樣的抽樣值。
 
 # 設定檢查過、補上預設值。o 是使用者給的設定（沒給的沒有或是 NULL）
 gibbs_settings <- function(cm, o, n_iter = NULL, n_burn = NULL) {
@@ -53,7 +52,7 @@ run_chains <- function(cm, init, chains, run, random = TRUE, plan = NULL) {
   if (chains == 1L) fits[[1]] else gibbs_combine(fits)
 }
 
-gibbs_chains <- function(cm, plan, s, init, chains, custom = list(), callbacks = list()) {
+gibbs_chains <- function(cm, plan, s, init, chains) {
   from <- cm
   if (is.null(init) || is.list(init) && !is.null(names(init)) || identical(init, "random")) {
     from$values <- flat_start(cm, plan, if (is.list(init)) names(init))
@@ -62,7 +61,7 @@ gibbs_chains <- function(cm, plan, s, init, chains, custom = list(), callbacks =
   if (!identical(from$values, cm$values) && !inherits(init, c("jaba_cond_ecm", "jaba_cond_gibbs"))) {
     if (is.list(init)) init <- utils::modifyList(from$values[cm$est_vars], init) else if (is.null(init) && chains == 1L) init <- from$values[cm$est_vars]
   }
-  run_chains(from, init, chains, \(init, k) gibbs_run(cm, plan, s, init, custom, callbacks, c(k, chains)), plan = plan)
+  run_chains(from, init, chains, \(init, k) gibbs_run(cm, plan, s, init, c(k, chains)), plan = plan)
 }
 
 # ---- 起始值 -----------------------------------------------------------------------------
@@ -159,7 +158,7 @@ fit_starts <- function(cm, fit, chains) {
 # `init = ` 收的擬合
 fit_classes <- c("jaba_cond_ecm", "jaba_cond_gibbs")
 
-# init 是擬合時取出它的估計值（cond_ecm()、cond_newton()），其他原樣傳回
+# init 是擬合時取出它的估計值（cond_ecm()），其他原樣傳回
 fit_values <- function(cm, init) {
   if (!inherits(init, fit_classes)) return(init)
   check_same_model(cm, init$cm)
@@ -247,11 +246,10 @@ gibbs_combine <- function(fits) {
       out$mean <- mean_result(out$cm, Reduce(\(a, b) Map(mean_pool, a, b), acc))
     }
   }
-  if (!is.null(out$records)) out$records <- lapply(fits, `[[`, "records")
   out
 }
 
-# collapse = TRUE 與寫出來的程式沒有自己的 thin：抽完再取
+# collapse = TRUE 沒有自己的 thin：抽完再取
 thin_draws <- function(fit, thin) {
   if (thin > 1) fit$draws <- fit$draws[seq(thin, nrow(fit$draws), by = thin), , drop = FALSE]
   fit
@@ -287,22 +285,16 @@ progress_line <- function(which, i, total, burn, left) {
 #' no new burn-in, and the step sizes stay as they were. With one chain and an
 #' unbroken random number stream the result is the same as one longer run.
 #'
-#' @param fit Draws from [cond_gibbs()] or [cond_fit()].
+#' @param fit Draws from [cond_gibbs()].
 #' @param n_iter Number of additional sweeps of each chain.
 #' @param progress Print the progress (see [cond_gibbs()]).
 #' @return The fit with more draws. `accept` counts all sweeps.
-#' @examples
-#' \dontrun{
-#' fit <- cond_gibbs(cm, chains = 2)
-#' cond_convergence(fit)
-#' fit <- cond_continue(fit, 4000)
-#' }
-#' @export
+#' @noRd
 cond_continue <- function(fit, n_iter, progress = interactive()) {
-  if (!inherits(fit, "jaba_cond_gibbs")) stop("jaba: `fit` must come from cond_gibbs() or cond_fit()", call. = FALSE)
+  if (!inherits(fit, "jaba_cond_gibbs")) stop("jaba: `fit` must come from cond_gibbs()", call. = FALSE)
   r <- fit$resume
   if (is.null(r)) {
-    stop("jaba: this fit cannot be continued. Draws with collapse = TRUE and draws of a written program keep no state; run it again with a larger `n_iter`",
+    stop("jaba: this fit cannot be continued. Draws with collapse = TRUE keep no state; run it again with a larger `n_iter`",
       call. = FALSE)
   }
   s <- r$settings
@@ -311,11 +303,9 @@ cond_continue <- function(fit, n_iter, progress = interactive()) {
   s$thin <- r$settings$thin
   n <- length(r$chains)
   chain <- fit$chain %||% rep(1L, nrow(fit$draws))
-  old <- if (n > 1) fit$records else list(fit$records)
   fits <- lapply(seq_len(n), \(k) {
-    more <- gibbs_run(fit$cm, fit$plan, s, custom = r$custom, callbacks = r$callbacks, which = c(k, n), resume = r$chains[[k]])
+    more <- gibbs_run(fit$cm, fit$plan, s, which = c(k, n), resume = r$chains[[k]])
     more$draws <- rbind(fit$draws[chain == k, , drop = FALSE], more$draws)
-    if (!is.null(more$records)) more$records <- append_records(old[[k]], more$records)
     more$resume$settings <- r$settings
     if (!is.null(fit$burn)) more$burn <- fit$burn[(fit$burn_chain %||% rep(1L, nrow(fit$burn))) == k, , drop = FALSE]
     more
@@ -326,13 +316,4 @@ cond_continue <- function(fit, n_iter, progress = interactive()) {
   if (is.null(g)) return(out)
   if (!is.null(fit$alignment)) out <- align_fit(out, g)
   structure(out, class = class(fit), jaba_graph = g)
-}
-
-append_records <- function(a, b) {
-  for (v in names(b)) {
-    x <- a[[v]]
-    y <- b[[v]]
-    b[[v]] <- if (is.null(x)) y else if (v == "person_fit" && is.data.frame(x)) person_fit_pool(x, y) else if (is.matrix(x) && is.matrix(y) && ncol(x) == ncol(y)) rbind(x, y) else c(x, y)
-  }
-  c(a[setdiff(names(a), names(b))], b)
 }

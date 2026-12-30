@@ -4,7 +4,7 @@
 #'
 #' Draws data from a model. There are two ways to call it.
 #'
-#' With a model from [jaba.graph::jaba_model()] or [rt_model()], and `data` with the
+#' With a model from [jaba.graph::jaba_model()], and `data` with the
 #' design (sizes, index vectors, covariates), it returns the data with the observed
 #' variables filled in. `at` gives the true parameter values. A variable that is not
 #' in `at` is drawn from its prior, so the persons are new in every call. The
@@ -27,25 +27,13 @@
 #' @param values Current values (compiled model only).
 #' @param what `"all"` or `"data"` (compiled model only).
 #' @param data The design: everything the model reads except the variables to
-#'   simulate, for example from [rt_design()]. Observed variables that are already
+#'   simulate. Observed variables that are already
 #'   there are drawn again.
 #' @param at A named list of true values. A single number is used for every element.
 #' @return A list of values, or, with `data` or `at`, the data list. Its attribute
 #'   `truth` is a named list with the value of every unknown variable, persons
-#'   included; [cond_recovery()] reads it.
-#' @examples
-#' set.seed(1)
-#' m <- jaba.graph::jaba_model({
-#'   b ~ normal(0, 1, dim = J)
-#'   theta ~ normal(0, 1, dim = N) |> quadrature()
-#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-#' })
-#' d <- cond_simulate(m, rt_design(N = 300, J = 4), at = list(b = c(-1, 0, 0, 1)))
-#' tapply(d$y, d$item, mean)
-#' attr(d, "truth")$b
-#' fit <- cond_ecm(cond_model(m, d))
-#' cond_recovery(fit, d)
-#' @export
+#'   included.
+#' @noRd
 cond_simulate <- function(x, values = x$values, what = c("all", "data"), data = NULL, at = NULL) {
   what <- match.arg(what)
   if (inherits(x, "jaba_cond_cml") || inherits(x, "jaba_cond_gibbs")) {
@@ -66,7 +54,7 @@ cond_simulate <- function(x, values = x$values, what = c("all", "data"), data = 
     if (is.null(data)) stop("jaba: cond_simulate() needs `data`: the sizes, index vectors and covariates that the model reads", call. = FALSE)
     return(simulate_data(x, data, at %||% list()))
   }
-  if (!inherits(x, "jaba_cond")) stop("jaba: cond_simulate() needs a model from jaba_model(), rt_model() or cond_model()", call. = FALSE)
+  if (!inherits(x, "jaba_cond")) stop("jaba: cond_simulate() needs a model from jaba_model() or cond_model()", call. = FALSE)
   if (!is.null(data) || !is.null(at)) {
     full <- x$source$data
     for (v in names(data)) full[[v]] <- data[[v]]
@@ -123,9 +111,7 @@ simulate_data <- function(model, data, at) {
   cm <- tryCatch(suppressWarnings(suppressMessages(cond_model(model, filled))), error = function(e) {
     lost <- regmatches(conditionMessage(e), regexec("`([^`]+)` is used before it is defined", conditionMessage(e)))[[1]][2]
     if (is.na(lost) || lost %in% names(data)) stop(e)
-    fix <- if (lost %in% c("lt_mean", "lt_sd")) "design$lt_mean <- 3; design$lt_sd <- 0.5 (the mean and sd of the log times)" else
-      sprintf("design$%s <- ...", lost)
-    stop(sprintf("jaba: the model reads `%s`, and the design does not have it. Add it: %s", lost, fix), call. = FALSE)
+    stop(sprintf("jaba: the model reads `%s`, and the design does not have it. Add it: design$%s <- ...", lost, lost), call. = FALSE)
   })
   unknowns <- named_vars(cm)
   bad <- setdiff(names(at), unknowns)
@@ -160,24 +146,8 @@ simulate_data <- function(model, data, at) {
     data[[v]] <- if (all(x == round(x))) as.integer(x) else as.numeric(x)
     if (!is.null(dim(x))) dim(data[[v]]) <- dim(x)
   }
-  if (inherits(data, "jaba_cond_data")) data <- order_data(data)
   attr(data, "truth") <- values[unknowns]
   data
-}
-
-# cond_data() 的名稱順序，以及由 lt 算出來的兩個數
-order_data <- function(d) {
-  if (!is.null(d$lt)) {
-    d$lt_mean <- mean(d$lt)
-    d$lt_sd <- stats::sd(d$lt)
-  }
-  first <- c("y", "person", "item", "lt", "person_t", "item_t", "lt_mean", "lt_sd", "N", "J")
-  put <- c(intersect(first, names(d)), setdiff(names(d), first))
-  keep <- attributes(d)
-  out <- unclass(d)[put]
-  keep$names <- put
-  attributes(out) <- keep
-  out
 }
 
 # 有 observed = TRUE 的敘述：左邊的名稱與那個敘述

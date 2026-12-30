@@ -45,20 +45,7 @@
 #'   map, the posterior sd for eap). With several, each variable has two columns
 #'   with its own name, such as `theta`, `theta_se`, `zeta`, `zeta_se`; a
 #'   variable with several values per person has `theta_1`, `theta_1_se`, and so on.
-#' @seealso [cond_reliability()]
-#' @examples
-#' set.seed(1)
-#' d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
-#' d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.graph::jaba_model({
-#'   b ~ normal(0, 2, dim = J)
-#'   theta ~ normal(0, 1, dim = N) |> quadrature()
-#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-#' })
-#' fit <- cond_ecm(cond_model(m, d))
-#' head(cond_scores(fit))
-#' head(cond_scores(fit, "wle"))
-#' @export
+#' @noRd
 cond_scores <- function(fit, method = c("eap", "wle", "jeffreys", "map"), vars = NULL, range = c(-7, 7), tol = 1e-9) {
   method <- match.arg(method)
   if (method == "eap") return(eap_table(person_moments(fit, vars, "cond_scores()")))
@@ -112,7 +99,7 @@ cond_scores <- function(fit, method = c("eap", "wle", "jeffreys", "map"), vars =
 
 # ---- 事後平均與標準差 --------------------------------------------------------------
 
-# 人 × 潛在變數的事後平均（mean）與標準差（sd），欄名是變數名稱。cond_scores()、cond_reliability() 共用
+# 人 × 潛在變數的事後平均（mean）與標準差（sd），欄名是變數名稱。cond_scores() 用
 person_moments <- function(fit, vars, what) {
   if (inherits(fit, "jaba_cond_gibbs")) {
     check_draws(fit, what)

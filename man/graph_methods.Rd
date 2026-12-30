@@ -4,7 +4,7 @@
 \alias{graph_methods}
 \alias{ecm}
 \alias{gibbs}
-\title{Methods of jaba for \code{fit()}}
+\title{Methods for \code{fit()}: \code{ecm()} and \code{gibbs()}}
 \usage{
 ecm(
   objective = c("map", "ml"),
@@ -29,21 +29,21 @@ gibbs(
 \item{objective}{\code{"map"} keeps the priors of the model. \code{"ml"} takes away the priors of the parameters that are
 maximised; variables that were integrated out keep their distribution.}
 
-\item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.graph:integrals]{jaba.graph::quadrature()}}, \code{\link[jaba.graph:integrals]{jaba.graph::grid()}} and
-\code{\link[jaba.graph:integrals]{jaba.graph::laplace()}}, or a list with a name for each variable.}
+\item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.graph:quadrature]{jaba.graph::quadrature()}}, \code{\link[jaba.graph:grid]{jaba.graph::grid()}} and
+\code{\link[jaba.graph:laplace]{jaba.graph::laplace()}}, or a list with a name for each variable.}
 
-\item{start}{Named list of starting values, or a fit.}
+\item{start}{Named list of starting values, or the result of \code{fit(g, ecm())}.}
 
 \item{max_iter}{Largest number of rounds.}
 
-\item{control}{Named list of other arguments of \code{\link[=cond_ecm]{cond_ecm()}} or \code{\link[=cond_gibbs]{cond_gibbs()}}.}
+\item{control}{Named list of other settings, see below.}
 
 \item{draws, warmup}{Number of draws that are kept and that are thrown away first, for every chain.}
 
-\item{chains}{Number of chains.}
+\item{chains}{Number of chains. They run one after another and start at different points.}
 
 \item{align}{Logical; if \code{TRUE} (default), automatically aligns draws across detected posterior symmetries
-(label-switching, orthogonal rotation, and factor sign-flipping) via \code{\link[jaba.graph:graph_symmetries]{jaba.graph::align_draws()}}.}
+(label-switching, orthogonal rotation, and factor sign-flipping) via \code{\link[jaba.graph:align_draws]{jaba.graph::align_draws()}}.}
 
 \item{...}{Not used. \code{gibbs()} has no \code{objective}, and stops when you give one.}
 }
@@ -52,11 +52,149 @@ A method for \code{fit()}.
 }
 \description{
 \code{fit(g, ecm())} gives the posterior mode or the maximum of the likelihood of a graph, \code{fit(g, gibbs())} draws from its
-posterior. Both need a graph from \code{\link[jaba.graph:jaba_graph]{jaba.graph::jaba_graph()}}.
+posterior. The graph comes from \code{\link[jaba.graph:jaba_graph]{jaba.graph::jaba_graph()}}. \code{ecm()} maximises everything that was not integrated out.
+\code{gibbs()} draws everything that was not integrated out.
 }
 \details{
-\code{ecm()} maximises everything that was not integrated out. \code{gibbs()} draws everything that was not integrated out.
+The result works with the functions of jaba.graph (\code{predict()}, \code{simulate()}, \code{anova()}, \code{AIC()}, \code{BIC()},
+\code{\link[jaba.graph:reliability]{jaba.graph::reliability()}}, \code{\link[jaba.graph:person_fit]{jaba.graph::person_fit()}}, \code{\link[jaba.graph:smooth_curve]{jaba.graph::smooth_curve()}}), with the methods in \link{jaba-methods}
+and \link{jaba-plot}, and with other packages: posterior and coda (\link{jaba-convert}), loo (\link{jaba-loo}), sandwich and strucchange
+(\link{estfun.jaba_cond_ecm}). \code{f$plan} shows how every variable is updated.
 }
+\section{Settings of ecm() in control}{
+
+\itemize{
+\item \code{tol} (1e-8): stop when the objective changes by less.
+\item \code{bounds}: limits for the estimates, \code{list(guess = c(-9.2, 9.2))}, on the scale of the variable. They help when a maximum
+likelihood estimate goes to infinity.
+\item \code{accelerate} (\code{TRUE}): SQUAREM extrapolation (Varadhan and Roland, 2008).
+\item \code{collapse} (\code{TRUE}): persons with the same answers are computed once. The fit is the same.
+\item \code{saddle} (\code{TRUE}): when ECM stops, check that the point is a maximum and go on when it is not.
+\item \code{newton} (\code{TRUE}): take Newton steps on the marginal objective when ECM moves slowly.
+\item \code{cm_steps} (1): Newton steps for a variable without a closed form, per round.
+\item \code{max_phases} (6): how often the nodes of the persons are placed again.
+\item \code{analytic} (\code{TRUE}): use 3 nodes for a variable that is exactly normal given the others, such as speed.
+}
+}
+
+\section{Settings of gibbs() in control}{
+
+\itemize{
+\item \code{monitor}: names of the variables to store; all by default.
+\item \code{thin} (1): keep every \code{thin}-th draw. \code{draws} counts the draws before thinning.
+\item \code{keep_mean}: variables whose posterior mean and SD are computed without storing the draws; they are in \code{f$mean}.
+\item \code{mh} (\code{"newton"}): proposals from a normal approximation learned in the warmup. \code{"rw"} is the random walk only.
+\item \code{moves} (\code{TRUE}): also move whole vectors together, such as all abilities and all difficulties.
+\item \code{rng} (\code{"stream"}): random numbers for several threads. \code{"r"} uses R's generator on one thread. Both are reproducible with
+\code{set.seed()}. \code{RcppParallel::setThreadOptions()} sets the number of threads; it does not change the result.
+\item \code{keep_burn} (\code{FALSE}): also store the warmup, for \code{plot(f, "trace")}.
+\item \code{progress}: print the progress.
+\item \code{n_weights}: after \code{integrate_out()} of a continuous variable, the number of points for \code{f$proposal}.
+}
+}
+
+\section{How ecm() works}{
+
+Each round computes the weights of the nodes of every person (E step) and then updates the variables one after another (CM
+steps): in closed form when the conditional distribution is known, by Newton steps otherwise. The objective does not go
+down. \code{quadrature()} places the nodes of every person at their own mode; \code{grid()} uses the same nodes for everybody (Bock and
+Aitkin, 1981). \code{f$converged} is \code{TRUE} only when the objective stopped changing and the point passed the check of
+\code{saddle}. It does not say that the highest of several maxima was found, so compare fits from different \code{start}.
+
+After the fit the objective is computed once more on a finer grid (\code{f$grid_gap}). A change above 0.1 gives a warning. A
+likelihood that jumps in an integrated variable, like \code{step(theta - b)}, stops: use \code{gibbs()}.
+
+The warnings have classes for \code{withCallingHandlers()}: \code{jaba_not_converged}, \code{jaba_boundary} (an estimate on the limit of
+its range, or without a finite maximum) and \code{jaba_coarse_grid}.
+
+\code{laplace()} is for the weights of a smooth curve (\code{\link[jaba.graph:smooth_basis]{jaba.graph::smooth_basis()}}) and other vectors with a normal prior that
+normal, logit or probit rows read as a sum. Estimated together with their SD they would pull it toward 0.
+}
+
+\section{How gibbs() works}{
+
+Variables with a known conditional distribution are drawn from it, after Polya-Gamma variables (logit) or latent normal
+responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. \code{f$accept} has the acceptance
+rates. After \code{integrate_out()} of a continuous variable the parameters are drawn from their marginal posterior, and
+\code{predict(f, type = "theta")} still gives the persons. Warnings name the variables whose draws move badly.
+}
+
+\section{Fixed, ordered and missing values}{
+
+\verb{|> fix(values)} holds elements at known values (\code{NA} marks a free element). They are not data for the unknowns of their
+prior, unless you write \code{fix(values, as_data = TRUE)}; every fit prints which rule was used. \verb{|> ordered()} multiplies the
+priors by the condition that the elements increase and does not divide by the probability of the order. A row with a missing
+response is left out, with a message. A missing covariate needs a distribution, and then only \code{gibbs()} can be used.
+}
+
+\section{Distributions}{
+
+\tabular{llll}{
+\strong{Distribution} \tab \strong{Data} \tab \strong{Unknown} \tab \strong{Note} \cr
+normal \tab yes \tab yes \tab  \cr
+half_normal \tab yes \tab yes \tab  \cr
+half_t \tab yes \tab yes \tab  \cr
+half_t_var \tab yes \tab yes \tab a half_t() prior written for the variance \cr
+lognormal \tab yes \tab yes \tab  \cr
+student_t \tab yes \tab yes \tab  \cr
+logistic \tab yes \tab yes \tab  \cr
+double_exponential \tab yes \tab yes \tab  \cr
+asymmetric_laplace \tab yes \tab yes \tab  \cr
+shash \tab yes \tab yes \tab  \cr
+exponential \tab yes \tab yes \tab  \cr
+gamma \tab yes \tab yes \tab  \cr
+inv_gamma \tab yes \tab yes \tab  \cr
+weibull \tab yes \tab yes \tab  \cr
+beta \tab yes \tab yes \tab  \cr
+beta_proportion \tab yes \tab yes \tab  \cr
+uniform \tab yes \tab yes \tab  \cr
+pc_sd \tab yes \tab yes \tab  \cr
+pc_prec \tab yes \tab yes \tab  \cr
+flat \tab no \tab yes \tab a prior only \cr
+half_flat \tab no \tab yes \tab a prior only \cr
+bernoulli \tab yes \tab yes \tab an unknown needs |> enumerate() in ecm() \cr
+categorical \tab yes \tab yes \tab an unknown needs |> enumerate() in ecm() \cr
+binomial \tab yes \tab no \tab write an unknown count as categorical() with one class per value \cr
+poisson \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
+negative_binomial \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
+zero_inflated_poisson \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
+ordered_logistic \tab yes \tab no \tab write the unknown class with categorical() \cr
+ordered_probit \tab yes \tab no \tab write the unknown class with categorical() \cr
+partial_credit \tab yes \tab no \tab write the unknown class with categorical() \cr
+dirichlet \tab yes \tab yes \tab  \cr
+multi_normal \tab yes \tab yes \tab  \cr
+wishart \tab no \tab yes \tab a prior only \cr
+inv_wishart \tab no \tab yes \tab a prior only \cr
+lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior, or use jaba.torch or jaba.rtmb \cr
+ar1 \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
+random_walk \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
+markov \tab no \tab no \tab write \code{z[t]} given \code{z[t - 1]} on its own line for each step, or use jaba.rtmb::jaba() \cr
+mixture \tab no \tab no \tab write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or use jaba.torch or jaba.rtmb \cr
+loglik \tab no \tab no \tab use jaba.torch or jaba.rtmb \cr
+}
+}
+
+\section{Modifiers}{
+
+\tabular{llll}{
+\strong{Modifier} \tab \strong{Gibbs} \tab \strong{ECM} \tab \strong{Note} \cr
+fix() \tab yes \tab yes \tab the fixed values are not data for the unknowns of the prior, unless you write as_data = TRUE; not with quadrature(), enumerate() or laplace(). A simplex or a matrix is fixed as a whole \cr
+ordered() \tab yes \tab yes \tab the density is not divided by the probability of the order \cr
+lower =, upper = (numbers or data) \tab yes \tab yes \tab  \cr
+lower =, upper = (with unknowns) \tab yes \tab no \tab write the unknown bound as a difference, or use gibbs() \cr
+censor() \tab yes \tab yes \tab observed normal, lognormal, student_t, logistic, exponential, gamma, inv_gamma, weibull and beta, without lower = or upper = \cr
+quadrature() \tab yes \tab yes \tab gibbs() draws the variable, or sums it out after integrate_out() \cr
+enumerate() \tab yes \tab yes \tab gibbs() draws the variable \cr
+laplace() \tab yes \tab yes \tab ecm(): for a vector with a normal prior that normal, logit or probit rows read as a sum (a matrix product) or through an index; gibbs() draws the variable \cr
+variational() \tab yes \tab no \tab gibbs() draws the variable; for ecm() write |> quadrature(); variational inference is in jaba.torch \cr
+tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch or jaba.rtmb \cr
+cut() \tab no \tab no \tab leave it out and write jaba_graph(model, data) |> cut_from(theta, lt) for gibbs(), or use jaba.torch or jaba.rtmb \cr
+missing responses \tab yes \tab yes \tab the rows are dropped, with a message \cr
+missing covariates with a distribution \tab yes \tab no \tab gibbs() draws them; continuous univariate distributions only \cr
+missing values elsewhere \tab no \tab no \tab drop the rows, or give the variable a distribution \cr
+}
+}
+
 \examples{
 \donttest{
 library(jaba.graph)
@@ -68,7 +206,17 @@ rasch <- jaba_model({
 d <- expand.grid(person = 1:200, item = 1:5)
 d <- c(list(y = rbinom(1000, 1, .5), N = 200, J = 5), d)
 m <- jaba_graph(rasch, d) |> integrate_out(theta)
-fit(m, ecm())
+f <- fit(m, ecm())
+summary(f)
 fit(m, ecm(objective = "ml", integral = quadrature(41)))
+s <- fit(jaba_graph(rasch, d), gibbs(draws = 500, warmup = 300, chains = 2))
+summary(s, pars = "b", diagnostics = "rank")
 }
+}
+\references{
+Bock, R. D., and Aitkin, M. (1981). Marginal maximum likelihood estimation of item parameters: Application of an EM
+algorithm. \emph{Psychometrika}, 46(4), 443-459.
+
+Varadhan, R., and Roland, C. (2008). Simple and globally convergent methods for accelerating the convergence of any EM
+algorithm. \emph{Scandinavian Journal of Statistics}, 35(2), 335-353.
 }

@@ -1,6 +1,6 @@
 # 給定輔助變數就有精確條件分配的區塊 -------------------------------------------------------
 #
-# 這些區塊沒有直接的共軛分配，cond_plan() 記為 "mh"（ECM 與 jaba.code 照 "mh" 處理），另外記 b$exact：
+# 這些區塊沒有直接的共軛分配，cond_plan() 記為 "mh"（ECM 照 "mh" 處理），另外記 b$exact：
 #   "normal"  潛在變數的先驗是 asymmetric_laplace()：給定指數混合變數 v，先驗是常態
 #   "coef"    一列讀到好幾個元素的常態先驗係數（X %*% beta）：給定擴充變數是多變量常態，每個單位一個向量
 #   "scale"   ALD 的尺度、half-t 先驗的標準差或變異數：給定 half-t 的輔助變數是逆 Gamma
@@ -46,7 +46,7 @@ gibbs_plan <- function(plan, mh) {
   plan
 }
 
-# 這次掃描的合併步驟：計畫要先經過 gibbs_plan()，而且步驟的變數都沒有被使用者的步驟取代
+# 這次掃描的合併步驟：計畫要先經過 gibbs_plan()
 plan_groups <- function(plan, own = plan) {
   if (!isTRUE(attr(plan, "resolved"))) return(list())
   Filter(\(g) all(c(g$vars, g$out) %in% names(own)), attr(plan, "groups"))

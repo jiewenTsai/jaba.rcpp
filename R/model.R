@@ -8,7 +8,7 @@
 #' object to decide how each block is updated.
 #'
 #' @param model A `jaba_dsl` object from [jaba.graph::jaba_model()].
-#' @param data A named list of data and constants, or a result of [cond_data()],
+#' @param data A named list of data and constants, or a result of [jaba.graph::jaba_data()],
 #'   which brings its own `coords`.
 #' @param inits A named list of starting values (optional).
 #' @param strict Passed to [jaba.graph::dsl_translate()].
@@ -58,9 +58,7 @@
 #'
 #' A fixed element keeps its name and its value in `coef()`, `summary()` and
 #' the draws, without a standard error. This is also so for a variable with
-#' all its elements fixed; it has no block in [cond_plan()]. In `ctx$values`
-#' of a callback or of your own step a fixed element has its value, and a
-#' change to it is undone. `ctx$plan$b$free` tells which elements are free.
+#' all its elements fixed; it has no block in [cond_plan()].
 #'
 #' `fix()` takes a row of a `multi_normal()` variable too, or some elements of
 #' a row. The free elements then have the normal distribution of these
@@ -87,23 +85,9 @@
 #' times the probability of the order. [cond_model()] warns about that, and
 #' [cond_simulate()] and [cond_geweke()] refuse such a model.
 #' @return An object of class `jaba_cond`.
-#' @examples
-#' # A Rasch model with an estimated SD of theta: 100 persons, 5 items
-#' set.seed(1)
-#' d <- list(person = rep(1:100, 5), item = rep(1:5, each = 100), N = 100, J = 5)
-#' d$y <- rbinom(500, 1, plogis(rnorm(100)[d$person] - seq(-1, 1, length.out = 5)[d$item]))
-#' m <- jaba.graph::jaba_model({
-#'   b ~ normal(0, 2, dim = J)
-#'   sigma ~ half_normal(2)
-#'   theta ~ normal(0, sigma, dim = N) |> quadrature()
-#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-#' })
-#' cm <- cond_model(m, d)
-#' cm
-#' cond_plan(cm)                       # the update of each block
-#' @export
+#' @noRd
 cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL, coords = NULL) {
-  # cond_data() 的標籤跟著資料走
+  # jaba_data() 的標籤跟著資料走
   keep_seed(cond_model_impl(model, data, inits, strict, cml, coords %||% attr(data, "coords")))
 }
 
@@ -115,10 +99,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   if (length(translated$cut$vars) > 0) check_support(call("~", as.name(translated$cut$vars[1]), quote(cut(x))), data)
   if (length(translated$tie) > 0) check_support(call("~", as.name(names(translated$tie)[1]), quote(tie(x, y))), data)
   censored <- join_censored(translated$code, data, utils::modifyList(data, c(translated$constants, translated$data)))
-  original_code <- censored$code
   translated$code <- inline_determ(censored$code, censored$data)
-  determ <- attr(translated$code, "determ")
-  attr(translated$code, "determ") <- NULL
   missing <- drop_missing(translated$code, censored$data)
   check_reads(missing$code, missing$data, missing$partial, translated$fixed)
   ir_data <- missing$data
@@ -137,7 +118,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
     fun_env = cond_fun_env(),
     # 標籤：coef() 與抽樣值的名稱（R/labels.R）
     labels = translated$labels,
-    # 收到的模型與資料，要換一部分再建一次時用（R/source.R）
+    # 收到的模型與資料
     source = list(model = model, data = data, inits = inits, strict = strict, cml = cml, coords = coords)
   )
   cm$input_env <- list2env(ir$inputs, parent = cm$fun_env)
@@ -187,7 +168,6 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   cm$memo <- new.env(parent = emptyenv())
   cm$values <- enforce_fixed(cm, cm$values)
   cm$switches <- sw$switches
-  cm$graph <- build_graph(cm, original_code, determ)
   check_switches(cm)
   check_observed(cm)
   check_variation(cm)
@@ -768,7 +748,7 @@ clamp_prob <- function(p) {
 dist_entry <- function(dist) {
   entry <- dist_table[[dist]] %||% custom_dists[[dist]]
   if (is.null(entry) && startsWith(dist, "d_cens_")) entry <- censored_entry(dist)
-  if (is.null(entry)) stop(sprintf("jaba: the distribution %s() is not available; see cond_support()", dist), call. = FALSE)
+  if (is.null(entry)) stop(sprintf("jaba: the distribution %s() is not available; `?jaba.rcpp::ecm` lists the distributions", dist), call. = FALSE)
   entry
 }
 
@@ -1027,14 +1007,13 @@ inline_determ <- function(code, data = list()) {
     if (is.call(body) && identical(body[[1]], as.name("<-"))) {
       lhs <- body[[2]]
       if (is.name(lhs)) {
-        defs[[as.character(lhs)]] <- list(idx = character(), rhs = subst_expr(body[[3]]), orig = body[[3]])
+        defs[[as.character(lhs)]] <- list(idx = character(), rhs = subst_expr(body[[3]]))
         next
       }
       idx <- as.list(lhs)[-(1:2)]
       if (identical(lhs[[1]], as.name("[")) && all(vapply(idx, is.name, logical(1))) &&
         setequal(vapply(idx, as.character, ""), loops) && length(idx) == length(loops)) {
-        defs[[as.character(lhs[[2]])]] <- list(idx = vapply(idx, as.character, ""), rhs = subst_expr(body[[3]]),
-          orig = body[[3]])
+        defs[[as.character(lhs[[2]])]] <- list(idx = vapply(idx, as.character, ""), rhs = subst_expr(body[[3]]))
         next
       }
       stop(sprintf("jaba: deterministic declaration of `%s` must index its loop variables directly",
@@ -1042,9 +1021,7 @@ inline_determ <- function(code, data = list()) {
     }
     out[[length(out) + 1]] <- subst_expr(st)
   }
-  code <- as.call(c(as.name("{"), out))
-  attr(code, "determ") <- lapply(names(defs), \(nm) list(name = nm, idx = defs[[nm]]$idx, rhs = defs[[nm]]$orig))
-  code
+  as.call(c(as.name("{"), out))
 }
 
 
@@ -1165,41 +1142,6 @@ eval_env <- function(cm, values) {
 
 # ---- 宣告層級的圖 ------------------------------------------------------------------
 
-# 節點是宣告（隨機宣告和代入前的確定性宣告），邊是「讀到」：父變數 -> 宣告 -> 它定義的變數。
-# 規劃器、Gibbs 與 ECM 都沿著這張圖找一個變數的子宣告（馬可夫毯）；
-# 確定性節點代入後仍記在圖上，cond_graph() 印出時能指回使用者原本寫的中間變數
-build_graph <- function(cm, original_code, determ) {
-  ir <- cm$ir
-  vars_known <- unique(c(vapply(ir$decls, `[[`, "", "target"), vapply(determ, `[[`, "", "name")))
-  stmt_reads <- function(st) {
-    while (is.call(st) && identical(st[[1]], as.name("for"))) st <- st[[4]]
-    list(target = as.character(if (is.name(st[[2]])) st[[2]] else st[[2]][[2]]),
-      reads = intersect(all.vars(st[[3]]), vars_known), op = as.character(st[[1]]))
-  }
-  stmts <- lapply(as.list(original_code)[-1], stmt_reads)
-  nodes <- do.call(rbind, lapply(stmts, \(x) data.frame(target = x$target,
-    type = if (x$op == "~") "stoch" else "determ", parents = paste(x$reads, collapse = ", "),
-    stringsAsFactors = FALSE)))
-  nodes$children <- vapply(nodes$target, \(v) paste(nodes$target[vapply(stmts, \(x) v %in% x$reads, logical(1))],
-    collapse = ", "), "")
-  nodes$estimated <- nodes$target %in% cm$est_vars
-  nodes$fixed <- nodes$target %in% cm$held_data
-  structure(list(nodes = nodes, determ = determ), class = "jaba_cond_graph")
-}
-
-#' The declaration graph of a model
-#'
-#' One node per declaration of the model as written (stochastic and
-#' deterministic), with the variables it reads (parents) and the declarations
-#' that read the variable it defines (children). Deterministic declarations are
-#' substituted into their readers before planning; the graph keeps them so the
-#' model can be read as it was written.
-#'
-#' @param cm A `jaba_cond` object from [cond_model()].
-#' @return An object of class `jaba_cond_graph`.
-#' @export
-cond_graph <- function(cm) cm$graph
-
 #' @export
 print.jaba_cond <- function(x, ...) {
   n <- lengths(x$values[x$est_vars])
@@ -1210,20 +1152,8 @@ print.jaba_cond <- function(x, ...) {
   if (length(whole) > 0) cat(paste0("  ", names(whole), ": ", lengths(whole), " (all fixed)", collapse = "\n"), "\n", sep = "")
   print_held(x)
   if (!is.null(x$cml)) cat(sprintf("  conditioned out: %s\n", paste(x$cml$excluded, collapse = ", ")))
-  print(x$graph)
-  cat("Not fitted yet: pass it to cond_ecm() or cond_gibbs(); cond_plan() shows the update of each block.\n")
   invisible(x)
 }
-
-#' @export
-print.jaba_cond_graph <- function(x, ...) {
-  cat("jaba graph: one node per declaration\n")
-  n <- x$nodes
-  n$type <- ifelse(n$type == "determ", "determ (inlined)", ifelse(n$estimated, "stoch", ifelse(n$fixed, "stoch (fixed)", "stoch (data)")))
-  print(n[, c("target", "type", "parents", "children")], row.names = FALSE, right = FALSE)
-  invisible(x)
-}
-
 
 # ---- fix() 與 ordered() ----------------------------------------------------------------
 
@@ -1271,7 +1201,7 @@ ordered_simulate <- function(cm, k, values) {
   v <- cm$ir$decls[[k]]$target
   if (ordered_reads_unknown(cm, k)) {
     stop(sprintf(paste("jaba: `%s` cannot be simulated from its prior: its elements have different priors with unknown parameters,",
-      "and the ordered() density is not divided by the probability of the order (see `?cond_model`)"), v), call. = FALSE)
+      "and the ordered() density is not divided by the probability of the order"), v), call. = FALSE)
   }
   e <- cm$elem_of_row[[k]]
   slice <- cm$ordered[[v]]$slice[e]
@@ -1291,7 +1221,7 @@ warn_ordered <- function(cm) {
     k <- defining_decl(cm, v)
     if (!ordered_reads_unknown(cm, k) || ordered_exchangeable(cm, k)) next
     warning(sprintf(paste("jaba: the elements of `%s` have different priors with unknown parameters. The ordered() density is not divided",
-      "by the probability of the order, so these parameters are pulled towards values that make the order likely (see `?cond_model`)"), v),
+      "by the probability of the order, so these parameters are pulled towards values that make the order likely"), v),
       call. = FALSE)
   }
 }
@@ -1447,15 +1377,7 @@ custom_dists <- new.env(parent = emptyenv())
 #' @param support `c(lower, upper)` of `x`.
 #' @param center `function(...)`: a typical value, used as the starting value.
 #' @return The name, invisibly.
-#' @examples
-#' cond_distribution("gumbel", c("mu", "beta"),
-#'   logd = function(x, mu, beta) {
-#'     z <- (x - mu) / beta
-#'     -z - exp(-z) - log(beta)
-#'   },
-#'   rand = function(n, mu, beta) mu - beta * log(-log(stats::runif(n))),
-#'   center = function(mu, beta) mu)
-#' @export
+#' @noRd
 cond_distribution <- function(name, args, logd, rand = NULL, support = c(-Inf, Inf), center = NULL) {
   if (!is.character(name) || length(name) != 1 || !grepl("^[A-Za-z][A-Za-z0-9_]*$", name)) {
     stop("jaba: `name` must be one name made of letters, digits and _", call. = FALSE)

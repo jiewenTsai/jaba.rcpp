@@ -172,7 +172,7 @@ test_that("the end point is compared with the objective itself, not with the ste
     for (w in c("var", "kappa")) out[[w]] <- lapply(out[[w]], `*`, 0)
     out
   }, .package = "jaba.rcpp")
-  expect_warning(low <- cond_ecm(cm), "`init`, a smaller `tol` or more `n_nodes`, or use cond_gibbs()", class = "jaba_not_converged", fixed = TRUE)
+  expect_warning(low <- cond_ecm(cm), "`init`, a smaller `tol` or more `n_nodes`, or use gibbs()", class = "jaba_not_converged", fixed = TRUE)
   expect_false(low$converged)
   expect_gt(length(low$not_stationary), 0)
   expect_gt(utils::tail(good$objective, 1) - utils::tail(low$objective, 1), 1e-3)

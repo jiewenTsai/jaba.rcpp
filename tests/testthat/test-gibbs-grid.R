@@ -17,8 +17,6 @@ test_that("the merged sampler returns parameters and person summaries", {
   expect_true(all(tapply(g$eap, score, \(x) diff(range(x))) == 0))
   expect_gt(stats::cor(g$eap, score), 0.95)
   expect_error(cond_gibbs(cm, n_iter = 5, n_burn = 5, collapse = TRUE, monitor = "theta"), "only the parameters")
-  s <- cond_setup(cm, "gibbs", collapse = TRUE)
-  expect_error(cond_fit(s, callbacks = cond_callback_progress()), "not available with collapse")
   expect_error(suppressWarnings(cond_gibbs(cond_model(model_lca, sim_lca()), n_iter = 5, n_burn = 5, collapse = TRUE)),
     "collapse = TRUE needs")
 })
@@ -638,7 +636,7 @@ test_that("collapse = TRUE uses Hamiltonian moves when every person has their ow
   ze <- 0.4 * th + rnorm(N, 0, 0.4)
   d <- list(N = N, J = J, person = p, item = i, y = rbinom(N * J, 1, plogis(1.2 * th[p])), person_t = p, item_t = i,
     lt = 2 - ze[p] + rnorm(N * J, 0, 0.5))
-  cm <- cond_model(rt_model("null"), d)
+  cm <- cond_model(rt_example("null"), d)
   g <- cond_gibbs(cm, collapse = TRUE, n_iter = 500, n_burn = 200, n_weights = 0)
   expect_gt(g$moves[["hamiltonian"]], 0.4)
   expect_gt(g$accept_hmc, 0.6)

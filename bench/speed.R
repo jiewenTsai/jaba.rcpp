@@ -4,7 +4,7 @@
 #   Rscript bench/speed.R <lib1> <lib2>       two libraries side by side (each goes in front of R_LIBS)
 #   Rscript bench/speed.R sizes=200,800 kinds=2pl,classes ...   other numbers of persons, some of the models
 #
-# seconds: build (cond_model()), plan (cond_plan()), ecm (cond_ecm()), gibbs (100 sweeps, one chain)
+# seconds: graph (jaba_graph()), ecm (fit() with ecm()), gibbs (fit() with gibbs(): 100 draws after 50, one chain)
 # mb: peak memory of the whole process (needs /usr/bin/time; NA without it)
 # The last column says whether the libraries give the same estimates, objective and draws.
 
@@ -24,11 +24,11 @@ make_case <- function(kind, n) {
       s0 ~ half_normal(2)
       s1 ~ half_normal(2)
       e ~ half_normal(2)
-      u0 ~ normal(0, s0, dim = G) |> quadrature()
-      u1 ~ normal(0, s1, dim = G) |> quadrature()
+      u0 ~ normal(0, s0, dim = G)
+      u1 ~ normal(0, s1, dim = G)
       y ~ normal(b0 + u0[g] + (b1 + u1[g]) * t, e, observed = TRUE)
     })
-    return(list(spec = spec, data = list(y = y, g = g, t = t, G = n)))
+    return(list(spec = spec, data = list(y = y, g = g, t = t, G = n), out = c("u0", "u1")))
   }
   id <- rep(seq_len(n), J)
   item <- rep(seq_len(J), each = n)
@@ -44,7 +44,7 @@ make_case <- function(kind, n) {
     spec <- jaba.graph::jaba_model({
       a ~ lognormal(0, 0.5, dim = J)
       d ~ normal(0, 3, dim = c(J, 2))
-      th ~ normal(0, 1, dim = N) |> quadrature()
+      th ~ normal(0, 1, dim = N)
       y ~ partial_credit(th[id], d[item, ], disc = a[item], observed = TRUE)
     })
   } else if (kind == "classes") {
@@ -54,7 +54,7 @@ make_case <- function(kind, n) {
     spec <- jaba.graph::jaba_model({
       w ~ dirichlet(c(1, 1))
       p ~ beta(1, 1, dim = c(J, 2))
-      z ~ categorical(w, dim = N) |> enumerate()
+      z ~ categorical(w, dim = N)
       y ~ bernoulli(p[item, z[id]], observed = TRUE)
     })
   } else if (kind == "2pl_joint") {
@@ -70,26 +70,32 @@ make_case <- function(kind, n) {
     spec <- jaba.graph::jaba_model({
       a ~ lognormal(0, 0.5, dim = J)
       b ~ normal(0, 3, dim = J)
-      th ~ normal(0, 1, dim = N) |> quadrature()
+      th ~ normal(0, 1, dim = N)
       y ~ bernoulli(logit = a[item] * (th[id] - b[item]), observed = TRUE)
     })
   }
-  list(spec = spec, data = d)
+  list(spec = spec, data = d, out = switch(kind, classes = "z", "2pl_joint" = NULL, "th"))
 }
 
 run_case <- function(kind, n, file) {
-  suppressPackageStartupMessages(library(jaba.rcpp))
+  suppressPackageStartupMessages({
+    library(jaba.graph)
+    library(jaba.rcpp)
+  })
   x <- make_case(kind, n)
   quiet <- function(e) suppressWarnings(suppressMessages(e))
   sec <- c(
-    build = system.time(cm <- quiet(cond_model(x$spec, x$data)))[[3]],
-    plan = system.time(quiet(cond_plan(cm)))[[3]],
-    ecm = system.time(f <- quiet(cond_ecm(cm)))[[3]],
+    graph = system.time(g <- quiet(jaba_graph(x$spec, x$data)))[[3]],
+    ecm = {
+      # 2pl_joint maximises the persons too, so fit() asks first
+      m <- if (is.null(x$out)) profile_out(g, th) else do.call(integrate_out, c(list(g), lapply(x$out, as.name)))
+      system.time(f <- quiet(fit(m, ecm())))[[3]]
+    },
     gibbs = {
       set.seed(1)
-      system.time(g <- quiet(cond_gibbs(cm, n_iter = 100, n_burn = 50, chains = 1)))[[3]]
+      system.time(s <- quiet(fit(g, gibbs(draws = 100, warmup = 50, chains = 1))))[[3]]
     })
-  saveRDS(list(sec = sec, value = list(f$values, f$objective, g$draws)), file)
+  saveRDS(list(sec = sec, value = list(f$values, f$objective, s$draws)), file)
 }
 
 # One case in a new R process, with `lib` first in the search path
@@ -127,8 +133,8 @@ if (identical(args[1], "case")) {
     for (i in seq_along(libs)) {
       s <- res[[i]]$sec
       same <- if (i == 1) "" else if (identical(res[[i]]$value, res[[1]]$value)) "identical" else "DIFFERENT"
-      cat(sprintf("%-9s n = %5d  build %6.2f  plan %5.2f  ecm %6.2f  gibbs %6.2f s  %6.0f MB  %s  %s\n", kind, n, s[["build"]],
-        s[["plan"]], s[["ecm"]], s[["gibbs"]], res[[i]]$mb, libs[i], same))
+      cat(sprintf("%-9s n = %5d  graph %6.2f  ecm %6.2f  gibbs %6.2f s  %6.0f MB  %s  %s\n", kind, n, s[["graph"]],
+        s[["ecm"]], s[["gibbs"]], res[[i]]$mb, libs[i], same))
     }
   }
 }

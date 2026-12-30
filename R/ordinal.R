@@ -72,13 +72,6 @@ ordinal_args <- function(cm, k, values) {
   )
 }
 
-pick_category <- function(lp, x) {
-  ok <- !is.na(x) & x >= 1 & x <= ncol(lp) & x == round(x)
-  out <- rep(-Inf, nrow(lp))
-  out[ok] <- lp[cbind(which(ok), x[ok])]
-  out
-}
-
 ordinal_type <- function(dist) c(dpcm = 0L, dtppcm = 0L, dordlogit = 1L, dordprobit = 2L)[[dist]]
 
 # 被選到那一類的對數機率（C++，不必算整個類別矩陣）

@@ -58,8 +58,7 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
   if (!is.null(init)) init <- grid_init(cm, init)
   # 先驗是常數時抽樣用固定的格點：節點不隨參數動，才能做格點上的資料擴充
   adaptive <- if (moving_grid(cm, plan)) FALSE
-  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, adaptive, 6, NULL, FALSE, 1, TRUE,
-    report = FALSE)
+  fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, adaptive, 6, NULL, FALSE, 1, TRUE)
   start <- NULL
   jittered <- FALSE
   escapes <- 0
@@ -514,7 +513,7 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
 
 #' Check the quadrature grid
 #'
-#' For a [cond_ecm()] or [cond_newton()] fit: the objective at the estimates is
+#' For a [cond_ecm()] fit: the objective at the estimates is
 #' computed again on a finer grid, and so is its gradient. One Newton step from
 #' the difference of the gradients says how far the estimates would move.
 #'
@@ -523,7 +522,7 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
 #' reweighted. If the grid was fine enough, the weights are nearly equal and the
 #' posterior means do not move.
 #'
-#' @param fit A fit of [cond_ecm()] or [cond_newton()], or the result of
+#' @param fit A fit of [cond_ecm()], or the result of
 #'   `cond_gibbs(collapse = TRUE)`.
 #' @param n_nodes Number of nodes per dimension of the finer grid (for a fit also
 #'   one number per variable, by name). The default is two times the number the fit
@@ -539,15 +538,15 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
 #'   `sd_log_weight`, and `shift`: for every monitored element, the
 #'   reweighted mean minus the mean of the same draws, in posterior standard
 #'   deviations. `max_shift` is its largest absolute value.
-#' @export
+#' @noRd
 cond_check_grid <- function(fit, n_nodes = NULL) UseMethod("cond_check_grid")
 
-#' @export
+#' @noRd
 cond_check_grid.default <- function(fit, n_nodes = NULL) {
   stop("jaba: cond_check_grid() needs a cond_ecm() fit or the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
 }
 
-#' @export
+#' @noRd
 cond_check_grid.jaba_cond_ecm <- function(fit, n_nodes = NULL) {
   run <- fit$collapse %||% list(cm = fit$cm, plan = fit$plan, setup = fit$setup)
   coarse <- fit$n_nodes
@@ -579,7 +578,7 @@ cond_check_grid.jaba_cond_ecm <- function(fit, n_nodes = NULL) {
     shift = shift, max_shift = if (length(shift) > 0) max(abs(shift)) else 0)
 }
 
-#' @export
+#' @noRd
 cond_check_grid.jaba_cond_gibbs <- function(fit, n_nodes = NULL) {
   g <- fit$grid
   if (is.null(g) || is.null(fit$start)) stop("jaba: cond_check_grid() needs the result of cond_gibbs(collapse = TRUE)", call. = FALSE)

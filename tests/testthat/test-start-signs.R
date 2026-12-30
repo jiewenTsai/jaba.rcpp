@@ -40,12 +40,10 @@ test_that("a coefficient that is negative in the data: the default start reaches
   expect_lt(fit$values$lam, -0.4)
   expect_equal(last(fit), last(other), tolerance = 1e-7)
   expect_equal(last(fit), times_objective(d, lapply(fit$values, as.numeric)), tolerance = 1e-6)
-  # 正的係數、ML、cond_newton() 與 cond_fit()
+  # 正的係數、ML
   up <- cond_model(m_times, times_data(0.7))
   expect_gt(cond_ecm(up)$values$lam, 0.4)
   expect_lt(cond_ecm(cond_model(m_times, times_data(-0.7, N = 200)), prior = "ml")$values$lam, -0.4)
-  expect_lt(cond_newton(cm)$values$lam, -0.4)
-  expect_equal(last(cond_fit(cond_setup(cm, "ecm"))), last(fit), tolerance = 1e-7)
 })
 
 test_that("the same with laplace() and an SD of theta that would go to 0", {

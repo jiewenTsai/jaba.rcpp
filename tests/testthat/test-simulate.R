@@ -3,10 +3,9 @@
 test_that("moments: item means and time variances agree with integration", {
   skip_on_cran()
   set.seed(1)
-  m <- rt_model("cross")
+  m <- rt_example("cross")
   at <- list(a = c(0.8, 1.2, 1.6), b = c(-1, 0, 0.7), lambda = c(3, 3.5, 4), sigma2 = c(0.2, 0.3, 0.4), rho = c(-0.3, 0, 0.3), v = 0.25)
-  d <- cond_simulate(m, rt_design(20000, 3), at = at)
-  expect_s3_class(d, "jaba_cond_data")
+  d <- cond_simulate(m, rt_index(20000, 3), at = at)
   p <- vapply(1:3, \(j) integrate(\(t) plogis(at$a[j] * (t - at$b[j])) * dnorm(t), -8, 8)$value, 0)
   expect_lt(max(abs(tapply(d$y, d$item, mean) - p)), 0.01)
   expect_lt(max(abs(tapply(d$lt, d$item_t, mean) - at$lambda)), 0.02)
@@ -17,11 +16,9 @@ test_that("moments: item means and time variances agree with integration", {
 })
 
 test_that("truth, new persons, scalars in `at`, names", {
-  m <- rt_model("null")
+  m <- rt_example("null")
   set.seed(2)
-  design <- rt_design(50, 4)
-  expect_null(design$y)
-  expect_output(print(design), "50 persons x 4 items, no responses yet")
+  design <- rt_index(50, 4)
   at <- list(a = 1, b = c(-1, 0, 0, 1), lambda = 3, sigma2 = 0.3, cc = 0.2, v = 0.3)
   d <- cond_simulate(m, design, at = at)
   truth <- attr(d, "truth")
@@ -33,7 +30,6 @@ test_that("truth, new persons, scalars in `at`, names", {
   d3 <- cond_simulate(m, d, at = c(at, list(theta = truth$theta, zeta = truth$zeta)))
   expect_equal(attr(d3, "truth")$zeta, truth$zeta)
   expect_false(identical(d3$lt, d$lt))
-  expect_equal(d3$lt_mean, mean(d3$lt))
   # 直接給 cond_model()
   expect_s3_class(cond_model(m, d), "jaba_cond")
 })
@@ -72,12 +68,13 @@ test_that("own models: rows from the index, other distributions, compiled model 
 })
 
 test_that("messages", {
-  design <- rt_design(20, 3)
-  expect_error(cond_simulate(rt_model("irt")), "needs `data`")
-  expect_error(cond_simulate(rt_model("irt"), design, at = list(bb = 1)), "no unknown variable `bb`. Did you mean `b`")
-  expect_error(cond_simulate(rt_model("irt"), design, at = list(b = c(1, 2))), "`at$b` must have 1 or 3 numbers", fixed = TRUE)
-  expect_error(cond_simulate(rt_model("irt", priors = rt_priors(b = "flat")), design), "`b` has a flat prior")
-  expect_error(cond_simulate(rt_model("irt"), design, at = list(1)), "named list")
+  design <- rt_index(20, 3)[c("N", "J", "person", "item")]
+  irt <- rt_example("irt")
+  expect_error(cond_simulate(irt), "needs `data`")
+  expect_error(cond_simulate(irt, design, at = list(bb = 1)), "no unknown variable `bb`. Did you mean `b`")
+  expect_error(cond_simulate(irt, design, at = list(b = c(1, 2))), "`at$b` must have 1 or 3 numbers", fixed = TRUE)
+  expect_error(cond_simulate(with_line(irt, quote(b ~ flat(dim = J))), design), "`b` has a flat prior")
+  expect_error(cond_simulate(irt, design, at = list(1)), "named list")
   expect_error(cond_simulate(3), "needs a model")
   m <- jaba.graph::jaba_model({
     m ~ normal(0, 1)
@@ -102,16 +99,15 @@ test_that("data from a fit have persons that differ, and the item means of the e
   expect_error(cond_simulate(g), "takes a cond_ecm\\(\\) fit")
 })
 
-test_that("priors that cannot be simulated from, the julia priors, and a design that is not whole", {
-  d <- rt_design(20, 3)
-  j <- rt_model("cross", priors = rt_priors("julia"))
-  expect_error(cond_simulate(j, d), "reads `lt_mean`.*design\\$lt_mean <- 3")
+test_that("priors that cannot be simulated from, and a design that is not whole", {
+  d <- rt_index(20, 3)
+  j <- rt_example("cross") |> with_line(quote(lambda ~ normal(lt_mean, lt_sd, dim = J, lower = 0))) |>
+    with_line(quote(sigma2 ~ inv_gamma(0.001, 0.001, dim = J))) |> with_line(quote(v ~ inv_gamma(0.001, 0.001)))
+  expect_error(cond_simulate(j, d), "reads `lt_mean`.*design\\$lt_mean <- ")
   d$lt_mean <- 3
   d$lt_sd <- 0.5
   set.seed(1)
   expect_error(cond_simulate(j, d), "not finite.*at = list\\(")
   x <- cond_simulate(j, d, at = list(sigma2 = 0.3, v = 0.2))
   expect_true(all(is.finite(x$lt)))
-  expect_error(rt_design(20.5, 3), "`N`")
-  expect_error(rt_design(20, "a"), "`J`")
 })

@@ -36,13 +36,19 @@ index, next to its standard error (\verb{_se}) or posterior standard deviation
 (\code{L.2}).
 }
 \details{
-In an R Markdown or Quarto document the tables, checks and equations of jaba
-print as real tables and equations. That needs the knitr package.
+In an R Markdown or Quarto document the tables of jaba print
+as real tables. That needs the knitr package.
 }
 \examples{
 set.seed(1)
-m <- rt_model("irt")
-d <- cond_simulate(m, rt_design(N = 200, J = 4), at = list(a = 1, b = c(-1, 0, 0, 1)))
-fit <- cond_ecm(cond_model(m, d))
-as.data.frame(summary(fit), wide = TRUE)
+library(jaba.graph)
+m <- jaba_model({
+  a ~ normal(1, 1, dim = J, lower = 0)
+  b ~ normal(0, 3, dim = J)
+  theta ~ normal(0, 1, dim = N)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+})
+Y <- matrix(rbinom(800, 1, plogis(outer(rnorm(200), c(-1, 0, 0, 1), "-"))), 200)
+f <- fit(jaba_graph(m, jaba_data(Y)) |> integrate_out(theta), ecm())
+as.data.frame(summary(f), wide = TRUE)
 }

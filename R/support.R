@@ -2,7 +2,7 @@
 #
 # 表的每一列是模型語言的一種寫法，兩個用途：observed（有資料的敘述）與 unknown（要估的變數）。
 # 值是 "yes"、"no"，或 "gibbs"（只有抽樣器可以）。表外的寫法一律停下來，不交給區塊去猜。
-# cond_support() 與說明頁（man/cond_support.Rd）都從這張表產生
+# 說明頁（?ecm）的兩張表也從這裡產生
 
 support_table <- local({
   row <- function(name, ir, observed, unknown, note = "") {
@@ -31,8 +31,8 @@ support_table <- local({
     row("pc_prec", "dpc_prec", "yes", "yes"),
     row("flat", "dflat", "no", "yes", "a prior only"),
     row("half_flat", "dhalfflat", "no", "yes", "a prior only"),
-    row("bernoulli", "dbern", "yes", "yes", "an unknown needs |> enumerate() in cond_ecm()"),
-    row("categorical", "dcat", "yes", "yes", "an unknown needs |> enumerate() in cond_ecm()"),
+    row("bernoulli", "dbern", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
+    row("categorical", "dcat", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
     row("binomial", "dbin", "yes", "no", "write an unknown count as categorical() with one class per value"),
     row("poisson", "dpois", "yes", "no", "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K"),
     row("negative_binomial", "dnegbin", "yes", "no", "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K"),
@@ -49,7 +49,7 @@ support_table <- local({
     row("random_walk", "", "no", "no", other),
     row("markov", "", "no", "no", "write `z[t]` given `z[t - 1]` on its own line for each step, or use jaba.rtmb::jaba()"),
     row("mixture", "", "no", "no", paste0("write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or ", other)),
-    row("loglik", "dloglik", "no", "no", paste0("register the density with cond_distribution(), or ", other))
+    row("loglik", "dloglik", "no", "no", other)
   )
 })
 
@@ -67,20 +67,20 @@ support_modifiers <- local({
   rbind(
     row("fix()", "yes", "yes", paste("the fixed values are not data for the unknowns of the prior, unless you write as_data = TRUE;",
       "not with quadrature(), enumerate() or laplace(). A simplex or a matrix is fixed as a whole")),
-    row("ordered()", "yes", "yes", "the density is not divided by the probability of the order; see `?cond_model`"),
+    row("ordered()", "yes", "yes", "the density is not divided by the probability of the order"),
     row("lower =, upper = (numbers or data)", "yes", "yes"),
-    row("lower =, upper = (with unknowns)", "yes", "no", "write the unknown bound as a difference, or use cond_gibbs()"),
+    row("lower =, upper = (with unknowns)", "yes", "no", "write the unknown bound as a difference, or use gibbs()"),
     row("censor()", "yes", "yes", paste("observed normal, lognormal, student_t, logistic, exponential, gamma, inv_gamma,",
       "weibull and beta, without lower = or upper =")),
-    row("quadrature()", "yes", "yes", "cond_gibbs() draws the variable, or sums it out with collapse = TRUE"),
-    row("enumerate()", "yes", "yes", "cond_gibbs() draws the variable"),
-    row("laplace()", "yes", "yes", paste("cond_ecm(): for a vector with a normal prior that normal, logit or probit rows read",
-      "as a sum (a matrix product) or through an index; cond_gibbs() draws the variable")),
-    row("variational()", "yes", "no", "cond_gibbs() draws the variable; for cond_ecm() write |> quadrature(); variational inference is in jaba.torch"),
+    row("quadrature()", "yes", "yes", "gibbs() draws the variable, or sums it out after integrate_out()"),
+    row("enumerate()", "yes", "yes", "gibbs() draws the variable"),
+    row("laplace()", "yes", "yes", paste("ecm(): for a vector with a normal prior that normal, logit or probit rows read",
+      "as a sum (a matrix product) or through an index; gibbs() draws the variable")),
+    row("variational()", "yes", "no", "gibbs() draws the variable; for ecm() write |> quadrature(); variational inference is in jaba.torch"),
     row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
-    row("cut()", "no", "no", paste0("leave it out and use cond_plan(cm, cut = list(theta = \"lt\")) with cond_gibbs(), or ", other)),
+    row("cut()", "no", "no", paste0("leave it out and write jaba_graph(model, data) |> cut_from(theta, lt) for gibbs(), or ", other)),
     row("missing responses", "yes", "yes", "the rows are dropped, with a message"),
-    row("missing covariates with a distribution", "yes", "no", "cond_gibbs() draws them; continuous univariate distributions only"),
+    row("missing covariates with a distribution", "yes", "no", "gibbs() draws them; continuous univariate distributions only"),
     row("missing values elsewhere", "no", "no", "drop the rows, or give the variable a distribution")
   )
 })
@@ -100,12 +100,7 @@ support_modifiers <- local({
 #'   `"yes"` or `"no"`; and `note`, which says what to do otherwise. For
 #'   modifiers: `name`, `gibbs`, `ecm` and `note`. `gibbs` is [cond_gibbs()],
 #'   `ecm` is [cond_ecm()].
-#' @eval support_sections()
-#' @examples
-#' cond_support()
-#' subset(cond_support(), gibbs_unknown == "no")
-#' cond_support("modifiers")
-#' @export
+#' @noRd
 cond_support <- function(what = c("distributions", "modifiers")) {
   what <- match.arg(what)
   if (what == "modifiers") return(support_modifiers)
@@ -114,7 +109,7 @@ cond_support <- function(what = c("distributions", "modifiers")) {
     ecm_unknown = s$unknown, note = s$note)
 }
 
-# 說明頁裡的表。man/cond_support.Rd 的這兩段要和這裡的輸出相同（tests/testthat/test-support.R 比對）
+# 說明頁裡的表。man/graph_methods.Rd 的這兩段要和這裡的輸出相同（tests/testthat/test-support.R 比對）
 support_rd <- function(what) {
   tab <- cond_support(what)
   if (what == "distributions") tab <- data.frame(name = tab$name, data = tab$gibbs_observed, unknown = tab$gibbs_unknown, note = tab$note)
@@ -127,7 +122,6 @@ support_rd <- function(what) {
 
 support_sections <- function() {
   c("@section Distributions:", support_rd("distributions"), "",
-    "Distributions registered with [cond_distribution()] can be used for data and for unknowns.",
     "@section Modifiers:", support_rd("modifiers"))
 }
 
@@ -168,7 +162,7 @@ marked_variables <- function(model, verbs) {
 no_variational <- function(cm) {
   if (length(cm$variational) == 0) return(invisible())
   stop(sprintf(paste0("jaba: `%s` is marked variational(), and jaba has no variational inference: use the package jaba.torch. ",
-    "For cond_ecm() write |> quadrature() or |> laplace(); cond_gibbs() draws the variable"), cm$variational[1]), call. = FALSE)
+    "For ecm() write |> quadrature() or |> laplace(); gibbs() draws the variable"), cm$variational[1]), call. = FALSE)
 }
 
 check_support <- function(model, data) {
@@ -176,7 +170,7 @@ check_support <- function(model, data) {
   known <- names(data)
   has_cut <- function(e) is.call(e) && (identical(e[[1]], as.name("cut")) || any(vapply(as.list(e)[-1], has_cut, logical(1))))
   refuse <- function(v, what, note) {
-    stop(sprintf("jaba: `%s`: %s is not available in cond_gibbs() or cond_ecm(); %s. cond_support() lists what is", v, what, note),
+    stop(sprintf("jaba: `%s`: %s is not available in gibbs() or ecm(); %s. `?jaba.rcpp::ecm` lists what is", v, what, note),
       call. = FALSE)
   }
   mod_note <- function(name) support_modifiers$note[support_modifiers$name == name]
@@ -554,7 +548,7 @@ check_partial <- function(ir, partial) {
     ds <- Filter(\(d) d$type == "stoch" && d$target == v, ir$decls)
     dist <- unique(vapply(ds, `[[`, character(1), "dist"))
     if (length(ds) != 1 || !dist %in% c(censor_dists, "dald", "dunif", "dshash", names(as.list(custom_dists)))) {
-      stop(sprintf(paste("jaba: `%s` has missing values that other statements read. cond_gibbs() can draw them only when `%s` has",
+      stop(sprintf(paste("jaba: `%s` has missing values that other statements read. gibbs() can draw them only when `%s` has",
         "one continuous univariate distribution, such as normal(). Drop these rows"), v, v), call. = FALSE)
     }
   }
@@ -565,7 +559,7 @@ check_partial_block <- function(cm, v) {
   b <- tryCatch(plan_block(cm, v), error = function(e) NULL)
   ok <- !is.null(b) && b$update %in% c("mh", "curve", "normal", "lasso", "gamma", "invgamma", "beta") && length(b$mvn_children) == 0
   if (!ok) {
-    stop(sprintf("jaba: `%s` has missing values, and cond_gibbs() cannot draw them in this model. Drop these rows", v), call. = FALSE)
+    stop(sprintf("jaba: `%s` has missing values, and gibbs() cannot draw them in this model. Drop these rows", v), call. = FALSE)
   }
 }
 
@@ -578,7 +572,7 @@ check_ir_support <- function(ir, est_vars) {
     known <- d$dist %in% c(names(dist_table), "dcat", "dcatlogit", "dtppcm", "ddirch", "dmnorm", mat_dists, ordinal_dists) ||
       startsWith(d$dist, "d_cens_") || !is.null(custom_dists[[d$dist]])
     if (!known) {
-      stop(sprintf("jaba: the distribution %s of `%s` is not available; cond_support() lists the distributions", dist_label(d$dist), d$target),
+      stop(sprintf("jaba: the distribution %s of `%s` is not available; `?jaba.rcpp::ecm` lists the distributions", dist_label(d$dist), d$target),
         call. = FALSE)
     }
     if (d$target %in% est_vars && d$dist %in% c("dbin", "dpois", "dnegbin", "dzipois", ordinal_dists)) {
@@ -598,7 +592,7 @@ check_ir_support <- function(ir, est_vars) {
 gibbs_only_reasons <- function(cm, partial) {
   out <- character()
   if (length(partial) > 0) {
-    out <- c(out, sprintf("`%s` has missing values, and cond_ecm() does not integrate them out", partial))
+    out <- c(out, sprintf("`%s` has missing values, and ecm() does not integrate them out", partial))
   }
   for (d in cm$ir$decls) {
     if (d$type != "stoch" || !isTRUE(d$truncated)) next
@@ -618,7 +612,7 @@ gibbs_only_reasons <- function(cm, partial) {
   }
   for (how in setdiff(names(cm$latent), c("quadrature", "sum", "laplace"))) {
     v <- cm$latent[[how]]
-    if (is.character(v)) out <- c(out, sprintf("cond_ecm() cannot integrate `%s` with %s(); write |> quadrature()", v, how))
+    if (is.character(v)) out <- c(out, sprintf("ecm() cannot integrate `%s` with %s(); write |> quadrature()", v, how))
   }
   unique(out)
 }
@@ -631,7 +625,7 @@ check_engine <- function(cm, engine = c("gibbs", "ecm")) {
       if (inherits(cm, "jaba_dsl")) sprintf(". Write cm <- cond_model(model, data), then cond_%s(cm)", engine) else ""), call. = FALSE)
   }
   if (engine == "ecm" && length(cm$gibbs_only) > 0) {
-    stop(sprintf("jaba: %s. Use cond_gibbs()", cm$gibbs_only[1]), call. = FALSE)
+    stop(sprintf("jaba: %s. Use gibbs()", cm$gibbs_only[1]), call. = FALSE)
   }
   invisible(TRUE)
 }

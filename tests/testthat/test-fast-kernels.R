@@ -27,7 +27,7 @@ kernel_case <- function(type) {
     y <- 1 + rowSums(outer(th[p] + rlogis(N * J), c(-1, 0, 1), ">"))
     dat <- list(y = y, person = p, item = i, N = N, J = J)
   } else {
-    m <- rt_model("cross")
+    m <- rt_example("cross")
     ze <- 0.5 * th + rnorm(N, 0, 0.5)
     dat <- list(N = N, J = J, person = p, item = i, y = rbinom(N * J, 1, plogis(th[p])), person_t = p, item_t = i,
       lt = 1 - ze[p] - 0.2 * th[p] + rnorm(N * J, 0, 0.4))

@@ -10,7 +10,7 @@ caught <- function(expr) {
   list(v = v, w = w)
 }
 
-test_that("marginal log-likelihood, DIC, loo and waic work with fix(as_data = TRUE) and no integrated variable", {
+test_that("marginal log-likelihood, loo and waic work with fix(as_data = TRUE) and no integrated variable", {
   set.seed(1)
   d <- list(J = 6, g = rep(1:6, each = 5), fu = c(1, NA, NA, 0.5, NA, NA))
   d$y <- rnorm(30, rnorm(6)[d$g], 0.5)
@@ -27,33 +27,9 @@ test_that("marginal log-likelihood, DIC, loo and waic work with fix(as_data = TR
   by_hand <- vapply(1:30, \(i) stats::dnorm(d$y[i], G$draws[, sprintf("u[%d]", d$g[i])], G$draws[, "s"], log = TRUE), numeric(300))
   expect_equal(matrix(ll, nrow(ll)), by_hand[attr(ll, "draw"), ], tolerance = 1e-10)
   expect_identical(colnames(ll), sprintf("y[%d]", 1:30))
-  m <- colMeans(G$draws)
-  dic <- -4 * mean(rowSums(by_hand)) + 2 * sum(stats::dnorm(d$y, m[sprintf("u[%d]", d$g)], m[["s"]], log = TRUE))
-  index <- quietly(cond_fit_indices(G, n_draws = 300))
-  expect_true(any(abs(unlist(Filter(is.numeric, as.list(index))) - dic) < 1e-6))
   skip_if_not_installed("loo")
   expect_s3_class(quietly(loo::loo(G)), "loo")
   expect_s3_class(quietly(loo::waic(G)), "waic")
-})
-
-test_that("anova() stops when the fixed values are data in one fit only, or differ", {
-  set.seed(71)
-  N <- 60
-  d <- list(N = N, J = 5, person = rep(1:N, 5), item = rep(1:5, each = N), fb = c(0, 0.05, 0.1, NA, NA), fc = c(0, 0.05, 0.2, NA, NA))
-  d$y <- rbinom(N * 5, 1, plogis(rnorm(N)[d$person] - c(0, 0.1, 0.4, 1, -0.3)[d$item]))
-  fit <- function(values, as_data) quietly(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
-    mb ~ normal(0, 1)
-    b ~ normal(mb, 0.1, dim = J) |> fix(.(as.name(values)), as_data = .(as_data))
-    theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  }))), d), prior = "ml"))
-  plain <- fit("fb", FALSE)
-  counted <- fit("fb", TRUE)
-  other <- fit("fc", TRUE)
-  expect_error(anova(plain, counted), "only `counted` counts the fixed values of `b` as data")
-  expect_error(anova(counted, plain), "only `counted` counts the fixed values of `b` as data")
-  expect_error(anova(counted, other), "the fixed values of `b` count as data .* differ")
-  expect_s3_class(anova(counted, counted), "anova")
 })
 
 test_that("prior = \"ml\": hyperparameters that the likelihood does not read give no warning about a maximum", {
@@ -210,7 +186,7 @@ test_that("the messages for ordered() and quadrature() with fix() say what to wr
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> fix(ft) |> quadrature()
     y ~ normal(theta[person] - b[item], 1, observed = TRUE)
-  }), d), "leave the integration out and use cond_gibbs()", fixed = TRUE)
+  }), d), "leave the integration out and use gibbs()", fixed = TRUE)
   cm <- cond_model(jaba.graph::jaba_model({
     k ~ normal(0, 2, dim = c(J, K)) |> fix(fk)
     theta ~ normal(0, 1, dim = N) |> quadrature()

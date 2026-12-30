@@ -99,7 +99,7 @@
 #' @return An object of class `jaba_cond_plan`: one entry per block.
 #' @references Plummer, M. (2015). Cuts in Bayesian graphical models. *Statistics
 #'   and Computing, 25*(1), 37-43.
-#' @export
+#' @noRd
 cond_plan <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) keep_seed(cond_plan_impl(cm, joint, marginalize, cut))
 
 # 規劃器的數值檢查用到亂數（擾動值），keep_seed() 讓使用者的 .Random.seed 不受影響
@@ -469,29 +469,6 @@ is_affine <- function(cm, v, child) {
 one_element <- function(cm, v, child) {
   if (isTRUE(child$multi)) return(FALSE)
   !isTRUE(child$dynamic) || length(unique(index_calls(cm$ir$decls[[child$decl]]$rhs, v))) == 1L
-}
-
-# eta = c0 + c1 * v[elem]：在支撐內取兩個不同點求 c0 與 c1（避免下界 > 0 時把 v 設成 0 跑到定義域外）
-affine_coef <- function(cm, v, child, values) {
-  fam <- cm$families[[child$decl]]
-  rows <- used_rows(child$elem)
-  s <- block_support(cm, defining_decl(cm, v))
-  t0 <- if (is.finite(s[1]) && is.finite(s[2])) 0.25 * s[1] + 0.75 * s[2] else if (is.finite(s[1]) && s[1] > 0) s[1] + 0.5 else if (is.finite(s[2]) && s[2] < 1) s[2] - 1.5 else 0
-  t1 <- if (is.finite(s[1]) && is.finite(s[2])) 0.75 * s[1] + 0.25 * s[2] else t0 + 1
-  if (t0 == 0 && t1 == 1) {
-    values[[v]][] <- 0
-    eta0 <- eval_decl(cm, child$decl, fam$eta, values)
-    values[[v]][] <- 1
-    eta1 <- eval_decl(cm, child$decl, fam$eta, values)
-    eta0 <- pick(eta0, rows)
-    return(list(c0 = eta0, c1 = pick(eta1, rows) - eta0))
-  }
-  values[[v]][] <- t0
-  eta0 <- pick(eval_decl(cm, child$decl, fam$eta, values), rows)
-  values[[v]][] <- t1
-  eta1 <- pick(eval_decl(cm, child$decl, fam$eta, values), rows)
-  c1 <- (eta1 - eta0) / (t1 - t0)
-  list(c0 = eta0 - c1 * t0, c1 = c1)
 }
 
 # 其他估計變數加一點擾動（嚴格留在支撐與 ordered() 錐內，且不漏掉零初值的單側有界變數）

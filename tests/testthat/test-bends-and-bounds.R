@@ -171,7 +171,7 @@ test_that("uniform() with an unknown end is refused by cond_ecm()", {
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })
-  expect_error(cond_ecm(cond_model(m, bb_data())), "uniform\\(\\).*cond_gibbs\\(\\)")
+  expect_error(cond_ecm(cond_model(m, bb_data())), "uniform\\(\\).*gibbs\\(\\)")
 })
 
 test_that("the branch of ifelse() that is not taken does not enter the value or the slope", {
@@ -254,7 +254,7 @@ test_that("a jump in an integrated variable stops, a continuous ifelse() does no
   }
   for (e in list(quote(step(theta[person] - b[item]) - 0.4), quote((theta[person] > b[item]) - 0.4),
     quote(ifelse(theta[person] > 0, 0.5, theta[person]) - b[item]))) {
-    expect_error(cond_ecm(cond_model(mk(e), d)), "jumps at some value of `theta`.*cond_gibbs\\(\\)")
+    expect_error(cond_ecm(cond_model(mk(e), d)), "jumps at some value of `theta`.*gibbs\\(\\)")
   }
   # 接得起來的只是折點，寫法換個樣子也一樣
   joins <- \(e) !jaba.rcpp:::jumps(cond_model(mk(quote(theta[person] - b[item])), d), e, "theta")
@@ -285,7 +285,7 @@ test_that("a truncated latent variable stops with a reason, and the suggested fo
     theta ~ normal(0, 1, lower = -1, upper = 1.5, dim = N) |> quadrature()
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })
-  expect_error(cond_ecm(cond_model(m, d)), "`theta`.*lower and upper.*cond_gibbs\\(\\).*qnorm")
+  expect_error(cond_ecm(cond_model(m, d)), "`theta`.*lower and upper.*gibbs\\(\\).*qnorm")
   m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     z ~ normal(0, 1, dim = N) |> quadrature()

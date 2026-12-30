@@ -4,18 +4,14 @@
 \alias{jaba-plot}
 \alias{plot.jaba_cond_ecm}
 \alias{plot.jaba_cond_gibbs}
-\alias{plot.jaba_cond_set}
 \title{Plot a fit}
 \usage{
 \method{plot}{jaba_cond_ecm}(x, type = c("coef", "trace"), pars = NULL, level = 0.95, ...)
 
 \method{plot}{jaba_cond_gibbs}(x, type = c("coef", "trace"), pars = NULL, level = 0.95, ...)
-
-\method{plot}{jaba_cond_set}(x, pars = NULL, ...)
 }
 \arguments{
-\item{x}{A fit from \code{\link[=cond_ecm]{cond_ecm()}}, draws from \code{\link[=cond_gibbs]{cond_gibbs()}}, or a set from
-\code{\link[=cond_fit_set]{cond_fit_set()}}.}
+\item{x}{The result of \code{fit(g, ecm())} or \code{fit(g, gibbs())}.}
 
 \item{type}{\code{"coef"} or \code{"trace"}.}
 
@@ -32,7 +28,7 @@ default is every parameter, without the persons, at most 9 elements for a trace.
 \description{
 \code{type = "coef"} draws the estimates with their intervals, one panel per
 variable. \code{type = "trace"} shows how the fit got there: the objective at every
-iteration of \code{\link[=cond_ecm]{cond_ecm()}}, or the draws of \code{\link[=cond_gibbs]{cond_gibbs()}} with one colour per
+iteration of \code{\link[=ecm]{ecm()}}, or the draws of \code{\link[=gibbs]{gibbs()}} with one colour per
 chain.
 }
 \details{
@@ -41,12 +37,17 @@ draws for Gibbs. For a plot of your own, use the numbers in \code{summary(fit)}.
 }
 \examples{
 set.seed(1)
-m <- rt_model("irt")
-d <- cond_simulate(m, rt_design(N = 200, J = 4), at = list(a = 1, b = c(-1, 0, 0, 1)))
-cm <- cond_model(m, d)
-fit <- cond_ecm(cm)
-plot(fit)
-plot(fit, "trace")
-draws <- cond_gibbs(cm, n_iter = 300, n_burn = 100, monitor = c("a", "b"))
+library(jaba.graph)
+m <- jaba_model({
+  b ~ normal(0, 3, dim = J)
+  theta ~ normal(0, 1, dim = N)
+  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+})
+Y <- matrix(rbinom(800, 1, plogis(outer(rnorm(200), c(-1, 0, 0, 1), "-"))), 200)
+g <- jaba_graph(m, jaba_data(Y))
+f <- fit(g |> integrate_out(theta), ecm())
+plot(f)
+plot(f, "trace")
+draws <- fit(g, gibbs(draws = 300, warmup = 100, chains = 2))
 plot(draws, "trace", pars = "b")
 }

@@ -34,29 +34,6 @@ rasch_slope <- function(slope, extra = list()) {
   list(fit = quietly(cond_ecm(cond_model(m, d), prior = "ml")), known = quietly(cond_ecm(cond_model(known, d), prior = "ml")), w = w, noise = noise)
 }
 
-test_that("cond_lm_test() and cond_score_test() take a parameter on a bend as known", {
-  for (slope in expression(1 - abs(a - 1), ifelse(a < 1, a, 1 - 0.2 * (a - 1)))) {
-    r <- rasch_slope(slope)
-    expect_equal(r$fit$values$a, 1, tolerance = 1e-3)
-    for (information in c("expected", "observed")) {
-      lm <- caught(cond_lm_test(r$fit, add = y ~ delta * w[p], data = list(w = r$w), information = information))
-      expect_match(lm$w, "the test leaves out a: the estimate lies on or next to a bend", all = TRUE)
-      right <- cond_lm_test(r$known, add = y ~ delta * w[p], data = list(w = r$w), information = information)
-      # 沒有折點的模型是 1.578 與 1.592，概似比是 1.60
-      expect_equal(lm$v$statistic, right$statistic, tolerance = 1e-3)
-      expect_lt(lm$v$statistic, 2)
-    }
-    skip_if_not_installed("strucchange")
-    s <- caught(cond_score_test(r$fit, r$noise))
-    expect_match(s$w, "no scores for a: the estimate lies on or next to a bend", all = TRUE)
-    expect_equal(s$v$p.value, cond_score_test(r$known, r$noise)$p.value, tolerance = 1e-3)
-    expect_gt(s$v$p.value, 0.5)
-    expect_error(quietly(cond_score_test(r$fit, r$noise, pars = "a")), "`a` has no scores in this fit")
-  }
-  # 新參數自己的虛無值在折點上
-  expect_error(cond_lm_test(r$known, add = y ~ pmax(delta, 0) * w[p], data = list(w = r$w)), "null value of `delta` lies on a bend")
-})
-
 test_that("estfun() and bread() leave out a parameter on a bend, and the scores add up to 0", {
   skip_if_not_installed("sandwich")
   r <- rasch_slope(quote(pmin(a, 1)))

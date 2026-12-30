@@ -64,16 +64,14 @@ test_that("a speed with another sign or scale, and no ability", {
   expect_equal(unname(x[1, ]), hand, tolerance = 1e-6)
 })
 
-test_that("fit indices of quantile draws, and the shapes without a closed form", {
+test_that("loo() of quantile draws, and the shapes without a closed form", {
   skip_if_not_installed("loo")
   d <- birt_small("cross")
   cm <- cond_model(birt_model("cross", quantile = 0.5), d)
   set.seed(5)
   g <- cond_gibbs(cm, n_iter = 60, n_burn = 60)
-  x <- suppressWarnings(cond_fit_indices(g, n_draws = 20))
   ll <- cond_marginal_loglik(g, n_draws = 20)
-  expect_equal(x$Deviance, -2 * mean(rowSums(ll)))
-  expect_output(print(x), "different quantiles")
+  expect_equal(suppressWarnings(loo::waic(g, n_draws = 20))$estimates, suppressWarnings(loo::waic(matrix(ll, nrow(ll))))$estimates)
   m <- jaba.graph::jaba_model({
     lam ~ normal(0, 10, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -83,16 +81,7 @@ test_that("fit indices of quantile draws, and the shapes without a closed form",
   expect_error(cond_marginal_loglik(draws_of_values(cond_model(m, d), list(lam = 1:3))), "no single integrated variable.*conditional")
 })
 
-test_that("a quantile outside 0 and 1 is refused, and cond_fit_set() samples quantile models", {
-  d <- birt_small("cross")
-  expect_error(cond_fit_set(rt_model("cross", quantile = "q"), c(d, list(person_t = d$person, item_t = d$item)), over = list(q = 1.2)),
-    "quantile of `lt`.*between 0 and 1, and it is 1.2")
-  expect_message(s <- cond_fit_set(rt_model("cross", quantile = "q"), c(d, list(person_t = d$person, item_t = d$item)), over = list(q = c(0.3, 0.6)),
-    n_iter = 20, n_burn = 20), "uses cond_gibbs\\(\\)")
-  expect_s3_class(s$fits[[2]], "jaba_cond_gibbs")
-})
-
-test_that("shapes that only look like a quantile model of rt_model() are refused", {
+test_that("shapes that only look like the quantile model of the times are refused", {
   d <- birt_small("cross")
   d$other <- 8:1
   one <- function(zeta, theta = quote(theta ~ normal(0, 1, dim = N) |> quadrature())) {

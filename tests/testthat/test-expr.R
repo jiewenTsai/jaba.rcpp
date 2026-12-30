@@ -125,7 +125,6 @@ test_that("the categorical and ordinal kernels match the R formulas", {
 })
 
 test_that("fused sums equal decl_loglik() summed by group, whatever the number of threads", {
-  on.exit(cond_threads("auto"))
   set.seed(6)
   models <- list(
     list(model_2pl, sim_2pl(N = 900, J = 5)), list(model_probit_ln, sim_2pl(N = 900, J = 5)),
@@ -138,10 +137,7 @@ test_that("fused sums equal decl_loglik() summed by group, whatever the number o
     for (k in which(vapply(cm$ir$decls, \(d) d$n_rows > 100, NA))) {
       group <- rep_len(c(1:7, NA), cm$ir$decls[[k]]$n_rows)
       ref <- sum_by(decl_loglik(cm, k, v), as.integer(group), 7)
-      out <- lapply(c(1, 4), \(t) {
-        cond_threads(t)
-        loglik_by(cm, k, v, group, 7)
-      })
+      out <- lapply(c(1, 4), \(t) with_threads(t, loglik_by(cm, k, v, group, 7)))
       expect_equal(out[[1]], ref, tolerance = 1e-12)
       expect_identical(out[[1]], out[[2]])
     }

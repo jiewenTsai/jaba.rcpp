@@ -3,13 +3,44 @@
 ## New
 
 - `ecm()` and `gibbs()` are methods for `fit()` of jaba.graph: `fit(jaba_graph(model, data) |> integrate_out(theta), ecm())`.
+- `strucchange::sctest()`, `sandwich::estfun()` and `sandwich::sandwich()` work on `fit(g, ecm("ml"))`: tests of parameter
+  invariance (DIF) from one fit. See `inst/examples/score_test.R`.
+- `inst/examples/rt_models.R` has five complete models of responses and response times to copy.
 
 ## Changes that need your attention
 
+- The package exports only `ecm()` and `gibbs()`. Write `fit(jaba_graph(model, data) |> integrate_out(theta), ecm())` or
+  `gibbs()` in place of `cond_ecm(cond_model(model, data))` and `cond_gibbs()`. The other settings go in `control = list()`. All
+  functions that start with `cond_` are gone from the interface.
+- In their place:
+
+  | Before | Now |
+  |---|---|
+  | `cond_plan()` | `f$plan`, `cut_from()` |
+  | `cond_se()` | `vcov(f, method = )`, `confint()`, `summary()` |
+  | `cond_scores()` (posterior mean), `cond_reliability()`, `cond_person_fit()` | `predict(f, type = "theta")`, `reliability()`, `person_fit()` |
+  | `cond_fit_indices()`, `cond_marginal_loglik()` | `logLik()`, `AIC()`, `BIC()`, `loo::loo()`, `loo::waic()` |
+  | `cond_convergence()` | `summary(s, diagnostics = "rank")`, or the package posterior |
+  | `cond_score_test()` | `strucchange::sctest()` |
+  | `cond_lm_test()` | `anova()` of two fits |
+  | `cond_data()`, `rt_design()` | `jaba_data()`, `expand.grid()` |
+  | `cond_support()` | `?ecm` |
+  | `cond_threads()` | `RcppParallel::setThreadOptions()` |
+  | `cond_mermaid()`, `cond_dot()`, `cond_graph()` | `jaba.graph::ir_mermaid()`, `ir_dot()`, `print(g)` |
+  | `cond_recovery()`, `cond_simstudy()`, `cond_sbc()` | `simulate()`, the package SimDesign |
+  | `rt_model()`, `rt_priors()` | the models in `inst/examples/rt_models.R` |
+
+- Without a replacement: your own update steps and callbacks, `cond_newton()`, `cond_fit_set()`, `cond_preknowledge()`,
+  `cond_equations()`, DIC, and `joint` and `marginalize` of `cond_plan()`. Also not available at the moment: the scores WLE,
+  Jeffreys and MAP, the delta method for functions of the parameters, `cond_simulate()` with values of your own, `cond_continue()`,
+  and `cond_distribution()`.
+- `ess` and `rhat` of `summary()` are computed by the package posterior. `rhat` is the same. `ess` differs by 1 to 3% in chains of a
+  few hundred draws, sometimes more. The quadrature nodes come from statmod; estimates change by rounding only (below 1e-7).
+
 - `cond_cavi()` and `cond_check_cavi()` are removed. Variational inference is in the package jaba.torch. In jaba, use
-  `cond_gibbs()` for the posterior and `cond_ecm()` for a fast estimate.
-- `cond_ecm()` and `cond_newton()` stop for a variable marked `variational()`. They used `laplace()` in its place without
-  saying so. Write `quadrature()` or `laplace()`. `cond_gibbs()` draws the variable, as before.
+  `gibbs()` for the posterior and `ecm()` for a fast estimate.
+- `ecm()` stops for a variable marked `variational()`. It used `laplace()` in its place without
+  saying so. Write `quadrature()` or `laplace()`. `gibbs()` draws the variable, as before.
 
 ## Fixes that change numbers
 

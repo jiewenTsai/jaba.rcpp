@@ -253,7 +253,6 @@ test_that("what has no version for laplace() stops and says so", {
   no <- "not available with laplace()"
   expect_error(cond_se(f, "xpd"), no, fixed = TRUE)
   expect_error(cond_se(f, "louis"), no, fixed = TRUE)
-  expect_error(cond_newton(cm), no, fixed = TRUE)
   expect_error(cond_check_grid(quiet(cond_ecm(smooth_cm(smooth_m2, smooth_data2(N = 40, J = 4))))), no, fixed = TRUE)
   expect_error(cond_derived(f, both = w[1] + slope), no, fixed = TRUE)
   # 只讀參數的可以
@@ -264,6 +263,4 @@ test_that("what has no version for laplace() stops and says so", {
   b <- cond_se(f, "hessian")
   expect_equal(a$method, "gradient")
   expect_equal(b$se_vector, a$se_vector, tolerance = 1e-3)
-  ml <- quiet(cond_ecm(cm, prior = "ml"))
-  expect_error(cond_lm_test(ml, add = y ~ d * age), no, fixed = TRUE)
 })

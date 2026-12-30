@@ -39,7 +39,7 @@ test_that("a model can use them, on the SD or on the variance, with the same pos
   expect_lt(abs(a$mean - ref) / (a$sd / sqrt(a$ess)), 4)
   b <- cond_gibbs(cond_model(m_var, list(y = y)), n_iter = 6000, n_burn = 500)
   sb <- sqrt(b$draws[, 1])
-  expect_lt(abs(mean(sb) - ref) / (stats::sd(sb) / sqrt(mcmc_ess(sb))), 4)
+  expect_lt(abs(mean(sb) - ref) / (stats::sd(sb) / sqrt(posterior::ess_basic(sb, split = FALSE))), 4)
 })
 
 test_that("simulation draws a half-t", {

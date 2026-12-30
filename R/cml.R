@@ -206,7 +206,7 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
   b <- plan$.cml
   hyper <- setdiff(cm$est_vars, c(cm$cml$excluded, cm$cml$item_vars))
   if (prior == "map" && length(hyper) > 0) {
-    stop(sprintf("jaba: cond_ecm() with cml cannot estimate the hyperparameter `%s`; use cond_gibbs()", hyper[1]), call. = FALSE)
+    stop(sprintf("jaba: ecm() with cml cannot estimate the hyperparameter `%s`; use gibbs()", hyper[1]), call. = FALSE)
   }
   init <- if (identical(init, cm$values)) enforce_fixed(cm, init) else grid_init(cm, init)
   pack <- function(values) unlist(lapply(b$vars, \(v) to_free(values[[v]][b$free[[v]]], sup_at(b$support[[v]], b$free[[v]]))))

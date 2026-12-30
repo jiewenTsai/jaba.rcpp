@@ -40,7 +40,7 @@
 #'   apply or has no limit; `attr(x, "passed")` is `TRUE` when no check
 #'   failed. `x$gradient` gives the value `worst` of the check `gradient`, and
 #'   so on for the others.
-#' @export
+#' @noRd
 cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
   if (!inherits(fit, "jaba_cond_ecm") && !inherits(fit, "jaba_cond_cml")) {
     stop("jaba: cond_check_ecm() needs a cond_ecm() fit", call. = FALSE)
@@ -90,9 +90,7 @@ cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
   out
 }
 
-#' @rdname cond_check_ecm
-#' @param x A check.
-#' @param name A column, or the name of a check.
+# 檢查的名稱也可以用 $ 取，得到它的 worst
 #' @export
 `$.jaba_cond_check` <- function(x, name) {
   if (name %in% names(x)) return(x[[name]])

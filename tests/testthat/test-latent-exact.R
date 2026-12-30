@@ -56,9 +56,8 @@ test_that("3 nodes for the speed equal 21, in the log-likelihood and the standar
 
 test_that("the speed is found to be exact, last in the grid, and can be switched off", {
   cm <- cond_model(birt_model("null"), birt_data("null"))
-  expect_equal(exact_latent(cm, cond_plan(cm)), "zeta")
-  expect_equal(exact_latent(cond_model(birt_model("irt"), birt_data("irt"))), character())
   fit <- cond_ecm(cm)
+  expect_equal(fit$setup$exact_vars, "zeta")
   expect_output(print(fit), "zeta 3 \\(exact given theta\\)")
   off <- cond_ecm(cm, analytic = FALSE, n_nodes = 15)
   expect_length(off$setup$exact_vars, 0)
@@ -73,7 +72,8 @@ test_that("the speed is found to be exact, last in the grid, and can be switched
     y ~ bernoulli(logit = theta[person] + zeta[person] - b[item], observed = TRUE)
     lt ~ normal(lam[item] - zeta[person], 0.5, observed = TRUE)
   })
-  expect_length(exact_latent(cond_model(m, birt_data("null"))), 0)
+  cm <- cond_model(m, birt_data("null"))
+  expect_length(ecm_setup(cm, cond_plan(cm), "map", 2, TRUE)$exact_vars, 0)
 })
 
 test_that("the answers of many items: 15 nodes per person where 41 fixed ones are not enough", {
@@ -109,12 +109,10 @@ test_that("the default grid gives the integral of a dense sum for steep and flat
   }
 })
 
-test_that("cond_setup() shows the number of nodes the fit uses", {
+test_that("the default number of nodes", {
   cm <- cond_model(model_2pl, sim_2pl(N = 100, J = 4))
-  nodes <- \(...) cond_steps(cond_setup(cm, "ecm", ...))$about[1]
-  expect_match(nodes(), "15 nodes")
-  expect_match(nodes(adaptive = FALSE), "61 nodes")
-  expect_equal(cond_fit(cond_setup(cm, "ecm"))$n_nodes, c(theta = 15L))
+  expect_equal(cond_ecm(cm)$n_nodes, c(theta = 15L))
+  expect_equal(cond_ecm(cm, adaptive = FALSE)$n_nodes, c(theta = 61L))
 })
 
 test_that("answers that are nearly a step function fall back to the fixed grid", {

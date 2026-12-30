@@ -8,36 +8,20 @@ test_that("every engine starts from a fit of another engine", {
   again <- cond_ecm(cm, init = fit, tol = 1e-9)
   expect_lt(again$iterations, fit$iterations)
   expect_equal(coef(again), coef(fit), tolerance = 1e-4)
-  newton <- cond_newton(cm, init = fit)
-  expect_equal(coef(newton), coef(fit), tolerance = 1e-3)
-  expect_equal(coef(cond_ecm(cm, init = newton)), coef(newton), tolerance = 1e-3)
   set.seed(1)
-  g <- cond_gibbs(cm, init = newton, n_iter = 20, n_burn = 0)
+  g <- cond_gibbs(cm, init = fit, n_iter = 20, n_burn = 0)
   expect_equal(dim(g$draws), c(20L, 128L))
   expect_equal(coef(cond_ecm(cm, init = g, tol = 1e-9)), coef(fit), tolerance = 1e-3)
   other <- cond_model(model_2pl, sim_2pl(N = 120, J = 5, seed = 2))
-  for (f in list(cond_ecm, cond_newton, cond_gibbs)) expect_error(f(other, init = fit), "cannot be used as `init`")
+  for (f in list(cond_ecm, cond_gibbs)) expect_error(f(other, init = fit), "cannot be used as `init`")
 })
 
-test_that("a cond_newton() fit works in the functions for cond_ecm() fits", {
-  skip_if_not_installed("strucchange")
-  d <- sim_2pl(N = 300, J = 6, seed = 1)
-  cm <- cond_model(model_2pl, d)
-  a <- cond_ecm(cm, prior = "ml", tol = 1e-10)
-  b <- cond_newton(cm, prior = "ml")
-  z <- rep(1:3, length.out = 300)
-  s <- cond_score_test(a, z)
-  t <- cond_score_test(b, z)
-  expect_equal(t$statistic, s$statistic, tolerance = 1e-2)
-  expect_equal(cond_scores(b)$theta, cond_scores(a)$theta, tolerance = 1e-3)
-  expect_equal(cond_se(b)$se_vector, cond_se(a)$se_vector, tolerance = 1e-2)
-})
-
-test_that("cond_derived() finds the quantities of rt_model() for every engine", {
+test_that("cond_derived() gives the quantities that a model carries, for both engines", {
   set.seed(1)
   truth <- list(a = 1.2, b = c(-0.5, 0, 0.5, 0), lambda = 3, sigma2 = 0.25, cc = 0.3, v = 0.2)
-  m <- rt_model("null")
-  d <- cond_simulate(m, rt_design(150, 4), at = truth)
+  m <- rt_example("null")
+  attr(m, "derived") <- list(cor_ability_speed = quote(cc / sqrt(cc^2 + v)))
+  d <- cond_simulate(m, rt_index(150, 4), at = truth)
   cm <- cond_model(m, d)
   fit <- cond_ecm(cm)
   r <- cond_derived(fit)
@@ -52,8 +36,8 @@ test_that("cond_derived() finds the quantities of rt_model() for every engine", 
 
 test_that("a speed variance that runs to 0 under half_t_var() is a clear warning, not an error", {
   set.seed(1)
-  m <- rt_model("null")
-  d <- cond_simulate(m, rt_design(60, 5), at = list(a = 1, b = c(-1, -0.5, 0, 0.5, 1), lambda = 3, sigma2 = 0.25, v = 0.05))
+  m <- rt_example("null")
+  d <- cond_simulate(m, rt_index(60, 5), at = list(a = 1, b = c(-1, -0.5, 0, 0.5, 1), lambda = 3, sigma2 = 0.25, v = 0.05))
   said <- character()
   fit <- withCallingHandlers(cond_ecm(cond_model(m, d)), warning = function(w) {
     said <<- c(said, conditionMessage(w))
@@ -62,21 +46,21 @@ test_that("a speed variance that runs to 0 under half_t_var() is a clear warning
   expect_false(fit$converged)
   expect_equal(fit$unbounded, "zeta")
   expect_length(said, 1)
-  expect_match(said, "zeta goes to 0.*rt_priors\\(speed = c\\(shape = 2, scale = 0.1\\)\\).*cond_gibbs")
+  expect_match(said, "zeta goes to 0.*`v` ~ inv_gamma\\(2, 1\\).*gibbs\\(\\)|zeta goes to 0.*v ~ inv_gamma\\(2, 1\\).*gibbs\\(\\)")
   # 沒有先驗時 0 是正常的邊界；換先驗就有眾數
-  fit <- cond_ecm(cond_model(rt_model("null", priors = rt_priors(speed = c(shape = 2, scale = 0.1))), d))
+  fit <- cond_ecm(cond_model(with_line(m, quote(v ~ inv_gamma(2, 0.1))), d))
   expect_true(fit$converged)
   expect_gt(fit$values$v, 0.01)
 })
 
-test_that("the refusals for a quantile model and for steps without a model name another way", {
+test_that("the refusals for a quantile model and for something that is no model name another way", {
   set.seed(1)
-  d <- cond_simulate(rt_model("latent"), rt_design(30, 3), at = list(a = 1, b = 0, lambda = 3, sigma2 = 0.25, cc = 0.3, v = 0.2))
-  cm <- cond_model(rt_model("latent", quantile = 0.5), d)
-  expect_error(cond_ecm(cm), "`zeta` is marked quadrature.*cond_gibbs")
+  d <- cond_simulate(rt_example("null"), rt_index(30, 3), at = list(a = 1, b = 0, lambda = 3, sigma2 = 0.25, cc = 0.3, v = 0.2))
+  cm <- cond_model(with_line(rt_example("null"), quote(zeta ~ quadrature(asymmetric_laplace(cc * theta, v, 0.5, dim = N)))), d)
+  expect_error(cond_ecm(cm), "`zeta` is marked quadrature.*gibbs")
   g <- cond_gibbs(cm, n_iter = 20, n_burn = 10)
-  expect_true(is.finite(suppressWarnings(cond_fit_indices(g))$DIC))
-  expect_error(cond_geweke(list(mu = function(ctx) ctx$values$mu <- stats::rnorm(1))), "needs a model from cond_model")
+  expect_true(all(is.finite(suppressWarnings(cond_marginal_loglik(g)))))
+  expect_error(cond_geweke(list(mu = 1)), "needs a model from cond_model")
 })
 
 test_that("cond_ecm(): a slope that depends on a covariate starts from the values of the model", {

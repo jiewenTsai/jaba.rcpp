@@ -2,7 +2,6 @@
 
 test_that("the built-in models reach the log-likelihood and the estimates of birtRcpp (ML)", {
   ref <- birt_ref("ecm")
-  # 其餘的組合（1PL、固定的速度變異數）一樣對得上，每個約十秒，這裡只留一個
   for (k in list(c("irt", "2pl", "free"), c("null", "2pl", "free"), c("latent", "2pl", "free"), c("cross", "2pl", "free"),
     c("latreg", "1pl", "fixed"))) {
     w <- k[1]
@@ -18,6 +17,23 @@ test_that("the built-in models reach the log-likelihood and the estimates of bir
     v <- birt_values(r, cm)
     expect_setequal(names(v), setdiff(cm$est_vars, c("theta", "zeta")))
     expect_lt(max(abs(unlist(fit$values[names(v)]) - unlist(v))), 1e-3, label = label)
+  }
+})
+
+test_that("every stored model gives the fit of birtRcpp with the default nodes: 1PL and 2PL, free and fixed speed variance, ml and map", {
+  skip_on_cran()
+  ref <- birt_ref("ecm")
+  keys <- setdiff(names(ref), c("long", "sim_2pl"))
+  expect_length(keys, 26)
+  for (key in keys) {
+    k <- strsplit(key, "_")[[1]]
+    map <- k[3] == "map"
+    cm <- cond_model(birt_model(k[1], k[2], if (k[3] == "fixed") "fixed" else "free", flat = map), birt_data(k[1]))
+    fit <- cond_ecm(cm, prior = if (map) "map" else "ml")
+    v <- birt_values(ref[[key]], cm)
+    expect_lt(max(abs(unlist(fit$values[names(v)]) - unlist(v))), 1e-3, label = key)
+    expect_lt(abs(as.numeric(logLik(fit)) - ref[[key]]$logLik), if (map) 1e-2 else 1e-4, label = key)
+    expect_equal(attr(logLik(fit), "df"), ref[[key]]$npar, info = key)
   }
 })
 

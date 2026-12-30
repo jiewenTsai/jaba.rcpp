@@ -1,4 +1,4 @@
-# 2PL：同一份 jaba_model() 跑 Gibbs、ECM 和三種檢查
+# 2PL: the same jaba_model() with gibbs() and with ecm()
 library(jaba.graph)
 library(jaba.rcpp)
 
@@ -17,30 +17,21 @@ data <- list(y = y, person = person, item = item, N = n_person, J = n_item)
 model <- jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
-  theta ~ normal(0, 1, dim = N) |> quadrature()
+  theta ~ normal(0, 1, dim = N)
   y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
 })
+g <- jaba_graph(model, data)
 
-cm <- cond_model(model, data)
-plan <- cond_plan(cm)
-print(plan)
+fit_gibbs <- fit(g, gibbs(draws = 2000, warmup = 1000))
+print(fit_gibbs$plan)                                     # how every variable is updated
+print(summary(fit_gibbs, pars = c("a", "b"), diagnostics = "rank"))
 
-spread <- cond_check_conditionals(cm, plan)
-print(spread)
-
-fit_gibbs <- cond_gibbs(cm, plan, n_iter = 2000, n_burn = 1000)
-posterior_mean <- colMeans(fit_gibbs$draws)
-
-fit_ecm <- cond_ecm(cm, plan, prior = "ml")
-print(fit_ecm)
-print(cond_check_ecm(fit_ecm, seed = 1))
+fit_ml <- fit(g |> integrate_out(theta), ecm("ml"))
+print(fit_ml)
 
 comparison <- data.frame(
-  a_true = a_true,
-  a_gibbs = posterior_mean[sprintf("a[%d]", seq_len(n_item))],
-  a_ml = fit_ecm$values$a,
-  b_true = b_true,
-  b_gibbs = posterior_mean[sprintf("b[%d]", seq_len(n_item))],
-  b_ml = fit_ecm$values$b
+  true = c(a_true, b_true),
+  gibbs = colMeans(as.matrix(fit_gibbs))[names(coef(fit_ml))],
+  ml = coef(fit_ml)
 )
 print(round(comparison, 2))

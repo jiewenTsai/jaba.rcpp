@@ -124,7 +124,7 @@ test_that("cond_gibbs() draws missing values of a covariate that has a distribut
   z <- (s$mean[1:3] - c(ref, sum(w * g_x))) / (s$sd[1:3] / sqrt(s$ess[1:3]))
   expect_lt(max(abs(z)), 4)
   expect_true(all(g$draws[, "x[9]"] == x[9]))
-  expect_error(cond_setup(cm, "ecm"), "`x`.*missing.*cond_gibbs")
+  expect_error(cond_ecm(cm), "`x`.*missing.*gibbs")
   expect_error(cond_gibbs(cm, n_iter = 10, n_burn = 10, collapse = TRUE), "`x`")
 })
 

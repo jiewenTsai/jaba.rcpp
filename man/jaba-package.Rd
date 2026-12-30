@@ -6,10 +6,15 @@
 \alias{jaba.rcpp-package}
 \title{jaba.rcpp: Conditional Updates (Gibbs and ECM) Planned from the jaba.graph Graph}
 \description{
-Reads the intermediate representation of a 'jaba.graph' model and plans how each block of parameters is updated: exact draws through Polya-Gamma (logit) or Albert-Chib (probit) augmentation and conjugate priors, and Metropolis-Hastings steps for the rest. The same plan drives a Gibbs sampler and an ECM algorithm with Gauss-Hermite quadrature for the posterior mode or marginal maximum likelihood. Generic checks test any planned model. Includes ready-made joint models for responses and response times, person scores and person fit, model comparison, standard errors and score tests. The C++ samplers and distribution kernels are vendored directly under 'src/libjaba/'.
+Reads the intermediate representation of a 'jaba.graph' model and plans how each block of parameters is updated: exact draws through Polya-Gamma (logit) or Albert-Chib (probit) augmentation and conjugate priors, and Metropolis-Hastings steps for the rest. The same plan drives a Gibbs sampler and an ECM algorithm with Gauss-Hermite quadrature for the posterior mode or marginal maximum likelihood. The methods ecm() and gibbs() are used through fit() of 'jaba.graph'. The scores of the persons are given to 'sandwich' and 'strucchange', the draws to 'posterior', 'coda' and 'loo'. The C++ samplers and distribution kernels are vendored directly under 'src/libjaba/'.
 }
 \author{
 \strong{Maintainer}: Jie-Wen Tsai \email{tsai.jiewen@gmail.com} [copyright holder]
+
+Authors:
+\itemize{
+  \item Jie-Wen Tsai \email{tsai.jiewen@gmail.com} [copyright holder]
+}
 
 }
 \keyword{internal}

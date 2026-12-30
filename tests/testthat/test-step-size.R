@@ -133,22 +133,12 @@ test_that("a chain with an effective sample size between 10 and 40 gives a warni
   while (ess < 15 || ess > 35) {
     set.seed(seed <- seed + 1)
     mu <- as.numeric(stats::arima.sim(list(ar = 0.95), 1000))
-    ess <- mcmc_ess(mu)
+    ess <- posterior::ess_basic(mu, split = FALSE)
   }
   out <- drifting_draws(cm, list(step = list(mu = 1, b = 1, se = 1)), cbind(mu = mu, b = rnorm(1000), se = rexp(1000)))
   expect_equal(out$few, "mu")
   expect_warning(warn_slow(list(out)), "`mu`.* below 40")
   expect_no_warning(warn_slow(list(drifting_draws(cm, list(step = list(mu = 1)), cbind(mu = rnorm(1000))))))
-})
-
-test_that("cond_gradient() and cond_step_mala() follow the units", {
-  fits <- lapply(c(1, 2^30), \(u) {
-    cs <- cond_setup(cond_model(m_t, list(y = y0 * u, x = x0, sy = u, r = u)), "gibbs")
-    cs <- set_step(cs, "all", cond_step_mala(c("mu", "b", "se"), joint = TRUE), replaces = c("mu", "b", "se"))
-    set.seed(1)
-    cond_fit(cs, n_iter = 1500, n_burn = 1000)$draws / u
-  })
-  near(fits[[2]], colMeans(fits[[1]]), apply(fits[[1]], 2, sd))
 })
 
 test_that("moves = FALSE stays FALSE during the burn-in", {

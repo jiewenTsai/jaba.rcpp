@@ -17,8 +17,8 @@ test_that("the plan pairs the slope and the difficulty or intercept of an item",
   # 沒有鑑別度、關掉、或已經在使用者的一組裡
   expect_length(item_names(cond_plan(cond_model(model_rt, d))), 0)
   expect_length(item_names(cond_plan(cond_model(model_2pl, d), joint = FALSE)), 0)
-  # mh = "rw"（產生的程式也是這樣）只有使用者要求的那一組
-  steps <- \(p, ...) cond_steps(cond_setup(cond_model(model_2pl, d), "gibbs", p, ...))$update
+  # mh = "rw" 只有使用者要求的那一組
+  steps <- \(p, ...) sweep_steps(cond_model(model_2pl, d), p, ...)$update
   p <- cond_plan(cond_model(model_2pl, d))
   expect_true("item" %in% steps(p))
   expect_false("item" %in% steps(p, mh = "rw"))
@@ -87,7 +87,7 @@ test_that("easy items: the posterior is that of a grid, and the chain moves", {
   }
 })
 
-test_that("fixed elements stay, and cond_fit() gives the draws of cond_gibbs()", {
+test_that("fixed elements stay", {
   d <- sim_2pl(N = 40, J = 4)
   m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0) |> fix(c(1, NA, NA, NA))
@@ -100,6 +100,4 @@ test_that("fixed elements stay, and cond_fit() gives the draws of cond_gibbs()",
   f <- cond_gibbs(cm, n_iter = 50, n_burn = 20)
   expect_true(all(f$draws[, "a[1]"] == 1))
   expect_gt(f$accept[["a + b"]], 0.3)
-  set.seed(1)
-  expect_identical(cond_fit(cond_setup(cm, "gibbs"), n_iter = 50, n_burn = 20)$draws, f$draws)
 })

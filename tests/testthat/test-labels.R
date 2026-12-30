@@ -68,43 +68,6 @@ test_that("messages use the labels", {
   expect_equal(block_names(list(var = "p", n_elem = 3), 2), c("p[1]", "p[2]"))
 })
 
-test_that("cm$source builds the same model again, with other data or one more term", {
-  d <- label_data()
-  cm <- cond_model(model_label, d)
-  expect_identical(cm$source$data, d)
-  again <- rebuild_model(cm)
-  expect_equal(coef(cond_ecm(again)), coef(cond_ecm(cm)))
-  # 前 20 個人
-  few <- lapply(d[c("y", "person", "item")], \(x) x[d$person <= 20])
-  small <- rebuild_model(cm, data = c(few, N = 20))
-  expect_equal(length(small$values$theta), 20)
-  # 多一項：item 2 的難度隨 z 改變
-  m1 <- add_term(cm$source$model, "y", quote(delta[item] * z[person]), before = quote(delta ~ normal(0, 1, dim = J)))
-  expect_equal(deparse1(m1$expr[[5]]), "delta ~ normal(0, 1, dim = J)")
-  expect_equal(deparse1(m1$expr[[6]]),
-    "y ~ bernoulli(logit = s * theta[person] - b[item] + delta[item] * z[person], observed = TRUE)")
-  big <- rebuild_model(cm, data = list(z = rep(0:1, 30)), model = m1, values = list(b = c(1, 2, 3)))
-  expect_equal(big$est_vars, c("b", "s", "theta", "delta"))
-  expect_equal(as.numeric(big$values$b), c(1, 2, 3))
-  expect_equal(elem_names("delta", 3, big), c("delta[item01]", "delta[item02]", "delta[item03]"))
-  # 名稱不撞到資料與模型
-  expect_equal(fresh_name(cm, "delta"), "delta")
-  expect_equal(fresh_name(cm, "b"), "b_")
-  expect_error(add_term(cm$source$model, "zz", quote(x)), "no declaration of `zz`")
-})
-
-test_that("add_term() finds the argument by name and looks through pipes", {
-  m <- jaba.graph::jaba_model({
-    theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ normal(theta[person], sd = 1, observed = TRUE)
-  })
-  m1 <- add_term(m, "theta", quote(g * x))
-  expect_match(deparse1(m1$expr[[2]]), "normal(0 + g * x, 1, dim = N)", fixed = TRUE)
-  m2 <- add_term(m, "y", quote(u), arg = "sd")
-  expect_match(deparse1(m2$expr[[3]]), "normal(theta[person], sd = 1 + u, observed = TRUE)", fixed = TRUE)
-  expect_error(add_term(m, "y", quote(u), arg = "rate"), "no argument `rate`")
-})
-
 test_that("a Gibbs result keeps the model, once for all chains", {
   cm <- cond_model(model_label, label_data())
   one <- cond_gibbs(cm, n_iter = 5, n_burn = 5)
@@ -112,7 +75,5 @@ test_that("a Gibbs result keeps the model, once for all chains", {
   two <- cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2)
   expect_s3_class(two$cm, "jaba_cond")
   expect_equal(sum(names(two) == "cm"), 1)
-  setup <- cond_setup(cm, "gibbs", chains = 2)
-  expect_s3_class(cond_fit(setup, n_iter = 5, n_burn = 5)$cm, "jaba_cond")
   expect_s3_class(cond_gibbs(cm, n_iter = 5, n_burn = 5, collapse = TRUE)$cm, "jaba_cond")
 })

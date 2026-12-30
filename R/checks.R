@@ -37,7 +37,7 @@
 #'   continuous variable perturbed, so that no child is degenerate).
 #' @param n_points Number of random points.
 #' @return A named vector of spreads, one per block and one per step for several blocks (about 1e-12 when correct).
-#' @export
+#' @noRd
 cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_points = 6) {
   # 預設在擾動後且符合次序／固定限制的值上檢查，直接與全模型的（擴充）對數聯合密度比對，不重用 b$children
   values <- values %||% sorted_jitter(cm)
@@ -346,9 +346,7 @@ order_total_penalty <- function(cm, values) {
 #' (3 of 80 tests in a simulation). Test the model with an inverse gamma prior, such
 #' as `inv_gamma(3, 1)`, on the variances.
 #'
-#' @param cm A `jaba_cond` object, or a setup from [cond_setup()] (method
-#'   `"gibbs"`): then the sweep under test is the one of the setup, your own
-#'   steps included, with its `mh` and `moves` settings.
+#' @param cm A `jaba_cond` object.
 #' @param plan A plan from [cond_plan()].
 #' @param n_iter Length of the successive-conditional chain, all parts together.
 #' @param n_starts Number of parts, each with its own start from the prior; `n_iter` must be at least 10 times as large.
@@ -363,44 +361,17 @@ order_total_penalty <- function(cm, values) {
 #' @return A check (see [jaba-tables]) with one row per moment: `check`,
 #'   `forward`, `chain`, `ess`, `z`, `p.value`, `p.holm` and `passed`.
 #'   `attr(x, "passed")` is `TRUE` when all passed.
-#' @examples
-#' # your own step for mu in a small normal model, tested with the rest of the sweep
-#' m <- jaba.graph::jaba_model({
-#'   mu ~ normal(0, 1)
-#'   y ~ normal(mu, 1, observed = TRUE)
-#' })
-#' cm <- cond_model(m, list(y = c(0.3, -0.5, 1.2, 0.8, 0.1)))
-#' s <- set_step(cond_setup(cm, "gibbs"), "mu", function(ctx) {
-#'   y <- ctx$values$y
-#'   ctx$values$mu <- rnorm(1, sum(y) / (length(y) + 1), 1 / sqrt(length(y) + 1))
-#' })
-#' set.seed(1)
-#' cond_geweke(s, n_iter = 2000, n_forward = 2000, n_warmup = 0)
-#' @export
+#' @noRd
 cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20000,
                         n_warmup = 1000, max_elem = 10, mh = c("newton", "rw"), moves = TRUE, simulate_from = NULL, n_starts = max(50, min(500, n_iter %/% 10))) {
   check_whole(n_starts, "n_starts", 5)
-  custom <- list()
-  if (inherits(cm, "jaba_cond_setup")) {
-    if (cm$method != "gibbs") stop("jaba: cond_geweke() needs a setup with method \"gibbs\"", call. = FALSE)
-    if (isTRUE(cm$options$collapse)) {
-      stop("jaba: cond_geweke() tests the uncollapsed Gibbs sweep; use cond_sbc() or cond_check_grid() for collapse = TRUE", call. = FALSE)
-    }
-    custom <- setup_steps(cm)
-    plan <- cm$plan
-    if (missing(mh) && !is.null(cm$options$mh)) mh <- cm$options$mh
-    if (missing(moves) && !is.null(cm$options$moves)) moves <- cm$options$moves
-    cm <- cm$cm
-  }
-  if (!inherits(cm, "jaba_cond")) {
-    stop("jaba: cond_geweke() needs a model from cond_model() or a setup from cond_setup(). It simulates from the declarations", call. = FALSE)
-  }
+  if (!inherits(cm, "jaba_cond")) stop("jaba: cond_geweke() needs a model from cond_model(). It simulates from the declarations", call. = FALSE)
   if (length(attr(plan, "cut")) > 0) {
     stop("jaba: cond_geweke() needs draws from one joint distribution; a plan with `cut` has none. Check the plan without `cut`", call. = FALSE)
   }
   mh <- match.arg(mh)
   plan <- gibbs_plan(plan, mh)
-  own <- own_blocks(plan, custom)
+  own <- curve_own(plan)
   est_vars <- setdiff(cm$est_vars, cm$cml$excluded)
   simulate <- geweke_simulator(cm, simulate_from)
   g <- function(values) {
@@ -413,18 +384,12 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
   forward <- matrix(t(replicate(n_forward, g(simulate(cm$values, "all")))), n_forward)
   if (n_iter < 10 * n_starts) stop(sprintf("jaba: `n_iter` must be at least 10 times `n_starts` (%d)", as.integer(n_starts)), call. = FALSE)
   state <- gibbs_state(cm, own, simulate(cm$values, "all"))
-  state$steps <- gibbs_steps(cm, plan, custom)
+  state$steps <- gibbs_steps(cm, plan)
   state$rescale <- keep_seed(rescale_pairs(cm, own))
-  if (length(custom) > 0) {
-    state$ctx <- new_ctx(cm, plan, "gibbs")
-    state$ctx$n_iter <- n_iter
-    state$ctx$n_burn <- n_warmup
-  }
   if (moves) state <- add_moves(cm, plan, state)
   if (mh == "newton" && n_warmup >= 200) state$groups <- mh_groups(cm, own)
   for (it in seq_len(n_warmup)) {
     state$it <- it
-    if (!is.null(state$ctx)) { state$ctx$iter <- it; state$ctx$burn <- TRUE }
     state <- gibbs_sweep(cm, plan, state)
     state <- link_learn(cm, newton_learn(cm, state, it, n_warmup), it, n_warmup)
     state$values <- simulate(state$values, "data")
@@ -436,7 +401,6 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
   for (it in seq_len(n_iter)) {
     state$it <- it
     if (it == 1 || part[it] != part[it - 1]) state$values <- simulate(cm$values, "all")
-    if (!is.null(state$ctx)) { state$ctx$iter <- n_warmup + it; state$ctx$burn <- FALSE }
     state <- gibbs_sweep(cm, plan, state)
     state$values <- simulate(state$values, "data")
     chain[it, ] <- g(state$values)
@@ -481,7 +445,7 @@ geweke_table <- function(forward, chain, labels, part) {
       v <- c(stats::var(f) / length(f), stats::var(m) / length(m))
       t <- (mean(m) - mean(f)) / sqrt(sum(v))
       z <- -sign(t) * stats::qnorm(stats::pt(-abs(t), sum(v)^2 / (v[2]^2 / (length(m) - 1)), log.p = TRUE), log.p = TRUE)
-      data.frame(check = label, forward = mean(f), chain = mean(m), ess = sum(tapply(x, part, mcmc_ess)), z = z)
+      data.frame(check = label, forward = mean(f), chain = mean(m), ess = sum(tapply(x, part, chain_ess)), z = z)
     }
     # 0/1 變數的平方和它自己相同
     rbind(one(f, x, sprintf("E[%s]", label)), if (!all(f %in% 0:1)) one(f^2, x^2, sprintf("E[(%s)^2]", label)))
@@ -495,15 +459,6 @@ geweke_table <- function(forward, chain, labels, part) {
     sprintf("The smallest effective sample size is %.0f (%s). Below 400 a wrong step can stay unnoticed; use a larger `n_iter` or narrower priors.",
       min(out$ess), out$check[which.min(out$ess)])
   })
-}
-
-# 批次平均的 Monte Carlo 標準誤
-batch_mcse <- function(x, n_batches = 50) {
-  n_batches <- min(n_batches, length(x))
-  if (n_batches < 2) return(NA_real_)
-  size <- floor(length(x) / n_batches)
-  means <- vapply(seq_len(n_batches), \(i) mean(x[(i - 1) * size + seq_len(size)]), numeric(1))
-  stats::sd(means) / sqrt(n_batches)
 }
 
 # 全模型的對數聯合密度（含 ordered() 錐限制）
@@ -550,4 +505,17 @@ lasso_spread <- function(cm, b, plan, values, aug, aug_decls, n_points) {
     qx <- stats::dnorm(x, mean, 1 / sqrt(prec), log = TRUE)
     max(abs(sum((qx - q0)[free]) - (joint_lasso(vx) - l0)), abs((qx - q0)[!free]), 0)
   }, numeric(1)))
+}
+
+check_whole <- function(x, name, least) {
+  if (!is.numeric(x) || length(x) != 1 || !is.finite(x) || x < least || x != round(x)) {
+    stop(sprintf("jaba: `%s` must be one whole number, %d or more", name, as.integer(least)), call. = FALSE)
+  }
+  as.integer(x)
+}
+
+# 資料裡有分配的變數（反應）
+observed_targets <- function(cm) {
+  target <- vapply(cm$ir$decls, \(d) if (d$type == "stoch") d$target else NA_character_, character(1))
+  setdiff(unique(stats::na.omit(target)), cm$est_vars)
 }

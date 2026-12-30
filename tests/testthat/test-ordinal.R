@@ -21,7 +21,7 @@ test_that("category log-probabilities equal the hand formulas and sum to one", {
     dd <- if (dist == "dtppcm") disc else 1
     expect_equal(rowSums(exp(ordinal_logp(dist, eta, cut, dd))), rep(1, n), tolerance = 1e-12)
     expect_equal(as.vector(ordinal_chosen(dist, eta, cut, dd, x)),
-      pick_category(ordinal_logp(dist, eta, cut, dd), x), tolerance = 1e-12)
+      ordinal_logp(dist, eta, cut, dd)[cbind(seq_len(n), x)], tolerance = 1e-12)
   }
   # 不遞增的切點：中間類別的機率是 0
   expect_equal(as.vector(ordinal_chosen("dordlogit", 0, matrix(c(1, -1, 2), 1), 1, 2)), -Inf)

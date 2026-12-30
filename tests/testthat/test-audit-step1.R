@@ -290,7 +290,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
   expect_true(all(is.finite(fit_2d$values$Sigma)))
 })
 
-test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_scores / cond_se / cond_fit handle edge cases", {
+test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_scores / cond_se handle edge cases", {
   # gibbs_grid rejects enumerate()
   m_enum <- jaba.graph::jaba_model({
     z ~ bernoulli(p = 0.5, dim = 10) |> enumerate()
@@ -315,10 +315,8 @@ test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_
   expect_equal(length(fg$psd), 6L)
   expect_null(fg$proposal)
 
-  # cond_fit(collapse = TRUE) forwards init and n_weights = 0
-  s_col <- cond_setup(cm_1pat, "gibbs", collapse = TRUE, init = list(b = c(-0.4, 0.4)), n_weights = 0, n_nodes = 9)
-  expect_equal(nrow(cond_steps(s_col)), 1L)
-  fc <- cond_fit(s_col, n_iter = 10, n_burn = 10)
+  # with starting values and n_weights = 0
+  fc <- cond_gibbs(cm_1pat, collapse = TRUE, init = list(b = c(-0.4, 0.4)), n_weights = 0, n_nodes = 9, n_iter = 10, n_burn = 10)
   expect_null(fc$proposal)
 
   # cond_scores handles extreme probit items (p == 0 and I == 0 in tail) and 1D multiple-group joint setup

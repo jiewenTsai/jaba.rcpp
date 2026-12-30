@@ -227,11 +227,6 @@ user_fun_mixes <- function(fn, seen = character()) {
   any(vapply(own, user_fun_mixes, logical(1), seen = c(seen, fn)))
 }
 
-# 還有自由元素的連續估計變數（不含 except）
-moving_vars <- function(cm, except = character()) {
-  Filter(\(w) !is_discrete_var(cm, w) && any(free_mask(cm, w, length(cm$values[[w]]))), setdiff(cm$est_vars, except))
-}
-
 # ---- 被積分的變數上的轉折與跳躍 ----------------------------------------------------------
 
 # 宣告 k 的每個引數（含截斷的界）
@@ -263,14 +258,14 @@ check_jumps <- function(cm, decls, latent) {
     edge <- intersect(latent, unlist(lapply(ends, all.vars)))
     if (length(edge) > 0) {
       stop(sprintf("jaba: the range of `%s` depends on `%s`, so its density jumps to 0 where `%s` changes. ", d$target, edge[1], edge[1]),
-        "Quadrature is not reliable there. Use cond_gibbs()", call. = FALSE)
+        "Quadrature is not reliable there. Use gibbs()", call. = FALSE)
     }
     for (e in decl_exprs(cm, k)) for (v in intersect(latent, all.vars(e))) {
       if (!jumps(cm, e, v)) next
       how <- bend_heads(e, v, jump_funs)
       shown <- sprintf(if (grepl("^[A-Za-z]", how[1])) "%s()" else "a comparison (%s)", how[1])
       stop(sprintf(paste0("jaba: the model of `%s` jumps at some value of `%s`, through %s. ",
-        "Gauss-Hermite quadrature is not reliable for a function with a jump. Use cond_gibbs(), or write a smooth function of `%s`, ",
+        "Gauss-Hermite quadrature is not reliable for a function with a jump. Use gibbs(), or write a smooth function of `%s`, ",
         "like ilogit(10 * (%s - cut)). A bend without a jump can be written with pmax() or pmin()"), d$target, v, shown, v, v), call. = FALSE)
     }
   }
@@ -316,7 +311,7 @@ stop_truncated_latent <- function(cm, v, k) {
   a <- jaba.graph::ir_dist_args(d)
   has <- c(lower = !is.null(rhs$lower_), upper = !is.null(rhs$upper_))
   txt <- \(e) paste(deparse(e), collapse = "")
-  msg <- sprintf("jaba: `%s` is integrated by quadrature and its prior has %s. cond_ecm() can only integrate a normal prior without bounds. Use cond_gibbs()",
+  msg <- sprintf("jaba: `%s` is integrated by quadrature and its prior has %s. ecm() can only integrate a normal prior without bounds. Use gibbs()",
     v, paste(names(has)[has], collapse = " and "))
   known <- !any(unlist(lapply(c(a, list(rhs$lower_, rhs$upper_)), all.vars)) %in% c(cm$est_vars, d$index_names))
   if (d$dist == "dnorm" && known) {

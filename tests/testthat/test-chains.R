@@ -21,28 +21,12 @@ test_that("thin keeps every k-th sweep, and keep_mean uses all of them", {
   expect_equal(two$mean$theta$sd, unname(apply(two$draws[, col], 2, stats::sd)))
 })
 
-test_that("cond_fit() gives the draws of cond_gibbs(), with chains and all settings", {
-  cm <- cm_small()
-  set.seed(1)
-  a <- cond_gibbs(cm, n_iter = 40, n_burn = 20, chains = 2, thin = 2, keep_mean = "theta")
-  set.seed(1)
-  b <- cond_fit(cond_setup(cm, "gibbs", chains = 2, thin = 2, keep_mean = "theta"), n_iter = 40, n_burn = 20)
-  expect_identical(a$draws, b$draws)
-  expect_identical(a$mean, b$mean)
-  # 自己的步驟也有好幾條鏈
-  s <- set_step(cond_setup(cm, "gibbs", chains = 2), "b", cond_step_mala("b"))
-  f <- cond_fit(s, n_iter = 40, n_burn = 20)
-  expect_equal(f$n_chains, 2L)
-  expect_equal(as.vector(table(f$chain)), c(40, 40))
-})
-
 test_that("cond_continue() goes on where the chains stopped", {
   cm <- cm_small()
-  s <- set_step(cond_setup(cm, "gibbs", thin = 3, keep_mean = "theta"), "b", cond_step_mala("b"))
   set.seed(1)
-  whole <- cond_fit(s, n_iter = 100, n_burn = 250)
+  whole <- cond_gibbs(cm, n_iter = 100, n_burn = 250, thin = 3, keep_mean = "theta")
   set.seed(1)
-  first <- cond_fit(s, n_iter = 40, n_burn = 250)
+  first <- cond_gibbs(cm, n_iter = 40, n_burn = 250, thin = 3, keep_mean = "theta")
   both <- cond_continue(first, 60)
   expect_identical(both$draws, whole$draws)
   expect_equal(both$mean, whole$mean)
@@ -95,7 +79,6 @@ test_that("settings that cannot work stop with a message", {
   cm <- cm_small()
   expect_error(cond_gibbs(cm, n_iter = 1, n_burn = 5), "keeps 1 draw of each chain; at least 2 are needed")
   expect_error(cond_gibbs(cm, n_iter = 10, n_burn = 5, thin = 6), "n_iter = 10 with thin = 6 keeps 1 draw")
-  expect_error(cond_fit(cond_setup(cm, "gibbs"), n_iter = 1), "at least 2 are needed")
   expect_error(cond_gibbs(cm, monitor = "thetta"), "`thetta` in `monitor` is not an estimated variable. Did you mean `theta`?", fixed = TRUE)
   expect_error(cond_gibbs(cm, chains = 0), "`chains` must be")
   expect_error(cond_gibbs(cm, init = "fit"), "must be \"random\"", fixed = TRUE)
@@ -106,4 +89,27 @@ test_that("settings that cannot work stop with a message", {
 test_that("the progress line names the chain and the time left", {
   expect_equal(jaba.rcpp:::progress_line(c(2, 4), 300, 3000, 1000, 27), "chain 2 of 4:  10% (burn-in), 27 s left")
   expect_equal(jaba.rcpp:::progress_line(c(1, 1), 1500, 3000, 1000, 600), "chain 1 of 1:  50%, 10 min left")
+})
+
+test_that("cond_continue() gives aligned draws after an aligned fit", {
+  skip_if_not_installed("jaba.graph")
+  set.seed(3)
+  N <- 150
+  J <- 6
+  d <- jaba.graph::jaba_data(matrix(rbinom(N * J, 1, plogis(outer(rnorm(N), rep(1.5, J)))), N, J))
+  g <- jaba.graph::jaba_graph(jaba.graph::jaba_model({
+    a ~ normal(0, 1, dim = J)
+    b ~ normal(0, 1, dim = J)
+    theta ~ normal(0, 1, dim = N)
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item]) |> manifest()
+  }), d)
+  # two chains that start on the two sides of the sign symmetry
+  start <- lapply(c(1, -1), \(s) list(a = rep(s * 1.5, J)))
+  fit <- jaba.graph::fit(g, gibbs(draws = 100, warmup = 100, chains = 2, start = start))
+  more <- cond_continue(fit, 100)
+  expect_identical(class(more), class(fit))
+  expect_equal(nrow(more$draws), 400)
+  expect_true(all(more$draws[, "a[1]"] > 0) || all(more$draws[, "a[1]"] < 0))
+  raw <- jaba.graph::fit(g, gibbs(draws = 50, warmup = 50, chains = 2, start = start, align = FALSE))
+  expect_null(cond_continue(raw, 10)$alignment)
 })

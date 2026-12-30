@@ -26,13 +26,19 @@ N <- getOption("rt.n_person", 1000)
 J <- 12
 b <- seq(-1.5, 1.5, length.out = J)
 true <- list(a = runif(J, 0.8, 1.8), b = b, phi = 0.5 * b, lambda = rnorm(J, 4, 0.3), sigma = runif(J, 0.4, 0.6), c = -0.4, v = 0.25)
-d <- cond_simulate(dependence_model, rt_design(N, J), at = true)
+d <- c(list(N = N, J = J), expand.grid(person = 1:N, item = 1:J))
+theta <- rnorm(N)
+zeta <- rnorm(N, true$c * theta, sqrt(true$v))
+d$lt <- with(d, rnorm(N * J, true$lambda[item] - zeta[person], true$sigma[item]))
+d$y <- with(d, rbinom(N * J, 1, plogis(true$a[item] * (theta[person] - b[item]) + true$phi[item] * (lt - true$lambda[item] + zeta[person]))))
 
-fit <- cond_gibbs(cond_model(dependence_model, d), n_iter = getOption("rt.n_iter", 3000), n_burn = getOption("rt.n_burn", 1000),
-  monitor = c("a", "b", "phi", "lambda", "sigma", "c", "v"))
-print(cond_recovery(fit, attr(d, "truth"), pars = c("a", "b", "phi", "lambda", "sigma", "c", "v")))
-phi <- fit$draws[, startsWith(colnames(fit$draws), "phi[")]
-b_hat <- colMeans(fit$draws[, startsWith(colnames(fit$draws), "b[")])
+pars <- c("a", "b", "phi", "lambda", "sigma", "c", "v")
+f <- fit(jaba_graph(dependence_model, d), gibbs(draws = getOption("rt.n_iter", 3000), warmup = getOption("rt.n_burn", 1000), chains = 1,
+  control = list(monitor = pars)))
+print(cbind(true = unlist(true[pars]), as.data.frame(summary(f))[c("mean", "sd", "q2.5", "q97.5")]), digits = 2)
+draws <- as.matrix(f)
+phi <- draws[, startsWith(colnames(draws), "phi[")]
+b_hat <- colMeans(draws[, startsWith(colnames(draws), "b[")])
 cat("\nphi against the difficulty; the slope is 0.5 in the simulation\n")
 print(round(cbind(b, phi = 0.5 * b, estimate = colMeans(phi), lower = apply(phi, 2, quantile, 0.025), upper = apply(phi, 2, quantile, 0.975)), 2))
 print(round(coef(lm(colMeans(phi) ~ b_hat)), 2))

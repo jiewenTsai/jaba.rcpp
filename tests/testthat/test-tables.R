@@ -2,8 +2,9 @@
 
 test_that("one row per item, for ECM and Gibbs", {
   s <- birt_ref("data")$cross
-  d <- cond_data(s$Y, log_time = s$lt)
-  cm <- cond_model(rt_model("cross"), d)
+  d <- unclass(jaba.graph::jaba_data(s$Y, log_time = s$lt))
+  d[c("item", "item_t")] <- lapply(d[c("item", "item_t")], \(i) factor(sprintf("item%02d", i)))
+  cm <- cond_model(rt_example("cross"), d)
   fit <- cond_ecm(cm)
   w <- as.data.frame(summary(fit), wide = TRUE)
   expect_equal(class(w), "data.frame")
@@ -44,5 +45,4 @@ test_that("knit_print(): a markdown table with title, note and result", {
   expect_match(out, "A note.", fixed = TRUE)
   expect_match(out, "Some checks failed", fixed = TRUE)
   expect_match(as.character(knitr::knit_print(as_cond_table(data.frame(a = 1:50)))), "first 40 of 50 rows")
-  expect_match(as.character(knitr::knit_print(cond_equations(rt_model("irt"), "latex"))), "\\$\\$\n\\\\begin\\{aligned\\}")
 })

@@ -233,7 +233,7 @@ test_that("a weak curve ends at an SD of 0 when a straight line is the higher ma
 
 test_that("cond_ecm() stops when it cannot integrate the vector", {
   text <- "with laplace() only when it has a normal prior and enters normal, logit or probit rows through a sum such as Z %*%"
-  stops <- function(code, dat, also = "cond_gibbs()") {
+  stops <- function(code, dat, also = "gibbs()") {
     cm <- cond_model(do.call(jaba.graph::jaba_model, list(code)), dat)
     err <- suppressWarnings(tryCatch(cond_ecm(cm), error = conditionMessage))
     expect_match(err, text, fixed = TRUE)
@@ -262,14 +262,9 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   cm <- smooth_cm(smooth_m2, smooth_data2(N = 40, J = 4))
   expect_error(cond_gibbs(cm, collapse = TRUE), "Use collapse = FALSE", fixed = TRUE)
   expect_error(cond_ecm(cm, bounds = list(w = c(-1, 1))), "cannot have `bounds`", fixed = TRUE)
-  own <- set_step(cond_setup(cm, "ecm"), "w", \(ctx) NULL)
-  expect_error(cond_fit(own), "no step to replace", fixed = TRUE)
-  s <- cond_steps(cond_setup(cm, "ecm"))
-  # 步驟的介面與其他方法照常能用
+  # 其他方法照常能用
   fit <- cond_ecm(cm)
-  expect_equal(cond_fit(cond_setup(cm, "ecm"))$values, fit$values)
   expect_equal(nrow(cond_scores(fit)), 40)
   expect_equal(nrow(confint(fit)), length(coef(fit)))
   expect_true(is.finite(BIC(fit)))
-  expect_equal(s$variables[s$step == "(Laplace)"], "w")
 })

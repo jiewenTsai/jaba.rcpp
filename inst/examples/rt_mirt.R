@@ -35,19 +35,25 @@ cc <- solve(R, c(-.15, -.15))
 SI <- matrix(c(1, .12, .12, .16), 2)
 true <- list(a1 = runif(J, 0.7, 1.8), a2 = runif(J, 0.7, 1.8), r = .3, c1 = cc[1], c2 = cc[2], v = .25 - sum(cc * c(-.15, -.15)),
   sigma = 1 / runif(J, 1, 2), mu = c(0, 4), SI = SI, xi = matrix(rnorm(2 * J), J) %*% chol(SI) + rep(c(0, 4), each = J))
-d <- cond_simulate(mirt_rt_model, c(unclass(rt_design(N, J)), list(Q1 = Q1, Q2 = Q2, I2 = diag(2))), at = true)
-truth <- attr(d, "truth")
+theta1 <- rnorm(N)
+theta2 <- rnorm(N, true$r * theta1, sqrt(1 - true$r^2))
+zeta <- rnorm(N, true$c1 * theta1 + true$c2 * theta2, sqrt(true$v))
+d <- c(list(N = N, J = J, Q1 = Q1, Q2 = Q2, I2 = diag(2)), expand.grid(person = 1:N, item = 1:J))
+d$y <- with(d, rbinom(N * J, 1, plogis((Q1 * true$a1)[item] * theta1[person] + (Q2 * true$a2)[item] * theta2[person] + true$xi[item, 1])))
+d$lt <- with(d, rnorm(N * J, true$xi[item, 2] - zeta[person], true$sigma[item]))
 
-fit <- cond_gibbs(cond_model(mirt_rt_model, d), n_iter = getOption("rt.n_iter", 3000), n_burn = getOption("rt.n_burn", 1000),
-  monitor = c("a1", "a2", "r", "c1", "c2", "v", "xi", "sigma", "theta1", "theta2"))
-g <- as.data.frame(fit$draws[, c("r", "c1", "c2", "v")])
+f <- fit(jaba_graph(mirt_rt_model, d), gibbs(draws = getOption("rt.n_iter", 3000), warmup = getOption("rt.n_burn", 1000), chains = 1,
+  control = list(monitor = c("a1", "a2", "r", "c1", "c2", "v", "xi", "sigma"))))
+draws <- as.matrix(f)
+g <- as.data.frame(draws[, c("r", "c1", "c2", "v")])
 var_zeta <- g$c1^2 + g$c2^2 + 2 * g$r * g$c1 * g$c2 + g$v
 person <- cbind(r = g$r, cor_theta1_zeta = (g$c1 + g$r * g$c2) / sqrt(var_zeta), cor_theta2_zeta = (g$c2 + g$r * g$c1) / sqrt(var_zeta), var_zeta)
 cat("Persons\n")
-print(round(cbind(true = c(.3, -.3, -.3, .25), sample = c(cor(truth$theta1, truth$theta2), cor(truth$theta1, truth$zeta), cor(truth$theta2, truth$zeta), var(truth$zeta)),
+print(round(cbind(true = c(.3, -.3, -.3, .25), sample = c(cor(theta1, theta2), cor(theta1, zeta), cor(theta2, zeta), var(zeta)),
   estimate = colMeans(person), sd = apply(person, 2, sd)), 3))
-cat("\nItems, and the loadings where the item loads\n")
-print(cond_recovery(fit, truth, pars = c("xi", "sigma")))
-estimate_of <- function(name) unname(colMeans(fit$draws[, startsWith(colnames(fit$draws), paste0(name, "["))]))
+estimate_of <- function(name) unname(colMeans(draws[, startsWith(colnames(draws), paste0(name, "["))]))
+rmse <- function(estimate, true) sqrt(mean((estimate - true)^2))
+cat("\nItems: root mean squared error\n")
+print(round(c(xi = rmse(estimate_of("xi"), true$xi), sigma = rmse(estimate_of("sigma"), true$sigma)), 3))
 loadings <- c(estimate_of("a1")[Q1 == 1], estimate_of("a2")[Q2 == 1])
-cat(sprintf("RMSE of the loadings: %.3f\n", sqrt(mean((loadings - c(true$a1[Q1 == 1], true$a2[Q2 == 1]))^2))))
+cat(sprintf("RMSE of the loadings: %.3f\n", rmse(loadings, c(true$a1[Q1 == 1], true$a2[Q2 == 1]))))

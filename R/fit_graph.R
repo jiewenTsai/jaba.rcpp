@@ -1,25 +1,88 @@
 # fit(圖, ecm()) 和 fit(圖, gibbs())：把圖轉成 cond_model()，再交給現有的演算法
 
-#' Methods of jaba for `fit()`
+#' Methods for `fit()`: `ecm()` and `gibbs()`
 #'
 #' `fit(g, ecm())` gives the posterior mode or the maximum of the likelihood of a graph, `fit(g, gibbs())` draws from its
-#' posterior. Both need a graph from [jaba.graph::jaba_graph()].
+#' posterior. The graph comes from [jaba.graph::jaba_graph()]. `ecm()` maximises everything that was not integrated out.
+#' `gibbs()` draws everything that was not integrated out.
 #'
-#' `ecm()` maximises everything that was not integrated out. `gibbs()` draws everything that was not integrated out.
+#' The result works with the functions of jaba.graph (`predict()`, `simulate()`, `anova()`, `AIC()`, `BIC()`,
+#' [jaba.graph::reliability()], [jaba.graph::person_fit()], [jaba.graph::smooth_curve()]), with the methods in [jaba-methods]
+#' and [jaba-plot], and with other packages: posterior and coda ([jaba-convert]), loo ([jaba-loo]), sandwich and strucchange
+#' ([estfun.jaba_cond_ecm]). `f$plan` shows how every variable is updated.
 #'
 #' @param objective `"map"` keeps the priors of the model. `"ml"` takes away the priors of the parameters that are
 #'   maximised; variables that were integrated out keep their distribution.
 #' @param integral How to integrate: `NULL` lets jaba choose, or one of [jaba.graph::quadrature()], [jaba.graph::grid()] and
 #'   [jaba.graph::laplace()], or a list with a name for each variable.
-#' @param start Named list of starting values, or a fit.
+#' @param start Named list of starting values, or the result of `fit(g, ecm())`.
 #' @param max_iter Largest number of rounds.
 #' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.
-#' @param chains Number of chains.
-#' @param control Named list of other arguments of [cond_ecm()] or [cond_gibbs()].
+#' @param chains Number of chains. They run one after another and start at different points.
+#' @param control Named list of other settings, see below.
 #' @param align Logical; if `TRUE` (default), automatically aligns draws across detected posterior symmetries
 #'   (label-switching, orthogonal rotation, and factor sign-flipping) via [jaba.graph::align_draws()].
 #' @param ... Not used. `gibbs()` has no `objective`, and stops when you give one.
 #' @return A method for `fit()`.
+#'
+#' @section Settings of ecm() in control:
+#' * `tol` (1e-8): stop when the objective changes by less.
+#' * `bounds`: limits for the estimates, `list(guess = c(-9.2, 9.2))`, on the scale of the variable. They help when a maximum
+#'   likelihood estimate goes to infinity.
+#' * `accelerate` (`TRUE`): SQUAREM extrapolation (Varadhan and Roland, 2008).
+#' * `collapse` (`TRUE`): persons with the same answers are computed once. The fit is the same.
+#' * `saddle` (`TRUE`): when ECM stops, check that the point is a maximum and go on when it is not.
+#' * `newton` (`TRUE`): take Newton steps on the marginal objective when ECM moves slowly.
+#' * `cm_steps` (1): Newton steps for a variable without a closed form, per round.
+#' * `max_phases` (6): how often the nodes of the persons are placed again.
+#' * `analytic` (`TRUE`): use 3 nodes for a variable that is exactly normal given the others, such as speed.
+#'
+#' @section Settings of gibbs() in control:
+#' * `monitor`: names of the variables to store; all by default.
+#' * `thin` (1): keep every `thin`-th draw. `draws` counts the draws before thinning.
+#' * `keep_mean`: variables whose posterior mean and SD are computed without storing the draws; they are in `f$mean`.
+#' * `mh` (`"newton"`): proposals from a normal approximation learned in the warmup. `"rw"` is the random walk only.
+#' * `moves` (`TRUE`): also move whole vectors together, such as all abilities and all difficulties.
+#' * `rng` (`"stream"`): random numbers for several threads. `"r"` uses R's generator on one thread. Both are reproducible with
+#'   `set.seed()`. `RcppParallel::setThreadOptions()` sets the number of threads; it does not change the result.
+#' * `keep_burn` (`FALSE`): also store the warmup, for `plot(f, "trace")`.
+#' * `progress`: print the progress.
+#' * `n_weights`: after `integrate_out()` of a continuous variable, the number of points for `f$proposal`.
+#'
+#' @section How ecm() works:
+#' Each round computes the weights of the nodes of every person (E step) and then updates the variables one after another (CM
+#' steps): in closed form when the conditional distribution is known, by Newton steps otherwise. The objective does not go
+#' down. `quadrature()` places the nodes of every person at their own mode; `grid()` uses the same nodes for everybody (Bock and
+#' Aitkin, 1981). `f$converged` is `TRUE` only when the objective stopped changing and the point passed the check of
+#' `saddle`. It does not say that the highest of several maxima was found, so compare fits from different `start`.
+#'
+#' After the fit the objective is computed once more on a finer grid (`f$grid_gap`). A change above 0.1 gives a warning. A
+#' likelihood that jumps in an integrated variable, like `step(theta - b)`, stops: use `gibbs()`.
+#'
+#' The warnings have classes for `withCallingHandlers()`: `jaba_not_converged`, `jaba_boundary` (an estimate on the limit of
+#' its range, or without a finite maximum) and `jaba_coarse_grid`.
+#'
+#' `laplace()` is for the weights of a smooth curve ([jaba.graph::smooth_basis()]) and other vectors with a normal prior that
+#' normal, logit or probit rows read as a sum. Estimated together with their SD they would pull it toward 0.
+#'
+#' @section How gibbs() works:
+#' Variables with a known conditional distribution are drawn from it, after Polya-Gamma variables (logit) or latent normal
+#' responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. `f$accept` has the acceptance
+#' rates. After `integrate_out()` of a continuous variable the parameters are drawn from their marginal posterior, and
+#' `predict(f, type = "theta")` still gives the persons. Warnings name the variables whose draws move badly.
+#'
+#' @section Fixed, ordered and missing values:
+#' `|> fix(values)` holds elements at known values (`NA` marks a free element). They are not data for the unknowns of their
+#' prior, unless you write `fix(values, as_data = TRUE)`; every fit prints which rule was used. `|> ordered()` multiplies the
+#' priors by the condition that the elements increase and does not divide by the probability of the order. A row with a missing
+#' response is left out, with a message. A missing covariate needs a distribution, and then only `gibbs()` can be used.
+#' @eval support_sections()
+#' @references
+#' Bock, R. D., and Aitkin, M. (1981). Marginal maximum likelihood estimation of item parameters: Application of an EM
+#' algorithm. *Psychometrika*, 46(4), 443-459.
+#'
+#' Varadhan, R., and Roland, C. (2008). Simple and globally convergent methods for accelerating the convergence of any EM
+#' algorithm. *Scandinavian Journal of Statistics*, 35(2), 335-353.
 #' @examples
 #' \donttest{
 #' library(jaba.graph)
@@ -31,8 +94,11 @@
 #' d <- expand.grid(person = 1:200, item = 1:5)
 #' d <- c(list(y = rbinom(1000, 1, .5), N = 200, J = 5), d)
 #' m <- jaba_graph(rasch, d) |> integrate_out(theta)
-#' fit(m, ecm())
+#' f <- fit(m, ecm())
+#' summary(f)
 #' fit(m, ecm(objective = "ml", integral = quadrature(41)))
+#' s <- fit(jaba_graph(rasch, d), gibbs(draws = 500, warmup = 300, chains = 2))
+#' summary(s, pars = "b", diagnostics = "rank")
 #' }
 #' @name graph_methods
 NULL
@@ -43,7 +109,7 @@ ecm <- function(objective = c("map", "ml"), integral = NULL, start = NULL, max_i
   objective <- match.arg(objective)
   jaba.graph::graph_method(
     "ecm", objective, integral,
-    list(start = start, max_iter = max_iter, control = check_control(control, cond_ecm, "ecm()", c("cm", "prior", "init", "max_iter", "n_nodes", "adaptive"))),
+    list(start = start, max_iter = max_iter, control = check_control(control, cond_ecm, "ecm()", c("cm", "plan", "prior", "init", "max_iter", "n_nodes", "adaptive"))),
     capabilities = list(
       mode = "point",
       supports_actions = c("integrate_out", "profile_out", "condition_out"),
@@ -108,29 +174,40 @@ say_grid <- function(fit, g) {
   message(sprintf("ecm() uses one grid for everybody, %s: integral = grid().", why))
 }
 
-# cond_ecm() 和 cond_gibbs() 的訊息用的是它們自己的引數名稱，換成 fit() 的寫法
+# cond_ecm() 和 cond_gibbs() 的訊息用的是它們自己的引數名稱，換成 fit() 的寫法。照順序換
+new_words <- c(
+  "n_nodes = c\\((\\w+) = (\\d+)\\)" = "integral = list(\\1 = grid(\\2))",
+  "adaptive = TRUE" = "integral = quadrature()",
+  "adaptive = FALSE" = "integral = grid()",
+  "more `n_nodes`" = "more nodes, for example integral = quadrature(41)",
+  "Use collapse = FALSE" = "Leave integrate_out() out",
+  "use collapse = FALSE" = "leave integrate_out() out",
+  "with collapse = TRUE" = "after integrate_out()",
+  "collapse = TRUE" = "integrate_out()",
+  "prior = \"(map|ml)\"" = "ecm(\"\\1\")",
+  "`init`" = "`start`",
+  "`n_iter`" = "`draws`",
+  "`n_burn`" = "`warmup`",
+  "cond_(ecm|gibbs)\\(\\)" = "\\1()",
+  "cond_model\\(\\)" = "jaba_graph()"
+)
+
 in_new_words <- function(run) {
-  say <- function(x) {
-    x <- gsub("n_nodes = c\\((\\w+) = (\\d+)\\)", "integral = list(\\1 = grid(\\2))", x)
-    x <- gsub("adaptive = TRUE", "integral = quadrature()", x, fixed = TRUE)
-    x <- gsub("adaptive = FALSE", "integral = grid()", x, fixed = TRUE)
-    x <- gsub("`init`", "`start`", x, fixed = TRUE)
-    x <- gsub("cond_ecm()", "ecm()", x, fixed = TRUE)
-    x <- gsub("cond_gibbs()", "gibbs()", x, fixed = TRUE)
-    gsub("cond_model()", "jaba_graph()", x, fixed = TRUE)
+  say <- function(cond) {
+    for (old in names(new_words)) cond$message <- gsub(old, new_words[[old]], cond$message)
+    cond
   }
+  changed <- \(cond) !identical(say(cond)$message, cond$message)
+  # 類別（jaba_not_converged 等）要留著
   tryCatch(withCallingHandlers(run,
-    warning = \(w) if (!identical(new <- say(conditionMessage(w)), conditionMessage(w))) {
-      warning(new, call. = FALSE)
+    warning = \(w) if (changed(w)) {
+      warning(say(w))
       invokeRestart("muffleWarning")
     },
-    message = \(m) if (!identical(new <- say(conditionMessage(m)), conditionMessage(m))) {
-      message(new, appendLF = FALSE)
+    message = \(m) if (changed(m)) {
+      message(say(m))
       invokeRestart("muffleMessage")
-    }), error = \(e) {
-      if (identical(new <- say(conditionMessage(e)), conditionMessage(e))) stop(e)
-      stop(new, call. = FALSE)
-    })
+    }), error = \(e) stop(say(e)))
 }
 
 fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
@@ -211,7 +288,7 @@ fit_worlds.jaba_cond_ecm <- function(f) {
     stop("this result needs the posterior of each person, and laplace() gives only a mode. Fit with ecm(integral = quadrature())", call. = FALSE)
   }
   if (is.null(s$latent)) return(list(n = 1L, values = \(i) f$values, weight = NULL))
-  if (!is.null(s$bifactor) || !is.null(s$ctx)) stop("predict() is not available for this kind of model after ecm() yet. Use gibbs()", call. = FALSE)
+  if (!is.null(s$bifactor)) stop("predict() is not available for this kind of model after ecm() yet. Use gibbs()", call. = FALSE)
   weight <- if (is.null(f$posterior)) f$weights else unname(f$posterior)
   eta <- node_values(s, if (is.null(s$freq)) nrow(weight) else max(s$pattern))
   parts <- s$parts %||% list(list(var = s$latent, cols = seq_len(dim(eta)[3L])))

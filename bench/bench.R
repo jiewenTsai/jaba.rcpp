@@ -3,7 +3,10 @@
 # 這個腳本印一列：案例、秒數、R 堆積的最大用量（MB，gc 的 max used）、迭代或抽樣次數、目標值
 args <- commandArgs(TRUE)
 case <- args[1]
-suppressPackageStartupMessages(library(jaba.rcpp))
+suppressPackageStartupMessages({
+  library(jaba.graph)
+  library(jaba.rcpp)
+})
 source(file.path(args[2], "tests", "testthat", "helper-models.R"))
 
 run <- function(expr) {
@@ -28,50 +31,48 @@ sim_rasch <- function(N, J) {
   y <- as.integer(stats::runif(N * J) < stats::plogis(rep(stats::rnorm(N), J) - rep(seq(-1.5, 1.5, length.out = J), each = N)))
   list(y = y, person = rep(seq_len(N), J), item = rep(seq_len(J), each = N), N = N, J = J, fixb = c(0, rep(NA, J - 1)))
 }
-poly_init <- function(cm, which, d) {
-  init <- cm$values
-  if (which == "nrm") init$sl[] <- matrix(0:(d$K - 1) * 0.7, d$J, d$K, byrow = TRUE)
-  if (which == "tppcm") init$a[] <- 1
-  init
+# helper-models.R 的模型已經標好要積分掉的變數；抽樣器用的這一份沒有標
+m_2pl <- jaba.graph::jaba_model({
+  a ~ normal(1, 0.5, dim = J, lower = 0)
+  b ~ normal(0, 1.5, dim = J)
+  theta ~ normal(0, 1, dim = N)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+})
+poly_start <- function(which, d) {
+  switch(which, nrm = list(sl = matrix(0:(d$K - 1) * 0.7, d$J, d$K, byrow = TRUE)), tppcm = list(a = matrix(1, d$J, d$K - 1)))
 }
 
 res <- switch(case,
   load = run(NULL),
   ecm_2pl = {
-    cm <- cond_model(model_2pl, sim_2pl(N = 1000, J = 20))
-    r <- run(cond_ecm(cm, prior = "ml", tol = 1e-8))
+    g <- jaba_graph(model_2pl, sim_2pl(N = 1000, J = 20))
+    r <- run(fit(g, ecm("ml", control = list(tol = 1e-8))))
     r$n <- r$out$iterations; r$obj <- utils::tail(r$out$objective, 1); r
   },
   gibbs_2pl = {
-    cm <- cond_model(model_2pl, sim_2pl(N = 1000, J = 20))
+    g <- jaba_graph(m_2pl, sim_2pl(N = 1000, J = 20))
     set.seed(1)
-    r <- run(cond_gibbs(cm, n_iter = 2000, n_burn = 500))
+    r <- run(fit(g, gibbs(draws = 2000, warmup = 500, chains = 1)))
     r$n <- 2500; r$obj <- NA; r
   },
   ecm_pcm = , ecm_gpcm = , ecm_grm = , ecm_nrm = , ecm_tppcm = {
     w <- sub("ecm_", "", case)
     d <- sim_poly(N = 500, J = 5, type = if (w == "nrm") "tppcm" else w)
-    cm <- cond_model(get(paste0("model_", w)), d)
-    r <- run(cond_ecm(cm, prior = "ml", tol = 1e-8, init = poly_init(cm, w, d), n_nodes = 21))
+    g <- jaba_graph(get(paste0("model_", w)), d)
+    r <- run(fit(g, ecm("ml", quadrature(21), start = poly_start(w, d), control = list(tol = 1e-8))))
     r$n <- r$out$iterations; r$obj <- utils::tail(r$out$objective, 1); r
   },
-  scores_gpcm = {
-    d <- sim_poly(N = 500, J = 5, type = "gpcm")
-    f <- cond_ecm(cond_model(model_gpcm, d), prior = "ml", max_iter = 1)
-    r <- run(cond_scores(f, "wle"))
-    r$n <- 500; r$obj <- NA; r
-  },
   cml_rasch = {
-    cm <- cond_model(m_rasch, sim_rasch(N = 2000, J = 30), cml = "theta")
-    r <- run(cond_ecm(cm, prior = "ml"))
+    g <- jaba_graph(m_rasch, sim_rasch(N = 2000, J = 30)) |> condition_out(theta)
+    r <- run(fit(g, ecm("ml")))
     r$n <- r$out$iterations; r$obj <- r$out$objective; r
   },
   bcml_pcm = {
     d <- sim_poly(N = 500, J = 5, type = "pcm")
     d$fixd <- matrix(NA, d$J, d$L); d$fixd[1, 1] <- 0
-    cm <- cond_model(m_pcm_cml, d, cml = "theta")
+    g <- jaba_graph(m_pcm_cml, d) |> condition_out(theta)
     set.seed(1)
-    r <- run(cond_gibbs(cm, n_iter = 2000, n_burn = 500))
+    r <- run(fit(g, gibbs(draws = 2000, warmup = 500, chains = 1)))
     r$n <- 2500; r$obj <- NA; r
   },
   stop("unknown case ", case))

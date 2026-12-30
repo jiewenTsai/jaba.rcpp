@@ -234,8 +234,9 @@ test_that("the Hamiltonian move is used only when a gradient is cheap enough", {
 
 test_that("collapse = TRUE refuses a quantile model at once", {
   set.seed(6)
-  d <- cond_simulate(rt_model("cross"), rt_design(20, 3), at = list(a = 1.2, b = c(-1, 0, 0.3), lambda = 3.5, sigma2 = 0.04, rho = 0.2, v = 0.5))
-  cm <- cond_model(rt_model("cross", quantile = 0.25), d)
+  d <- cond_simulate(rt_example("cross"), rt_index(20, 3), at = list(a = 1.2, b = c(-1, 0, 0.3), lambda = 3.5, sigma2 = 0.04, rho = 0.2, v = 0.5))
+  m <- with_line(rt_example("cross"), quote(lt ~ asymmetric_laplace(lambda[item_t] - zeta[person_t] - rho[item_t] * theta[person_t], sigma2[item_t], 0.25, observed = TRUE)))
+  cm <- cond_model(m, d)
   expect_error(cond_gibbs(cm, collapse = TRUE, n_iter = 5, n_burn = 5, progress = FALSE), "too coarse for them. Use collapse = FALSE", fixed = TRUE)
 })
 
@@ -273,18 +274,13 @@ test_that("a response stored as a factor is named as the problem", {
   expect_error(cond_model(m, d), "y == \"wrong\"", fixed = TRUE)
 })
 
-test_that("a step that writes the weights stops with a message", {
-  d <- persons(40, 4)
-  cm <- cond_model(one_slope(quote(a * theta[person] + b[item])), d)
-  s <- cond_setup(cm, method = "ecm")
-  s <- add_step(s, "flat weights", \(ctx) ctx$weights[] <- 1 / ncol(ctx$weights))
-  expect_error(quietly(cond_fit(s)), "weights are read-only")
-})
-
-test_that("the limits of a ready-made model give no note about draws", {
+test_that("the limits that a model carries give no note about draws", {
   set.seed(6)
-  d <- cond_simulate(rt_model("null"), rt_design(20, 3), at = list(a = 1, b = 0, lambda = 3.5, sigma2 = 0.04, cc = 0.1, v = 0.05))
-  g <- quietly(cond_gibbs(cond_model(rt_model("null"), d), n_iter = 30, n_burn = 10, progress = FALSE))
+  m <- rt_example("null")
+  attr(m, "derived") <- list(r = quote(cc / sqrt(cc^2 + v)))
+  attr(m, "derived_limits") <- list(r = c(-1, 1))
+  d <- cond_simulate(m, rt_index(20, 3), at = list(a = 1, b = 0, lambda = 3.5, sigma2 = 0.04, cc = 0.1, v = 0.05))
+  g <- quietly(cond_gibbs(cond_model(m, d), n_iter = 30, n_burn = 10, progress = FALSE))
   expect_no_message(cond_derived(g))
   expect_message(cond_derived(g, r = cc / sqrt(cc^2 + v), limits = list(r = c(-1, 1))), "not used for draws")
 })

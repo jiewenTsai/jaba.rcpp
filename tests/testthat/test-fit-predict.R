@@ -62,8 +62,9 @@ test_that("predict() takes new rows of known persons, and stops for new persons"
   expect_error(predict(f, list(person = 999, item = 1)), "which is not in the fit", fixed = TRUE)
   expect_error(predict(f, list(person = 999, item = 1, y = 1)), "would ignore them", fixed = TRUE)
   expect_error(predict(f, list(person = 1)), "has no column `item`", fixed = TRUE)
-  # 信度和舊函數相同
-  expect_equal(suppressMessages(jaba.graph::reliability(f)), cond_reliability(f), tolerance = 1e-10)
+  # 信度：事後平均的變異數佔的比例
+  s <- predict(f, type = "theta")
+  expect_equal(unname(suppressMessages(jaba.graph::reliability(f))), var(s$mean) / (var(s$mean) + mean(s$sd^2)), tolerance = 1e-10)
   draws <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd), gibbs(draws = 1500, warmup = 300, chains = 2)))
   expect_equal(predict(draws, type = "theta")$mean, predict(f, type = "theta")$mean, tolerance = .1)
   expect_equal(suppressMessages(jaba.graph::reliability(draws, by = "person")), suppressMessages(jaba.graph::reliability(f)), tolerance = .1)

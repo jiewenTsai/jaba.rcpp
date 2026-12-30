@@ -13,11 +13,11 @@ smooth_curve.jaba_cond_gibbs <- function(fit, basis, slope = "slope", w = "w", a
 #' @export
 smooth_curve.jaba_cond_ecm <- function(fit, basis, slope = "slope", w = "w", at = NULL, level = 0.95, ...) {
   if (w %in% fit$zero_sd$zero) {
-    stop(sprintf("jaba: the SD of `%s` went to 0, so the fit has no curve. Write |> laplace() after its prior, or use cond_gibbs()", w),
+    stop(sprintf("jaba: the SD of `%s` went to 0, so the fit has no curve. Write |> laplace() after its prior, or use gibbs()", w),
       call. = FALSE)
   }
   check_basis(fit$plan[[w]]$basis, basis, slope, w)
-  se <- cond_se(fit)
+  se <- in_new_words(cond_se(fit))
   out <- smooth_curve(list(estimate = se$estimate, vcov = se$vcov), basis, slope = slope, w = w, at = at, level = level)
   if (!isTRUE(fit$converged)) {
     warning("jaba: the fit did not converge (converged = FALSE), so the curve and its band can be wrong", call. = FALSE)

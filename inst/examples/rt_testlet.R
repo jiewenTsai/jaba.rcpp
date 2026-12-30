@@ -12,25 +12,35 @@ testlet_model <- jaba_model({
   gamma ~ normal(0, s, dim = c(person = N, testlet = D))
   y ~ bernoulli(logit = a[item] * (theta[person] - b[item] - gamma[person, testlet_of[item]]), observed = TRUE)
 })
-print(cond_equations(testlet_model))
+two_pl_model <- jaba_model({
+  a ~ normal(1, 1, dim = J, lower = 0)
+  b ~ normal(0, 3, dim = J)
+  theta ~ normal(0, 1, dim = N)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+})
 
 set.seed(8)
 N <- getOption("rt.n_person", 1000)
 J <- 24
-design <- c(unclass(rt_design(N, J)), list(D = 6, testlet_of = rep(1:6, each = 4)))
+testlet_of <- rep(1:6, each = 4)
 true <- list(a = runif(J, 0.7, 2), b = rnorm(J), s = sqrt(c(0.2, 0.5, 1, 0.2, 0.5, 1)))
-d <- cond_simulate(testlet_model, design, at = true)
-truth <- attr(d, "truth")
+theta <- rnorm(N)
+gamma <- matrix(rnorm(N * 6), N) %*% diag(true$s)
+d <- c(list(N = N, J = J), expand.grid(person = 1:N, item = 1:J))
+d$y <- with(d, rbinom(N * J, 1, plogis(true$a[item] * (theta[person] - true$b[item] - gamma[cbind(person, testlet_of[item])]))))
 
-n_iter <- getOption("rt.n_iter", 3000)
-n_burn <- getOption("rt.n_burn", 1000)
-with_testlets <- cond_gibbs(cond_model(testlet_model, d), n_iter = n_iter, n_burn = n_burn, monitor = c("a", "b", "s", "theta"))
-two_pl <- cond_gibbs(cond_model(rt_model("irt"), d), n_iter = n_iter, n_burn = n_burn, monitor = c("a", "b", "theta"))
+how <- gibbs(draws = getOption("rt.n_iter", 3000), warmup = getOption("rt.n_burn", 1000), chains = 1)
+with_testlets <- fit(jaba_graph(testlet_model, c(d, list(D = 6, testlet_of = testlet_of))), how)
+two_pl <- fit(jaba_graph(two_pl_model, d), how)
 
 cat("\nTestlet variances\n")
-s2 <- with_testlets$draws[, sprintf("s[%d]", 1:6)]^2
+s2 <- as.matrix(with_testlets)[, sprintf("s[%d]", 1:6)]^2
 print(round(rbind(true = true$s^2, estimate = colMeans(s2), sd = apply(s2, 2, sd)), 2))
-cat("\nTestlet model\n")
-print(cond_recovery(with_testlets, truth, pars = c("a", "b", "theta")))
-cat("\n2PL, which leaves the testlets out: look at the coverage of theta\n")
-print(cond_recovery(two_pl, truth, pars = c("a", "b", "theta")))
+
+# the share of 95% intervals that hold the true ability
+coverage <- function(f) {
+  s <- summary(f, pars = "theta")
+  mean(s$q2.5 < theta & theta < s$q97.5)
+}
+cat("\nCoverage of the 95% intervals of theta\n")
+print(round(c(testlet = coverage(with_testlets), two_pl = coverage(two_pl)), 3))

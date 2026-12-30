@@ -154,9 +154,9 @@ test_that("an SD that ends very close to 0 is recognized when its slope is only 
     V <- suppressWarnings(sandwich::sandwich(f$v))
     expect_identical(colnames(V), c("b0", "b1", "s"))
     expect_false(anyNA(V))
-    all <- caught(cond_score_test(f$v, w))
-    expect_identical(all$w, character())
-    expect_equal(as.data.frame(all$v)$p.value[1], as.data.frame(cond_score_test(f$v, w, pars = c("b0", "b1", "s")))$p.value[1], tolerance = 1e-6)
+    test <- caught(strucchange::sctest(f$v, order.by = w, functional = "DM", sandwich = FALSE))
+    expect_identical(test$w, character())
+    expect_true(is.finite(test$v$p.value))
   }
 })
 
@@ -365,9 +365,9 @@ test_that("an SD at 0 is recognized for every kind of rows", {
     skip_if_not_installed("strucchange")
     keep <- c("b0", "b1", if (nm == "student") "s")
     expect_identical(colnames(sandwich::estfun(f$v)), keep)
-    all <- caught(cond_score_test(f$v, w))
-    expect_identical(all$w, character())
-    expect_equal(as.data.frame(all$v)$p.value[1], as.data.frame(cond_score_test(f$v, w, pars = keep))$p.value[1], tolerance = 1e-6)
+    test <- caught(strucchange::sctest(f$v, order.by = ordered(w), functional = "WDMo", sandwich = FALSE))
+    expect_identical(test$w, character())
+    expect_true(is.finite(test$v$p.value))
   }
 })
 
@@ -406,7 +406,7 @@ test_that("an SD that ends on the limit of its range has no scores", {
   V <- suppressWarnings(sandwich::sandwich(f))
   expect_identical(colnames(V), c("b0", "b1", "s"))
   expect_false(anyNA(V))
-  expect_true(is.finite(as.data.frame(cond_score_test(f, 1:40))$p.value[1]))
+  expect_true(is.finite(strucchange::sctest(f, order.by = 1:40, functional = "DM", sandwich = FALSE)$p.value))
 })
 
 test_that("coefficients that go to infinity only together are named", {

@@ -105,7 +105,7 @@
 #' Louis, T. A. (1982). Finding the observed information matrix when using the
 #' EM algorithm. *Journal of the Royal Statistical Society B*, 44(2), 226-233.
 #' \doi{10.1111/j.2517-6161.1982.tb01203.x}
-#' @export
+#' @noRd
 cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich"), h = 1e-3) {
   method <- match.arg(method)
   if (!inherits(fit, "jaba_cond_ecm")) stop("jaba: cond_se() needs a cond_ecm() fit", call. = FALSE)
@@ -139,7 +139,7 @@ cond_se_impl <- function(fit, method, h) {
       paste0(paste0(utils::head(kink_names(cm, fr$setup$weighted_decls, setdiff(fr$setup$latent, cm$latent$sum)), 3), "()", collapse = " and "),
         " of an integrated variable")
     warning("jaba: standard errors are NA, because the log-likelihood with ", how, " has kinks and no second ",
-      "derivative. Use the posterior standard deviations of cond_gibbs()", call. = FALSE)
+      "derivative. Use the posterior standard deviations of gibbs()", call. = FALSE)
   }
   nm <- fr$elements
   if (p == 0 || coarse || kinks) {
@@ -534,7 +534,7 @@ warn_not_identified <- function(who, prior, together = FALSE) {
 
 # how 是 frame_creases() 的結果
 warn_crease <- function(names, how, what = "no standard error for ", rest = paste0("The other standard errors take it as known. ",
-                        "Use the posterior standard deviations of cond_gibbs()")) {
+                        "Use the posterior standard deviations of gibbs()")) {
   some <- \(x) paste(c(utils::head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
   if (any(how == "bend")) {
     warn_as("jaba_crease", what, some(names[how == "bend"]),

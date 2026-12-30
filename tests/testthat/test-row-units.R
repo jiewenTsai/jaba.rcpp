@@ -14,7 +14,7 @@ test_that("a row that reads two persons stops before the fit and names the way o
   })
   cm <- cond_model(m, pairs_data())
   expect_error(cond_ecm(cm), "28 of 28 rows of `y` read more than one element of `theta`")
-  expect_error(cond_ecm(cm), "cond_gibbs\\(\\) or the package jaba.torch")
+  expect_error(cond_ecm(cm), "gibbs\\(\\) or the package jaba.torch")
 })
 
 test_that("theta[1:N] and mu[k[1:N]] stop; theta and theta[person] give the closed form", {

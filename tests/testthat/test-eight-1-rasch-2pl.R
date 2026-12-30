@@ -61,7 +61,7 @@ test_that("2PL: a slope that goes to infinity gives a warning", {
     up <- vapply(c(5, 10, 30, 100), best_cut, 1)
     expect_true(all(diff(up) > 1e-3))
     expect_gt(v$a[j], 20)
-    expect_true(any(grepl("infinity|finer grid|too coarse", r$warnings)), label = sprintf("seed %d: cond_ecm() warns", k[1]))
+    expect_true(any(grepl("infinity|finer grid|too coarse", r$warnings)), label = sprintf("seed %d: ecm() warns", k[1]))
     # 有限的標準誤也是錯的
     s <- eight_run(cond_se(r$value))
     expect_true(is.na(s$value$se$a[j]), label = sprintf("seed %d: no standard error for the slope", k[1]))

@@ -97,7 +97,7 @@ test_that("models without a mark: a message, and rows as units", {
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })
   v <- list(b = c(-1, 0, 1), theta = seq(-1, 1, length.out = 20))
-  expect_message(ll <- cond_marginal_loglik(draws_of_values(cond_model(m, d), v)), "marks no variable.*quadrature")
+  expect_message(ll <- cond_marginal_loglik(draws_of_values(cond_model(m, d), v)), "marks no variable.*integrate_out")
   expect_equal(as.vector(ll), dbinom(d$y, 1, plogis(v$theta[d$person] - v$b[d$item]), log = TRUE))
 })
 
@@ -106,7 +106,7 @@ test_that("what cannot be right stops, and says what to write", {
   cm <- cond_model(birt_model("cross"), d)
   p <- list(a = 1:3, b = 1:3, lam = 1:3, s2 = 1:3, rho = 1:3 / 3)
   expect_error(cond_marginal_loglik(draws_of_values(cm, p)), "`v`.*monitor = c\\(.*\"v\"")
-  expect_error(cond_marginal_loglik(cond_ecm(cond_model(model_2pl, sim_2pl()))), "this is a cond_ecm")
+  expect_error(cond_marginal_loglik(cond_ecm(cond_model(model_2pl, sim_2pl()))), "this is an ecm")
   q <- cond_model(birt_model("cross", quantile = 0.25), d)
   expect_error(cond_marginal_loglik(draws_of_values(q, p)), "`v`.*monitor")
 })

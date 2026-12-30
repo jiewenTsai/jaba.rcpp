@@ -56,14 +56,14 @@ resp <- as.matrix(AmsterdamChess[paste0("Y", 1:40)])
 resp[resp == 9] <- NA                                      # 9: no response
 time <- as.matrix(AmsterdamChess[paste0("RT", 1:40)])
 time[time == 10000] <- NA                                  # 10000: no time
-d <- cond_data(resp, time = time)
+d <- jaba_data(resp, time = time)
 x <- (seq_len(d$J) - 1) / d$J
 
 set.seed(1)
-cm <- cond_model(speed_model, c(unclass(d), list(x = x, x2 = x^2, mu0 = c(1, 0, 1, 0), sd0 = c(0.01, 0.01, 0.01, sqrt(0.3)), V0 = diag(v0))))
-fit <- cond_gibbs(cm, n_iter = getOption("rt.n_iter", 10000), n_burn = getOption("rt.n_burn", 1000),
-  monitor = c("xi", "s0", "s1", "s2", "c0", "c1", "c2", "v"))
-draws <- speed_table(fit, d$J)
+g <- jaba_graph(speed_model, c(unclass(d), list(x = x, x2 = x^2, mu0 = c(1, 0, 1, 0), sd0 = c(0.01, 0.01, 0.01, sqrt(0.3)), V0 = diag(v0))))
+f <- fit(g, gibbs(draws = getOption("rt.n_iter", 10000), warmup = getOption("rt.n_burn", 1000), chains = 1,
+  control = list(monitor = c("xi", "s0", "s1", "s2", "c0", "c1", "c2", "v"))))
+draws <- speed_table(f, d$J)
 published <- c(var_theta = .423, var_zeta0 = .061, var_zeta1 = .112, var_zeta2 = .062, cov0 = .115, cov1 = -.004, cov2 = -.014,
   cor0 = .716, cor1 = -.018, cor2 = -.086)
 print(round(cbind(LNIRTQ = published, jaba = colMeans(draws), sd = apply(draws, 2, sd)), 3))

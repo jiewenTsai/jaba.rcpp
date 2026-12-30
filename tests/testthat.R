@@ -6,7 +6,7 @@ part <- as.integer(strsplit(Sys.getenv("JABA_TEST_PART", "1/1"), "/", fixed = TR
 files <- sort(sub("^test-(.*)[.]R$", "\\1", list.files("testthat", "^test-.*[.]R$")), method = "radix")
 
 # The files that take longest, slowest first. They are dealt out before the others: 1 2 3 4 4 3 2 1 1 2 ...
-slow <- c("ecm", "gallery", "gibbs-grid", "mixing", "rt", "mvn", "rt-model", "likelihoods", "own_steps", "ordered-prior", "sbc", "geweke")
+slow <- c("ecm", "gallery", "gibbs-grid", "mixing", "rt", "mvn", "likelihoods", "ordered-prior", "sbc", "geweke")
 files <- c(intersect(slow, files), setdiff(files, slow))
 deal <- rep_len(c(seq_len(part[2]), rev(seq_len(part[2]))), length(files))
 

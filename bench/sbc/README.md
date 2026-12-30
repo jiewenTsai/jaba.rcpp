@@ -1,7 +1,8 @@
-# Simulation-based calibration of `cond_gibbs()`
+# Simulation-based calibration of `gibbs()`
 
 Simulation-based calibration (SBC; Talts, Betancourt, Simpson, Vehtari & Gelman, 2018) of the samplers behind
-`cond_gibbs()`. Three studies, 500 replications each, run on 2026-12-24 with jaba 0.10.0 (commit `6309b46`).
+`gibbs()`. Three studies, 500 replications each, run on 2026-12-24 with jaba 0.10.0 (commit `6309b46`).
+The calls in the table are those of that version; the scripts make the same runs with `fit(g, gibbs())`.
 
 | Study | Call | Model | Replications | Draws per replication | Smallest p-value | Verdict |
 |---|---|---|---|---|---|---|
@@ -17,7 +18,7 @@ the slope and the difficulty of an item are also proposed together, and the grid
 
 ## What is tested
 
-`cond_gibbs()` picks an update for every block of the model. The three studies cover these updates:
+`gibbs()` picks an update for every block of the model. The three studies cover these updates:
 
 - `gibbs_lca`: `dirichlet` (class weights), `beta` (item probabilities) and `discrete` (class of each person, by
   enumeration). All three are exact conditional draws.
@@ -207,7 +208,7 @@ Rscript bench/sbc/sbc_gibbs_2pl.R collapse 500 6
 ```
 
 The arguments are the number of replications and the number of cores (`parallel::mclapply`, so not on Windows).
-Each replication uses one thread (`cond_threads(1)`).
+Each replication uses one thread (`RcppParallel::setThreadOptions(numThreads = 1)`).
 
 Wall time of the runs reported here, on 5 cores of a 10-core Apple M-series machine (macOS, arm64, R 4.5) that
 other jobs were using at the same time: `gibbs_lca` 29.2 minutes, `gibbs_2pl_gibbs` 16.0 minutes,

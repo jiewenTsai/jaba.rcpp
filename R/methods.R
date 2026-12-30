@@ -186,17 +186,14 @@ ecm_prior_part <- function(fit) {
 
 #' Standard methods for fits and draws
 #'
-#' [cond_ecm()] returns a `jaba_cond_ecm` object and [cond_gibbs()] a
-#' `jaba_cond_gibbs` object. Both are still lists (`fit$values`,
-#' `fit$draws` and the other elements work as before). These methods give
-#' the usual accessors.
+#' The usual accessors for the results of `fit(g, ecm())` and `fit(g, gibbs())`. The results are lists (`f$values`, `f$draws`).
 #'
-#' For an ECM fit:
+#' For `ecm()`:
 #' * `coef()` gives the estimates as a named vector (`a[3]`), on the scale
 #'   of the model. A vector marked `laplace()`, such as the weights of a
 #'   smooth curve, comes last.
-#' * `vcov()` and `confint()` call [cond_se()] (observed information and the
-#'   delta method). Elements held by `fix()` or ending on a bound are `NA`.
+#' * `vcov()` and `confint()` use the observed information and the
+#'   delta method. Elements held by `fix()` or ending on a bound are `NA`.
 #' * `confint()` works on the free scale by default: the log of a positive
 #'   parameter and the logit of a parameter between two limits (a probability,
 #'   a correlation). The limits are transformed back, so they stay inside the
@@ -205,13 +202,13 @@ ecm_prior_part <- function(fit) {
 #'   latent variables of `quadrature()`, `enumerate()` or `laplace()` summed
 #'   out, and `df` is the number of free parameters: the SD of a smooth curve
 #'   counts, its weights do not. `AIC()` and `BIC()` use both.
-#'   With `prior = "ml"` a parameter that the likelihood does not read (a
+#'   With `ecm("ml")` a parameter that the likelihood does not read (a
 #'   hyperparameter of a prior, an item without data, a loading that is multiplied
 #'   by 0 in every row) does not count.
-#'   With `prior = "map"` the estimate is a posterior mode: the value is the
+#'   With `ecm("map")` the estimate is a posterior mode: the value is the
 #'   log-likelihood there, without the priors of the estimated variables. It
 #'   is below the maximum, so `AIC()` and `BIC()` are a little larger than
-#'   with `prior = "ml"`, and with strong priors `df` overstates how flexible
+#'   with `ecm("ml")`, and with strong priors `df` overstates how flexible
 #'   the model is.
 #'   Values held by `fix(as_data = TRUE)` are data: `logLik()` includes the
 #'   log density of their prior, and the parameters of that prior count.
@@ -221,29 +218,31 @@ ecm_prior_part <- function(fit) {
 #' * `summary()` gives a data frame with the estimates, the standard errors,
 #'   the Wald test of 0 (`z`, `p`) and the intervals of `confint()`. `z` and `p`
 #'   are empty when 0 is not inside the allowed range, for example for a
-#'   variance. With `prior = "map"` the standard errors, `z` and `p` include the
+#'   variance. With `ecm("map")` the standard errors, `z` and `p` include the
 #'   prior.
-#' * [anova()][anova.jaba_cond_ecm] compares fits, [cond_score_test()] and
-#'   [cond_lm_test()] test a fit without fitting a larger model, and
-#'   [cond_derived()] gives functions of the parameters.
 #'
-#' For Gibbs draws:
+#' `anova()`, `AIC()` and `BIC()` of a fit are those of jaba.graph. Tests of parameter invariance (DIF) from one fit are in the
+#' package strucchange, see [estfun.jaba_cond_ecm].
+#'
+#' For `gibbs()`:
 #' * `summary()` gives the posterior mean, standard deviation and quantiles
 #'   of every monitored element, with the effective sample size `ess` and
-#'   `rhat`. With one chain (the default of [cond_gibbs()]) `rhat` is the
+#'   `rhat`. With one chain `rhat` is the
 #'   split R-hat of that chain (first half against second half; Gelman et
 #'   al., 2013): it detects a chain that is still drifting, not a chain stuck
 #'   in one of several modes. With `chains` above 1 every chain is split in
 #'   two and `rhat` compares all the halves, so chains that sit in different
-#'   places show up; give each chain its own starting values (`init`) for
+#'   places show up; give each chain its own starting values (`start`) for
 #'   that. `ess` uses the initial monotone sequence estimator of Geyer (1992),
-#'   capped at `n * log10(n)` per chain and summed over the chains. Neither is
-#'   rank-normalized.
+#'   summed over the chains. Neither is rank-normalized. All of them are computed by the package posterior
+#'   (`ess_basic()`, `rhat_basic()`).
 #' * `coef()` gives the posterior means, `vcov()` the posterior covariance
 #'   matrix, and `as.matrix()` the draws.
 #'
-#' @param object,x A fit from [cond_ecm()] or draws from [cond_gibbs()].
-#' @param method How to compute the standard errors, passed to [cond_se()].
+#' @param object,x The result of `fit(g, ecm())` or `fit(g, gibbs())`.
+#' @param method How to compute the covariance matrix. `"louis"`: the information of the marginal likelihood by Louis' formula;
+#'   `"hessian"`: second differences of the objective; `"xpd"`: the cross-product of the persons' scores; `"sandwich"`: robust
+#'   against a wrong model; `"auto"` picks a suitable one of the first two.
 #' @param se `FALSE` skips the standard errors.
 #' @param parm Variables (`"b"`), elements (`"b[2]"`) or positions; all by
 #'   default.
@@ -253,8 +252,8 @@ ecm_prior_part <- function(fit) {
 #' @param probs Quantiles of the draws to report.
 #' @param pars Variables (`"a"`) or elements (`"a[3]"`) to report; all by default.
 #' @param diagnostics `"classic"` gives `ess` and split `rhat`. `"rank"` gives
-#'   the rank-normalized `ess_bulk`, `ess_tail` and `rhat` of
-#'   [cond_convergence()].
+#'   the rank-normalized `ess_bulk`, `ess_tail` and `rhat` (Vehtari et al., 2021). An R-hat below 1.01 and at least
+#'   400 effective draws are the usual limits.
 #' @param ... Not used.
 #' @return See above.
 #' @references
@@ -263,25 +262,24 @@ ecm_prior_part <- function(fit) {
 #'
 #' Geyer, C. J. (1992). Practical Markov chain Monte Carlo. *Statistical
 #' Science*, 7(4), 473-483. \doi{10.1214/ss/1177011137}
+#'
+#' Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., and Bürkner,
+#' P.-C. (2021). Rank-normalization, folding, and localization: An improved
+#' R-hat for assessing convergence of MCMC. *Bayesian Analysis*, 16(2), 667-718.
 #' @examples
+#' library(jaba.graph)
 #' set.seed(1)
-#' N <- 200
-#' J <- 5
-#' person <- rep(seq_len(N), times = J)
-#' item <- rep(seq_len(J), each = N)
-#' theta <- rnorm(N)
-#' y <- rbinom(N * J, 1, plogis(theta[person] - c(-1, -0.5, 0, 0.5, 1)[item]))
-#' model <- jaba.graph::jaba_model({
+#' Y <- matrix(rbinom(1000, 1, plogis(outer(rnorm(200), c(-1, -0.5, 0, 0.5, 1), "-"))), 200)
+#' model <- jaba_model({
 #'   b ~ normal(0, 2, dim = J)
-#'   theta ~ normal(0, 1, dim = N) |> quadrature()
+#'   theta ~ normal(0, 1, dim = N)
 #'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
 #' })
-#' cm <- cond_model(model, list(y = y, person = person, item = item, N = N, J = J))
-#' fit <- cond_ecm(cm, prior = "ml")
-#' coef(fit)
-#' logLik(fit)
-#' AIC(fit)
-#' summary(fit)
+#' f <- fit(jaba_graph(model, jaba_data(Y)) |> integrate_out(theta), ecm("ml"))
+#' coef(f)
+#' logLik(f)
+#' AIC(f)
+#' summary(f)
 #' @name jaba-methods
 NULL
 
@@ -292,7 +290,7 @@ coef.jaba_cond_ecm <- function(object, ...) ecm_elements(object)$estimate
 #' @rdname jaba-methods
 #' @export
 vcov.jaba_cond_ecm <- function(object, method = c("auto", "louis", "hessian", "xpd", "sandwich"), ...) {
-  cond_se(object, method = match.arg(method))$vcov
+  in_new_words(cond_se(object, method = match.arg(method)))$vcov
 }
 
 #' @rdname jaba-methods
@@ -333,7 +331,7 @@ nobs.jaba_cond_ecm <- function(object, ...) {
 confint.jaba_cond_ecm <- function(object, parm = NULL, level = 0.95, scale = c("free", "natural"), method = "auto", ...) {
   scale <- match.arg(scale)
   check_level(level)
-  se <- cond_se(object, method = method)
+  se <- in_new_words(cond_se(object, method = method))
   limits <- element_limits(object)
   if (scale == "natural") limits[] <- rep(c(-Inf, Inf), each = nrow(limits))
   out <- wald_interval(se$estimate, se$se_vector, limits, level)
@@ -350,7 +348,7 @@ summary.jaba_cond_ecm <- function(object, pars = NULL, se = TRUE, level = 0.95, 
     upper = NA_real_)
   keep <- chosen_elements(pars, out$par)
   if (isTRUE(se)) {
-    s <- cond_se(object, method = method)
+    s <- in_new_words(cond_se(object, method = method))
     limits <- element_limits(object)
     out$se <- unname(s$se_vector)
     # 0 不在範圍內部的參數（變異數、正的斜率）沒有「等於 0」的 Wald 檢定
@@ -378,7 +376,7 @@ check_level <- function(level) {
 # 每個元素的範圍（元素 × 下界、上界），區間在它的 log 或 logit 尺度上算。
 # 共變異數矩陣只有對角線是正的，機率在 0 與 1 之間
 element_limits <- function(fit) {
-  if (inherits(fit, "jaba_cond_cml")) stop("jaba: this needs a cond_ecm() fit (not conditional ML)", call. = FALSE)
+  if (inherits(fit, "jaba_cond_cml")) stop("jaba: this needs an ecm() fit (not conditional ML)", call. = FALSE)
   limits <- do.call(rbind, lapply(c(fit$plan[fit$setup$params], held_blocks(fit$cm)), \(b) {
     n <- length(fit$values[[b$var]])
     if (b$update == "dirichlet") return(cbind(rep(0, n), rep(1, n)))
@@ -437,65 +435,6 @@ chosen_elements <- function(pars, names, what = "parameter") {
 
 # ---- cond_gibbs() ----------------------------------------------------------------
 
-# 自共變異：FFT，O(n log n)
-mcmc_autocov <- function(x) {
-  n <- length(x)
-  x <- x - mean(x)
-  m <- stats::nextn(2L * n)
-  f <- stats::fft(c(x, numeric(m - n)))
-  # 整數相乘在三萬多次抽樣以上會溢位
-  Re(stats::fft(Mod(f)^2, inverse = TRUE))[seq_len(n)] / (as.numeric(m) * n)
-}
-
-# 有效樣本數：Geyer (1992) 的 initial monotone sequence。相鄰兩個自相關的和，
-# 取到第一個不是正數的為止，再壓成不遞增
-mcmc_ess <- function(x) {
-  n <- length(x)
-  if (n < 4L || anyNA(x)) return(NA_real_)
-  ac <- mcmc_autocov(x)
-  if (!is.finite(ac[1L]) || ac[1L] <= 0) return(NA_real_)
-  rho <- ac / ac[1L]
-  m <- floor(n / 2)
-  pair <- rho[2L * seq_len(m) - 1L] + rho[2L * seq_len(m)]
-  stop_at <- which(pair <= 0)[1L]
-  if (!is.na(stop_at)) pair <- pair[seq_len(stop_at - 1L)]
-  tau <- -1 + 2 * sum(cummin(pair))
-  min(n / max(tau, 1 / log10(n)), n * log10(n))
-}
-
-# 一條鏈切成前後兩半的 R-hat
-mcmc_split_rhat <- function(x) {
-  n <- floor(length(x) / 2)
-  if (n < 2L || anyNA(x)) return(NA_real_)
-  a <- x[seq_len(n)]
-  b <- x[length(x) - n + seq_len(n)]
-  w <- (stats::var(a) + stats::var(b)) / 2
-  if (!is.finite(w) || w <= 0) return(NA_real_)
-  between <- n * stats::var(c(mean(a), mean(b)))
-  sqrt(((n - 1) / n * w + between / n) / w)
-}
-
-# 幾條鏈的 R-hat：每條鏈切成前後兩半，比各段的平均（Gelman et al., 2013 的 split R-hat）。
-# 各段取相同長度（最短那條鏈的一半）。只有一條鏈時就是 mcmc_split_rhat()
-mcmc_rhat <- function(x, chain = NULL) {
-  if (is.null(chain) || length(unique(chain)) < 2L) return(mcmc_split_rhat(x))
-  if (anyNA(x)) return(NA_real_)
-  parts <- split(x, chain)
-  n <- floor(min(lengths(parts)) / 2)
-  if (n < 2L) return(NA_real_)
-  halves <- unlist(lapply(parts, \(v) list(v[seq_len(n)], v[length(v) - n + seq_len(n)])), recursive = FALSE)
-  w <- mean(vapply(halves, stats::var, numeric(1)))
-  if (!is.finite(w) || w <= 0) return(NA_real_)
-  between <- n * stats::var(vapply(halves, mean, numeric(1)))
-  sqrt(((n - 1) / n * w + between / n) / w)
-}
-
-# 幾條鏈的有效樣本數：各鏈的相加
-mcmc_ess_chains <- function(x, chain = NULL) {
-  if (is.null(chain) || length(unique(chain)) < 2L) return(mcmc_ess(x))
-  sum(vapply(split(x, chain), mcmc_ess, numeric(1)))
-}
-
 #' @rdname jaba-methods
 #' @export
 summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), pars = NULL, diagnostics = c("classic", "rank"), ...) {
@@ -508,8 +447,7 @@ summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), pars =
   q <- t(apply(d, 2L, stats::quantile, probs = probs, names = FALSE, na.rm = TRUE))
   if (length(probs) == 1L) q <- t(q)
   colnames(q) <- paste0("q", 100 * probs)
-  diag <- if (diagnostics == "rank") draws_diagnostics(d, object$chain)[-1L] else
-    data.frame(ess = apply(d, 2L, mcmc_ess_chains, chain = object$chain), rhat = apply(d, 2L, mcmc_rhat, chain = object$chain))
+  diag <- draws_diagnostics(d, object$chain, diagnostics)[-1L]
   out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q, diag, row.names = NULL, check.names = FALSE)
   out <- as_cond_table(out)
   attr(out, "n_draws") <- nrow(d)

@@ -10,7 +10,7 @@
 \method{bread}{jaba_cond_ecm}(x, ...)
 }
 \arguments{
-\item{x}{A fit from \code{\link[=cond_ecm]{cond_ecm()}} with \code{prior = "ml"}.}
+\item{x}{The result of \code{fit(g, ecm("ml"))}.}
 
 \item{...}{Not used.}
 }
@@ -22,12 +22,18 @@ row per observed row. \code{bread()}: a square matrix.
 \description{
 \code{estfun()} gives the derivative of the marginal log-likelihood of every
 person with respect to the free parameters, at the estimates of a
-\code{\link[=cond_ecm]{cond_ecm()}} fit. The latent variables are integrated out. \code{bread()} gives
+fit with \code{ecm("ml")}. The latent variables are integrated out. \code{bread()} gives
 the inverse of the average observed information. Both generics are in the
-package sandwich, so \code{sandwich::sandwich(fit)}, \code{sandwich::vcovCL()} and
-\code{strucchange::gefp()} work with a fit.
+package sandwich, so \code{sandwich::sandwich(f)}, \code{sandwich::vcovCL()} and
+\code{strucchange::sctest()} work with a fit.
 }
 \details{
+\code{strucchange::sctest(f, order.by = z, functional = "DM", sandwich = FALSE)} tests whether the parameters change with a
+variable \code{z} of the persons (parameter invariance, DIF; Merkle and Zeileis, 2013). \code{parm = "b[2]"} tests one parameter. When
+many persons share a value of \code{z}, use \code{order.by = ordered(z)} and \code{functional = "WDMo"}: the result then does not depend on the
+order of these persons. For groups without an order use \code{order.by = factor(z)} and \code{functional = "LMuo"}. The script
+\code{system.file("examples", "score_test.R", package = "jaba.rcpp")} shows all three.
+
 The parameters are on the unconstrained scale of the fit: the log of a
 positive parameter, the logit of a parameter between two limits, log ratios
 of probabilities (\code{alr(p)[1]}) and the log-Cholesky factor of a covariance
@@ -39,28 +45,32 @@ the other columns take it as known. A standard deviation at 0, and the part of a
 that is 0 when the matrix is singular, have no column either: their scores are 0 for everyone.
 
 The scores add up to 0 only at the maximum of the likelihood, so the fit
-must have \code{prior = "ml"} and must have converged.
+must come from \code{ecm("ml")} and must have converged.
 }
 \examples{
+library(jaba.graph)
 set.seed(1)
-N <- 200
-person <- rep(seq_len(N), 5)
-item <- rep(1:5, each = N)
-y <- rbinom(N * 5, 1, plogis(rnorm(N)[person] - c(-1, -0.5, 0, 0.5, 1)[item]))
-model <- jaba.graph::jaba_model({
+Y <- matrix(rbinom(1000, 1, plogis(outer(rnorm(200), c(-1, -0.5, 0, 0.5, 1), "-"))), 200)
+model <- jaba_model({
   b ~ normal(0, 2, dim = J)
-  theta ~ normal(0, 1, dim = N) |> quadrature()
+  theta ~ normal(0, 1, dim = N)
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
 })
-cm <- cond_model(model, list(y = y, person = person, item = item, N = N, J = 5))
-fit <- cond_ecm(cm, prior = "ml")
+f <- fit(jaba_graph(model, jaba_data(Y)) |> integrate_out(theta), ecm("ml"))
 if (requireNamespace("sandwich", quietly = TRUE)) {
-  S <- sandwich::estfun(fit)
+  S <- sandwich::estfun(f)
   colSums(S)
-  sandwich::sandwich(fit)
+  sandwich::sandwich(f)
 }
+age <- runif(200, 20, 60)
+if (requireNamespace("strucchange", quietly = TRUE)) {
+  strucchange::sctest(f, order.by = age, functional = "DM", sandwich = FALSE)
+}
+}
+\references{
+Merkle, E. C., and Zeileis, A. (2013). Tests of measurement invariance without subgroups: A generalization of
+classical methods. \emph{Psychometrika}, 78(1), 59-82. \doi{10.1007/s11336-012-9302-4}
 }
 \seealso{
-\code{\link[=cond_score_test]{cond_score_test()}}, and \code{\link[=cond_se]{cond_se()}} with \code{method = "sandwich"},
-which gives the standard errors on the scale of the model.
+\code{vcov(f, method = "sandwich")}, which gives the covariance matrix on the scale of the model.
 }

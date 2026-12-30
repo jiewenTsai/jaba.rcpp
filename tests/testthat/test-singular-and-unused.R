@@ -1,4 +1,4 @@
-# 逐元素判斷概似讀不讀得到、奇異的共變數矩陣、在 0 的標準差、分數檢定的警告
+# 逐元素判斷概似讀不讀得到、奇異的共變數矩陣、在 0 的標準差
 
 quietly <- \(x) suppressMessages(suppressWarnings(x))
 caught <- function(expr) {
@@ -114,7 +114,9 @@ test_that("random intercepts and slopes with a singular covariance matrix", {
   skip_if_not_installed("strucchange")
   skip_if_not_installed("sandwich")
   expect_identical(colnames(sandwich::estfun(f$v)), c("mu[1]", "mu[2]", "s", "chol(Phi)[1]", "chol(Phi)[2]"))
-  expect_identical(caught(cond_score_test(f$v, z))$w, character())
+  test <- caught(strucchange::sctest(f$v, order.by = z, functional = "DM", sandwich = FALSE))
+  expect_identical(test$w, character())
+  expect_true(is.finite(test$v$p.value))
 })
 
 test_that("an SD of random effects at 0 gets the same messages in both ways to write it", {
@@ -152,29 +154,4 @@ test_that("an SD of random effects at 0 gets the same messages in both ways to w
     expect_match(s$w, "no standard error for s1: the objective is almost flat from the estimate down to 0")
     expect_identical(names(which(is.na(s$v$se_vector))), "s1")
   }
-})
-
-test_that("cond_score_test() names the item whose slope has no finite estimate", {
-  skip_if_not_installed("strucchange")
-  set.seed(14)
-  N <- 30
-  J <- 5
-  p <- rep(1:N, J)
-  it <- rep(1:J, each = N)
-  th <- rnorm(N)
-  noise <- rnorm(N)
-  g <- rbinom(N, 1, 0.5)
-  y <- rbinom(N * J, 1, plogis(th[p] - seq(-1, 1, length = J)[it]))
-  f <- ml(jm({
-    a ~ lognormal(0, 0.5, dim = J)
-    b ~ normal(0, 2, dim = J)
-    theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[it] * theta[p] - b[it], observed = TRUE)
-  }), list(N = N, J = J, p = p, it = it, y = y))$v
-  expect_gt(f$values$a[4], 10)
-  s <- caught(cond_score_test(f, noise))
-  expect_length(s$w, 1)
-  expect_match(s$w, "almost no information that separates a[4], b[4]", fixed = TRUE)
-  rest <- setdiff(names(coef(f)), c("a[4]", "b[4]"))
-  expect_identical(caught(cond_score_test(f, noise, pars = rest))$w, character())
 })
