@@ -10,22 +10,8 @@ call_name <- function(e) if (is.call(e) && is.name(e[[1L]])) as.character(e[[1L]
 # 式子的引數（去掉空的索引，例如 x[i, ]）
 call_args <- function(e) Filter(\(a) !identical(a, quote(expr = )), as.list(e)[-1L])
 
-# 式子對 vars（一起看）是不是仿射。兩個因子都讀到 vars 的乘積不是
-affine_in <- function(e, vars) {
-  if (is.null(e) || !reads_any(e, vars) || is.name(e)) return(TRUE)
-  if (!is.call(e)) return(FALSE)
-  fn <- call_name(e)
-  a <- call_args(e)
-  hit <- vapply(a, reads_any, logical(1), vars = vars)
-  ok <- function(x) all(vapply(x, affine_in, logical(1), vars = vars))
-  if (fn %in% c("(", "+", "-", "c", "sum", "mean", ".jc_cbind", ".jc_rows")) return(ok(a))
-  if (fn %in% c("*", "%*%", "inprod")) return(sum(hit) == 1L && ok(a[hit]))
-  if (fn %in% c("/", "[", ".jc_slice")) return(!any(hit[-1L]) && ok(a[1L]))
-  if (fn == "ifelse") return(!hit[1L] && ok(a[-1L]))
-  if (fn == ".jc_rowreduce") return(as.character(a[[1L]]) %in% c("sum", "mean") && ok(a[2L]))
-  if (fn %in% c("^", "pow")) return(length(a) == 2L && is.numeric(a[[2L]]) && a[[2L]] == 1 && ok(a[1L]))
-  FALSE
-}
+# 式子對 vars（一起看）是不是仿射。只讀式子，規則在 jaba.graph::ir_linear_form()
+affine_in <- function(e, vars) is.null(e) || jaba.graph::ir_linear_form(e, vars)$linear
 
 # 有轉折（導數不連續）或跳躍的函數
 jump_funs <- c("step", "equals", "<", ">", "<=", ">=", "==", "!=", "!", "&", "|", "&&", "||", "floor", "ceiling", "round", "trunc",

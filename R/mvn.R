@@ -572,39 +572,12 @@ mvn_mean_coef <- function(cm, v, child, values) {
   list(c0 = c0, C = C)
 }
 
-is_vec_expr_linear <- function(e, v, env) {
-  if (!v %in% all.vars(e)) return(TRUE)
-  if (is.name(e)) return(TRUE)
-  if (!is.call(e)) return(FALSE)
-  if (identical(e[[1L]], as.name("["))) {
-    idx_args <- as.list(e)[-(1:2)]
-    has_v_idx <- any(vapply(idx_args, \(a) !identical(a, quote(expr = )) && (v %in% all.vars(a)), logical(1)))
-    if (has_v_idx) return(FALSE)
-    base_v <- if (is.name(e[[2L]])) as.character(e[[2L]]) else ""
-    return(base_v == v || !(v %in% all.vars(e[[2L]])))
-  }
-  fn <- if (is.name(e[[1L]])) as.character(e[[1L]]) else ""
-  if (fn %in% c("(", "c", "+", "-")) {
-    return(all(vapply(as.list(e)[-1L], is_vec_expr_linear, logical(1), v = v, env = env)))
-  }
-  if (fn == "*" && length(e) == 3L) {
-    if (!(v %in% all.vars(e[[2L]]))) return(is_vec_expr_linear(e[[3L]], v, env))
-    if (!(v %in% all.vars(e[[3L]]))) return(is_vec_expr_linear(e[[2L]], v, env))
-    return(FALSE)
-  }
-  if (fn == "/" && length(e) == 3L) {
-    return(!(v %in% all.vars(e[[3L]])) && is_vec_expr_linear(e[[2L]], v, env))
-  }
-  jaba.graph::ir_linear_form(e, v, env = env)$ok
-}
-
 is_mvn_mean_affine <- function(cm, v, child) {
   d_ch <- cm$ir$decls[[child$decl]]
   da <- jaba.graph::ir_dist_args(d_ch)
   cov_expr <- da$cov %||% da$prec
   if (v %in% all.vars(cov_expr) || !affine_in(da$mean, v)) return(FALSE)
   if (all(expr_call_heads(da$mean) %in% std_ast_funs)) {
-    if (!is_vec_expr_linear(da$mean, v, cm$input_env)) return(FALSE)
     co0 <- suppressWarnings(tryCatch(mvn_mean_coef(cm, v, child, cm$values), error = function(e) NULL))
     if (!is.null(co0) && all(is.finite(co0$c0)) && all(is.finite(co0$C))) return(TRUE)
   }
