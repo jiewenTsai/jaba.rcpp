@@ -1,5 +1,7 @@
 # jaba 0.12.0
 
+- `confint()` of a `gibbs()` fit gives quantiles of the draws, not a normal interval, and takes the name of a variable.
+- `plot(fit)` said that a variable was drawn exactly when it was drawn with Metropolis-Hastings.
 - `ecm()` starts the classes of a latent class model where pyjaba does. With the old start it stopped at a lower maximum in 3 of 12
   simulated data sets with 5 classes.
 - `plot(fit)` says what `ecm()` and `gibbs()` did with each variable.

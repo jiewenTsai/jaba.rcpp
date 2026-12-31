@@ -465,6 +465,22 @@ vcov.jaba_cond_gibbs <- function(object, ...) stats::cov(object$draws)
 
 #' @rdname jaba-methods
 #' @export
+confint.jaba_cond_gibbs <- function(object, parm, level = 0.95, ...) {
+  # 抽樣的區間是分位數，不是常態近似
+  d <- object$draws
+  a <- (1 - level) / 2
+  out <- t(apply(d, 2, stats::quantile, probs = c(a, 1 - a), names = FALSE, na.rm = TRUE))
+  dimnames(out) <- list(colnames(d), sprintf("%.1f %%", 100 * c(a, 1 - a)))
+  if (missing(parm)) return(out)
+  if (is.numeric(parm)) return(out[parm, , drop = FALSE])
+  hit <- lapply(parm, \(v) which(rownames(out) == v | sub("\\[.*$", "", rownames(out)) == v))
+  lost <- parm[lengths(hit) == 0L]
+  if (length(lost) > 0L) stop(sprintf("jaba: no parameter `%s`; the names are %s, ...", lost[1L], paste(utils::head(rownames(out), 3), collapse = ", ")), call. = FALSE)
+  out[unlist(hit), , drop = FALSE]
+}
+
+#' @rdname jaba-methods
+#' @export
 as.matrix.jaba_cond_gibbs <- function(x, ...) x$draws
 
 #' @rdname jaba-methods

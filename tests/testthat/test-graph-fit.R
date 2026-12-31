@@ -15,3 +15,14 @@ test_that("fit_layers() says what ecm() and gibbs() did with each variable", {
   how <- jaba.graph::fit_layers(s)
   expect_match(how$how[how$var == "b"], "^drawn")
 })
+
+test_that("fit_layers() does not call a Metropolis step exact, and names a step of your own", {
+  set.seed(1)
+  g <- jaba_graph(jaba_model({
+    b ~ normal(0, 2, dim = 2)
+    y ~ normal(X %*% b, 1) |> manifest()
+  }), list(X = cbind(1, rnorm(30)), y = rnorm(30)))
+  how <- function(...) jaba.graph::fit_layers(suppressWarnings(fit(g, gibbs(draws = 20, warmup = 10, chains = 1, ...))))$how
+  expect_match(how(), "drawn: exact")
+  expect_match(how(control = list(mh = "rw")), "Metropolis")
+})

@@ -401,13 +401,16 @@ merged_units <- function(f, n) if (is.null(f$n_patterns)) "" else sprintf("; %d 
 
 #' @exportS3Method jaba.graph::fit_layers
 fit_layers.jaba_cond_gibbs <- function(f) {
-  how <- vapply(f$plan, function(b) {
-    step <- if (!is.null(b$own)) "own" else b$exact %||% b$update
-    switch(step, own = "drawn: your own step", mh = "drawn: Metropolis-Hastings", paste0("drawn: exact, ", gsub("_", " ", step)))
-  }, "")
-  # 能力先加總掉，其他參數一起抽，最後才抽能力。這時不走上面逐個變數的步驟
-  if (!is.null(f$moves)) {
-    how[] <- "drawn: Metropolis-Hastings, all together"
+  if (is.null(f$moves)) {
+    # 真的走的步驟在 gibbs_plan() 之後的 update：可以精確抽的，使用者也可能要求用隨機漫步
+    how <- vapply(gibbs_plan(f$plan, f$resume$settings$mh %||% "newton"), function(b) {
+      if (!is.null(b$own)) return("drawn: your own step")
+      if (b$update %in% c("mh", "cml") || isFALSE(b$conjugate)) return("drawn: Metropolis-Hastings")
+      paste0("drawn: exact, ", gsub("_", " ", b$update))
+    }, "")
+  } else {
+    # 能力先加總掉，其他參數一起抽，最後才抽能力。這時不走上面逐個變數的步驟
+    how <- stats::setNames(rep("drawn: Metropolis-Hastings, all together", length(f$plan)), names(f$plan))
     out <- setdiff(names(f$plan), f$grid$params)
     how[out] <- sprintf("summed out on %d nodes, then drawn%s", sum(f$n_nodes), merged_units(f, f$plan[[out[1L]]]$n_elem))
   }
@@ -418,6 +421,7 @@ fit_layers.jaba_cond_gibbs <- function(f) {
 fit_layers.jaba_cond_ecm <- function(f) {
   vars <- names(f$plan)
   how <- stats::setNames(rep("one point: maximised", length(vars)), vars)
+  how[intersect(names(f$setup$m_step), vars)] <- "one point: your own M step"
   for (v in f$setup$latent) {
     n <- f$n_nodes[v]
     how[v] <- if (v %in% f$setup$laplace$vars) "integrated: a normal at the mode (Laplace)" else
