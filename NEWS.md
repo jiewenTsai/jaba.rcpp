@@ -1,5 +1,8 @@
 # jaba 0.12.0
 
+- `ecm()` starts the classes of a latent class model where pyjaba does. With the old start it stopped at a lower maximum in 3 of 12
+  simulated data sets with 5 classes.
+- `plot(fit)` says what `ecm()` and `gibbs()` did with each variable.
 ## New
 
 - `ecm()` and `gibbs()` are methods for `fit()` of jaba.graph: `fit(jaba_graph(model, data) |> integrate_out(theta), ecm())`.

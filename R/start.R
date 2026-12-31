@@ -85,7 +85,10 @@ start_classes <- function(cm, plan, values) {
     if (K < 2 || any(tapply(as.vector(x), cell, \(y) diff(range(y))) > 1e-8)) next
     # 尺度參數（下界是 0、沒有上界）各類差一點就好
     far <- if (identical(as.numeric(b$support), c(0, Inf))) 0.2 else 1
-    move <- far * (2 * class - K - 1) / (K - 1) + 0.2 * far * cos(2.4 * seq_along(x))
+    # 各類從低到高排開，再照題目的順序稍微傾斜。和 pyjaba 的起點相同
+    place <- match(cell, unique(cell))
+    tilt <- if (max(place) > 1L) 2 * (place - 1) / (max(place) - 1) - 1 else 0
+    move <- far * (0.75 * (2 * class - K - 1) / (K - 1) + 0.15 * tilt)
     size <- if (all(sup_open(b$support))) rep_len(units[[v]] %||% 1, length(x)) else 1
     values[[v]][] <- from_free(to_free(as.vector(x), b$support) + move * size, b$support)
   }

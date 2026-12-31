@@ -395,3 +395,33 @@ fit_worlds.jaba_cond_gibbs <- function(f) {
   one <- draw_reader(f)
   list(n = length(keep), values = \(i) one(keep[i]), weight = NULL)
 }
+
+# 引擎實際做了什麼，給 plot() 寫在每個變數旁邊
+merged_units <- function(f, n) if (is.null(f$n_patterns)) "" else sprintf("; %d units merged into %d patterns", n, f$n_patterns)
+
+#' @exportS3Method jaba.graph::fit_layers
+fit_layers.jaba_cond_gibbs <- function(f) {
+  how <- vapply(f$plan, function(b) {
+    step <- if (!is.null(b$own)) "own" else b$exact %||% b$update
+    switch(step, own = "drawn: your own step", mh = "drawn: Metropolis-Hastings", paste0("drawn: exact, ", gsub("_", " ", step)))
+  }, "")
+  # 能力先加總掉，其他參數一起抽，最後才抽能力。這時不走上面逐個變數的步驟
+  if (!is.null(f$moves)) {
+    how[] <- "drawn: Metropolis-Hastings, all together"
+    out <- setdiff(names(f$plan), f$grid$params)
+    how[out] <- sprintf("summed out on %d nodes, then drawn%s", sum(f$n_nodes), merged_units(f, f$plan[[out[1L]]]$n_elem))
+  }
+  data.frame(var = names(f$plan), layer = NA_character_, how = unname(how))
+}
+
+#' @exportS3Method jaba.graph::fit_layers
+fit_layers.jaba_cond_ecm <- function(f) {
+  vars <- names(f$plan)
+  how <- stats::setNames(rep("one point: maximised", length(vars)), vars)
+  for (v in f$setup$latent) {
+    n <- f$n_nodes[v]
+    how[v] <- if (v %in% f$setup$laplace$vars) "integrated: a normal at the mode (Laplace)" else
+      paste0("integrated", if (length(n) == 1L && !is.na(n)) sprintf(" on %d nodes", n), merged_units(f, f$plan[[v]]$n_elem))
+  }
+  data.frame(var = vars, layer = NA_character_, how = unname(how))
+}
