@@ -270,10 +270,11 @@ test_that("multi_normal(): some elements of a row are fixed", {
   mean <- drop(V %*% h)
   set.seed(10)
   g <- quiet(cond_gibbs(cm, n_iter = 8000, n_burn = 200))
-  D <- g$draws[, c(sprintf("mu[%d]", 1:3), sprintf("x[%d]", which(free)))]
+  xs <- sprintf("x[%d,%d]", row(free), col(free))
+  D <- g$draws[, c(sprintf("mu[%d]", 1:3), xs[free])]
   expect_lt(max(abs(colMeans(D) - mean) / sqrt(diag(V))), 0.1)
   expect_lt(max(abs(apply(D, 2, stats::sd) / sqrt(diag(V)) - 1)), 0.06)
-  expect_equal(unname(g$draws[3, sprintf("x[%d]", which(!free))]), fx[!free])
+  expect_equal(unname(g$draws[3, xs[!free]]), fx[!free])
   # 眾數與對數密度
   fit <- quiet(cond_ecm(cm, tol = 1e-12))
   expect_equal(c(fit$values$mu, fit$values$x[free]), mean, tolerance = 1e-4)
@@ -308,7 +309,7 @@ test_that("classes and probability vectors: fixed elements", {
     expect_equal(as.numeric(dirichlet_conditional(cm, plan$p, v))[c(2, 4, 6)], d$cc + tabulate(d$y[z == 2], 3))
     expect_lt(max(abs(cond_check_conditionals(cm))), 1e-8)
     g <- quiet(cond_gibbs(cm, n_iter = 20, n_burn = 5))
-    expect_equal(unname(g$draws[4, c("p[1]", "p[3]", "p[5]")]), c(0.6, 0.3, 0.1))
+    expect_equal(unname(g$draws[4, c("p[1,1]", "p[1,2]", "p[1,3]")]), c(0.6, 0.3, 0.1))
   }
 })
 

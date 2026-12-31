@@ -115,7 +115,7 @@ cond_plan_impl <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) {
     blocks[[v]]$free <- free_mask(cm, v, b$n_elem)
     if (b$update == "dirichlet") blocks[[v]]$hold <- as.vector(cm$fixed[[v]])
   }
-  for (v in intersect(names(cm$labels), cm$est_vars)) blocks[[v]]$labels <- elem_names(v, length(cm$values[[v]]), cm)
+  for (v in intersect(names(blocks), cm$est_vars)) blocks[[v]]$labels <- elem_names(v, length(cm$values[[v]]), cm)
   for (v in names(cm$ordered)) {
     if (blocks[[v]]$update != "mh") {
       stop(sprintf("jaba: ordered() on `%s` needs an MH block; it is a %s block", v, blocks[[v]]$update),

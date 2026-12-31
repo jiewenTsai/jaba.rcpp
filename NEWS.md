@@ -1,5 +1,6 @@
 # jaba 0.12.0
 
+- The elements of a matrix are named by row and column: `k[2,3]`, not `k[7]`. **Change code that picks elements by the old names.**
 - `confint()` of a `gibbs()` fit gives quantiles of the draws, not a normal interval, and takes the name of a variable.
 - `plot(fit)` said that a variable was drawn exactly when it was drawn with Metropolis-Hastings.
 - `ecm()` starts the classes of a latent class model where pyjaba does. With the old start it stopped at a lower maximum in 3 of 12

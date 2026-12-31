@@ -225,9 +225,9 @@ test_that("a singular covariance matrix whose slope variance goes to 0", {
   # lme4: 0.1053、0.0615
   expect_equal(unname(s$v$se_vector[c("mu[1]", "mu[2]")]), c(0.1053, 0.0615), tolerance = 3e-3)
   # 變異數幾乎是 0 的沒有標準誤，並說明原因
-  expect_identical(names(which(is.na(s$v$se_vector))), "Phi[4]")
+  expect_identical(names(which(is.na(s$v$se_vector))), "Phi[2,2]")
   expect_length(s$w, 1)
-  expect_match(s$w, "no standard error for Phi[4]: the covariance matrix is singular", fixed = TRUE)
+  expect_match(s$w, "no standard error for Phi[2,2]: the covariance matrix is singular", fixed = TRUE)
   skip_if_not_installed("sandwich")
   expect_false(anyNA(suppressWarnings(sandwich::sandwich(f$v))))
 })

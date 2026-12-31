@@ -50,11 +50,11 @@ test_that("Gibbs CFA recovers the identified loadings and the factor correlation
   set.seed(5)
   g <- cond_gibbs(cm, n_iter = 400, n_burn = 200, monitor = c("lam", "Phi"))
   draws <- g$draws
-  phi11 <- draws[, "Phi[1]"]
-  phi22 <- draws[, "Phi[4]"]
+  phi11 <- draws[, "Phi[1,1]"]
+  phi22 <- draws[, "Phi[2,2]"]
   std <- cbind(draws[, sprintf("lam[%d]", 1:3)] * sqrt(phi11), draws[, sprintf("lam[%d]", 4:6)] * sqrt(phi22))
   expect_lt(max(abs(colMeans(std) - d$lam_true)), 0.15)
-  expect_lt(abs(mean(draws[, "Phi[2]"] / sqrt(phi11 * phi22)) - 0.5), 0.1)
+  expect_lt(abs(mean(draws[, "Phi[2,1]"] / sqrt(phi11 * phi22)) - 0.5), 0.1)
 })
 
 test_that("ECM integrates a two-dimensional theta on the product grid (ML)", {

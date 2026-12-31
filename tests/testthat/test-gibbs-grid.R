@@ -230,7 +230,7 @@ test_that("a start at a saddle point is left, towards the mirror mode with the l
   expect_length(said, 1)
   expect_gt(g$accept, 0.1)
   # 兩個鏡像的眾數一樣高，固定取斜率為正的那個：能力估計和總分同方向
-  slopes <- colMeans(g$draws)[paste0("sl[", 4:9, "]")]
+  slopes <- colMeans(g$draws)[sprintf("sl[%d,%d]", rep(1:3, 2), rep(2:3, each = 3))]
   expect_true(all(slopes > 0.3))
   expect_gt(cor(as.numeric(g$eap), as.numeric(tapply(d$y, d$person, sum))), 0.9)
   # 起點可以自己給，可以只給一部分變數；fix() 固定的元素改不動
@@ -239,8 +239,8 @@ test_that("a start at a saddle point is left, towards the mirror mode with the l
   init$sl[, 1] <- 1
   set.seed(1)
   h <- cond_gibbs(cm, collapse = TRUE, n_iter = 50, n_burn = 50, n_weights = 0, init = list(sl = init$sl))
-  expect_lt(mean(h$draws[, "sl[9]"]), 0)
-  expect_true(all(h$draws[, paste0("sl[", 1:3, "]")] == 0))
+  expect_lt(mean(h$draws[, "sl[3,3]"]), 0)
+  expect_true(all(h$draws[, sprintf("sl[%d,1]", 1:3)] == 0))
   expect_error(cond_gibbs(cm, collapse = TRUE, n_iter = 5, n_burn = 5, init = list(sl = 1:2)), "init\\$sl")
   expect_error(cond_gibbs(cm, collapse = TRUE, n_iter = 5, n_burn = 5, init = list(nothing = 1)), "named list")
 })
