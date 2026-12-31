@@ -512,7 +512,7 @@ print.jaba_cond_plan <- function(x, ...) {
       n = b$n_elem,
       support = sprintf("(%s, %s)", min(sup_side(b$support, 1)), max(sup_side(b$support, 2))),
       children = paste(kids, collapse = ", "),
-      update = b$exact %||% b$update
+      update = if (is.null(b$own)) b$exact %||% b$update else "own"
     )
   })
   tab <- do.call(rbind, unname(rows))

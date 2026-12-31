@@ -5,7 +5,7 @@
 # 條件：讀到它們的宣告相同，而且每個宣告的每一列落在同一個單位
 
 mh_groups <- function(cm, plan, max_d = 12) {
-  ok <- Filter(\(b) (b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate))) &&
+  ok <- Filter(\(b) is.null(b$own) && (b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate))) &&
     length(b$children) > 0 && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
   parts <- lapply(ok, \(b) {
     unit <- b$unit %||% seq_len(b$n_elem)

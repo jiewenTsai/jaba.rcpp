@@ -1246,14 +1246,11 @@ own_m_step <- function(cm, setup, b, f) {
   force(b)
   force(f)
   function(values, weights) {
-    goal <- function(x) {
-      v <- values
-      v[[b$var]][] <- as.numeric(x)
-      if (is.null(b$unit)) expected_block_target(cm, setup, b, v, weights) else expected_unit_target(cm, setup, b, v, weights)
-    }
+    expected <- if (is.null(b$unit)) expected_block_target else expected_unit_target
+    goal <- own_target(cm, b, values, \(v) expected(cm, setup, b, v, weights))
     now <- values[[b$var]]
-    posterior <- if (!is.null(setup$latent)) list(nodes = node_values(setup, nrow(weights)), weights = weights / rowSums(weights))
-    new <- f(now, goal, values, posterior)
+    posterior <- if (!is.null(setup$latent)) list(nodes = own_copy(node_values(setup, nrow(weights))), weights = own_copy(weights / rowSums(weights)))
+    new <- f(own_copy(now), goal, lapply(values, own_copy), posterior)
     if (!is.numeric(new) || length(new) != length(now) || anyNA(new)) {
       stop(sprintf("ecm(): the M step for `%s` must return %d numbers, without NA", b$var, length(now)), call. = FALSE)
     }
@@ -1271,9 +1268,7 @@ own_m_step <- function(cm, setup, b, f) {
 
 check_m_step <- function(cm, plan, m_step) {
   if (length(m_step) == 0) return(invisible())
-  if (!is.list(m_step) || is.null(names(m_step)) || !all(vapply(m_step, is.function, NA))) {
-    stop("ecm(): `m_step` must be a list of functions with the names of variables, such as list(b = f)", call. = FALSE)
-  }
+  check_own_list(m_step, "ecm()", "m_step")
   for (v in names(m_step)) {
     b <- plan[[v]]
     if (is.null(b) || !b$update %in% grid_updates || length(b$mvn_children) > 0 || v %in% unlist(cm$latent)) {

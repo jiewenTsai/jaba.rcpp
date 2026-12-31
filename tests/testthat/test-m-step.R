@@ -53,3 +53,69 @@ test_that("a wrong step is noticed", {
   f <- jaba.graph::fit(g, ecm(m_step = list(l = \(x, ...) x)))
   expect_equal(abs(coef(f)), abs(coef(jaba.graph::fit(g, ecm()))), tolerance = 1e-4)
 })
+
+test_that("a step compiled with Rcpp gives the fit of the engine, also when it calls target() and changes `x` in place", {
+  skip_on_cran()
+  env <- new.env()
+  Rcpp::sourceCpp(env = env, code = "
+#include <Rcpp.h>
+using namespace Rcpp;
+
+// [[Rcpp::export]]
+NumericVector newton(NumericVector x, Function target, List values, List posterior) {
+  const double h = 1e-3;
+  NumericVector mid = target(x), up = target(x + h), down = target(x - h);
+  for (int j = 0; j < x.size(); j++) x[j] -= h * (up[j] - down[j]) / 2 / (up[j] - 2 * mid[j] + down[j]);
+  return x;
+}
+
+// [[Rcpp::export]]
+NumericVector closed(NumericVector x, Function target, List values, List posterior) {
+  NumericVector nodes = posterior[\"nodes\"], y = values[\"x\"];
+  NumericMatrix weights = posterior[\"weights\"];
+  IntegerVector person = values[\"person\"], item = values[\"item\"], dims = nodes.attr(\"dim\");
+  if (dims.size() != 3 || dims[0] != weights.nrow() || dims[1] != weights.ncol() || dims[2] != 1) stop(\"shape\");
+  double v = pow(as<double>(values[\"s\"]), 2);
+  int N = weights.nrow();
+  NumericVector t1(N), t2(N), num(x.size()), den(x.size(), 1.0);
+  for (int q = 0; q < weights.ncol(); q++) for (int i = 0; i < N; i++) {
+    t1[i] += weights(i, q) * nodes[i + N * q];
+    t2[i] += weights(i, q) * pow(nodes[i + N * q], 2);
+  }
+  for (int r = 0; r < y.size(); r++) {
+    num[item[r] - 1] += y[r] * t1[person[r] - 1] / v;
+    den[item[r] - 1] += t2[person[r] - 1] / v;
+  }
+  return num / den;
+}")
+  ref <- jaba.graph::fit(g, ecm())
+  for (step in c("newton", "closed")) {
+    f <- jaba.graph::fit(g, ecm(m_step = list(l = env[[step]])))
+    expect_true(f$converged)
+    expect_equal(abs(coef(f)), abs(coef(ref)), tolerance = 1e-5)
+  }
+})
+
+test_that("x is a vector or a matrix of doubles, and target() has one value per element or per set", {
+  seen <- NULL
+  look <- \(x, target, values, posterior) {
+    seen <<- list(x = x, target = target(x), values = values, posterior = posterior)
+    x
+  }
+  suppressWarnings(jaba.graph::fit(g, ecm(m_step = list(l = look), max_iter = 2)))
+  expect_null(attributes(seen$x))
+  expect_length(seen$target, 5)
+  expect_type(seen$values$item, "double")
+  expect_equal(rowSums(seen$posterior$weights), rep(1, 200))
+  # 切點的矩陣：一題一個值。沒有積分時 posterior 是 NULL
+  set.seed(2)
+  d <- list(J = 3, K = 2, item = rep(1:3, 50), y = sample(3, 150, TRUE))
+  cuts <- jaba.graph::jaba_graph(jaba.graph::jaba_model({
+    cc ~ normal(0, 2, dim = c(J, K)) |> ordered()
+    y ~ ordered_logistic(0, cc[item, ]) |> manifest()
+  }), d) |> jaba.graph::profile_out(cc)
+  suppressMessages(suppressWarnings(jaba.graph::fit(cuts, ecm(m_step = list(cc = look), max_iter = 2))))
+  expect_identical(dim(seen$x), c(3L, 2L))
+  expect_length(seen$target, 3)
+  expect_null(seen$posterior)
+})

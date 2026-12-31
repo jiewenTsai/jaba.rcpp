@@ -196,7 +196,7 @@ slice_step <- function(f, x, width = 1, m = 100) {
 curve_own <- function(own) {
   done <- list()
   for (v in names(own)[vapply(own, \(b) identical(b$update, "curve"), logical(1))]) {
-    joint <- Filter(\(j) j$var %in% names(own), own[[v]]$curve$joint)
+    joint <- Filter(\(j) j$var %in% names(own) && is.null(own[[j$var]]$own), own[[v]]$curve$joint)
     own[[v]]$curve$joint <- joint
     for (j in joint) done[[j$var]] <- c(done[[j$var]], j$elem)
   }

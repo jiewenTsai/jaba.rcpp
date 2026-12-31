@@ -6,6 +6,10 @@
 - `strucchange::sctest()`, `sandwich::estfun()` and `sandwich::sandwich()` work on `fit(g, ecm("ml"))`: tests of parameter
   invariance (DIF) from one fit. See `inst/examples/score_test.R`.
 - `inst/examples/rt_models.R` has five complete models of responses and response times to copy.
+- `gibbs(draw_step = list(b = f))`: your own draw of a variable, as `m_step` in `ecm()`. See `?gibbs` and
+  `inst/examples/draw_step.R`.
+- The functions in `m_step` and `draw_step` can be compiled with Rcpp, and can call `target()` from C++. In an `m_step`, changing
+  `x` in place in C++ used to change the state of the fit; the arguments are copies now.
 
 ## Changes that need your attention
 
@@ -36,7 +40,7 @@
 - New argument names: `init` for `start`, and `quadrature(n_points = )`. A former name stops and says the present one.
 - `ecm(m_step = list(b = f))`: your own M step for a variable. See `?ecm` and `inst/examples/m_step.R`.
 - `ecm()` starts the classes of a latent class or mixture model apart. It used to stop at once, where all classes are equal.
-- Without a replacement: your own update steps and callbacks, `cond_newton()`, `cond_fit_set()`, `cond_preknowledge()`,
+- Without a replacement: callbacks, `cond_newton()`, `cond_fit_set()`, `cond_preknowledge()`,
   `cond_equations()` (now `jw.tutor::model_equations()`), DIC, and `joint` and `marginalize` of `cond_plan()`.
 - `ess` and `rhat` of `summary()` are computed by the package posterior. `rhat` is the same. `ess` differs by 1 to 3% in chains of a
   few hundred draws, sometimes more. The quadrature nodes come from statmod; estimates change by rounding only (below 1e-7).

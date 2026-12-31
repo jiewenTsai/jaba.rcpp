@@ -22,6 +22,7 @@ gibbs(
   chains = 4,
   init = NULL,
   integral = NULL,
+  draw_step = NULL,
   control = list(),
   align = TRUE,
   ...
@@ -50,6 +51,8 @@ and the result has the old and the \code{draws} new draws.}
 
 \item{chains}{Number of chains. They run one after another and start at different points.}
 
+\item{draw_step}{Your own draw for some variables, see below.}
+
 \item{align}{Logical; if \code{TRUE} (default), automatically aligns draws across detected posterior symmetries
 (label-switching, orthogonal rotation, and factor sign-flipping) via \code{\link[jaba.graph:align_draws]{jaba.graph::align_draws()}}.}
 }
@@ -75,13 +78,53 @@ notices it and goes on. \code{f(x, target, values, posterior)} returns the new v
 \itemize{
 \item \code{x}: its present values.
 \item \code{target(x)}: the expected log density of each element, prior included, with everything else held.
-\item \code{values}: the present values of all variables.
+\item \code{values}: the present values of all variables, and the data.
 \item \code{posterior}: the result of the E step. \code{nodes} is an array (persons x nodes x dimensions) with the values of the integrated
 variables, \code{weights} a matrix (persons x nodes) with their probabilities.
 }
 
 The step may not lower the sum of \code{target()}; then the fit stops. It must look for the maximum over all values. A constraint
-belongs in the model, for example with \code{fix()}. \code{inst/examples/m_step.R} has a complete example.
+belongs in the model, for example with \code{fix()}. \code{inst/examples/m_step.R} has a complete example, in R and in C++.
+}
+
+\section{Your own draw}{
+
+\code{gibbs(draw_step = list(b = f))} draws \code{b} with your function, once in every sweep, in place of the built-in draw. The other
+variables keep their draws. \code{f(x, target, values)} returns the new values of the variable:
+\itemize{
+\item \code{x}: its present values.
+\item \code{target(x)}: the log density of each element given everything else, up to a constant; \code{-Inf} where the density is 0.
+\item \code{values}: the present values of all variables, and the data.
+}
+
+\strong{Your step must leave the distribution given by \code{target()} unchanged.} gibbs() cannot check this, and a wrong step gives a
+wrong posterior without a warning. A Metropolis step on another scale needs its Jacobian. Do not tune the step from the draws
+after the warmup. Take random numbers from R's generator only (\code{rnorm()}, in C++ \code{R::rnorm()}), so that \code{set.seed()} fixes
+the result.
+
+The fit stops when the step returns a wrong number of values, a value that is not finite or where the density is 0, or when
+an element never moves. For a step of your own, \code{f$accept} is the share of the sweeps in which an element moved. The group
+moves (\code{moves} in \code{control}) can still move the variable together with others. A step of your own is not available after
+\code{integrate_out()} of a continuous variable, \code{condition_out()} or \code{cut_from()}. \code{inst/examples/draw_step.R} has a complete
+example, in R and in C++.
+}
+
+\section{Own steps, also in C++}{
+
+The variable of a step is a number, a vector or a matrix whose elements have their own univariate prior, \code{ordered()}
+included. Discrete variables, vectors of probabilities, covariance matrices, variables with a \code{multi_normal()} prior and those
+read by the mean of a \code{multi_normal()} are refused, and \code{ecm()} also refuses variables that were integrated out.
+
+\code{target(x)} gives one value per element, so elements can be updated at the same time and accepted one by one. When rows read
+several elements together (the thresholds of an item, the coefficients in \code{X \%*\% b}) or the elements are \code{ordered()}, it gives
+one value for each set of such elements, in the order of their first elements: for an items x thresholds matrix one per
+item. Accept or refuse such a set as a whole. Elements held by \code{fix()} keep their values, whatever the step returns.
+
+The function can be compiled with \code{Rcpp::cppFunction()} or \code{Rcpp::sourceCpp()}:
+\verb{NumericVector f(NumericVector x, Function target, List values)}, for \code{ecm()} with \verb{List posterior} at the end. \code{target} can be
+called from C++. Every number arrives as a double: a plain vector, or a matrix or array (column by column) when the variable
+has more than one dimension. These are copies, so \code{x} can be changed in place. Without \code{integrate_out()}, \code{posterior} is an
+empty list in C++ and \code{NULL} in R.
 }
 
 \section{Settings of ecm() in control}{

@@ -177,3 +177,7 @@
     .Call(`_jaba_rcpp_affine_score`, kind, y, base, moved, h, unit, T, W, hess, group, n_group, freq)
 }
 
+.hold_rng <- function(on) {
+    invisible(.Call(`_jaba_rcpp_hold_rng`, on))
+}
+

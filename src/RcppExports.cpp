@@ -681,6 +681,15 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// hold_rng
+void hold_rng(bool on);
+RcppExport SEXP _jaba_rcpp_hold_rng(SEXP onSEXP) {
+BEGIN_RCPP
+    Rcpp::traits::input_parameter< bool >::type on(onSEXP);
+    hold_rng(on);
+    return R_NilValue;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_jaba_rcpp_ald_speed_loglik", (DL_FUNC) &_jaba_rcpp_ald_speed_loglik, 6},
@@ -727,6 +736,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_jaba_rcpp_affine_normal_part", (DL_FUNC) &_jaba_rcpp_affine_normal_part, 11},
     {"_jaba_rcpp_sum_by_cpp", (DL_FUNC) &_jaba_rcpp_sum_by_cpp, 3},
     {"_jaba_rcpp_affine_score", (DL_FUNC) &_jaba_rcpp_affine_score, 12},
+    {"_jaba_rcpp_hold_rng", (DL_FUNC) &_jaba_rcpp_hold_rng, 1},
     {NULL, NULL, 0}
 };
 

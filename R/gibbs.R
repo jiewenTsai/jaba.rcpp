@@ -197,6 +197,7 @@
 #'   used by `plot(fit, "trace")`, which shows them on a grey background.
 #' @param progress Print the chain, the share done and the time left on the
 #'   standard error, at most once per second.
+#' @param draw_step Named list of functions, the user's own draw of a variable: `f(x, target, values)`. See [ecm()].
 #' @return A `jaba_cond_gibbs` object: a list with `draws` (a matrix, one
 #'   column per element), `accept` (MH acceptance rates by block), `values`
 #'   (the last state) and `plan`. `summary()` gives posterior means, standard
@@ -210,11 +211,12 @@
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
                        init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
-                       chains = 1, thin = 1, keep_mean = NULL, keep_burn = FALSE, progress = interactive()) {
+                       chains = 1, thin = 1, keep_mean = NULL, keep_burn = FALSE, progress = interactive(), draw_step = NULL) {
   chains <- check_count(chains)
   check_engine(cm, "gibbs")
   if (!is.list(plan)) stop("jaba: the second argument of cond_gibbs() is the plan, from cond_plan(cm). Write the others with their names, for example n_iter = 2000", call. = FALSE)
   say_held(cm)
+  plan <- plan_draw_step(cm, plan, draw_step, isTRUE(collapse))
   o <- list(thin = thin, monitor = if (!missing(monitor)) monitor, rng = match.arg(rng), mh = match.arg(mh), moves = moves,
     keep_mean = keep_mean, keep_burn = keep_burn, progress = progress)
   if (isTRUE(collapse)) return(gibbs_collapsed(cm, plan, n_iter, n_burn, init, chains, c(o, list(n_nodes = n_nodes, n_weights = n_weights))))
@@ -305,7 +307,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, which = c(1, 1), resume = NULL) 
     }
     if (!is.null(tell)) tell(i)
   }
-  check_moved(cm, state)
+  check_moved(cm, plan, state)
   accept <- vapply(names(state$tries), \(v) {
     tr <- sum(state$tries[[v]])
     if (tr > 0) sum(state$accepted[[v]]) / tr else NA_real_
@@ -353,13 +355,16 @@ check_state <- function(cm, state, it) {
 }
 
 # 試了很多次、一次也沒接受的元素：停下來，不把常數當成抽樣結果
-check_moved <- function(cm, state, min_tries = 200) {
+check_moved <- function(cm, plan, state, min_tries = 200) {
   for (v in names(state$tries)) {
     tries <- state$tries[[v]]
     stuck <- which(tries >= min_tries & state$accepted[[v]] == 0 & free_mask(cm, v, length(tries)))
     if (length(stuck) == 0) next
     why <- bad_density(cm, state$values, na_only = FALSE)
     e <- stuck[1]
+    if (!is.null(plan[[v]]$own)) {
+      stop(sprintf("gibbs(): the draw step for `%s` left %s where it was in all %d sweeps", v, if (length(tries) == 1) "it" else sprintf("`%s`", elem_names(v, length(tries), cm)[e]), as.integer(tries[e])), call. = FALSE)
+    }
     stop(sprintf("jaba: `%s` never moved: all %d proposals were rejected%s. %s", elem_names(v, length(tries), cm)[e], as.integer(tries[e]),
       if (is.null(why)) "" else paste0(" (", why, ")"),
       if (is.null(why)) "Use a longer burn-in, so that the step size can adapt, or other starting values in `init`" else
@@ -420,7 +425,7 @@ gibbs_steps <- function(cm, plan) {
     if (b$update == "beta") add(b$var, b$update, on_values(beta_draw, b))
   }
   is_unit_mh <- \(b) b$update == "mvnormal" && isFALSE(b$conjugate)
-  mh <- Filter(\(b) b$update == "mh" || is_unit_mh(b), own)
+  mh <- Filter(\(b) is.null(b$own) && (b$update == "mh" || is_unit_mh(b)), own)
   if (length(mh) > 0) {
     # 每 5 次掃描有一次改用隨機漫步（固定的排程，不看狀態，所以不影響不變分配）
     add("(joint proposals)", "newton", vars = names(mh), run = function(state) {
@@ -435,6 +440,7 @@ gibbs_steps <- function(cm, plan) {
     local({
       b <- b
       skip <- \(state, draw) if (b$var %in% state$done) state else draw(cm, b, state)
+      if (!is.null(b$own)) return(add(b$var, "own", \(state) own_draw(cm, b, state)))
       if (b$update == "mh") add(b$var, "mh", \(state) skip(state, mh_step))
       if (is_unit_mh(b)) add(b$var, "mh", \(state) skip(state, mh_unit_step))
       if (b$update == "cml") add(b$var, "cml", \(state) cml_step(cm, b, state), vars = b$vars)

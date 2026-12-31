@@ -20,6 +20,7 @@
 #'   and the result has the old and the `draws` new draws.
 #' @param max_iter Largest number of rounds.
 #' @param m_step Your own M step for some variables, see below.
+#' @param draw_step Your own draw for some variables, see below.
 #' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.
 #' @param chains Number of chains. They run one after another and start at different points.
 #' @param control Named list of other settings, see below.
@@ -34,12 +35,46 @@
 #' notices it and goes on. `f(x, target, values, posterior)` returns the new values of the variable:
 #' * `x`: its present values.
 #' * `target(x)`: the expected log density of each element, prior included, with everything else held.
-#' * `values`: the present values of all variables.
+#' * `values`: the present values of all variables, and the data.
 #' * `posterior`: the result of the E step. `nodes` is an array (persons x nodes x dimensions) with the values of the integrated
 #'   variables, `weights` a matrix (persons x nodes) with their probabilities.
 #'
 #' The step may not lower the sum of `target()`; then the fit stops. It must look for the maximum over all values. A constraint
-#' belongs in the model, for example with `fix()`. `inst/examples/m_step.R` has a complete example.
+#' belongs in the model, for example with `fix()`. `inst/examples/m_step.R` has a complete example, in R and in C++.
+#'
+#' @section Your own draw:
+#' `gibbs(draw_step = list(b = f))` draws `b` with your function, once in every sweep, in place of the built-in draw. The other
+#' variables keep their draws. `f(x, target, values)` returns the new values of the variable:
+#' * `x`: its present values.
+#' * `target(x)`: the log density of each element given everything else, up to a constant; `-Inf` where the density is 0.
+#' * `values`: the present values of all variables, and the data.
+#'
+#' **Your step must leave the distribution given by `target()` unchanged.** gibbs() cannot check this, and a wrong step gives a
+#' wrong posterior without a warning. A Metropolis step on another scale needs its Jacobian. Do not tune the step from the draws
+#' after the warmup. Take random numbers from R's generator only (`rnorm()`, in C++ `R::rnorm()`), so that `set.seed()` fixes
+#' the result.
+#'
+#' The fit stops when the step returns a wrong number of values, a value that is not finite or where the density is 0, or when
+#' an element never moves. For a step of your own, `f$accept` is the share of the sweeps in which an element moved. The group
+#' moves (`moves` in `control`) can still move the variable together with others. A step of your own is not available after
+#' `integrate_out()` of a continuous variable, `condition_out()` or `cut_from()`. `inst/examples/draw_step.R` has a complete
+#' example, in R and in C++.
+#'
+#' @section Own steps, also in C++:
+#' The variable of a step is a number, a vector or a matrix whose elements have their own univariate prior, `ordered()`
+#' included. Discrete variables, vectors of probabilities, covariance matrices, variables with a `multi_normal()` prior and those
+#' read by the mean of a `multi_normal()` are refused, and `ecm()` also refuses variables that were integrated out.
+#'
+#' `target(x)` gives one value per element, so elements can be updated at the same time and accepted one by one. When rows read
+#' several elements together (the thresholds of an item, the coefficients in `X %*% b`) or the elements are `ordered()`, it gives
+#' one value for each set of such elements, in the order of their first elements: for an items x thresholds matrix one per
+#' item. Accept or refuse such a set as a whole. Elements held by `fix()` keep their values, whatever the step returns.
+#'
+#' The function can be compiled with `Rcpp::cppFunction()` or `Rcpp::sourceCpp()`:
+#' `NumericVector f(NumericVector x, Function target, List values)`, for `ecm()` with `List posterior` at the end. `target` can be
+#' called from C++. Every number arrives as a double: a plain vector, or a matrix or array (column by column) when the variable
+#' has more than one dimension. These are copies, so `x` can be changed in place. Without `integrate_out()`, `posterior` is an
+#' empty list in C++ and `NULL` in R.
 #'
 #' @section Settings of ecm() in control:
 #' * `tol` (1e-8): stop when the objective changes by less.
@@ -145,12 +180,12 @@ ecm <- function(objective = c("map", "ml"), integral = NULL, init = NULL, max_it
 
 #' @rdname graph_methods
 #' @export
-gibbs <- function(draws = 2000, warmup = 1000, chains = 4, init = NULL, integral = NULL, control = list(), align = TRUE, ...) {
+gibbs <- function(draws = 2000, warmup = 1000, chains = 4, init = NULL, integral = NULL, draw_step = NULL, control = list(), align = TRUE, ...) {
   jaba.graph::graph_method_dots("gibbs", ...)
   jaba.graph::graph_method(
     "gibbs", NULL, integral,
-    list(draws = draws, warmup = warmup, chains = chains, init = init, align = isTRUE(align),
-         control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes"))),
+    list(draws = draws, warmup = warmup, chains = chains, init = init, draw_step = draw_step, align = isTRUE(align),
+         control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes", "draw_step"))),
     capabilities = list(
       mode = "mcmc",
       supports_actions = c("integrate_out", "condition_out", "cut_from"),
@@ -238,13 +273,15 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
     if (!identical(old[c("model", "data", "actions")], g[c("model", "data", "actions")])) {
       stop("gibbs(init = ) goes on with the chains of a fit of the same graph; this fit is of another graph", call. = FALSE)
     }
+    if (length(a$draw_step) > 0) stop("gibbs(init = ) goes on with the steps of that fit, so leave `draw_step` out", call. = FALSE)
     fit <- continue_draws(a$init, a$draws, a$control$progress %||% interactive())
     return(if (isTRUE(a$align)) align_fit(fit, g) else fit)
   }
   cuts <- Filter(\(a) a$do == "cut_from", g$actions)
   plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
   how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
-  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = gibbs_init(cm, a$init, a$chains), collapse = collapse),
+  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = gibbs_init(cm, a$init, a$chains), collapse = collapse,
+    draw_step = a$draw_step),
     plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
   if (isTRUE(a$align)) align_fit(fit, g) else fit
 })
