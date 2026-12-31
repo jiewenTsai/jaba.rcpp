@@ -46,7 +46,7 @@ plan_draw_step <- function(cm, plan, draw_step, collapse = FALSE) {
   check_own_list(draw_step, "gibbs()", "draw_step")
   no <- \(...) stop("gibbs(): `draw_step` ", sprintf(...), call. = FALSE)
   if (!is.null(cm$cml)) no("is not available after condition_out()")
-  if (collapse) no("is not available after integrate_out() of a continuous variable. Leave integrate_out() out")
+  if (collapse) no("is not available after integrate_out() of a continuous variable. Take that back with undo(), for example undo(g, theta)")
   if (length(attr(plan, "cut")) > 0) no("is not available after cut_from()")
   for (v in names(draw_step)) {
     b <- plan[[v]]
