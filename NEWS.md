@@ -1,5 +1,6 @@
 # jaba 0.12.0
 
+- `gibbs()` stops for counts above 2147483647, which it drew wrongly.
 - The elements of a matrix are named by row and column: `k[2,3]`, not `k[7]`. **Change code that picks elements by the old names.**
 - `confint()` of a `gibbs()` fit gives quantiles of the draws, not a normal interval, and takes the name of a variable.
 - `plot(fit)` said that a variable was drawn exactly when it was drawn with Metropolis-Hastings.

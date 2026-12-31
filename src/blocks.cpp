@@ -2,6 +2,7 @@
 // 全部用 R 的亂數，所以 set.seed() 可以重現。
 // 抽樣器本身在 libjaba（header-only，LinkingTo），這裡只是逐元素的迴圈。
 // [[Rcpp::depends(RcppArmadillo)]]
+#include <climits>
 #include <RcppArmadillo.h>
 #include "libjaba/libjaba.hpp"
 #include "libjaba/backend_r.hpp"
@@ -41,6 +42,7 @@ arma::vec draw_pg(const arma::vec& n, const arma::vec& z) {
   for (arma::uword r = 0; r < z.n_elem; ++r) {
     const double nr = n(n.n_elem == 1 ? 0 : r);
     if (!std::isfinite(nr) || nr < 0.0 || nr != std::floor(nr)) Rcpp::stop("draw_pg: size must be a non-negative integer");
+    if (nr > INT_MAX) Rcpp::stop("gibbs(): counts above 2147483647 are not supported");
     w(r) = libjaba::rpg<B>(static_cast<int>(nr), z(r));
   }
   return w;
@@ -104,6 +106,7 @@ arma::vec draw_aug_stream(int what, const arma::vec& a, const arma::vec& eta, do
       Rcpp::stop(what == 0 ? "draw_aug_stream: binomial size must be a non-negative integer"
                            : "draw_aug_stream: probit response contains missing or non-finite values");
     }
+    if (what == 0 && a(r) > INT_MAX) Rcpp::stop("gibbs(): counts above 2147483647 are not supported");
   }
   for (arma::uword r = 0; r < eta.n_elem; ++r) {
     if (!std::isfinite(eta(r))) {

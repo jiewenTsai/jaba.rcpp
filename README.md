@@ -159,6 +159,24 @@ The four chains start at different points. An R-hat close to 1 says that they ag
 
 Supported models: IRT (2PL, probit, PCM, GPCM, GRM, NRM, TPPCM), multiple groups, bifactor, latent class and mixture models, cognitive diagnosis models, CFA, growth curves and SEM, response time models, smooth curves, the Bayesian lasso and spike-and-slab priors. `?ecm` lists the distributions. Multiple groups, bifactor, the lasso and spike-and-slab priors have no section here; their models are in `tests/testthat/` (`test-start.R`, `test-bifactor.R`, `test-lasso.R`, `test-spikeslab.R`).
 
+### A step of your own
+
+One variable of `gibbs()`, or of the M step of `ecm()`, can be updated by a function of yours, in R or in C++ (`Rcpp::sourceCpp()`). The
+rest stays as it is. The function gets the present value, its log density and the values of all variables:
+
+```r
+slopes <- function(x, target, values) {   # a random walk for log(a), all items at once
+  new <- x * exp(rnorm(length(x), 0, 0.4))
+  accept <- log(runif(length(x))) < target(new) - target(x) + log(new / x)
+  ifelse(accept, new, x)
+}
+fit(g, gibbs(draw_step = list(a = slopes)))
+fit(g |> integrate_out(theta), ecm(m_step = list(a = my_step)))   # my_step returns a better value of a
+```
+
+It must return as many numbers as `x` has. A wrong step gives a wrong posterior without a message, so compare it with the built-in one
+first. The same in C++, and an M step: `file.show(system.file("examples", "draw_step.R", package = "jaba.rcpp"))`, and `m_step.R` there.
+
 ### Differential item functioning from one fit
 
 `strucchange::sctest()` tests whether the parameters change along a variable of the persons (Merkle and Zeileis, 2013). It needs the scores of the persons at the maximum of the likelihood, and these come from the fit.

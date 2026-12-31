@@ -84,7 +84,8 @@ variables, \code{weights} a matrix (persons x nodes) with their probabilities.
 }
 
 The step may not lower the sum of \code{target()}; then the fit stops. It must look for the maximum over all values. A constraint
-belongs in the model, for example with \code{fix()}. \code{inst/examples/m_step.R} has a complete example, in R and in C++.
+belongs in the model, for example with \code{fix()}. The file
+\code{system.file("examples", "m_step.R", package = "jaba.rcpp")} has a complete example, in R and in C++.
 }
 
 \section{Your own draw}{
@@ -105,7 +106,8 @@ the result.
 The fit stops when the step returns a wrong number of values, a value that is not finite or where the density is 0, or when
 an element never moves. For a step of your own, \code{f$accept} is the share of the sweeps in which an element moved. The group
 moves (\code{moves} in \code{control}) can still move the variable together with others. A step of your own is not available after
-\code{integrate_out()} of a continuous variable, \code{condition_out()} or \code{cut_from()}. \code{inst/examples/draw_step.R} has a complete
+\code{integrate_out()} of a continuous variable, \code{condition_out()} or \code{cut_from()}. The file
+\code{system.file("examples", "draw_step.R", package = "jaba.rcpp")} has a complete
 example, in R and in C++.
 }
 

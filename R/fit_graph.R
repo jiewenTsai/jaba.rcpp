@@ -40,7 +40,8 @@
 #'   variables, `weights` a matrix (persons x nodes) with their probabilities.
 #'
 #' The step may not lower the sum of `target()`; then the fit stops. It must look for the maximum over all values. A constraint
-#' belongs in the model, for example with `fix()`. `inst/examples/m_step.R` has a complete example, in R and in C++.
+#' belongs in the model, for example with `fix()`. The file
+#' `system.file("examples", "m_step.R", package = "jaba.rcpp")` has a complete example, in R and in C++.
 #'
 #' @section Your own draw:
 #' `gibbs(draw_step = list(b = f))` draws `b` with your function, once in every sweep, in place of the built-in draw. The other
@@ -57,7 +58,8 @@
 #' The fit stops when the step returns a wrong number of values, a value that is not finite or where the density is 0, or when
 #' an element never moves. For a step of your own, `f$accept` is the share of the sweeps in which an element moved. The group
 #' moves (`moves` in `control`) can still move the variable together with others. A step of your own is not available after
-#' `integrate_out()` of a continuous variable, `condition_out()` or `cut_from()`. `inst/examples/draw_step.R` has a complete
+#' `integrate_out()` of a continuous variable, `condition_out()` or `cut_from()`. The file
+#' `system.file("examples", "draw_step.R", package = "jaba.rcpp")` has a complete
 #' example, in R and in C++.
 #'
 #' @section Own steps, also in C++:
