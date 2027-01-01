@@ -111,7 +111,7 @@ test_that("gibbs(init = fit) goes on with the chains, and the result is a fit li
   expect_equal(nrow(predict(more, type = "theta")), N)
   other <- jaba.graph::jaba_graph(g$model, utils::modifyList(d, list(y = 1 - d$y)))
   expect_error(jaba.graph::fit(other, gibbs(init = fit)), "another graph")
-  expect_error(jaba.graph::fit(g, gibbs(chains = 3, init = start)), "2 sets of values for 3 chains")
+  expect_error(jaba.graph::fit(g, gibbs(chains = 3, init = start)), "2 sets of starting values but `chains` is 3")
   expect_identical(class(more), class(fit))
   expect_equal(nrow(more$draws), 400)
   expect_true(all(more$draws[, "a[1]"] > 0) || all(more$draws[, "a[1]"] < 0))

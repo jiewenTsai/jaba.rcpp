@@ -228,6 +228,15 @@ check_quantiles <- function(cm) {
   }
 }
 
+# 一列的作答可以落在哪裡：分配的範圍，加上 lower =、upper =。界限含未知數時是 NULL
+answer_range <- function(cm, k, dist, rows) {
+  d <- cm$ir$decls[[k]]
+  d$dist <- dist
+  bounds <- c(if (d$truncated) as.list(d$rhs)[c("lower_", "upper_")], if (dist == "dunif") jaba.graph::ir_dist_args(d))
+  if (any(unlist(lapply(bounds, all.vars)) %in% cm$est_vars)) return(NULL)
+  lapply(decl_range(cm, k, cm$values), \(v) rep_len(v, d$n_rows)[rows])
+}
+
 check_observed <- function(cm) {
   int_dists <- c("dbern", "dbin", "dpois", "dnegbin", "dzipois", "dcat", "dcatlogit", ordinal_dists)
   for (k in seq_along(cm$ir$decls)) {
@@ -255,9 +264,7 @@ check_observed <- function(cm) {
     if (anyNA(x)) bad("missing values; drop those rows or leave them unobserved", which(is.na(x)))
     if (d$dist %in% int_dists && any(x != round(x))) bad("non-integer values", which(x != round(x)))
     dist <- sub("^d_cens_", "", d$dist)
-    lo <- switch(dist, dbern = 0, dbin = 0, dpois = 0, dnegbin = 0, dzipois = 0, dexp = 0, dgamma = 0, dbeta = 0, dpc_sd = 0, NA)
-    lo_open <- switch(dist, dlnorm = 0, dinvgamma = 0, dweib = 0, dpc_prec = 0, NA)
-    hi <- switch(dist, dbern = 1, dbeta = 1, NA)
+    lo <- hi <- NA
     if (d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) {
       lo <- 1
       hi <- n_categories(cm, k)
@@ -267,9 +274,19 @@ check_observed <- function(cm) {
       }
       if (!is.na(hi) && any(x > hi)) bad(sprintf("values above %d, the number of categories", as.integer(hi)), which(x > hi))
     }
-    if (!is.na(lo) && any(x < lo)) bad(sprintf("values below %g", lo), which(x < lo))
-    if (!is.na(lo_open) && any(x <= lo_open)) bad(sprintf("values not above %g", lo_open), which(x <= lo_open))
-    if (!is.na(hi) && any(x > hi)) bad(sprintf("values above %g", hi), which(x > hi))
+    if (is.na(lo)) {
+      if (dist %in% c(vec_dists, "dloglik")) next
+      range <- answer_range(cm, k, dist, rows)
+      if (is.null(range)) next
+      lo <- range$lo
+      hi <- range$hi
+    }
+    low <- which(x < lo)
+    if (length(low) > 0) bad(sprintf("values below %g", rep_len(lo, length(x))[low[1]]), low)
+    # 密度在 0 是 0 的分配，0 也不行
+    if (dist %in% c("dlnorm", "dinvgamma", "dweib", "dpc_prec") && any(x <= 0)) bad("values not above 0", which(x <= 0))
+    high <- which(x > hi)
+    if (length(high) > 0) bad(sprintf("values above %g", rep_len(hi, length(x))[high[1]]), high)
   }
   invisible(TRUE)
 }

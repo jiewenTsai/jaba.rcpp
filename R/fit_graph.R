@@ -282,7 +282,7 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   cuts <- Filter(\(a) a$do == "cut_from", g$actions)
   plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
   how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
-  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = gibbs_init(cm, a$init, a$chains), collapse = collapse,
+  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = a$init, collapse = collapse,
     draw_step = a$draw_step),
     plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
   if (isTRUE(a$align)) align_fit(fit, g) else fit
@@ -318,14 +318,7 @@ graph_cond_model <- function(g, integral) {
     message = \(m) if (grepl("rows are left out", conditionMessage(m), fixed = TRUE)) invokeRestart("muffleMessage"))
 }
 
-# 沒有名稱的清單：每條鏈一組
-gibbs_init <- function(cm, init, chains) {
-  if (is.null(init)) return(NULL)
-  if (inherits(init, "jaba_cond_ecm") || !is.null(names(init))) return(graph_init(cm, init))
-  if (length(init) != chains) stop(sprintf("gibbs(): `init` has %d sets of values for %d chains", length(init), as.integer(chains)), call. = FALSE)
-  lapply(init, graph_init, cm = cm)
-}
-
+# ecm(init = )：一組起始值，或一次擬合的最大值
 graph_init <- function(cm, start) {
   if (inherits(start, "jaba_cond_ecm")) start <- start$values
   if (!is.list(start) || is.null(names(start))) stop("`init` must be a list with names, such as list(b = 0), or a fit", call. = FALSE)
