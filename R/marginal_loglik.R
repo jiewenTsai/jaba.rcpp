@@ -35,6 +35,19 @@ spaced_draws <- function(n, n_draws) {
 
 draw_mean <- function(fit) t(colMeans(fit$draws))
 
+# The density of a quantile model is a device to estimate a quantile, not the distribution of the data, and its kinks need
+# an integral of their own
+refuse_quantile <- function(cm) {
+  for (d in cm$ir$decls) {
+    if (!identical(d$type, "stoch") || d$dist != "dald") next
+    v <- intersect(cm$latent$quadrature, c(all.vars(d$rhs), d$target))
+    if (length(v) > 0) {
+      stop(sprintf("jaba: the marginal likelihood is not available when `%s` is integrated over an asymmetric Laplace density (`%s`). loo::loo(fit, type = \"conditional\") works",
+        v[1], d$target), call. = FALSE)
+    }
+  }
+}
+
 # Marginal log-likelihood of each draw (and of the posterior mean)
 marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   cm <- fit$cm
@@ -43,8 +56,7 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
     stop(sprintf("jaba: the marginal likelihood is not available: %s. loo::loo(fit, type = \"conditional\") works",
       gsub("ecm()", "the quadrature", cm$gibbs_only[1], fixed = TRUE)), call. = FALSE)
   }
-  quantile <- quantile_frame(cm)
-  if (!is.null(quantile)) return(quantile_draws(fit, quantile, n_draws, n_nodes))
+  refuse_quantile(cm)
   index <- draw_index(cm, colnames(fit$draws))
   mean_row <- draw_mean(fit)
   centre <- values_from_draw(cm, mean_row, 1, index)
@@ -62,7 +74,7 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   # For a one-dimensional variable with a constant prior the grid also follows each person
   setup <- make(n_nodes, if (moving_grid(cm, plan)) TRUE)
   if (isTRUE(setup$kinks)) {
-    stop("jaba: the marginal likelihood is not available for this asymmetric_laplace() model: the kinks make the quadrature inaccurate. ",
+    stop("jaba: the marginal likelihood is not available : the likelihood has kinks in an integrated variable, which make the quadrature inaccurate. ",
       "Use loo::loo(fit, type = \"conditional\")", call. = FALSE)
   }
   check_monitored(cm, index, setup$params)

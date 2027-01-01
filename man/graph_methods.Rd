@@ -21,7 +21,6 @@ gibbs(
   warmup = 1000,
   chains = 4,
   init = NULL,
-  integral = NULL,
   draw_step = NULL,
   control = list(),
   align = TRUE,
@@ -106,7 +105,7 @@ the result.
 The fit stops when the step returns a wrong number of values, a value that is not finite or where the density is 0, or when
 an element never moves. For a step of your own, \code{f$accept} is the share of the sweeps in which an element moved. The group
 moves (\code{moves} in \code{control}) can still move the variable together with others. A step of your own is not available after
-\code{integrate_out()} of a continuous variable, \code{condition_out()} or \code{cut_from()}. The file
+\code{condition_out()} or \code{cut_from()}. The file
 \code{system.file("examples", "draw_step.R", package = "jaba.rcpp")} has a complete
 example, in R and in C++.
 }
@@ -155,7 +154,6 @@ likelihood estimate goes to infinity.
 \item \code{moves} (\code{TRUE}): also move whole vectors together, such as all abilities and all difficulties.
 \item \code{keep_burn} (\code{FALSE}): also store the warmup, for \code{plot(f, "trace")}.
 \item \code{progress}: print the progress.
-\item \code{n_weights}: after \code{integrate_out()} of a continuous variable, the number of points for \code{f$proposal}.
 }
 }
 
@@ -186,8 +184,8 @@ says what needs the space; \code{options(jaba.memory_limit_gb = 8)} sets another
 
 Variables with a known conditional distribution are drawn from it, after Polya-Gamma variables (logit) or latent normal
 responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. \code{f$accept} has the acceptance
-rates. After \code{integrate_out()} of a continuous variable the parameters are drawn from their marginal posterior, and
-\code{predict(f, type = "theta")} still gives the persons. Warnings name the variables whose draws move badly. \code{set.seed()} makes the
+rates. Variables of \code{integrate_out()} are drawn too, which gives the same posterior of the others; \code{loo::loo()} and
+\code{loo::waic()} then integrate over them. Warnings name the variables whose draws move badly. \code{set.seed()} makes the
 draws reproducible. \code{RcppParallel::setThreadOptions()} sets the number of threads; it does not change the result.
 }
 

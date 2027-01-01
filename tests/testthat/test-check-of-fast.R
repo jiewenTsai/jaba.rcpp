@@ -214,32 +214,6 @@ test_that("cond_se() gives NA in a flat direction, the same on every call and fo
   }), c("auto", "auto", "xpd"), c("l1", "l2"), c("mu", "s"))
 })
 
-test_that("the Hamiltonian move is used only when a gradient is cheap enough", {
-  set.seed(5)
-  N <- 9
-  b <- cbind(rnorm(N, 1), rnorm(N, 0.5))
-  d <- list(person = rep(1:N, 4), occ = rep(1:4, each = N), time = 0:3, N = N, I2 = diag(2))
-  d$y <- b[cbind(d$person, 1)] + b[cbind(d$person, 2)] * d$time[d$occ] + rnorm(4 * N, 0, 0.5)
-  m <- jaba.graph::jaba_model({
-    mu ~ normal(0, 2, dim = 2)
-    Phi ~ inv_wishart(nu = 4, Sigma = I2)
-    psi ~ inv_gamma(2, 1)
-    b ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()
-    y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
-  })
-  set.seed(1)
-  g <- quietly(cond_gibbs(cond_model(m, d), collapse = TRUE, n_iter = 40, n_burn = 20, n_weights = 0, progress = FALSE))
-  expect_identical(g$moves[["hamiltonian"]], 0)
-})
-
-test_that("collapse = TRUE refuses a quantile model at once", {
-  set.seed(6)
-  d <- sim_data(rt_example("cross"), rt_index(20, 3), at = list(a = 1.2, b = c(-1, 0, 0.3), lambda = 3.5, sigma2 = 0.04, rho = 0.2, v = 0.5))
-  m <- with_line(rt_example("cross"), quote(lt ~ asymmetric_laplace(lambda[item_t] - zeta[person_t] - rho[item_t] * theta[person_t], sigma2[item_t], 0.25, observed = TRUE)))
-  cm <- cond_model(m, d)
-  expect_error(cond_gibbs(cm, collapse = TRUE, n_iter = 5, n_burn = 5, progress = FALSE), "too coarse for them. Use collapse = FALSE", fixed = TRUE)
-})
-
 test_that("elements on the bounds of the user give no warning, and the default start moves inside them", {
   set.seed(7)
   N <- 150

@@ -247,7 +247,6 @@ test_that("variables and graphs without a step of your own are refused", {
   expect_error(run(two_pl, list(a = f, a = f)), "two functions for `a`")
   expect_error(run(two_pl, list(bb = f)), "not an unknown of the model")
   expect_error(run(two_pl, list(y = f)), "not an unknown of the model")
-  expect_error(run(two_pl |> jaba.graph::integrate_out(theta), list(a = f)), "not available after integrate_out")
   set.seed(8)
   d <- list(N = 60, person = rep(1:60, 4), item = rep(1:4, each = 60), y = rbinom(240, 1, 0.5), C = 2, J = 4, alpha = c(1, 1), D = 2, zero = c(0, 0), S = diag(2))
   classes <- graph(jaba.graph::jaba_model({

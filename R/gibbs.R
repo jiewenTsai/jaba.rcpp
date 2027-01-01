@@ -8,50 +8,19 @@
 # P^-1), where g is a gradient by differences and P the negative Hessian, learned in the warmup and then fixed;
 # every fifth sweep uses a random walk instead, so that units whose conditional is far from normal do not get stuck;
 # with a warmup below 200 sweeps only the random walk is used. For the start without init see R/chains.R.
-# collapse = TRUE is another sampler (see the top of R/gibbs_grid.R). Returns jaba_cond_gibbs; with several chains values,
-# accept and the like are those of the first chain
+# Returns jaba_cond_gibbs; with several chains values, accept and the like are those of the first chain
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
                        init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded),
-                       mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
+                       mh = c("newton", "rw"), moves = TRUE,
                        chains = 1, thin = 1, keep_mean = NULL, keep_burn = FALSE, progress = interactive(), draw_step = NULL) {
   chains <- check_count(chains)
   check_engine(cm, "gibbs")
   if (!is.list(plan)) stop("jaba: the second argument of cond_gibbs() is the plan, from cond_plan(cm). Write the others with their names, for example n_iter = 2000", call. = FALSE)
   say_held(cm)
-  plan <- plan_draw_step(cm, plan, draw_step, isTRUE(collapse))
+  plan <- plan_draw_step(cm, plan, draw_step)
   o <- list(thin = thin, monitor = if (!missing(monitor)) monitor, mh = match.arg(mh), moves = moves,
     keep_mean = keep_mean, keep_burn = keep_burn, progress = progress)
-  if (isTRUE(collapse)) return(gibbs_collapsed(cm, plan, n_iter, n_burn, init, chains, c(o, list(n_nodes = n_nodes, n_weights = n_weights))))
   gibbs_chains(cm, plan, gibbs_settings(cm, o, n_iter, n_burn), init, chains)
-}
-
-# collapse = TRUE: the starting point and the grid come from ECM
-gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
-  check_engine(cm, "ecm")
-  if (length(attr(plan, "cut")) > 0) stop("jaba: `cut` is not used with collapse = TRUE; use collapse = FALSE", call. = FALSE)
-  if (length(o$keep_mean) > 0) {
-    stop("jaba: `keep_mean` is not available with collapse = TRUE; the result has `eap` and `psd` of the quadrature variable", call. = FALSE)
-  }
-  if (isTRUE(o$keep_burn)) stop("jaba: `keep_burn` is not available with collapse = TRUE", call. = FALSE)
-  thin <- o$thin %||% 1
-  # n_iter = 0 runs only the burn-in and keeps no draws
-  if (n_iter > 0) check_kept(n_iter, thin)
-  fit <- run_chains(cm, init, chains, random = FALSE, run = \(init, k) {
-    if (!is.null(init)) init <- init[intersect(names(init), setdiff(names(init), cm$latent$quadrature))]
-    thin_draws(gibbs_grid(cm, plan, n_iter, n_burn, o$monitor, o$n_nodes, n_weights = o$n_weights, init = init), thin)
-  })
-  # When the chain does not move the summaries are far off, so it is not enough to wait until the user looks at
-  # the diagnostics
-  if (NROW(fit$draws) >= 500) {
-    d <- draws_diagnostics(fit$draws, fit$chain)
-    ess <- pmin(d$ess_bulk, d$ess_tail)
-    if (any(ess < 50, na.rm = TRUE)) {
-      i <- which.min(ess)
-      warning(sprintf(paste0("jaba: the draws with collapse = TRUE move badly: `%s` has %.0f effective draws out of %d. ",
-        "The means and SDs are not reliable. Use collapse = FALSE, or a larger `n_iter`"), d$par[i], ess[i], nrow(fit$draws)), call. = FALSE)
-    }
-  }
-  fit
 }
 
 # One chain. s is the result of gibbs_settings(). which holds the number of the chain and the total (only for

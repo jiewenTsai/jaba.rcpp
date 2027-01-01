@@ -138,9 +138,4 @@ test_that("requests that are not possible are refused with the names", {
   expect_error(cond_plan(cm, cut = "y"), "named list")
   cm <- cond_model(model_prec, sim_2pl(N = 20, J = 3))
   expect_error(plan_joint(cm, joint = list(c("tau", "beta"))), "`tau` is a gamma block", fixed = TRUE)
-  cm <- cond_model(model_2pl, sim_2pl(N = 20, J = 3))
-  # With this cut there is a warning that a and b are drawn one after the other; here only the refusal of collapse =
-  # TRUE matters
-  plan <- suppressWarnings(cond_plan(cm, cut = list(theta = "y")))
-  expect_error(cond_gibbs(cm, plan, collapse = TRUE), "not used with collapse = TRUE")
 })

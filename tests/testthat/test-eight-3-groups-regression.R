@@ -68,7 +68,7 @@ test_that("two groups and latent regression: maximum, standard errors, and six s
   }
 })
 
-test_that("two groups and latent regression: both Gibbs samplers have the hand-written posterior", {
+test_that("two groups and latent regression: the Gibbs sampler has the hand-written posterior", {
   skip_on_cran()
   for (type in c("groups", "regression")) {
     k <- ability_case(type, N = 100, J = 4, seed = 14)
@@ -77,11 +77,6 @@ test_that("two groups and latent regression: both Gibbs samplers have the hand-w
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = setdiff(k$cm$est_vars, "theta"))
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    # The merged sampler is slow, runs only with JABA_COND_LONG=true
-    if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
-      merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
-      expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
-    }
   }
 })
 
@@ -129,11 +124,3 @@ test_that("two groups without an anchor and collinear covariates have no standar
   expect_true(all(is.na(c(s$se$b1, s$se$b2))) && all(is.finite(c(s$se$s, s$se$d))))
 })
 
-test_that("collapse = TRUE is calibrated for the latent regression", {
-  skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
-  k <- ability_case("regression", N = 40, J = 3, seed = 17)
-  set.seed(18)
-  p <- calibration_p(k$cm, \(cm) suppressWarnings(cond_gibbs(cm, n_iter = 800, n_burn = 300, collapse = TRUE, n_weights = 0))$draws,
-    n_rep = 100, n_draws = 39)
-  expect_gt(min(p), 0.01)
-})

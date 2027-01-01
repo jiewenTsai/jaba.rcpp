@@ -58,3 +58,11 @@ test_that("classes: loo works with both likelihoods, and there are no scores", {
   g <- cond_gibbs(cond_model(m, d), n_iter = 80, n_burn = 40)
   for (type in c("marginal", "conditional")) expect_true(all(is.finite(suppressWarnings(loo::waic(g, type = type))$estimates)))
 })
+
+test_that("the marginal likelihood of a quantile model stops, and the conditional one works", {
+  skip_if_not_installed("loo")
+  set.seed(5)
+  g <- cond_gibbs(cond_model(birt_model("cross", quantile = 0.5), birt_small("cross")), n_iter = 60, n_burn = 60)
+  expect_error(loo::waic(g), "asymmetric Laplace density.*conditional")
+  expect_true(is.finite(suppressWarnings(loo::waic(g, type = "conditional"))$estimates["waic", 1]))
+})

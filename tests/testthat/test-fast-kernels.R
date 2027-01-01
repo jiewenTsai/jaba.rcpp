@@ -110,7 +110,7 @@ test_that("Louis' curvature in one pass agrees with the score of every parameter
   for (type in c("2pl", "grm", "cross")) {
     s <- kernel_case(type)
     s$setup$adaptive <- FALSE
-    m <- jaba.rcpp:::marginal_frame(s$cm, s$setup, jaba.rcpp:::with_units(s$plan[s$setup$params], s$setup$unit), s$values, with_jacobian = FALSE)
+    m <- jaba.rcpp:::marginal_frame(s$cm, s$setup, jaba.rcpp:::with_units(s$plan[s$setup$params], s$setup$unit), s$values)
     W <- m$lp(m$u0)$weights
     expect_false(is.null(m$louis_part(m$u0, W, 1e-4)), label = type)
     slow <- m

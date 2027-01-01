@@ -22,7 +22,7 @@ test_that("rows with a missing response are left out, for every fit", {
   expect_equal(BIC(ea), BIC(eb))
   expect_equal(cbind(ea$eap, ea$psd), cbind(eb$eap, eb$psd))
   expect_equal(cond_se(ea)$se_vector, cond_se(eb)$se_vector)
-  for (args in list(list(), list(mh = "rw"), list(collapse = TRUE, n_nodes = 31))) {
+  for (args in list(list(), list(mh = "rw"))) {
     run <- \(cm) {
       set.seed(1)
       do.call(cond_gibbs, c(list(cm, n_iter = 60, n_burn = 220), args))$draws
@@ -126,7 +126,6 @@ test_that("cond_gibbs() draws missing values of a covariate that has a distribut
   expect_lt(max(abs(z)), 4)
   expect_true(all(g$draws[, "x[9]"] == x[9]))
   expect_error(cond_ecm(cm), "`x`.*missing.*gibbs")
-  expect_error(cond_gibbs(cm, n_iter = 10, n_burn = 10, collapse = TRUE), "`x`")
 })
 
 test_that("a missing covariate that cannot be drawn exactly stops", {

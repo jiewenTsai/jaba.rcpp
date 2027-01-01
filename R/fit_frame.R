@@ -128,7 +128,7 @@ fit_frame <- function(fit, collapse = TRUE, follow = FALSE) {
   }
   # The gradient uses the EM identity. This part has to prepare the blocks first, so it is done only when needed
   m <- m_moving <- NULL
-  frame <- function(at) marginal_frame(cm, at, with_units(blocks, setup$unit), fit$values, with_jacobian = FALSE, free = s$free)
+  frame <- function(at) marginal_frame(cm, at, with_units(blocks, setup$unit), fit$values, free = s$free)
   still <- function() {
     if (is.null(m)) m <<- frame(replace(setup, "adaptive", FALSE))
     m

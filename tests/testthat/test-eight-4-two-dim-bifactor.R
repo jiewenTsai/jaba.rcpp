@@ -134,7 +134,7 @@ bifactor_reference <- function(names) {
   list(mean = stats::setNames(mean, names), sd = stats::setNames(sd, names), mcse = sd / sqrt(5865), mcse2 = 3 * sd^2 / sqrt(5865), ess = 5865)
 }
 
-test_that("two correlated abilities and bifactor: the Gibbs samplers have the hand-written posterior", {
+test_that("two correlated abilities and bifactor: the Gibbs sampler has the hand-written posterior", {
   skip_on_cran()
   for (type in c("two_dim", "bifactor")) {
     k <- plane_case(type, N = 150, per = 3, seed = 63)
@@ -142,17 +142,6 @@ test_that("two correlated abilities and bifactor: the Gibbs samplers have the ha
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 10000, n_burn = 1000, monitor = setdiff(k$cm$est_vars, c("theta", "g", "s")))
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-  }
-})
-
-test_that("two correlated abilities and bifactor: collapse = TRUE has the hand-written posterior", {
-  skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
-  for (type in c("two_dim", "bifactor")) {
-    k <- plane_case(type, N = 150, per = 3, seed = 63)
-    ref <- eight_posterior(\(u) k$f(k$nat(u)) + k$prior(u), k$start, \(u) stats::setNames(k$nat(u), k$names), n = 15000)
-    set.seed(2)
-    merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
-    expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
   }
 })
 

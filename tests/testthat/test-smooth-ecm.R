@@ -259,9 +259,7 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); y ~ asymmetric_laplace(wiggle %*% w, 1, 0.5, observed = TRUE) }), d)
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); m ~ normal(0, 1, dim = K2)
     z1 ~ categorical(c(0.5, 0.5), dim = n) |> enumerate(); y ~ normal(m[z1] + wiggle %*% w, 1, observed = TRUE) }), d, "enumerate()")
-  # The sampler with collapse = TRUE does not integrate out w
   cm <- smooth_cm(smooth_m2, smooth_data2(N = 40, J = 4))
-  expect_error(cond_gibbs(cm, collapse = TRUE), "Use collapse = FALSE", fixed = TRUE)
   expect_error(cond_ecm(cm, bounds = list(w = c(-1, 1))), "cannot have `bounds`", fixed = TRUE)
   # The other methods work as usual
   fit <- cond_ecm(cm)

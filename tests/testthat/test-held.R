@@ -150,14 +150,12 @@ test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameter
     ref <- colSums(iw * U) / sum(iw)
     ref_sd <- sqrt(colSums(iw * sweep(U, 2, ref)^2) / sum(iw))
     cm <- cond_model(m(as_data), d)
-    for (collapse in c(FALSE, TRUE)) {
-      set.seed(4)
-      g <- quiet(cond_gibbs(cm, n_iter = 6000, n_burn = 500, collapse = collapse))
-      D <- g$draws[, c("mu", "b[2]", "b[3]", "b[5]")]
-      expect_lt(max(abs(colMeans(D) - ref) / ref_sd), 0.12)
-      expect_lt(max(abs(apply(D, 2, stats::sd) / ref_sd - 1)), 0.08)
-      expect_true(all(g$draws[, "b[1]"] == -1) && all(g$draws[, "b[4]"] == 0.6))
-    }
+    set.seed(4)
+    g <- quiet(cond_gibbs(cm, n_iter = 6000, n_burn = 500))
+    D <- g$draws[, c("mu", "b[2]", "b[3]", "b[5]")]
+    expect_lt(max(abs(colMeans(D) - ref) / ref_sd), 0.12)
+    expect_lt(max(abs(apply(D, 2, stats::sd) / ref_sd - 1)), 0.08)
+    expect_true(all(g$draws[, "b[1]"] == -1) && all(g$draws[, "b[4]"] == 0.6))
   }
 })
 
@@ -202,8 +200,7 @@ test_that("every fit prints which rule was used, once", {
     })
     out
   }
-  runs <- list(\(cm) cond_ecm(cm), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, collapse = TRUE),
-    \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2))
+  runs <- list(\(cm) cond_ecm(cm), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5), \(cm) cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2))
   for (run in runs) {
     a <- notes(run(no))
     expect_length(a, 1)

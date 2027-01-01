@@ -61,18 +61,13 @@ test_that("responses with response times: maximum, standard errors, and six star
   expect_eight_starts(k$cm, k$f, k$pick, k$draw, best, "response times")
 })
 
-test_that("responses with response times: both Gibbs samplers have the hand-written posterior", {
+test_that("responses with response times: the Gibbs sampler has the hand-written posterior", {
   skip_on_cran()
   k <- rt_case(N = 120, J = 3, seed = 42)
   ref <- eight_posterior(\(u) k$f(k$nat(u)) + k$prior(u), k$start, \(u) stats::setNames(k$nat(u), k$names))
   set.seed(1)
   plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = setdiff(k$cm$est_vars, c("theta", "zeta")))
   expect_eight_posterior(plain$draws, ref, "plain")
-  # The merged sampler is slow, runs only with JABA_COND_LONG=true
-  if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
-    merged <- cond_gibbs(k$cm, n_iter = 1000, n_burn = 300, collapse = TRUE, n_weights = 0)
-    expect_eight_posterior(merged$draws, ref, "collapse = TRUE")
-  }
 })
 
 test_that("Geweke: responses with response times reproduce the prior", {

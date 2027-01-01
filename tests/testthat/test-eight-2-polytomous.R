@@ -78,7 +78,7 @@ test_that("PCM, GPCM and GRM: maximum, standard errors, and six starts (hand-wri
   }
 })
 
-test_that("PCM, GPCM and GRM: both Gibbs samplers have the hand-written posterior", {
+test_that("PCM, GPCM and GRM: the Gibbs sampler has the hand-written posterior", {
   skip_on_cran()
   for (type in names(poly_models)) {
     k <- poly_case(type, N = 100, J = 3, seed = 6)
@@ -92,11 +92,6 @@ test_that("PCM, GPCM and GRM: both Gibbs samplers have the hand-written posterio
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 5000, n_burn = 500, monitor = setdiff(k$cm$est_vars, "theta"))
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    # The merged sampler is slow, runs only with JABA_COND_LONG=true
-    if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
-      merged <- cond_gibbs(k$cm, n_iter = 1500, n_burn = 300, collapse = TRUE, n_weights = 0)
-      expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
-    }
   }
 })
 

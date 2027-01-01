@@ -814,7 +814,7 @@ climb_moving <- function(cm, plan, setup, values) {
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- values
   blocks <- with_units(plan[setup$params], setup$unit)
-  m <- marginal_frame(cm, setup, blocks, values, with_jacobian = FALSE)
+  m <- marginal_frame(cm, setup, blocks, values)
   if (m$p == 0 || m$p > 200) return(NULL)
   # The curvature is computed on the grid held still (the formula of Louis); the gradient and the objective place
   # the grid again every time
@@ -877,7 +877,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     if (!newton || !accelerate || isTRUE(setup$kinks) || !is.null(setup$laplace) || !is.null(setup$bifactor)) return(NULL)
     fixed <- setup
     fixed$adaptive <- FALSE
-    m <- marginal_frame(cm, fixed, blocks, state$values, with_jacobian = FALSE)
+    m <- marginal_frame(cm, fixed, blocks, state$values)
     if (m$p == 0 || m$p > 200) return(NULL)
     values <- newton_climb(m, n = 4, max_eval = 1000)
     if (is.null(values)) return(NULL)

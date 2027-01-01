@@ -1,21 +1,9 @@
-# Simulation-based calibration with collapse = TRUE, and the interface of the Geweke test
+# The interface of the Geweke test
 
 model_mean <- jaba.graph::jaba_model({
   mu ~ normal(0, 1)
   s2 ~ inv_gamma(3, 2)
   y ~ normal(mu, sqrt(s2), observed = TRUE)
-})
-
-test_that("collapse = TRUE is calibrated", {
-  skip_on_cran()
-  cm <- cond_model(jaba.graph::jaba_model({
-    b ~ normal(0, 1, dim = J)
-    theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  }), sim_2pl(N = 30, J = 3))
-  set.seed(2)
-  p <- calibration_p(cm, \(cm) cond_gibbs(cm, n_iter = 500, n_burn = 300, collapse = TRUE, n_weights = 0)$draws, n_rep = 40, n_draws = 19)
-  expect_gt(min(p), 0.01)
 })
 
 test_that("cond_geweke() reports p-values, and fails for a sampler with another prior", {

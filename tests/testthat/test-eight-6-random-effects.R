@@ -79,7 +79,7 @@ test_that("schools: an SD whose best value is 0 is reported, and the other estim
   }
 })
 
-test_that("schools: both Gibbs samplers have the hand-written posterior", {
+test_that("schools: the Gibbs sampler has the hand-written posterior", {
   skip_on_cran()
   for (type in names(school_models)) {
     k <- school_case(type, K = 15, n = 6, t = 0.8, seed = 32)
@@ -87,11 +87,6 @@ test_that("schools: both Gibbs samplers have the hand-written posterior", {
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = k$names)
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    # The merged sampler is slow, runs only with JABA_COND_LONG=true
-    if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
-      merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
-      expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
-    }
   }
 })
 

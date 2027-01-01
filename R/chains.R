@@ -45,9 +45,9 @@ check_count <- function(chains) {
 }
 
 # Runs run(init, k) once for each chain, then combines them
-run_chains <- function(cm, init, chains, run, random = TRUE, plan = NULL) {
+run_chains <- function(cm, init, chains, run, plan = NULL) {
   chains <- check_count(chains)
-  first <- chain_inits(cm, init, chains, random, plan)
+  first <- chain_inits(cm, init, chains, plan)
   fits <- lapply(seq_len(chains), \(k) run(first(k), k))
   fits <- warn_slow(fits)
   if (chains == 1L) fits[[1]] else gibbs_combine(fits)
@@ -69,12 +69,11 @@ gibbs_chains <- function(cm, plan, s, init, chains) {
 # ---- Starting values --------------------------------------------------------------------
 
 # Returns a function: the starting values of chain k (NULL is the model's own starting values).
-# Random numbers are used only just before each chain starts. random = FALSE: without init every chain starts
-# from the same point (collapse = TRUE starts from the mode)
-chain_inits <- function(cm, init, chains, random = TRUE, plan = NULL) {
-  spread <- if (is.null(init) && chains > 1L && random || identical(init, "random")) start_spread(cm, plan %||% cond_plan(cm), cm$values)
+# Random numbers are used only just before each chain starts
+chain_inits <- function(cm, init, chains, plan = NULL) {
+  spread <- if (is.null(init) && chains > 1L || identical(init, "random")) start_spread(cm, plan %||% cond_plan(cm), cm$values)
   if (is.null(init)) {
-    if (chains == 1L || !random) return(\(k) NULL)
+    if (chains == 1L) return(\(k) NULL)
     return(\(k) random_start(cm, spread))
   }
   if (is.character(init)) {
@@ -225,9 +224,7 @@ mean_result <- function(cm, acc) {
 # ---- Combining --------------------------------------------------------------------------
 
 # Combines several chains into one result: draws holds one chain after another, chain records which chain each
-# row belongs to. The other fields are those of the first chain; the eap and psd by person, and mean, are
-# combined over the chains (psd^2 is the mean of the within-chain variances plus the between-chain variance
-# of eap)
+# row belongs to. The other fields are those of the first chain; mean is combined over the chains
 gibbs_combine <- function(fits) {
   out <- fits[[1]]
   n <- vapply(fits, \(f) nrow(f$draws), integer(1))
@@ -238,16 +235,6 @@ gibbs_combine <- function(fits) {
     out$burn <- do.call(rbind, lapply(fits, `[[`, "burn"))
   }
   out$n_chains <- length(fits)
-  if (length(fits) > 1L && is.numeric(out$eap) && is.numeric(out$psd) && all(n == n[1])) {
-    eap <- vapply(fits, \(f) as.vector(f$eap), numeric(length(out$eap)))
-    psd <- vapply(fits, \(f) as.vector(f$psd), numeric(length(out$psd)))
-    eap <- matrix(eap, ncol = length(fits))
-    psd <- matrix(psd, ncol = length(fits))
-    centre <- rowMeans(eap)
-    pooled <- sqrt(rowMeans(psd^2) + rowMeans((eap - centre)^2))
-    out$eap[] <- centre
-    out$psd[] <- pooled
-  }
   if (!is.null(out$resume)) {
     out$resume$chains <- lapply(fits, \(f) f$resume$chains[[1]])
     if (!is.null(out$mean)) {
@@ -256,12 +243,6 @@ gibbs_combine <- function(fits) {
     }
   }
   out
-}
-
-# collapse = TRUE has no thin of its own: thinned after all draws are made
-thin_draws <- function(fit, thin) {
-  if (thin > 1) fit$draws <- fit$draws[seq(thin, nrow(fit$draws), by = thin), , drop = FALSE]
-  fit
 }
 
 # ---- Progress ---------------------------------------------------------------------------
@@ -294,7 +275,7 @@ progress_line <- function(which, i, total, burn, left) {
 continue_draws <- function(fit, n_iter, progress = interactive()) {
   r <- fit$resume
   if (is.null(r)) {
-    stop("jaba: this fit cannot be continued: after integrate_out() the chains keep no state. Run it again with more `draws`", call. = FALSE)
+    stop("jaba: this fit cannot be continued, because it holds no state of its chains. Run it again with more `draws`", call. = FALSE)
   }
   s <- r$settings
   s$n_iter <- n_iter

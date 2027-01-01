@@ -180,12 +180,12 @@ test_that("results that were stopped by mistake", {
   d <- long
   d$y <- as.numeric(d$y)
   expect_equal(diff(quiet(AIC(base, jaba.graph::fit(jaba.graph::jaba_graph(rasch, d) |> jaba.graph::integrate_out(theta), ecm("ml"))))$AIC), 0)
-  # Draws after integrating out: mean and standard deviation of each person
+  # Draws with integrate_out(): theta is drawn too, so everything of a gibbs() fit works
   f <- quiet(jaba.graph::fit(jaba.graph::integrate_out(g, theta), gibbs(draws = 400, warmup = 200, chains = 1)))
   s <- predict(f, type = "theta")
   expect_equal(s$mean, predict(quiet(jaba.graph::fit(jaba.graph::integrate_out(g, theta), ecm())), type = "theta")$mean, tolerance = .1)
   expect_gt(quiet(jaba.graph::reliability(f)), .3)
-  expect_error(predict(f), "Run: predict(fit(g, gibbs(", fixed = TRUE)
+  expect_true(all(is.finite(predict(f)$mean)))
   # A few persons fixed
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)

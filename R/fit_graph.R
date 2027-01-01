@@ -59,7 +59,7 @@
 #' The fit stops when the step returns a wrong number of values, a value that is not finite or where the density is 0, or when
 #' an element never moves. For a step of your own, `f$accept` is the share of the sweeps in which an element moved. The group
 #' moves (`moves` in `control`) can still move the variable together with others. A step of your own is not available after
-#' `integrate_out()` of a continuous variable, `condition_out()` or `cut_from()`. The file
+#' `condition_out()` or `cut_from()`. The file
 #' `system.file("examples", "draw_step.R", package = "jaba.rcpp")` has a complete
 #' example, in R and in C++.
 #'
@@ -99,7 +99,6 @@
 #' * `moves` (`TRUE`): also move whole vectors together, such as all abilities and all difficulties.
 #' * `keep_burn` (`FALSE`): also store the warmup, for `plot(f, "trace")`.
 #' * `progress`: print the progress.
-#' * `n_weights`: after `integrate_out()` of a continuous variable, the number of points for `f$proposal`.
 #'
 #' @section How ecm() works:
 #' Each round computes the weights of the nodes of every person (E step) and then updates the variables one after another (CM
@@ -125,8 +124,8 @@
 #' @section How gibbs() works:
 #' Variables with a known conditional distribution are drawn from it, after Polya-Gamma variables (logit) or latent normal
 #' responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. `f$accept` has the acceptance
-#' rates. After `integrate_out()` of a continuous variable the parameters are drawn from their marginal posterior, and
-#' `predict(f, type = "theta")` still gives the persons. Warnings name the variables whose draws move badly. `set.seed()` makes the
+#' rates. Variables of `integrate_out()` are drawn too, which gives the same posterior of the others; `loo::loo()` and
+#' `loo::waic()` then integrate over them. Warnings name the variables whose draws move badly. `set.seed()` makes the
 #' draws reproducible. `RcppParallel::setThreadOptions()` sets the number of threads; it does not change the result.
 #'
 #' @section Fixed, ordered and missing values:
@@ -186,12 +185,15 @@ ecm <- function(objective = c("map", "ml"), integral = NULL, init = NULL, max_it
 
 #' @rdname graph_methods
 #' @export
-gibbs <- function(draws = 2000, warmup = 1000, chains = 4, init = NULL, integral = NULL, draw_step = NULL, control = list(), align = TRUE, ...) {
+gibbs <- function(draws = 2000, warmup = 1000, chains = 4, init = NULL, draw_step = NULL, control = list(), align = TRUE, ...) {
+  if ("integral" %in% ...names()) {
+    stop("gibbs() has no `integral`: it draws the variables of integrate_out() together with the others", call. = FALSE)
+  }
   jaba.graph::graph_method_dots("gibbs", ...)
   jaba.graph::graph_method(
-    "gibbs", NULL, integral,
+    "gibbs", NULL, NULL,
     list(draws = draws, warmup = warmup, chains = chains, init = init, draw_step = draw_step, align = isTRUE(align),
-         control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "collapse", "n_nodes", "draw_step"))),
+         control = check_control(control, cond_gibbs, "gibbs()", c("cm", "plan", "n_iter", "n_burn", "init", "chains", "draw_step"))),
     capabilities = list(
       mode = "mcmc",
       supports_actions = c("integrate_out", "condition_out", "cut_from"),
@@ -243,10 +245,6 @@ new_words <- c(
   "adaptive = FALSE" = "integral = grid()",
   "more `n_nodes`" = "more nodes, for example integral = quadrature(41)",
   "fewer `n_nodes`" = "fewer nodes, a smaller n in integral = grid(n) or quadrature(n)",
-  "Use collapse = FALSE" = "Leave integrate_out() out",
-  "use collapse = FALSE" = "leave integrate_out() out",
-  "with collapse = TRUE" = "after integrate_out()",
-  "collapse = TRUE" = "integrate_out()",
   "prior = \"(map|ml)\"" = "ecm(\"\\1\")",
   "`n_iter`" = "`draws`",
   "`n_burn`" = "`warmup`",
@@ -273,9 +271,14 @@ in_new_words <- function(run) {
 }
 
 fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
-  cm <- graph_cond_model(g, method$integral)
-  # Continuous variables that are integrated out stay outside, only the remaining ones are drawn
-  collapse <- !all(vapply(jaba.graph::graph_with(g, "integrate_out"), is_discrete_var, NA, cm = cm))
+  cm <- graph_cond_model(g, NULL)
+  # Drawing a variable and leaving it out of the summary integrates it out. The mark tells loo() and waic() which variables
+  # belong to the persons
+  out <- Filter(\(v) !is_discrete_var(cm, v), jaba.graph::graph_with(g, "integrate_out"))
+  if (length(out) > 0) {
+    message(sprintf("gibbs() draws %s together with the other variables: the posterior of the others is the same as with the integral. loo::loo() and loo::waic() integrate over %s.",
+      paste0("`", out, "`", collapse = ", "), if (length(out) > 1) "them" else "it"))
+  }
   a <- method$args
   if (inherits(a$init, "jaba_cond_gibbs")) {
     old <- attr(a$init, "jaba_graph")
@@ -288,10 +291,8 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   }
   cuts <- Filter(\(a) a$do == "cut_from", g$actions)
   plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
-  how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
-  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = a$init, collapse = collapse,
-    draw_step = a$draw_step),
-    plan, how["n_nodes"[!is.null(how$n_nodes)]], a$control))
+  fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = a$init, draw_step = a$draw_step),
+    plan, a$control))
   if (isTRUE(a$align)) align_fit(fit, g) else fit
 })
 
@@ -384,14 +385,6 @@ fit_worlds.jaba_cond_ecm <- function(f) {
   })
 }
 
-# When variables are integrated out before sampling (collapse), the mean and standard deviation of each person
-# are already computed and there are no draws
-fit_scores.jaba_cond_gibbs <- function(f, v, method = "mean") {
-  if (method != "mean" || is.null(f$eap) || !v %in% f$cm$latent$quadrature || v %in% names(draw_reader(f)(1L))) return(NULL)
-  if (length(f$cm$latent$quadrature) != 1L || length(f$eap) != length(f$cm$values[[v]])) return(NULL)
-  data.frame(mean = as.vector(f$eap), sd = as.vector(f$psd))
-}
-
 # predict(method = "wle"): person scores after the maximum; the posterior mean is computed by fit_worlds()
 fit_scores.jaba_cond_ecm <- function(f, v, method = "mean") if (method != "mean") person_scores(f, method)
 
@@ -407,21 +400,13 @@ merged_units <- function(f, n) if (is.null(f$n_patterns)) "" else sprintf("; %d 
 
 #' @exportS3Method jaba.graph::fit_layers
 fit_layers.jaba_cond_gibbs <- function(f) {
-  if (is.null(f$moves)) {
-    # The step that is really taken is the update after gibbs_plan(): for one that can be sampled exactly the user
-    # may still ask for the random walk
-    how <- vapply(gibbs_plan(f$plan, f$resume$settings$mh %||% "newton"), function(b) {
-      if (!is.null(b$own)) return("drawn: your own step")
-      if (b$update %in% c("mh", "cml") || isFALSE(b$conjugate)) return("drawn: Metropolis-Hastings")
-      paste0("drawn: exact, ", gsub("_", " ", b$update))
-    }, "")
-  } else {
-    # Ability is summed out first, the other parameters are drawn together, and ability is drawn last. The variable
-    # by variable steps above are then not used
-    how <- stats::setNames(rep("drawn: Metropolis-Hastings, all together", length(f$plan)), names(f$plan))
-    out <- setdiff(names(f$plan), f$grid$params)
-    how[out] <- sprintf("summed out on %d nodes, then drawn%s", sum(f$n_nodes), merged_units(f, f$plan[[out[1L]]]$n_elem))
-  }
+  # The step that is really taken is the update after gibbs_plan(): for one that can be sampled exactly the user
+  # may still ask for the random walk
+  how <- vapply(gibbs_plan(f$plan, f$resume$settings$mh %||% "newton"), function(b) {
+    if (!is.null(b$own)) return("drawn: your own step")
+    if (b$update %in% c("mh", "cml") || isFALSE(b$conjugate)) return("drawn: Metropolis-Hastings")
+    paste0("drawn: exact, ", gsub("_", " ", b$update))
+  }, "")
   data.frame(var = names(f$plan), layer = NA_character_, how = unname(how))
 }
 

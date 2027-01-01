@@ -34,8 +34,6 @@ test_that("continue_draws() goes on where the chains stopped", {
   set.seed(2)
   two <- continue_draws(cond_gibbs(cm, n_iter = 30, n_burn = 20, chains = 2), 20)
   expect_equal(as.vector(table(two$chain)), c(50, 50))
-  col <- cond_gibbs(cm, n_iter = 40, n_burn = 40, collapse = TRUE, n_weights = 0)
-  expect_error(continue_draws(col, 10), "cannot be continued")
 })
 
 test_that("chains start apart by default, and from a fit or a list on request", {
@@ -82,7 +80,6 @@ test_that("settings that cannot work stop with a message", {
   expect_error(cond_gibbs(cm, chains = 0), "`chains` must be")
   expect_error(cond_gibbs(cm, init = "fit"), "must be \"random\"", fixed = TRUE)
   expect_error(cond_gibbs(cm, init = list(list(b = 1:4), list(b = 1:4)), chains = 3), "holds 2 sets of starting values")
-  expect_error(cond_gibbs(cm, collapse = TRUE, keep_mean = "theta"), "not available with collapse = TRUE")
 })
 
 test_that("the progress line names the chain and the time left", {

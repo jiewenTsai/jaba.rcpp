@@ -13,7 +13,9 @@ The calls in the table are those of that version; the scripts make the same runs
 All other arguments are the defaults (one chain, `mh = "newton"`, `moves = TRUE`).
 
 These are results of version 0.10.0. The studies have not been repeated with 0.11.0, which draws the 2PL with new steps:
-the slope and the difficulty of an item are also proposed together, and the grid of `collapse = TRUE` has 61 nodes.
+the slope and the difficulty of an item are also proposed together. `gibbs_2pl_collapse` tested a second sampler, which summed `theta`
+out on a grid. That sampler left the package; its code and its script are in `jaba.legacy` (`parts/jaba.rcpp/collapsed-gibbs`), and its
+results stay here as a record.
 `tests/testthat/test-sbc.R` runs small calibrations with every version. To repeat a study, see the end of this file.
 
 ## What is tested
@@ -24,7 +26,7 @@ the slope and the difficulty of an item are also proposed together, and the grid
   enumeration). All three are exact conditional draws.
 - `gibbs_2pl_gibbs`: `normal` blocks given Pólya–Gamma variables. `a` is truncated at 0, `b` and `theta` are not.
   The default group moves (`moves = TRUE`) are on.
-- `gibbs_2pl_collapse`: the sampler in `R/gibbs_grid.R`. `theta` is summed out on a Gauss–Hermite grid (21 nodes
+- `gibbs_2pl_collapse`: the former second sampler. `theta` is summed out on a Gauss–Hermite grid (21 nodes
   here) and `(a, b)` are drawn from the marginal posterior by an independence proposal, a random walk, and data
   augmentation sweeps. The grid is an approximation of the integral over `theta`; the sampler is meant to be exact
   for the posterior on that grid.
@@ -191,7 +193,7 @@ the independence proposal after the burn-in was between 0.131 and 0.529 (median 
 |---|---|
 | `sbc_common.R` | helpers: tau, thinning, ranks, chi-square test, ECDF band, figures (base R only; the same file is in the other packages) |
 | `sbc_gibbs_lca.R` | the latent class study |
-| `sbc_gibbs_2pl.R` | the two 2PL studies (`gibbs` or `collapse` as first argument) |
+| `sbc_gibbs_2pl.R` | the 2PL study |
 | `sbc_selftest.R` | the helpers on a model with a known posterior |
 | `results/<study>.rds` | written by the scripts, not kept in the repository: the contents of the CSV files, the settings and the session information |
 | `results/<study>_ranks.csv`, `_info.csv`, `_table.csv`, `.log` | the same as text, and the time of every replication |
@@ -203,8 +205,7 @@ From the package root, with jaba and jaba.graph installed:
 
 ```sh
 Rscript bench/sbc/sbc_gibbs_lca.R 500 6
-Rscript bench/sbc/sbc_gibbs_2pl.R gibbs 500 6
-Rscript bench/sbc/sbc_gibbs_2pl.R collapse 500 6
+Rscript bench/sbc/sbc_gibbs_2pl.R 500 6
 ```
 
 The arguments are the number of replications and the number of cores (`parallel::mclapply`, so not on Windows).

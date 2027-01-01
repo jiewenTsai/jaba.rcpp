@@ -113,15 +113,6 @@ test_that("CFA and growth curve: the Gibbs sampler has the hand-written posterio
   }
 })
 
-test_that("growth curve: collapse = TRUE has the hand-written posterior", {
-  skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
-  k <- normal_case("growth", N = 150, seed = 52)
-  ref <- eight_posterior(\(u) k$f(k$nat(u)) + k$prior(u), k$start, \(u) stats::setNames(k$nat(u), k$names), n = 20000)
-  set.seed(1)
-  merged <- cond_gibbs(k$cm, n_iter = 1500, n_burn = 500, collapse = TRUE, n_weights = 0)
-  expect_eight_posterior(merged$draws, ref, "collapse = TRUE")
-})
-
 test_that("CFA: a Heywood case is reported", {
   # A small sample with one factor, which item 1 measures without error: the best residual variance of item 1 is 0
   set.seed(53)

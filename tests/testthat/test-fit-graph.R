@@ -39,8 +39,10 @@ test_that("fit(graph, gibbs()) gives the draws of cond_gibbs()", {
   expect_identical(run(jaba.graph::fit(g, gibbs(draws = 60, warmup = 20, chains = 1)))$draws,
     run(cond_gibbs(cond_model(fg_rasch, d), n_iter = 60, n_burn = 20, chains = 1))$draws)
   marked <- cond_model(jaba.graph::dsl_set_inference(fg_rasch, theta = "quadrature"), d)
-  expect_identical(run(jaba.graph::fit(jaba.graph::integrate_out(g, theta), gibbs(draws = 60, warmup = 20, chains = 1)))$draws,
-    run(cond_gibbs(marked, n_iter = 60, n_burn = 20, chains = 1, collapse = TRUE))$draws)
+  expect_message(out <- run(jaba.graph::fit(jaba.graph::integrate_out(g, theta), gibbs(draws = 60, warmup = 20, chains = 1))),
+    "gibbs() draws `theta` together with the other variables", fixed = TRUE)
+  expect_identical(out$draws, run(cond_gibbs(marked, n_iter = 60, n_burn = 20, chains = 1))$draws)
+  expect_error(gibbs(integral = jaba.graph::quadrature(21)), "gibbs() has no `integral`", fixed = TRUE)
   plain <- cond_model(fg_rasch, d)
   expect_identical(run(jaba.graph::fit(jaba.graph::cut_from(g, theta, y), gibbs(draws = 60, warmup = 20, chains = 1)))$draws,
     run(cond_gibbs(plain, plan = cond_plan(plain, cut = list(theta = "y")), n_iter = 60, n_burn = 20, chains = 1))$draws)
@@ -63,7 +65,6 @@ test_that("fit() says when all persons share one grid, and its messages use the 
   expect_error(in_new_words(stop("Use cond_gibbs() or n_nodes = c(theta = 41)", call. = FALSE)), "Use gibbs() or integral = list(theta = grid(41))", fixed = TRUE)
   expect_warning(in_new_words(warning("Give `n_iter`")), "Give `draws`", fixed = TRUE)
   expect_message(in_new_words(message("cond_ecm()")), "^ecm\\(\\)\n$")
-  expect_error(in_new_words(stop("Use collapse = FALSE, or a larger `n_iter`")), "Leave integrate_out() out, or a larger `draws`", fixed = TRUE)
   # The class of the warning is still there
   expect_warning(in_new_words(warn_as("jaba_boundary", "Use prior = \"map\"")), "Use ecm(\"map\")", fixed = TRUE, class = "jaba_boundary")
 })

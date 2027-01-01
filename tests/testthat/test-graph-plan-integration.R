@@ -24,7 +24,6 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
   })
   dat_conj <- c(dat_irt, list(z2_obs = seq(-0.5, 0.5, length.out = 36L)))
   cm_conj <- cond_model(m_conj, dat_conj)
-  expect_s3_class(cm_conj$outline, "jaba_outline")
   expect_identical(cm_conj$transforms$tau$support, c(0, Inf))
 
   orig_jitter <- jaba.rcpp:::jitter_values
@@ -183,7 +182,7 @@ test_that("ordered() unconstrained bijection gives finite SE and exact EM-identi
   setup <- fit_tight$setup
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- fit_tight$values
-  mf <- jaba.rcpp:::marginal_frame(cm, setup, plan[setup$params], fit_tight$values, with_jacobian = TRUE)
+  mf <- jaba.rcpp:::marginal_frame(cm, setup, plan[setup$params], fit_tight$values)
   g_em <- mf$grad(mf$u0, h = 1e-5)
   eps <- 1e-5
   g_fd <- vapply(seq_len(mf$p), \(i) {

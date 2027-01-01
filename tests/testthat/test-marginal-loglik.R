@@ -109,5 +109,5 @@ test_that("what cannot be right stops, and says what to write", {
   expect_error(cond_marginal_loglik(draws_of_values(cm, p)), "`v`.*monitor = c\\(.*\"v\"")
   expect_error(cond_marginal_loglik(cond_ecm(cond_model(model_2pl, sim_2pl()))), "this is an ecm")
   q <- cond_model(birt_model("cross", quantile = 0.25), d)
-  expect_error(cond_marginal_loglik(draws_of_values(q, p)), "`v`.*monitor")
+  expect_error(cond_marginal_loglik(draws_of_values(q, p)), "asymmetric Laplace density")
 })

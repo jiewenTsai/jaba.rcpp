@@ -4,6 +4,12 @@
   its steps in the unit of the data; for data in the millions it used to warn, wrongly, that there is no maximum. Starting
   values outside its range stop. With `discrete = TRUE`, data that are not whole numbers and its use for an unknown stop.
 - `gibbs()` draws the missing values of a covariate with a `pc_sd()` or `pc_prec()` distribution.
+- `gibbs()` after `integrate_out()` of a continuous variable draws that variable with the others, and says so. The posterior of the
+  others is the same. The second sampler, which summed the variable out on a grid in every step, was not faster and is in
+  jaba.legacy; with it went `gibbs(integral = )`, `n_weights` and `f$proposal`. `loo()` and `waic()` integrate as before.
+  `predict()`, `draw_step`, `keep_mean` and `gibbs(init = f)` now work after `integrate_out()` too.
+- `loo()` and `waic()` of a quantile model (`asymmetric_laplace()` data or abilities) stop with `type = "marginal"`;
+  `type = "conditional"` works. That density is a device to estimate a quantile, and jaba.graph refuses comparisons with it.
 - `multi_normal(prec = P)` uses `P` itself. It was inverted twice, which lost digits when `P` is almost singular. Results change by
   rounding. A `P` that is not symmetric or not positive definite stops when the model is built.
 - When the normal distribution of a draw is not finite, `gibbs()` stops with the name of the variable.

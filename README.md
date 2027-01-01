@@ -135,7 +135,7 @@ c(map = coef(f)[["b[2]"]], ml = coef(f_ml)[["b[2]"]])
 #> 2.734537 5.509149
 ```
 
-`fit(g, gibbs(init = f))` starts the chains at a fit. `fit(g |> integrate_out(theta), gibbs())` draws the parameters with the ability integrated out.
+`fit(g, gibbs(init = f))` starts the chains at a fit. `fit(g |> integrate_out(theta), gibbs())` draws from the same posterior. `loo::loo()` then knows that `theta` belongs to the persons and integrates over it.
 
 The four chains start at different points. An R-hat close to 1 says that they agree; a common rule asks for less than 1.01 and at least 400 effective draws. When a relabelling of the classes, or a change of all signs, gives the same posterior, the chains are put on one labelling (`align = TRUE`).
 

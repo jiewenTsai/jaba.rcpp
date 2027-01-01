@@ -70,12 +70,10 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   cm$partial <- missing$partial
   ord_raw <- translated$ordered[intersect(names(translated$ordered), cm$est_vars)]
   cm$ordered <- ord_raw
-  # The support and the unbounded scale of each unknown, and the small table for drawing the graph (the IR is slimmed
-  # later, so they must be computed first)
+  # The support and the unbounded scale of each unknown (the IR is slimmed later, so they must be computed first)
   cm$transforms <- lapply(stats::setNames(nm = est_vars), \(v) {
     jaba.graph::ir_var_transform(ir, v, fix = cm$fixed[[v]], ordered = ord_raw[[v]], est_vars = est_vars)
   })
-  cm$outline <- jaba.graph::ir_outline(ir, cm$rules)
   cm$values <- enforce_fixed(cm, initial_values(cm, ir$values, inits))
   check_quantiles(cm)
   for (v in names(cm$ordered)) cm$ordered[[v]] <- order_pairs(cm$values[[v]], cm$ordered[[v]])

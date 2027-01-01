@@ -45,12 +45,11 @@ check_own_list <- function(steps, call, arg) {
 # Puts the user's draw steps into the plan: the block is treated as one without a closed form ("mh"), b$own is the user's
 # function, and merged steps that contain it are removed.
 # Whether it can be used is decided from the plan alone
-plan_draw_step <- function(cm, plan, draw_step, collapse = FALSE) {
+plan_draw_step <- function(cm, plan, draw_step) {
   if (length(draw_step) == 0) return(plan)
   check_own_list(draw_step, "gibbs()", "draw_step")
   no <- \(...) stop("gibbs(): `draw_step` ", sprintf(...), call. = FALSE)
   if (!is.null(cm$cml)) no("is not available after condition_out()")
-  if (collapse) no("is not available after integrate_out() of a continuous variable. Take that back with undo(), for example undo(g, theta)")
   if (length(attr(plan, "cut")) > 0) no("is not available after cut_from()")
   for (v in names(draw_step)) {
     b <- plan[[v]]

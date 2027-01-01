@@ -224,12 +224,6 @@ test_that("cond_gibbs(chains = ) stacks the chains and is reproducible", {
   expect_equal(nrow(g3$draws), 100)
   expect_error(cond_gibbs(cm, n_iter = 5, n_burn = 5, init = inits, chains = 3), "2 sets of starting values")
   expect_error(cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 0), "whole number")
-  # Sampler with theta integrated out: eap and psd combine the chains
-  set.seed(6)
-  gc <- cond_gibbs(cm, n_iter = 100, n_burn = 100, collapse = TRUE, chains = 2)
-  expect_equal(nrow(gc$draws), 200)
-  expect_length(gc$eap, d$N)
-  expect_true(all(gc$psd > 0))
 })
 
 test_that("nobs() counts the rows when nothing is integrated out, and BIC() equals that of lm()", {

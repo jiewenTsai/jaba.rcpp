@@ -136,7 +136,7 @@ c(map = coef(f)[["b[2]"]], ml = coef(f_ml)[["b[2]"]])
 #> 2.734537 5.509149
 ```
 
-`fit(g, gibbs(init = f))` 讓鏈從一次擬合出發。`fit(g |> integrate_out(theta), gibbs())` 先把能力積分掉，再抽參數。
+`fit(g, gibbs(init = f))` 讓鏈從一次擬合出發。`fit(g |> integrate_out(theta), gibbs())` 抽的是同一個後驗；`loo::loo()` 由此知道 `theta` 屬於人，會把它積分掉。
 
 四條鏈從不同的點出發。R-hat 接近 1 表示它們一致，常用的標準是小於 1.01，而且有效抽樣至少 400。類別換標籤、或全部變號之後事後分配不變時，各鏈會換到同一組標籤（`align = TRUE`）。
 

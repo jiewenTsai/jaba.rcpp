@@ -29,8 +29,6 @@ test_that("a factor index gives the names of the elements in every method", {
   g <- cond_gibbs(cm, n_iter = 10, n_burn = 10)
   expect_equal(colnames(g$draws)[1:5], c(full, "theta[1]"))
   expect_equal(summary(g)$par[1:4], full)
-  gc <- cond_gibbs(cm, n_iter = 10, n_burn = 10, collapse = TRUE)
-  expect_equal(colnames(gc$draws), full)
   # The order of the values is that of the model without labels, and the names are numbers
   d <- label_data()
   d$item <- as.integer(d$item)
@@ -75,5 +73,4 @@ test_that("a Gibbs result keeps the model, once for all chains", {
   two <- cond_gibbs(cm, n_iter = 5, n_burn = 5, chains = 2)
   expect_s3_class(two$cm, "jaba_cond")
   expect_equal(sum(names(two) == "cm"), 1)
-  expect_s3_class(cond_gibbs(cm, n_iter = 5, n_burn = 5, collapse = TRUE)$cm, "jaba_cond")
 })

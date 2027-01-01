@@ -290,36 +290,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
   expect_true(all(is.finite(fit_2d$values$Sigma)))
 })
 
-test_that("gibbs_grid rejects enumerate(), handles 1 response pattern, and cond_scores / cond_se handle edge cases", {
-  # gibbs_grid rejects enumerate()
-  m_enum <- jaba.graph::jaba_model({
-    z ~ bernoulli(p = 0.5, dim = 10) |> enumerate()
-    p ~ beta(2, 2, dim = 2)
-    y ~ bernoulli(p = p[z[person] + 1], observed = TRUE)
-  })
-  cm_en <- cond_model(m_enum, list(y = rep(0:1, 10), person = rep(1:10, 2)))
-  # The ECM that runs first starts from equal classes and gives the warning "classes are identical"; here only the error
-  # message matters
-  expect_error(suppressWarnings(cond_gibbs(cm_en, collapse = TRUE, n_iter = 5, n_burn = 5)), "enumerate")
-
-  # gibbs_grid with a single collapsed response pattern (all persons identical)
-  m_1pat <- jaba.graph::jaba_model({
-    b ~ normal(0, 1, dim = 2)
-    theta ~ normal(0, 1, dim = 6) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  })
-  dat_1pat <- list(y = rep(c(1L, 0L), each = 6), person = rep(1:6, 2), item = rep(1:2, each = 6))
-  cm_1pat <- cond_model(m_1pat, dat_1pat)
-  set.seed(17)
-  fg <- cond_gibbs(cm_1pat, collapse = TRUE, n_iter = 15, n_burn = 15, n_nodes = 9, n_weights = 0)
-  expect_equal(length(fg$eap), 6L)
-  expect_equal(length(fg$psd), 6L)
-  expect_null(fg$proposal)
-
-  # with starting values and n_weights = 0
-  fc <- cond_gibbs(cm_1pat, collapse = TRUE, init = list(b = c(-0.4, 0.4)), n_weights = 0, n_nodes = 9, n_iter = 10, n_burn = 10)
-  expect_null(fc$proposal)
-
+test_that("cond_scores and cond_se handle edge cases", {
   # cond_scores handles extreme probit items (p == 0 and I == 0 in tail) and 1D multiple-group joint setup
   m_mg <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2) |> fix(fixmu)

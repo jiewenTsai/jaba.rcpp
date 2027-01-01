@@ -207,7 +207,7 @@ ecm_downhill <- function(fit) {
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- fit$values
   blocks <- with_units(cplan[setup$params], setup$unit)
-  m <- marginal_frame(ccm, setup, blocks, fit$values, with_jacobian = FALSE)
+  m <- marginal_frame(ccm, setup, blocks, fit$values)
   if (m$p == 0) return(NULL)
   if (move && as.numeric(m$n_row) * m$p < 6e7) m$hessian <- \(u) frozen_hessian(ccm, setup, blocks, m, u, m$lp(u)$setup)
   if (m$p <= 40 && narrow_latent(ccm, setup, fit$values)) m <- plain_differences(m, unlist(lapply(blocks, free_is_linear))[!is.na(unlist(m$index))])
@@ -766,6 +766,6 @@ sunk_scales <- function(cm, setup, values) {
 frozen_hessian <- function(cm, setup, blocks, m, v, placed) {
   setup <- placed %||% setup
   setup$adaptive <- FALSE
-  if (m$adaptive) m <- marginal_frame(cm, setup, blocks, m$values_at(v), with_jacobian = FALSE, free = m$free)
+  if (m$adaptive) m <- marginal_frame(cm, setup, blocks, m$values_at(v), free = m$free)
   marginal_hessian_louis(m, v) %||% marginal_hessian_dense(m, v)
 }

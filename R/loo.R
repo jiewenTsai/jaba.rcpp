@@ -6,10 +6,6 @@ unit_draws <- function(fit, type, n_draws, n_nodes = NULL) {
   if (type == "marginal") return(keep_seed(marginal_draws(fit, n_draws, n_nodes))$loglik)
   cm <- fit$cm
   index <- draw_index(cm, colnames(fit$draws))
-  if (!is.null(fit$start) && !is.null(fit$moves)) {
-    stop(sprintf("jaba: type = \"%s\" needs draws of the latent variables, and collapse = TRUE sums them out. Use type = \"marginal\"", type),
-      call. = FALSE)
-  }
   if (!is.null(cm$cml)) stop(sprintf("jaba: type = \"%s\" is not available for conditional ML (cml = )", type), call. = FALSE)
   check_monitored(cm, index, cm$est_vars)
   latent <- unlist(cm$latent, use.names = FALSE)
