@@ -111,7 +111,7 @@ test_that("LCA and DINA: the Gibbs sampler has the hand-written posterior", {
   ref <- eight_posterior(lp, k$start, \(u) stats::setNames(sorted(plogis(u)), name))
   set.seed(1)
   g <- cond_gibbs(k$cm, n_iter = 6000, n_burn = 500, monitor = c("w", "p"))
-  D <- g$draws[, c("w[1]", sprintf("p[%d]", 1:12))]
+  D <- g$draws[, c("w[1]", sprintf("p[%d,%d]", 1:6, rep(1:2, each = 6)))]
   D <- t(apply(D, 1, sorted))
   colnames(D) <- name
   expect_eight_posterior(D, ref, "lca")

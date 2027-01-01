@@ -255,7 +255,7 @@ test_that("the LNIRT model (item vectors multivariate normal) agrees with the LN
   expect_lt(max(cond_check_conditionals(cm, plan)), tol_constant_spread)
   set.seed(5)
   g <- cond_gibbs(cm, plan, n_iter = 4000, n_burn = 1000, monitor = c("P", "xi"))
-  r <- mean(g$draws[, "P[2]"] / sqrt(g$draws[, "P[1]"] * g$draws[, "P[4]"]))
+  r <- mean(g$draws[, "P[2,1]"] / sqrt(g$draws[, "P[1,1]"] * g$draws[, "P[2,2]"]))
   set.seed(5)
   utils::capture.output(ref <- LNIRT::LNIRT(RT = matrix(d$lt, d$N), Y = matrix(d$y, d$N), XG = 4000))
   S <- ref$MSP[-(1:1000), , ]

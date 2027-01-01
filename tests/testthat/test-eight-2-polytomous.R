@@ -61,7 +61,7 @@ poly_case <- function(type, N, J, seed) {
   list(cm = cond_model(poly_models[[type]], c(eight_long(Y), L = 2)), data = c(eight_long(Y), L = 2), f = f, k = k,
     pick = \(v) c(v$s, v$a, v$d),
     nat = \(u) c(exp(u[1:k]), u[k + 1:J], if (type == "grm") u[k + 1:J] + exp(u[k + J + 1:J]) else u[k + J + 1:J]),
-    names = c(if (k == 1) "s" else sprintf("a[%d]", 1:J), sprintf("d[%d]", 1:(2 * J))),
+    names = c(if (k == 1) "s" else sprintf("a[%d]", 1:J), sprintf("d[%d,%d]", 1:J, rep(1:2, each = J))),
     draw = \(v) c(if (k == 1) list(s = exp(rnorm(1))) else list(a = exp(rnorm(J))),
       list(d = if (type == "grm") t(apply(matrix(rnorm(2 * J, 0, 2), J), 1, sort)) else matrix(rnorm(2 * J, 0, 2), J))))
 }

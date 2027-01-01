@@ -58,7 +58,7 @@ plane_case <- function(type, N, per, seed) {
         if (!all(is.finite(P)) || rcond(P) < 1e-12) return(-Inf)
         sum(dnorm(u[seq_len(nf)], 1, 0.5, log = TRUE)) + sum(dnorm(u[nf + i], 0, 2, log = TRUE)) - 4 * log(det(P)) - sum(diag(solve(P))) / 2 + 3 * u[last[1]] + 2 * u[last[3]]
       },
-      names = c(sprintf("a[%d]", free), sprintf("d[%d]", i), sprintf("Phi[%d]", c(1, 2, 4))),
+      names = c(sprintf("a[%d]", free), sprintf("d[%d]", i), "Phi[1,1]", "Phi[2,1]", "Phi[2,2]"),
       draw = \(v) list(a = rnorm(J, 0, 1.5), d = rnorm(J, 0, 2), Phi = array(tcrossprod(matrix(rnorm(4), 2)) + diag(0.1, 2), dim(v$Phi))))
   } else {
     s <- matrix(rnorm(2 * N), N)

@@ -59,7 +59,7 @@ normal_case <- function(type, N, seed) {
       pick = \(v) c(v$l[free], v$nu, v$psi, matrix(v$Phi, 2)[c(1, 2, 4)]), start = c(1, 1, -1, 1, numeric(15)),
       prior = \(u) sum(dnorm(u[1:4], 1, 0.5, log = TRUE)) + sum(dnorm(u[5:10], 0, 2, log = TRUE)) + sum(d_inv_gamma(exp(u[11:16]), 3, 1) + u[11:16]) +
         d_inv_wishart(phi_of(u[17:19]), 5) + phi_jac(u[17:19]),
-      names = c(sprintf("l[%d]", free), sprintf("nu[%d]", 1:6), sprintf("psi[%d]", 1:6), sprintf("Phi[%d]", c(1, 2, 4))),
+      names = c(sprintf("l[%d]", free), sprintf("nu[%d]", 1:6), sprintf("psi[%d]", 1:6), "Phi[1,1]", "Phi[2,1]", "Phi[2,2]"),
       draw = \(v) list(l = rnorm(6, 0, 1.5), nu = rnorm(6, 0, 2), psi = exp(rnorm(6)), Phi = array(tcrossprod(matrix(rnorm(4), 2)) + diag(0.1, 2), dim(v$Phi))))
   } else {
     tm <- 0:3
@@ -72,7 +72,7 @@ normal_case <- function(type, N, seed) {
       nat = \(u) c(u[1:2], exp(u[3]), phi_of(u[4:6])[c(1, 2, 4)]),
       pick = \(v) c(v$mu, v$psi, matrix(v$Phi, 2)[c(1, 2, 4)]),
       prior = \(u) sum(dnorm(u[1:2], 0, 3, log = TRUE)) + d_inv_gamma(exp(u[3]), 3, 1) + u[3] + d_inv_wishart(phi_of(u[4:6]), 5) + phi_jac(u[4:6]),
-      names = c("mu[1]", "mu[2]", "psi", sprintf("Phi[%d]", c(1, 2, 4))),
+      names = c("mu[1]", "mu[2]", "psi", "Phi[1,1]", "Phi[2,1]", "Phi[2,2]"),
       draw = \(v) list(mu = rnorm(2, 0, 3), psi = exp(rnorm(1)), Phi = array(tcrossprod(matrix(rnorm(4), 2)) + diag(0.1, 2), dim(v$Phi))))
   }
 }
