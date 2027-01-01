@@ -331,8 +331,8 @@ child_dirichlet_part <- function(cm, b, child, values, weight = 1) {
   sum_by(w, x, b$n_elem)
 }
 
-dirichlet_conditional <- function(cm, b, values, with_prior = TRUE) {
-  a <- if (with_prior) ddirch_alpha(cm, b$prior_decl, values) else numeric(b$n_elem)
+dirichlet_conditional <- function(cm, b, values) {
+  a <- ddirch_alpha(cm, b$prior_decl, values)
   for (child in b$children) a <- a + child_dirichlet_part(cm, b, child, values)
   a
 }
@@ -367,8 +367,8 @@ prior_beta_part <- function(cm, b, values) {
   out
 }
 
-beta_conditional <- function(cm, b, values, with_prior = TRUE) {
-  part <- if (with_prior) prior_beta_part(cm, b, values) else list(a = numeric(b$n_elem), b = numeric(b$n_elem))
+beta_conditional <- function(cm, b, values) {
+  part <- prior_beta_part(cm, b, values)
   for (child in b$children) {
     p <- child_beta_part(cm, b, child, values)
     part$a <- part$a + p$a
@@ -473,29 +473,11 @@ reads_several_in_row <- function(cm, v, prior_decl) {
 
 # 單位是矩陣的列（第一維）。每個讀到它的宣告，每一列只能讀同一個人的元素
 plan_discrete_joint <- function(cm, v, prior_decl) {
-  ir <- cm$ir
   x <- cm$values[[v]]
   n <- nrow(x)
   D <- ncol(x)
   unit_of <- rep(seq_len(n), D)
-  reads <- var_reads(cm, v)
-  decl <- ir$row_decl[reads$row]
-  children <- lapply(setdiff(sort(unique(decl)), prior_decl), \(k) {
-    d <- ir$decls[[k]]
-    if (d$type != "stoch") {
-      stop(sprintf("jaba: `%s` is read by a deterministic declaration; it has to be read by stochastic ones", v),
-        call. = FALSE)
-    }
-    sub <- reads[decl == k, ]
-    units <- tapply(unit_of[sub$elem], sub$row, \(u) if (length(unique(u)) == 1) u[1] else NA_integer_)
-    if (anyNA(units)) {
-      stop(sprintf("jaba: a row of `%s` reads elements of `%s` from different rows (persons)", d$target, v),
-        call. = FALSE)
-    }
-    unit <- rep(NA_integer_, d$n_rows)
-    unit[as.integer(names(units)) - ir$gid0[k]] <- as.integer(units)
-    list(decl = k, target = d$target, var = v, unit = unit, elem = unit, type = cm$families[[k]]$type)
-  })
+  children <- unit_children(cm, v, unit_of, skip = prior_decl)
   levels <- discrete_levels(cm, prior_decl, cm$values)
   list(var = v, prior_decl = prior_decl, n_elem = n * D, children = children, update = "discrete_joint",
     levels = levels, support = range(levels), unit_elems = matrix(seq_len(n * D), n, D), n_units = n, dim = D,

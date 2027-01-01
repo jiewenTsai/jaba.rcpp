@@ -207,30 +207,31 @@ mvn_initial <- function(cm, k, values) {
 # 單位（dmnorm 的列）× 維度的元素索引
 unit_elems <- function(cm, k) do.call(rbind, cm$row_elems[[k]])
 
-# 讀到 v 的子宣告，每一列讀的是哪個單位
-mvn_children <- function(cm, v, prior_decl) {
+# 讀到 v 的子宣告（skip 除外），每一列讀的是哪個單位。unit_of：v 的每個元素屬於哪個單位（矩陣的列，通常是人）。
+# 一列資料只能讀一個單位
+unit_children <- function(cm, v, unit_of, skip = integer()) {
   ir <- cm$ir
-  U <- unit_elems(cm, prior_decl)
-  # 整列固定的不是單位（NA），讀到它的列和這個區塊無關
-  unit_of <- rep(NA_integer_, length(cm$values[[v]]))
-  unit_of[as.vector(U)] <- as.vector(row(U))
   reads <- var_reads(cm, v)
   decl <- ir$row_decl[reads$row]
-  lapply(sort(unique(decl)), \(k) {
+  lapply(setdiff(sort(unique(decl)), skip), \(k) {
     d <- ir$decls[[k]]
-    if (d$type != "stoch") {
-      stop(sprintf("jaba: `%s` is read by a deterministic declaration; it has to be read by stochastic ones", v),
-        call. = FALSE)
-    }
     sub <- reads[decl == k, ]
     units <- tapply(unit_of[sub$elem], sub$row, unique, simplify = FALSE)
     if (any(lengths(units) != 1)) {
-      stop(sprintf("jaba: a row of `%s` reads two units of `%s`", d$target, v), call. = FALSE)
+      stop(sprintf("jaba: a row of `%s` reads elements of `%s` from different rows (persons)", d$target, v), call. = FALSE)
     }
     unit <- rep(NA_integer_, d$n_rows)
     unit[as.integer(names(units)) - ir$gid0[k]] <- unlist(units)
     list(decl = k, target = d$target, var = v, elem = unit, unit = unit, type = cm$families[[k]]$type)
   })
+}
+
+mvn_children <- function(cm, v, prior_decl) {
+  U <- unit_elems(cm, prior_decl)
+  # 整列固定的不是單位（NA），讀到它的列和這個區塊無關
+  unit_of <- rep(NA_integer_, length(cm$values[[v]]))
+  unit_of[as.vector(U)] <- as.vector(row(U))
+  unit_children(cm, v, unit_of)
 }
 
 # 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1（單位很大時是 affine_step()）
@@ -461,23 +462,19 @@ child_mat_part <- function(cm, b, child, values, weight = 1, draw = FALSE) {
   list(S = crossprod(r * sqrt(w)) + extra, n = sum(w), r = r)
 }
 
-mat_conditional <- function(cm, b, values, with_prior = TRUE, draw = TRUE) {
+mat_conditional <- function(cm, b, values) {
   a <- mat_prior(cm, b$prior_decl, values)
   S <- matrix(0, b$dim, b$dim)
   n <- 0
   # 補上的殘差（cond_check_conditionals() 用）
   fill <- list()
   for (child in b$children) {
-    p <- child_mat_part(cm, b, child, values, draw = draw)
+    p <- child_mat_part(cm, b, child, values, draw = TRUE)
     S <- S + p$S
     n <- n + p$n
     fill[[as.character(child$decl)]] <- if (!is.null(mvn_free(cm, child$decl))) p$r
   }
-  if (b$update == "invwishart") {
-    if (!with_prior) return(list(df = n, scale = S, fill = fill))
-    return(list(df = a$df + n, scale = a$scale + S, fill = fill))
-  }
-  if (!with_prior) return(list(df = n, scale = solve(S), fill = fill))
+  if (b$update == "invwishart") return(list(df = a$df + n, scale = a$scale + S, fill = fill))
   list(df = a$df + n, scale = solve(solve(a$scale) + S), fill = fill)
 }
 

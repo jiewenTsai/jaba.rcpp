@@ -31,7 +31,7 @@ test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, a
   v_neg <- cm_ig$values
   v_neg$s2[] <- -0.5
   expect_equal(decl_loglik(cm_ig, 1, v_neg), -Inf)
-  expect_equal(dist_entry("dinvgamma")$cdf(c(-1, 0), list(shape = 2, rate = 1)), c(0, 0))
+  expect_equal(exp(dist_entry("dinvgamma")$cdf_log(c(-1, 0), list(shape = 2, rate = 1), TRUE)), c(0, 0))
   expect_equal(dist_entry("dinvgamma")$cdf_log(c(-1, 0), list(shape = 2, rate = 1), TRUE), c(-Inf, -Inf))
 
   # deterministic variable named `c` does not corrupt call heads, and continuous weights are not switch_links

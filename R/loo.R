@@ -53,7 +53,6 @@ unit_rows <- function(cm, plan, latent) {
   list(decls = decls, unit = unlist(unit), n = last, names = c(if (n > 0) as.character(unit_column(cm, whole[1], n)), unlist(names)))
 }
 
-# 變數 v 的元素排成 人 × 每人幾個
 # 幾個人（潛在變數的單位）下面沒有任何資料。單位數和其他變數不同的變數（人在學校裡的學校）不看
 units_without_data <- function(cm, plan, latent) {
   if (length(latent) == 0L) return(0L)
@@ -86,6 +85,7 @@ units_without_data <- function(cm, plan, latent) {
   sum(!has)
 }
 
+# 變數 v 的元素排成 人 × 每人幾個
 person_layout <- function(cm, plan, v) {
   x <- cm$values[[v]]
   e <- plan[[v]]$unit_elems

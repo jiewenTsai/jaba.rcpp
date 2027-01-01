@@ -33,7 +33,7 @@ exact_update <- function(cm, v, b) {
 # ---- 抽樣器實際用的計畫 ---------------------------------------------------------------
 
 # mh = "newton"：有精確抽樣的區塊改用它，加上自動找到的題目步驟。
-# mh = "rw"：只有使用者要求的合併步驟（joint =、marginalize =）
+# mh = "rw"：只有 cut 要的合併步驟
 gibbs_plan <- function(plan, mh) {
   groups <- attr(plan, "groups")
   if (mh == "rw") groups <- Filter(\(g) !isTRUE(g$auto), groups)

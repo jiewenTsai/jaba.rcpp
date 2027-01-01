@@ -28,7 +28,7 @@ test_that("a tiny limit stops cond_ecm() with a clear message", {
   old <- options(jaba.memory_limit_gb = 1e-6)
   on.exit(options(old))
   cm <- cond_model(model_mirt_q, sim_cfa_bin_mem(N = 50))
-  expect_error(cond_ecm(cm, prior = "ml", max_iter = 2), "ECM quadrature would allocate about .* GB \\(largest array: the row-by-node log-likelihood, 300 rows x 81 nodes\\).*n_nodes")
+  expect_error(cond_ecm(cm, prior = "ml", max_iter = 2), "ECM quadrature would allocate about .* GB \\(largest array: the row-by-node log-likelihood, 300 rows x 81 nodes\\).*integral = quadrature\\(5\\)")
   # 一維、聯合積分與 bifactor 的路徑也檢查
   expect_error(cond_ecm(cond_model(model_2pl, sim_2pl(N = 40)), max_iter = 2), "memory_limit_gb")
   expect_error(cond_ecm(cond_model(model_sem_q, sim_sem(N = 40)), max_iter = 2), "memory_limit_gb")

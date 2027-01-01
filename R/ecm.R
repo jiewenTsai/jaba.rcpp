@@ -71,7 +71,7 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   if (!is.null(like)) adaptive <- like$adaptive
   asked <- adaptive
   # 先驗是常數的一維常態：格點預設也跟著每個人走（節點少、又比較準）
-  adaptive <- adaptive %||% default_adaptive(cm, plan, n_nodes)
+  adaptive <- adaptive %||% default_adaptive(cm, plan)
   auto <- is.null(asked) && isTRUE(adaptive)
   asked <- adaptive
   # 先驗依參數而定時，所有人共用的格點放在 base 的先驗上，一開始是起始值
@@ -119,7 +119,6 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   rivals <- attr(init, "rivals") %||% rivals
   attr(init, "rivals") <- NULL
   from <- first_init <- init
-  grown <- list()
   n_place <- 0
   # 前一次擬合停在 0 旁邊的標準差（laplace_shrink()），起始值沒有把它放大的話繼續留在那裡
   near_zero <- like$near_zero
@@ -164,14 +163,12 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     from <- fit$values
     # 換上新格點之前，先在目前的值上看它夠不夠密；不夠就直接再加密，中間的格點不必跑完
     while (!is.null(finer)) {
-      grown <- c(grown, list(run$setup$n_nodes))
       run$setup <- swap_grid(run$setup, finer)
       if (is.null(col)) setup <- run$setup else setup <- swap_grid(setup, finer)
       more <- if (grid_can_grow(run$setup)) grid_more(run$setup, grid_check(run, grid_state(run, from, adapt), adapt, grid_at))
       finer <- if (!is.null(more)) tryCatch(grid_at(more), error = function(e) NULL)
     }
   }
-  if (length(grown) > 0) fit$grid_check$tried <- grown
   fit$n_nodes <- run$setup$n_nodes
   if (is.null(col)) setup <- fit$setup
   fit$adaptive <- adaptive
@@ -518,8 +515,6 @@ grid_posterior_sd <- function(Z, W, cont, disc) {
   Reduce(pmin, lapply(split(seq_len(nrow(Z)), key), one))
 }
 
-# 固定格點上要估的先驗標準差縮到比節點間距還小：先驗密度集中在一個節點上，目標函數隨標準差趨近 0 沒有上界。
-# 回傳那個變數的名字，沒有就是 NULL
 # 所有人共用的格點要不要搬：先驗的標準差是放格點時的 2.5 倍以上、0.4 倍以下，或平均移動超過兩個標準差，
 # 就搬到估計值的位置。標準差小到節點之間量不到時（格點上目標函數沒有上界，估計值不能用），從起始值、
 # 標準差八分之一的格點重來
@@ -554,6 +549,8 @@ grid_replace <- function(cm, plan, setup, values, base, init) {
   }
 }
 
+# 固定格點上要估的先驗標準差縮到比節點間距還小：先驗密度集中在一個節點上，目標函數隨標準差趨近 0 沒有上界。
+# 回傳那個變數的名字，沒有就是 NULL
 grid_collapsed <- function(cm, setup, values) {
   if (!isTRUE(setup$prior_varies)) return(NULL)
   for (p in setup$parts) {
@@ -804,7 +801,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     laplace_use(setup, state)
     on.exit(trial_env$active <- FALSE, add = TRUE)
     values <- state$values
-    for (s in cm_list) values <- s$run(values, cm_weights(state))
+    for (cm_step in cm_list) values <- cm_step(values, cm_weights(state))
     evaluate(values)
   }
   toward_boundary <- character()
@@ -963,33 +960,29 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   structure(out, class = "jaba_cond_ecm")
 }
 
-# 一輪 ECM 的 CM 步，照執行順序排好。每個步驟是 list(name, update, vars, run)，run(values, weights) 回傳新的值。
+# 一輪 ECM 的 CM 步，照執行順序排好。每個步驟是函數 f(values, weights)，回傳新的值。
 # 同一題的斜率與截距（切點）合成一組，一步解完整的牛頓方程（cm_newton_group()），排在組裡第一個區塊的位置。
-closed_cm <- c("normal", "lasso", "gamma", "invgamma", "dirichlet", "mvnormal", "invwishart", "wishart", "beta")
-
 ecm_steps <- function(cm, setup, blocks, cm_steps = 1) {
   groups <- Filter(\(g) g$D > 1, mh_groups(cm, blocks[setdiff(names(blocks), names(setup$m_step))]))
   grouped <- unlist(lapply(groups, `[[`, "vars"))
   curvature <- new.env(parent = emptyenv())
   steps <- list()
-  add <- function(name, update, run, vars = name) {
-    steps[[length(steps) + 1]] <<- list(name = name, update = update, vars = vars, run = run)
-  }
+  add <- function(run) steps[[length(steps) + 1]] <<- run
   add_group <- function(g) {
-    add(paste(g$vars, collapse = "+"), "newton_group", vars = g$vars,
-      run = \(values, weights) cm_newton_group(cm, setup, g, values, weights, curvature, cm_steps))
+    # 現在就取值：迴圈的 g 之後會換
+    force(g)
+    add(\(values, weights) cm_newton_group(cm, setup, g, values, weights, curvature, cm_steps))
   }
   add_block <- function(b) {
     update <- switch(b$update,
       normal = cm_normal, lasso = cm_lasso, gamma = , invgamma = cm_gamma, dirichlet = cm_dirichlet,
       mvnormal = cm_mvnormal, invwishart = , wishart = cm_mat, beta = cm_beta,
       \(cm, setup, b, values, weights) cm_newton(cm, setup, b, values, weights, n_steps = cm_steps))
-    add(b$var, if (b$update %in% closed_cm) b$update else "newton",
-      run = \(values, weights) enforce_fixed(cm, update(cm, setup, b, values, weights)))
+    add(\(values, weights) enforce_fixed(cm, update(cm, setup, b, values, weights)))
   }
   for (b in blocks) {
     if (b$var %in% names(setup$m_step)) {
-      add(b$var, "own", run = own_m_step(cm, setup, b, setup$m_step[[b$var]]))
+      add(own_m_step(cm, setup, b, setup$m_step[[b$var]]))
     } else if (b$var %in% grouped) {
       for (g in Filter(\(g) g$vars[1] == b$var, groups)) add_group(g)
     } else {
@@ -1453,25 +1446,17 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     reads_param <- expr_reads_free_est(cm, prior_args)
     constant <- !reads_param && pr$shared && nrow(unique(pr$mean)) == 1
     D <- lb$dim
-    if (identical(n_nodes, "stroud7")) {
-      # Stroud 7 次球徑求積（lumos_stroud7() 的同一個公式）：3 維 27 點，乘積格點 5^3 = 125 點
-      sr <- stroud7(D)
-      grid <- sr$nodes
-      logw <- log(sr$weights)
-      ecm_memory_check(cm, lb$n_units, nrow(grid), D, child_decls(lb))
-    } else {
-      # 乘積格點建之前先檢查記憶體（n^D 列的格點本身就可能很大）
-      setup$kinks <- has_kinks(cm, child_decls(lb), latent)
-      nn <- node_counts(n_nodes, stats::setNames(default_nodes(D, kinks = setup$kinks), latent), model_points(cm, latent))
-      setup$n_nodes <- nn$n
-      setup$n_nodes_user <- nn$user
-      setup$n_nodes_base <- nn$base
-      n_gh <- nn$n[[1]]
-      ecm_memory_check(cm, lb$n_units, n_gh^D, D, child_decls(lb))
-      gh <- gauss_hermite(n_gh)
-      grid <- as.matrix(expand.grid(rep(list(gh$nodes), D)))
-      logw <- rowSums(log(as.matrix(expand.grid(rep(list(gh$weights), D)))))
-    }
+    # 乘積格點建之前先檢查記憶體（n^D 列的格點本身就可能很大）
+    setup$kinks <- has_kinks(cm, child_decls(lb), latent)
+    nn <- node_counts(n_nodes, stats::setNames(default_nodes(D, kinks = setup$kinks), latent), model_points(cm, latent))
+    setup$n_nodes <- nn$n
+    setup$n_nodes_user <- nn$user
+    setup$n_nodes_base <- nn$base
+    n_gh <- nn$n[[1]]
+    ecm_memory_check(cm, lb$n_units, n_gh^D, D, child_decls(lb))
+    gh <- gauss_hermite(n_gh)
+    grid <- as.matrix(expand.grid(rep(list(gh$nodes), D)))
+    logw <- rowSums(log(as.matrix(expand.grid(rep(list(gh$weights), D)))))
     # 格點放在起始值的先驗上：中心是平均的平均，A A' 是第一個人的共變數
     m0 <- colMeans(pr$mean)
     cov0 <- solve(pr$prec[[1]])
@@ -1521,7 +1506,6 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
       stop(sprintf("jaba: `%s` needs a normal prior with a constant mean and sd for quadrature", latent),
         call. = FALSE)
     }
-    if (identical(n_nodes, "stroud7")) stroud7(1)
     setup$kinks <- has_kinks(cm, child_decls(lb), latent)
     nn <- node_counts(n_nodes, stats::setNames(default_nodes(1, kinks = setup$kinks), latent), model_points(cm, latent))
     setup$n_nodes <- nn$n
@@ -1594,45 +1578,6 @@ ecm_filter_block <- function(b, setup) {
 # 區塊子宣告的編號
 child_decls <- function(lb) vapply(lb$children, `[[`, integer(1), "decl")
 
-# 標準多變量常態的 Stroud 7 次求積（3 到 6 維），移植自 lumos::lumos_stroud7()
-stroud7 <- function(d) {
-  d <- as.integer(d)
-  if (is.na(d) || !(d %in% 3:6)) {
-    stop("jaba: n_nodes = \"stroud7\" needs a 3- to 6-dimensional quadrature variable", call. = FALSE)
-  }
-  parts <- function(tt) c(1 - (d - 1) * (tt - 1)^2 / (2 * tt^2) - 1 / tt^2, 3 - (d - 1) * (tt - 1) / tt - 1 / tt, 16 - 2 * d)
-  f <- function(tt) {
-    p <- parts(tt)
-    p[2]^2 - p[1] * p[3]
-  }
-  grid <- seq(1.0001, 50, length.out = 5000)
-  fv <- vapply(grid, f, numeric(1))
-  i <- which(diff(sign(fv)) != 0)[1]
-  tt <- stats::uniroot(f, grid[c(i, i + 1)], tol = 1e-15)$root
-  p <- parts(tt)
-  rr <- p[3] / p[2]
-  ss <- 2 * tt / (tt - 1)
-  w1 <- p[1] / rr / 2
-  w2 <- 1 / (2 * ss^3)
-  w3 <- 1 / tt^3 / 2^d
-  w0 <- 1 - 2 * d * w1 - 2 * d * (d - 1) * w2 - 2^d * w3
-  ax <- do.call(rbind, lapply(seq_len(d), \(ii) {
-    e <- matrix(0, 2, d)
-    e[, ii] <- c(-1, 1) * sqrt(rr)
-    e
-  }))
-  pr <- do.call(rbind, lapply(utils::combn(d, 2, simplify = FALSE), \(ij) {
-    e <- matrix(0, 4, d)
-    e[, ij] <- as.matrix(expand.grid(c(-1, 1), c(-1, 1))) * sqrt(ss)
-    e
-  }))
-  cube <- as.matrix(expand.grid(rep(list(c(-1, 1)), d))) * sqrt(tt)
-  list(nodes = unname(rbind(numeric(d), ax, pr, unname(cube))),
-    weights = c(w0, rep(w1, nrow(ax)), rep(w2, nrow(pr)), rep(w3, nrow(cube))))
-}
-
-# 標準常態的 Gauss–Hermite 節點與權重（Golub–Welsch：Hermite 多項式的 Jacobi 矩陣）
-# 一維常態先驗的平均與標準差是不是常數（擾動其他變數後也不變）
 # 一維常態先驗的平均或標準差隨人或參數而變（多群組、潛在迴歸）。條件分配不必是常態：
 # 多類別題的 theta 在 Gibbs 是 MH 區塊，積分時走同一條路
 varying_normal_prior <- function(cm, lb) {
@@ -1641,8 +1586,8 @@ varying_normal_prior <- function(cm, lb) {
 }
 
 # 先驗是常數的一維常態，而且概似沒有折點：格點可以跟著每個人走
-default_adaptive <- function(cm, plan, n_nodes) {
-  if (!identical(n_nodes, "stroud7") && moving_grid(cm, plan)) TRUE
+default_adaptive <- function(cm, plan) {
+  if (moving_grid(cm, plan)) TRUE
 }
 
 moving_grid <- function(cm, plan) {
@@ -1651,6 +1596,7 @@ moving_grid <- function(cm, plan) {
   lb$update %in% c("normal", "mh") && length(lb$mvn_children) == 0 && !has_kinks(cm, child_decls(lb), lb$var) && constant_normal_prior(cm, lb)
 }
 
+# 一維常態先驗的平均與標準差是不是常數：式子沒有讀到要估的變數，而且每個人的值相同
 constant_normal_prior <- function(cm, lb) {
   d <- cm$ir$decls[[lb$prior_decl]]
   if (d$dist != "dnorm" || isTRUE(d$truncated)) return(FALSE)
@@ -1731,9 +1677,6 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
   D <- col
   disc_cols <- unlist(lapply(Filter(\(p) p$discrete, parts), `[[`, "cols"))
   cont_cols <- setdiff(seq_len(D), disc_cols)
-  if (identical(n_nodes, "stroud7")) {
-    stop("jaba: n_nodes = \"stroud7\" is available for one multi_normal() |> quadrature() variable", call. = FALSE)
-  }
   if (length(cont_cols) > 0) {
     setup$kinks <- has_kinks(cm, c(kids, priors), names(Filter(\(p) !p$discrete, parts)))
     moves <- !isFALSE(adaptive) && length(disc_cols) == 0 && !setup$kinks

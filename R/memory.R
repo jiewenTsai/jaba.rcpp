@@ -70,8 +70,8 @@ ecm_memory_check <- function(cm, n_units, Q, D, decls = integer()) {
     sprintf("half of the %s GB of physical memory", fmt_gb(physical))
   }
   stop(sprintf(paste0("jaba: the ECM quadrature would allocate about %s GB (largest array: %s), ",
-    "above the limit of %s GB (%s). Use fewer nodes (n_nodes), n_nodes = \"stroud7\" for a 3- to 6-dimensional ",
-    "multi_normal() variable, or set options(jaba.memory_limit_gb = ...) (Inf turns the check off)."),
+    "above the limit of %s GB (%s). Use fewer points with integral = quadrature(5), use gibbs() without integrate_out(), ",
+    "or set options(jaba.memory_limit_gb = ...) (Inf turns the check off)."),
     fmt_gb(gb), what, fmt_gb(limit), src), call. = FALSE)
 }
 

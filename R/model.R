@@ -434,7 +434,6 @@ decl_target <- function(cm, k, values) {
 # prob：dbern／dbin 沒有連結函數，prob 直接是機率
 # general：其餘，只能用 MH
 decl_family <- function(d) {
-  if (d$type != "stoch") return(list(type = "det"))
   args <- jaba.graph::ir_dist_args(d)
   link_of <- function(e) {
     if (!is.call(e)) return(NULL)
@@ -480,7 +479,6 @@ with_soft_kinks <- function(width, expr) {
 dist_table <- list(
   dnorm = list(
     logd = \(x, a) stats::dnorm(x, a$mean, a$sd, log = TRUE),
-    cdf = \(x, a) stats::pnorm(x, a$mean, a$sd),
     cdf_log = \(x, a, lower) stats::pnorm(x, a$mean, a$sd, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rnorm(n, a$mean, a$sd),
     support = c(-Inf, Inf),
@@ -488,7 +486,6 @@ dist_table <- list(
   ),
   dlnorm = list(
     logd = \(x, a) stats::dlnorm(x, a$meanlog, a$sdlog, log = TRUE),
-    cdf = \(x, a) stats::plnorm(x, a$meanlog, a$sdlog),
     cdf_log = \(x, a, lower) stats::plnorm(x, a$meanlog, a$sdlog, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rlnorm(n, a$meanlog, a$sdlog),
     support = c(0, Inf),
@@ -496,7 +493,6 @@ dist_table <- list(
   ),
   dgamma = list(
     logd = \(x, a) stats::dgamma(x, shape = a$shape, scale = a$scale, log = TRUE),
-    cdf = \(x, a) stats::pgamma(x, shape = a$shape, scale = a$scale),
     cdf_log = \(x, a, lower) stats::pgamma(x, shape = a$shape, scale = a$scale, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rgamma(n, shape = a$shape, scale = a$scale),
     support = c(0, Inf),
@@ -508,10 +504,6 @@ dist_table <- list(
     logd = \(x, a) {
       xp <- ifelse(x > 0, x, 1)
       ifelse(x > 0, stats::dgamma(1 / xp, shape = a$shape, rate = 1 / a$rate, log = TRUE) - 2 * log(xp), -Inf)
-    },
-    cdf = \(x, a) {
-      xp <- ifelse(x > 0, x, 1)
-      ifelse(x > 0, stats::pgamma(1 / xp, shape = a$shape, rate = 1 / a$rate, lower.tail = FALSE), 0)
     },
     cdf_log = \(x, a, lower) {
       xp <- ifelse(x > 0, x, 1)
@@ -544,7 +536,6 @@ dist_table <- list(
   ),
   dexp = list(
     logd = \(x, a) stats::dexp(x, a$rate, log = TRUE),
-    cdf = \(x, a) stats::pexp(x, a$rate),
     cdf_log = \(x, a, lower) stats::pexp(x, a$rate, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rexp(n, a$rate),
     support = c(0, Inf),
@@ -552,7 +543,6 @@ dist_table <- list(
   ),
   dbeta = list(
     logd = \(x, a) stats::dbeta(x, a$shape1, a$shape2, log = TRUE),
-    cdf = \(x, a) stats::pbeta(x, a$shape1, a$shape2),
     cdf_log = \(x, a, lower) stats::pbeta(x, a$shape1, a$shape2, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rbeta(n, a$shape1, a$shape2),
     support = c(0, 1),
@@ -567,7 +557,6 @@ dist_table <- list(
   ),
   dt = list(
     logd = \(x, a) stats::dt((x - a$mu) / a$sigma, a$df, log = TRUE) - log(a$sigma),
-    cdf = \(x, a) stats::pt((x - a$mu) / a$sigma, a$df),
     cdf_log = \(x, a, lower) stats::pt((x - a$mu) / a$sigma, a$df, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) a$mu + a$sigma * stats::rt(n, a$df),
     support = c(-Inf, Inf),
@@ -575,7 +564,6 @@ dist_table <- list(
   ),
   dlogis = list(
     logd = \(x, a) stats::dlogis(x, a$location, a$scale, log = TRUE),
-    cdf = \(x, a) stats::plogis(x, a$location, a$scale),
     cdf_log = \(x, a, lower) stats::plogis(x, a$location, a$scale, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rlogis(n, a$location, a$scale),
     support = c(-Inf, Inf),
@@ -617,7 +605,6 @@ dist_table <- list(
       z <- a$shape * (log(ifelse(x > 0, x, 1)) - log(a$scale))
       ifelse(x > 0, log(a$shape) - log(ifelse(x > 0, x, 1)) + z - exp(z), stats::dweibull(x, a$shape, a$scale, log = TRUE))
     },
-    cdf = \(x, a) stats::pweibull(x, a$shape, a$scale),
     cdf_log = \(x, a, lower) stats::pweibull(x, a$shape, a$scale, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rweibull(n, a$shape, a$scale),
     support = c(0, Inf),
@@ -638,7 +625,6 @@ dist_table <- list(
   # PC 先驗（Simpson et al. 2017）：P(sd > u) = alpha。dpc_prec 是精準度 1 / sd^2 的密度
   dpc_sd = list(
     logd = \(x, a) stats::dexp(x, -log(a$alpha) / a$u, log = TRUE),
-    cdf = \(x, a) stats::pexp(x, -log(a$alpha) / a$u),
     cdf_log = \(x, a, lower) stats::pexp(x, -log(a$alpha) / a$u, lower.tail = lower, log.p = TRUE),
     rand = \(n, a) stats::rexp(n, -log(a$alpha) / a$u),
     support = c(0, Inf),
@@ -1261,13 +1247,12 @@ order_pairs <- function(x, ord) {
 }
 
 # log(F(upper) - F(lower))，在兩尾都不會下溢：區間在中位數以上時改用上尾 1 - F 相減
-# （cdf 支援 lower.tail／log.p 時用，否則退回直接相減）
+# 分配表裡有 cdf_log（R 的 lower.tail／log.p）的用它；只有 cdf 的直接相減。[["cdf"]]：$cdf 會部分比對到 cdf_log
 log_trunc_mass <- function(entry, b, args) {
-  if (is.null(entry$cdf) && is.null(entry$cdf_log)) {
-    stop("jaba: truncation (lower / upper) is not supported for custom distributions without a CDF", call. = FALSE)
+  if (is.null(entry$cdf_log)) {
+    if (is.null(entry[["cdf"]])) stop("jaba: truncation (lower / upper) is not supported for custom distributions without a CDF", call. = FALSE)
+    return(log(entry[["cdf"]](b$upper, args) - entry[["cdf"]](b$lower, args)))
   }
-  direct <- function() log(entry$cdf(b$upper, args) - entry$cdf(b$lower, args))
-  if (is.null(entry$cdf_log)) return(direct())
   lu <- entry$cdf_log(b$upper, args, TRUE)
   ll <- entry$cdf_log(b$lower, args, TRUE)
   uu <- entry$cdf_log(b$lower, args, FALSE)

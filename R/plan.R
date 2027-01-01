@@ -4,11 +4,11 @@
 #   normal  先驗是常態（可以截斷），讀它的宣告都是 logit、probit 或常態，區塊在線性預測式裡是仿射、不進尺度
 #   gamma   先驗是沒有截斷的 gamma，子宣告是常態或對數常態，平均不含區塊，精確度 1 / sd^2 = c * x；invgamma 是變異數 sd^2 = c * x
 #   mh      其餘，逐元素的隨機漫步。給定輔助變數才有閉式的區塊另外記在 b$exact（R/exact_steps.R），ECM 把它們當 mh
-# joint、marginalize、cut 要的合併步驟和自動找到的題目步驟放在 attr(, "groups")；有 cut 的計畫沒有目標函數，ECM 不收
-cond_plan <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) keep_seed(cond_plan_impl(cm, joint, marginalize, cut))
+# 合併步驟放在 attr(, "groups")：自動找到的（題目步驟、高度相關的係數，auto = TRUE）和 cut 要的。有 cut 的計畫沒有目標函數，ECM 不收
+cond_plan <- function(cm, cut = NULL) keep_seed(cond_plan_impl(cm, cut))
 
 # 規劃器的數值檢查用到亂數（擾動值），keep_seed() 讓使用者的 .Random.seed 不受影響
-cond_plan_impl <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) {
+cond_plan_impl <- function(cm, cut = NULL) {
   cut <- check_cut(cm, cut)
   blocks <- lapply(cm$est_vars, \(v) plan_block_cut(cm, v, cut[[v]]))
   names(blocks) <- cm$est_vars
@@ -28,22 +28,18 @@ cond_plan_impl <- function(cm, joint = NULL, marginalize = NULL, cut = NULL) {
     }
   }
   if (!is.null(cm$cml)) {
-    if (length(joint) > 0 && !isFALSE(joint) || length(marginalize) > 0 || length(cut) > 0) {
-      stop("jaba: `joint`, `marginalize` and `cut` are not available with conditional likelihood (cml)", call. = FALSE)
-    }
+    if (length(cut) > 0) stop("jaba: `cut` is not available with conditional likelihood (cml)", call. = FALSE)
     blocks <- plan_cml(cm, blocks)
   }
-  # 使用者要和別的區塊一起抽的向量，以及有 cut 時，不和標準差一起抽
+  # 有 cut 時向量不和標準差一起抽
   for (v in names(blocks)) {
-    if (identical(blocks[[v]]$update, "curve") && (length(cut) > 0 || v %in% c(names(marginalize), unlist(marginalize), if (!isFALSE(joint)) unlist(joint)))) {
-      blocks[[v]]$update <- "mh"
-    }
+    if (identical(blocks[[v]]$update, "curve") && length(cut) > 0) blocks[[v]]$update <- "mh"
     more <- if (is.null(cm$cml)) exact_update(cm, v, blocks[[v]])
     blocks[[v]][names(more)] <- more
   }
   out <- structure(blocks, class = "jaba_cond_plan")
-  groups <- if (is.null(cm$cml)) plan_groups_all(cm, blocks, joint, marginalize)
-  if (length(cut) > 0 && !isFALSE(joint)) groups <- c(groups, cut_groups(cm, blocks, groups))
+  groups <- if (is.null(cm$cml)) auto_groups(cm, blocks)
+  if (length(cut) > 0) groups <- c(groups, cut_groups(cm, blocks, groups))
   if (length(groups) > 0) attr(out, "groups") <- groups
   if (length(cut) > 0) attr(out, "cut") <- cut
   out
@@ -108,8 +104,7 @@ cut_groups <- function(cm, blocks, groups) {
       tryCatch(normal_group(cm, blocks, vars), error = function(e) NULL)
     if (is.null(g)) {
       warning(sprintf(paste0("jaba: with this `cut` the blocks %s are drawn one after another. They follow the variable that is cut only slowly, ",
-        "so their draws can be off. Use `joint` and `marginalize` for as many of them as possible"), paste0("`", vars, "`", collapse = ", ")),
-        call. = FALSE)
+        "so their draws can be off"), paste0("`", vars, "`", collapse = ", ")), call. = FALSE)
       next
     }
     out <- c(out, list(g))
@@ -118,39 +113,10 @@ cut_groups <- function(cm, blocks, groups) {
   out
 }
 
-# 合併步驟：使用者要求的，加上自動找到的題目步驟
-plan_groups_all <- function(cm, blocks, joint, marginalize) {
-  if (is.character(joint)) joint <- list(joint)
-  auto <- !isFALSE(joint)
-  joint <- if (isFALSE(joint)) list() else joint
-  if (!is.null(joint) && (!is.list(joint) || !all(vapply(joint, \(x) is.character(x) && length(unique(x)) > 1, logical(1))))) {
-    stop("jaba: `joint` must be a list of blocks to draw together, like list(c(\"a\", \"b\")), or FALSE", call. = FALSE)
-  }
-  # 整個固定的變數不必抽：留下組裡其他的
-  known <- names(held_whole(cm))
-  joint <- Filter(\(x) length(x) > 1, lapply(joint, setdiff, y = known))
-  check_block_names(unlist(joint), names(blocks), "joint")
-  twice <- unlist(joint)[duplicated(unlist(joint))]
-  if (length(twice) > 0) stop(sprintf("jaba: in `joint`, `%s` is in two groups", twice[1]), call. = FALSE)
-  if (length(marginalize) > 0 && (!is.list(marginalize) || is.null(names(marginalize)) ||
-    !all(vapply(marginalize, \(x) is.character(x) && length(x) == 1, logical(1))))) {
-    stop("jaba: `marginalize` must be a named list with one block each, like list(theta = \"zeta\")", call. = FALSE)
-  }
-  marginalize <- marginalize[!(names(marginalize) %in% known | vapply(marginalize, \(x) all(x %in% known), logical(1)))]
-  check_block_names(c(names(marginalize), unlist(marginalize)), names(blocks), "marginalize")
-  out <- list()
-  for (vars in c(joint, as.list(setdiff(names(marginalize), unlist(joint))))) {
-    z <- unique(unlist(marginalize[vars], use.names = FALSE))
-    if (length(z) > 1) stop(sprintf("jaba: `marginalize` gives two blocks for %s; one can be summed out", paste(vars, collapse = " + ")), call. = FALSE)
-    if (any(z %in% vars)) stop(sprintf("jaba: `%s` cannot be drawn and summed out in the same step", z), call. = FALSE)
-    item <- if (length(vars) == 2 && is.null(z)) item_group(cm, blocks[[vars[1]]], blocks[[vars[2]]])
-    out <- c(out, list(item %||% normal_group(cm, blocks, vars, z)))
-  }
-  # 使用者已經放進某一組的區塊不再自動配對
-  if (!auto) return(out)
-  left <- \(groups) blocks[setdiff(names(blocks), unlist(lapply(groups, \(g) c(g$vars, g$out))))]
-  items <- find_item_groups(cm, left(out))
-  c(items, find_line_groups(cm, left(c(items, out))), out)
+# 自動找到的合併步驟：題目步驟，再來是其餘區塊裡高度相關的係數
+auto_groups <- function(cm, blocks) {
+  items <- find_item_groups(cm, blocks)
+  c(items, find_line_groups(cm, blocks[setdiff(names(blocks), unlist(lapply(items, `[[`, "vars")))]))
 }
 
 # CML：題目參數合成一個 "cml" 區塊，theta 與它的超參數不更新
@@ -311,10 +277,6 @@ child_maps <- function(cm, v, skip = integer()) {
   decl <- ir$row_decl[reads$row]
   out <- lapply(setdiff(sort(unique(decl)), skip), \(k) {
     d <- ir$decls[[k]]
-    if (d$type != "stoch") {
-      stop(sprintf("jaba: `%s` is read by a deterministic declaration; it has to be read by stochastic ones", v),
-        call. = FALSE)
-    }
     sub <- reads[decl == k, ]
     if (d$target == v) {
       stop(sprintf("jaba: the prior of `%s` reads `%s` itself; this is not supported", v, v), call. = FALSE)
@@ -502,7 +464,7 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
 }
 
 # 單位區塊每個單位的對數條件密度（不含擴充變數）
-unit_logtarget <- function(cm, b, values, rows_ll = NULL) {
+unit_logtarget <- function(cm, b, values) {
   out <- order_penalty(cm, b, values[[b$var]])
   out <- out + sum_by(decl_loglik(cm, b$prior_decl, values), b$unit[cm$elem_of_row[[b$prior_decl]]], b$n_unit)
   for (ch in b$children) {

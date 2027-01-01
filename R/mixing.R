@@ -192,10 +192,11 @@ group_free <- function(g, values) {
   if (is.null(g$A)) u else group_turn(g, g$A_inv, u)
 }
 
-group_set <- function(g, values, u) {
+# take：只寫回這些元素（被接受的單位）
+group_set <- function(g, values, u, take = TRUE) {
   u <- group_raw(g, u)
   for (i in seq_along(g$vars)) {
-    r <- g$tab$var == i
+    r <- g$tab$var == i & take
     e <- g$tab$elem[r]
     values[[g$vars[i]]][e] <- from_free(u[r] * (g$blocks[[i]]$size[e] %||% 1), sup_at(g$blocks[[i]]$support, e))
   }
@@ -387,7 +388,7 @@ newton_step <- function(cm, g, state) {
   accept[is.na(accept)] <- FALSE
   take <- accept[g$tab$unit]
   u[take] <- u_new[take]
-  state$values <- group_set_some(g, state$values, u, take)
+  state$values <- group_set(g, state$values, u, take)
   i <- match(paste(g$vars, collapse = "+"), names(state$groups))
   state$groups[[i]]$acc <- g$acc + accept
   state$groups[[i]]$tries <- g$tries + 1
@@ -419,17 +420,8 @@ turned_step <- function(cm, g, state) {
     u[accept[g$tab$unit]] <- u_new[accept[g$tab$unit]]
     f[accept] <- f_new[accept]
   }
-  state$values <- group_set_some(g, state$values, u, rep(TRUE, length(u)))
+  state$values <- group_set(g, state$values, u)
   state
-}
-
-group_set_some <- function(g, values, u, take) {
-  u <- group_raw(g, u)
-  for (i in seq_along(g$vars)) {
-    r <- g$tab$var == i & take
-    values[[g$vars[i]]][g$tab$elem[r]] <- from_free(u[r], sup_at(g$blocks[[i]]$support, g$tab$elem[r]))
-  }
-  values
 }
 
 # ---- 概似不變的群移動（Liu & Sabatti, 2000）------------------------------------------

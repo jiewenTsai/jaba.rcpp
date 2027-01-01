@@ -14,15 +14,14 @@ test_that("the plan pairs the slope and the difficulty or intercept of an item",
   p <- cond_plan(cond_model(m, d))
   expect_equal(item_names(p), "a + d")
   expect_output(print(p), "together: a + d (one proposal per item", fixed = TRUE)
-  # 沒有鑑別度、關掉、或已經在使用者的一組裡
+  # 沒有鑑別度
   expect_length(item_names(cond_plan(cond_model(model_rt, d))), 0)
-  expect_length(item_names(cond_plan(cond_model(model_2pl, d), joint = FALSE)), 0)
-  # mh = "rw" 只有使用者要求的那一組
+  # mh = "rw" 只有指定的那一組（helper-checks.R 的 plan_joint()）
   steps <- \(p, ...) sweep_steps(cond_model(model_2pl, d), p, ...)$update
   p <- cond_plan(cond_model(model_2pl, d))
   expect_true("item" %in% steps(p))
   expect_false("item" %in% steps(p, mh = "rw"))
-  expect_true("item" %in% steps(cond_plan(cond_model(model_2pl, d), joint = list(c("b", "a"))), mh = "rw"))
+  expect_true("item" %in% steps(plan_joint(cond_model(model_2pl, d), joint = list(c("b", "a"))), mh = "rw"))
 })
 
 test_that("the target of the item step is the joint density without augmentation variables", {

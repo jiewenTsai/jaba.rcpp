@@ -23,9 +23,7 @@ cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
 # collapse = TRUE：起點與格點來自 ECM
 gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
   check_engine(cm, "ecm")
-  if (length(attr(plan, "cut")) > 0 || any(!vapply(attr(plan, "groups"), \(g) isTRUE(g$auto), logical(1)))) {
-    stop("jaba: `joint`, `marginalize` and `cut` in cond_plan() are not used with collapse = TRUE; use collapse = FALSE", call. = FALSE)
-  }
+  if (length(attr(plan, "cut")) > 0) stop("jaba: `cut` is not used with collapse = TRUE; use collapse = FALSE", call. = FALSE)
   if (length(o$keep_mean) > 0) {
     stop("jaba: `keep_mean` is not available with collapse = TRUE; the result has `eap` and `psd` of the quadrature variable", call. = FALSE)
   }
@@ -355,8 +353,8 @@ prior_gamma_part <- function(cm, b, values) {
   list(shape = shape, rate = rate)
 }
 
-gamma_conditional <- function(cm, b, values, with_prior = TRUE) {
-  part <- if (with_prior) prior_gamma_part(cm, b, values) else list(shape = numeric(b$n_elem), rate = numeric(b$n_elem))
+gamma_conditional <- function(cm, b, values) {
+  part <- prior_gamma_part(cm, b, values)
   for (child in b$children) {
     p <- child_gamma_part(cm, b, child, values)
     part$shape <- part$shape + p$shape

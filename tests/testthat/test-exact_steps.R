@@ -80,7 +80,7 @@ test_that("Geweke: regression of a latent quantile, with the rescaling step", {
   cm <- cond_model(m, list(x = c(-1, 0, 1, 2), N = 4, id = 1:4, y = stats::rnorm(4)))
   expect_true("rescale" %in% sweep_steps(cm)$update)
   set.seed(2)
-  for (p in list(cond_plan(cm), cond_plan(cm, marginalize = list(g = "z")))) {
+  for (p in list(cond_plan(cm), plan_joint(cm, marginalize = list(g = "z")))) {
     r <- cond_geweke(cm, p, n_iter = 8000, n_forward = 20000)
     expect_true(attr(r, "passed"))
     expect_gt(min(r$ess), 400)

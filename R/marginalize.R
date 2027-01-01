@@ -8,7 +8,7 @@
 
 joint_max_dim <- 1000
 
-# 使用者要求的一組：vars 一起抽，out 積分掉（NULL 是沒有）
+# 一組：vars 一起抽，out 積分掉（NULL 是沒有）
 normal_group <- function(cm, blocks, vars, out = NULL) {
   all_vars <- c(vars, out)
   what <- if (is.null(out)) sprintf("joint = %s", paste(vars, collapse = " + ")) else sprintf("marginalize: `%s` out of %s", out, paste0("`", vars, "`", collapse = ", "))

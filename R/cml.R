@@ -132,10 +132,8 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
   out$person_pattern <- out$person_score <- rep(NA_integer_, N)
   for (g in seq_along(groups)) out$person_pattern[seen[groups[[g]]]] <- g
   out$person_score[seen] <- as.integer(rowSums(X, na.rm = TRUE))
-  out$X <- X
   out$J <- J
   out$L <- L
-  out$item_of_row <- item
   # 目標裡的其他項：題目參數自己的先驗，以及其他讀到題目參數的宣告
   out$other_decls <- which(vapply(seq_along(decls), \(kk) kk != k && decls[[kk]]$type == "stoch" &&
     (decls[[kk]]$target %in% item_vars || any(item_vars %in% reads[[kk]])), logical(1)))

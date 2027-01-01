@@ -340,12 +340,4 @@ family_vars <- function(cm, k, setup) {
 }
 
 # 這些變數的值和上次一樣就回傳上次的結果（存在這個 ECM 階段的 stack_cache）
-memo_by_vars <- function(setup, key, vars, values, compute) {
-  cache <- setup$stack_cache
-  snap <- values[vars]
-  hit <- cache[[key]]
-  if (!is.null(hit) && identical(hit$snap, snap)) return(hit$val)
-  val <- compute()
-  cache[[key]] <- list(snap = snap, val = val)
-  val
-}
+memo_by_vars <- function(setup, key, vars, values, compute) local_memo(setup, key, values[vars], compute)
