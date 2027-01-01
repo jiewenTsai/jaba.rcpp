@@ -41,7 +41,7 @@ test_that("the refusals for a quantile model and for something that is no model 
   cm <- cond_model(with_line(rt_example("null"), quote(zeta ~ quadrature(asymmetric_laplace(cc * theta, v, 0.5, dim = N)))), d)
   expect_error(cond_ecm(cm), "`zeta` is marked quadrature.*gibbs")
   g <- cond_gibbs(cm, n_iter = 20, n_burn = 10)
-  expect_true(all(is.finite(suppressWarnings(cond_marginal_loglik(g)))))
+  expect_error(cond_marginal_loglik(g), "asymmetric Laplace density")
   expect_error(cond_geweke(list(mu = 1)), "needs a model from cond_model")
 })
 

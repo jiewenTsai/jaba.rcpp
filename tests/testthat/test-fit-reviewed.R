@@ -185,7 +185,7 @@ test_that("results that were stopped by mistake", {
   s <- predict(f, type = "theta")
   expect_equal(s$mean, predict(quiet(jaba.graph::fit(jaba.graph::integrate_out(g, theta), ecm())), type = "theta")$mean, tolerance = .1)
   expect_gt(quiet(jaba.graph::reliability(f)), .3)
-  expect_true(all(is.finite(predict(f)$mean)))
+  expect_equal(mean(predict(f)), mean(long$y), tolerance = .05)
   # A few persons fixed
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
