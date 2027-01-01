@@ -11,7 +11,7 @@
 # collapse = TRUE is another sampler (see the top of R/gibbs_grid.R). Returns jaba_cond_gibbs; with several chains values,
 # accept and the like are those of the first chain
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
-                       init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
+                       init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
                        chains = 1, thin = 1, keep_mean = NULL, keep_burn = FALSE, progress = interactive(), draw_step = NULL) {
   chains <- check_count(chains)
@@ -19,7 +19,7 @@ cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
   if (!is.list(plan)) stop("jaba: the second argument of cond_gibbs() is the plan, from cond_plan(cm). Write the others with their names, for example n_iter = 2000", call. = FALSE)
   say_held(cm)
   plan <- plan_draw_step(cm, plan, draw_step, isTRUE(collapse))
-  o <- list(thin = thin, monitor = if (!missing(monitor)) monitor, rng = match.arg(rng), mh = match.arg(mh), moves = moves,
+  o <- list(thin = thin, monitor = if (!missing(monitor)) monitor, mh = match.arg(mh), moves = moves,
     keep_mean = keep_mean, keep_burn = keep_burn, progress = progress)
   if (isTRUE(collapse)) return(gibbs_collapsed(cm, plan, n_iter, n_burn, init, chains, c(o, list(n_nodes = n_nodes, n_weights = n_weights))))
   gibbs_chains(cm, plan, gibbs_settings(cm, o, n_iter, n_burn), init, chains)
@@ -57,8 +57,6 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
 # One chain. s is the result of gibbs_settings(). which holds the number of the chain and the total (only for
 # printing the progress). resume: a chain that is continued (continue_draws()), without another burn-in
 gibbs_run <- function(cm, plan, s, init = NULL, which = c(1, 1), resume = NULL) {
-  old <- options(jaba.rng = s$rng)
-  on.exit(options(old), add = TRUE)
   shown <- plan
   plan <- gibbs_plan(plan, s$mh)
   own <- curve_own(plan)
@@ -231,8 +229,7 @@ gibbs_steps <- function(cm, plan) {
     if (b$update == "dirichlet") add(b$var, b$update, on_values(dirichlet_draw, b))
     if (b$update == "beta") add(b$var, b$update, on_values(beta_draw, b))
   }
-  is_unit_mh <- \(b) b$update == "mvnormal" && isFALSE(b$conjugate)
-  mh <- Filter(\(b) is.null(b$own) && (b$update == "mh" || is_unit_mh(b)), own)
+  mh <- Filter(\(b) is.null(b$own) && is_mh(b), own)
   if (length(mh) > 0) {
     # One sweep in every 5 uses the random walk instead (a fixed schedule that does not look at the state, so it
     # does not affect the invariant distribution)
@@ -247,12 +244,10 @@ gibbs_steps <- function(cm, plan) {
   for (b in own) {
     local({
       b <- b
-      skip <- \(state, draw) if (b$var %in% state$done) state else draw(cm, b, state)
       if (!is.null(b$own)) return(add(b$var, "own", \(state) own_draw(cm, b, state)))
-      if (b$update == "mh") add(b$var, "mh", \(state) skip(state, mh_step))
-      if (is_unit_mh(b)) add(b$var, "mh", \(state) skip(state, mh_unit_step))
+      if (is_mh(b)) add(b$var, "mh", \(state) if (b$var %in% state$done) state else mh_step(cm, b, state))
       if (b$update == "cml") add(b$var, "cml", \(state) cml_step(cm, b, state), vars = b$vars)
-      if (b$update == "scale") add(b$var, "scale", on_values(scale_draw, b))
+      if (b$update == "scale") add(b$var, "scale", on_values(gamma_draw, b))
     })
   }
   for (g in Filter(\(g) g$kind == "item", groups)) {
@@ -333,13 +328,17 @@ gibbs_steps <- function(cm, plan) {
   steps
 }
 
-# ---- Precision and variance blocks (Gamma, inverse Gamma conjugate) --------------------------------
+# ---- Precision, variance and scale blocks (Gamma, inverse Gamma) ------------------------------
+# The conditional distribution of a precision (gamma) is Gamma(shape, rate). That of a variance, or of the scale of an
+# ALD, is InvGamma(shape, rate), that is, 1 / x ~ Gamma(shape, rate); a standard deviation (b$sd) is drawn through its
+# square. shape and rate are sums over the prior and the rows, the same sums for all of them.
 
-# The conditional distribution of a precision block (gamma) is Gamma(shape, rate). That of a variance block
-# (invgamma) is InvGamma(shape, rate), that is, 1 / x ~ Gamma(shape, rate). The contributions of the child
-# declarations are the same for both: each row adds 1/2 to shape and r^2 / (2 sd^2) to rate, where sd is the
-# value with the block set to 1 (r is the response minus the mean). weight: weight of each row (for ECM the
-# posterior weights of the nodes)
+# The rows of one child declaration, summed by element. sd or c is the scale of the row with the block set to 1, r the
+# response minus the mean. weight: weight of each row (for ECM the posterior weights of the nodes)
+#   normal rows  1/2 and r^2 / (2 sd^2)
+#   ALD rows     1 and rho(r) / c, rho(r) = r (tau - I(r < 0)): the density with the mixing variable integrated out.
+#     Given the mixing variable it is conjugate too (shape 3/2), but the two hold each other back and the chain moves very
+#     slowly. So this draw must come before the augmentation variables
 child_gamma_part <- function(cm, b, child, values, weight = 1) {
   child <- child_at(cm, child, values)
   if (is.null(child$elem)) stop("jaba: precision/variance block does not support multi-element rows", call. = FALSE)
@@ -347,15 +346,19 @@ child_gamma_part <- function(cm, b, child, values, weight = 1) {
   rows <- used_rows(child$elem)
   w <- pick(rep_len(weight, length(child$elem)), rows)
   resp <- pick(decl_target(cm, child$decl, values), rows)
-  if (fam$log_response) resp <- log(resp)
+  if (isTRUE(fam$log_response)) resp <- log(resp)
   r <- resp - pick(eval_decl(cm, child$decl, fam$eta, values), rows)
-  c1 <- precision_coef(cm, b$var, child, values)
   e <- pick(child$elem, rows)
+  if (fam$type == "ald") {
+    tau <- pick(eval_decl(cm, child$decl, fam$tau, values), rows)
+    return(list(shape = sum_by(w, e, b$n_elem), rate = sum_by(w * r * (tau - (r < 0)) / scale_coef(cm, b$var, child, values), e, b$n_elem)))
+  }
+  c1 <- precision_coef(cm, b$var, child, values)
   list(shape = sum_by(w / 2, e, b$n_elem), rate = sum_by(w * c1 * r^2 / 2, e, b$n_elem))
 }
 
 # The part of the prior, in the order of the elements. gamma: gamma(alpha, beta) of the DSL is shape,
-# scale = 1 / beta in the IR, so rate = beta. invgamma: inv_gamma(alpha, beta) of the DSL is shape,
+# scale = 1 / beta in the IR, so rate = beta. inv_gamma(alpha, beta) of the DSL is shape,
 # rate = 1 / beta in the IR, and the Gamma rate of 1 / x is beta
 prior_gamma_part <- function(cm, b, values) {
   k <- b$prior_decl
@@ -369,8 +372,24 @@ prior_gamma_part <- function(cm, b, values) {
   list(shape = shape, rate = rate)
 }
 
+# half-t prior: s | u ~ IG(df / 2, df / u), u ~ IG(1 / 2, 1 / A^2) (Huang & Wand, 2013), s the variance.
+# u is drawn here from the current s every time and need not be stored
+half_t_part <- function(cm, b, values) {
+  k <- b$prior_decl
+  a <- decl_args(cm, k, values)
+  e <- cm$elem_of_row[[k]]
+  s <- as.vector(values[[b$var]])[e]
+  if (isTRUE(b$sd)) s <- s^2
+  shape <- rate <- rep(1, b$n_elem)
+  u <- 1 / stats::rgamma(length(e), (a$df + 1) / 2, rate = a$df / s + 1 / a$scale^2)
+  shape[e] <- a$df / 2
+  rate[e] <- a$df / u
+  list(shape = shape, rate = rate)
+}
+
 gamma_conditional <- function(cm, b, values) {
-  part <- prior_gamma_part(cm, b, values)
+  half_t <- cm$ir$decls[[b$prior_decl]]$dist %in% c("d_half_t", "d_half_t_var")
+  part <- if (half_t) half_t_part(cm, b, values) else prior_gamma_part(cm, b, values)
   for (child in b$children) {
     p <- child_gamma_part(cm, b, child, values)
     part$shape <- part$shape + p$shape
@@ -382,7 +401,7 @@ gamma_conditional <- function(cm, b, values) {
 gamma_draw <- function(cm, b, values) {
   part <- gamma_conditional(cm, b, values)
   g <- stats::rgamma(b$n_elem, shape = part$shape, rate = part$rate)
-  values[[b$var]][] <- if (b$update == "gamma") g else 1 / g
+  values[[b$var]][] <- if (b$update == "gamma") g else if (isTRUE(b$sd)) sqrt(1 / g) else 1 / g
   enforce_fixed(cm, values)
 }
 
@@ -405,16 +424,13 @@ augment <- function(cm, plan, values) {
   out <- lapply(decls, \(k) {
     fam <- cm$families[[k]]
     eta <- eval_decl(cm, k, fam$eta, values)
-    stream <- identical(getOption("jaba.rng"), "stream")
     if (fam$type == "logit") {
       size <- eval_decl_short(cm, k, fam$size, values)
-      if (stream) return(as.vector(.draw_aug_stream(0L, dbl(size), eta, stream_seed(), stream_seed())))
-      return(as.vector(.draw_pg(size, eta)))
+      return(as.vector(.draw_aug_stream(0L, dbl(size), eta, stream_seed(), stream_seed())))
     }
     y <- decl_target(cm, k, values)
     if (fam$type == "ald") return(ald_draw_v(y - eta, ald_terms(cm, k, values)))
-    if (stream) return(as.vector(.draw_aug_stream(1L, dbl(y), eta, stream_seed(), stream_seed())))
-    as.vector(.draw_probit_z(y, eta))
+    as.vector(.draw_aug_stream(1L, dbl(y), eta, stream_seed(), stream_seed()))
   })
   stats::setNames(out, as.character(decls))
 }
@@ -437,6 +453,30 @@ ald_draw_v <- function(r, a) {
   1 / as.vector(.draw_invgauss(sqrt(g / d), g))
 }
 
+# Given its augmentation variable a probit or ALD row is a normal row, y ~ N(eta, var). Returns y and var (one number when it
+# is the same in every row)
+normal_rows <- function(cm, k, values, aug_k, y = decl_target(cm, k, values)) {
+  fam <- cm$families[[k]]
+  if (fam$type == "probit") return(list(y = aug_k, var = 1))
+  if (fam$type == "ald") {
+    a <- ald_terms(cm, k, values)
+    return(list(y = y - a$shift * aug_k, var = a$k2 * a$sigma * aug_k))
+  }
+  sd <- if (is.null(fam$scale)) decl_args(cm, k, values)$sd else eval_decl_short(cm, k, fam$scale, values)
+  list(y = if (isTRUE(fam$log_response)) log(y) else y, var = sd^2)
+}
+
+# The precision w of each row of declaration k (one number when it is the same in every row) and w * (y - c0), where c0 is
+# the predictor without the block. Every exact draw of a block that is linear in the predictor is built from these; a new
+# augmentation is added here
+row_weights <- function(cm, k, c0, values, aug_k, y = decl_target(cm, k, values)) {
+  fam <- cm$families[[k]]
+  if (fam$type == "logit") return(list(w = aug_k, wr = y - eval_decl_short(cm, k, fam$size, values) / 2 - aug_k * c0))
+  r <- normal_rows(cm, k, values, aug_k, y)
+  w <- 1 / r$var
+  list(w = w, wr = w * (r$y - c0))
+}
+
 # ---- Normal blocks ------------------------------------------------------------
 
 # Contribution of one child to the precision and the linear term of the block (summed by element).
@@ -446,7 +486,6 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
   k <- child$decl
   fam <- cm$families[[k]]
   n <- cm$ir$decls[[k]]$n_rows
-  y <- decl_target(cm, k, values)
   aug_k <- if (is.null(aug_k)) numeric() else as.vector(aug_k)
   at <- function(x) {
     values[[b$var]][] <- x
@@ -455,24 +494,17 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
   t <- affine_step(b, values)
   v0 <- at(0)
   v1 <- at(t)
-  fixed <- \(x) list(x = dbl(x), rows = length(x), cols = 1L)
-  # Kind of the C++ loop and the constant of each row: size for logit, the variance for the normal; the ALD is
-  # turned into a normal with a shifted mean. Rows that do not read the block (elem is NA) are skipped in the sums
+  # The same as row_weights(), in C++ together with the predictor because this is the most frequent step: kind 0 is a logit
+  # row, a1 its size; kind 2 a normal row, a1 its variance. Rows that do not read the block (elem is NA) are skipped
   if (fam$type == "logit") {
     kind <- 0L
     a1 <- row_arg(cm, k, fam$size, values)
-  } else if (fam$type == "probit") {
-    kind <- 1L
-    a1 <- fixed(1)
-  } else if (fam$type == "ald") {
-    a <- ald_terms(cm, k, values)
-    kind <- 2L
-    a1 <- fixed(a$k2 * a$sigma * aug_k)
-    y <- y - a$shift * aug_k
+    y <- decl_target(cm, k, values)
   } else {
     kind <- 2L
-    if (fam$log_response) y <- log(y)
-    a1 <- fixed(eval_decl_short(cm, k, fam$scale, values)^2)
+    r <- normal_rows(cm, k, values, aug_k)
+    a1 <- list(x = dbl(r$var), rows = length(r$var), cols = 1L)
+    y <- r$y
   }
   p <- .normal_part(kind, row_arg(cm, k, fam$eta, v0), row_arg(cm, k, fam$eta, v1), a1, v0, v1, dbl(y), aug_k,
     dbl(if (length(weight) == 1) weight else rep_len(weight, n)), as.integer(child$elem), as.integer(b$n_elem))
@@ -585,18 +617,35 @@ normal_draw <- function(cm, b, values, aug) {
 
 # ---- MH blocks ----------------------------------------------------------------
 
-# Log conditional density of each element of the block (without augmentation variables): the prior plus the log
-# densities of the rows of the child declarations
-block_logtarget <- function(cm, b, values) {
+# A multi_normal() vector without a conjugate form is drawn by MH too
+is_mh <- function(b) b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate))
+
+# The units of a block are the sets of its elements that share one value of the conditional density: the elements that some
+# row reads together, or that ordered() links (plan_unit_block()). Without b$unit every element is a unit of its own.
+# block_unit() gives the unit of each element, block_pos() its place in the unit
+block_unit <- function(b) b$unit %||% seq_len(b$n_elem)
+block_pos <- function(b) b$pos %||% rep(1L, b$n_elem)
+
+# The unit that each row of a child declaration reads; NA for the rows that do not read the block
+child_unit <- function(cm, b, child, values) {
+  if (!is.null(child$unit_row) && !isTRUE(child$dynamic)) return(child$unit_row)
+  elem <- child_at(cm, child, values)$elem
+  if (is.null(elem)) stop(sprintf("jaba: dynamic index on `%s` reads multiple elements per row", b$var), call. = FALSE)
+  if (is.null(b$unit)) elem else b$unit[elem]
+}
+
+# Log conditional density of each unit (without augmentation variables): the prior plus the log densities of the rows
+# that read it
+block_target <- function(cm, b, values) {
   k <- b$prior_decl
   out <- order_penalty(cm, b, values[[b$var]])
-  e <- cm$elem_of_row[[k]]
-  out[e] <- out[e] + decl_loglik(cm, k, values)
-  for (child in b$children) {
-    child <- child_at(cm, child, values)
-    # Rows that do not read the block (the number is NA) are skipped
-    out <- out + loglik_by(cm, child$decl, values, child$elem, b$n_elem)
-  }
+  prior <- sum_by(decl_loglik(cm, k, values), block_unit(b)[cm$elem_of_row[[k]]], length(out))
+  block_likelihood(cm, b, values, out + prior)
+}
+
+# Only the rows that read the block, added to out
+block_likelihood <- function(cm, b, values, out = numeric(b$n_unit %||% b$n_elem)) {
+  for (ch in b$children) out <- out + loglik_by(cm, ch$decl, values, child_unit(cm, b, ch, values), length(out))
   out
 }
 
@@ -665,62 +714,34 @@ elem_boxes <- function(cm, plan) {
   plan
 }
 
+# One random walk step: one element of every unit is proposed at a time, and it is accepted by the density of its unit. The
+# density of a unit depends only on its own elements, so for the next position the units that moved take the new value and
+# the others keep the old one
 mh_step <- function(cm, b, state) {
-  if (!is.null(b$unit)) return(mh_unit_step(cm, b, state))
   v <- b$var
-  sel <- which(rep_len(b$free %||% TRUE, b$n_elem))
-  if (length(sel) == 0) return(state)
-  values <- state$values
-  x <- values[[v]][sel]
-  u <- to_free(x, b$support)
-  u_new <- u + state$step[[v]][sel] * stats::rnorm(length(sel))
-  x_new <- from_free(u_new, b$support)
-  values_new <- values
-  values_new[[v]][sel] <- x_new
-  bt_old <- block_logtarget(cm, b, values)[sel]
-  bt_new <- block_logtarget(cm, b, values_new)[sel]
-  log_ratio <- bt_new + log_jacobian(u_new, b$support) - bt_old - log_jacobian(u, b$support)
-  accept <- in_open_support(x_new, b$support) & is.finite(bt_new) & (log(stats::runif(length(sel))) < log_ratio)
-  accept[is.na(accept)] <- FALSE
-  values[[v]][sel[accept]] <- x_new[accept]
-  state$values <- values
-  state$accepted[[v]][sel] <- state$accepted[[v]][sel] + accept
-  state$tries[[v]][sel] <- state$tries[[v]][sel] + 1
-  state$batch_accepted[[v]][sel] <- state$batch_accepted[[v]][sel] + accept
-  state$batch_tries[[v]][sel] <- state$batch_tries[[v]][sel] + 1
-  state
-}
-
-# MH for a unit block: each time only element h of each unit is proposed, and it is accepted by the target ratio
-# of the unit. The target of a unit looks only at its own elements, so a unit that rejects keeps the old target
-# and a unit that accepts takes the new one, and the next position need not compute the current target again
-mh_unit_step <- function(cm, b, state) {
-  v <- b$var
+  unit <- block_unit(b)
+  pos <- block_pos(b)
+  free <- rep_len(b$free %||% TRUE, b$n_elem)
   cur <- NULL
-  for (h in seq_len(max(b$pos))) {
-    sel <- b$pos == h & (b$free %||% TRUE)
-    if (!any(sel)) next
+  for (h in seq_len(max(pos))) {
+    sel <- which(pos == h & free)
+    if (length(sel) == 0) next
+    at <- unit[sel]
+    s <- sup_at(b$support, sel)
     values <- state$values
-    u <- to_free(values[[v]], b$support)
-    u_new <- u
-    u_new[sel] <- u[sel] + state$step[[v]][sel] * stats::rnorm(sum(sel))
-    values_new <- values
-    values_new[[v]][] <- from_free(u_new, b$support)
-    bad_open <- tabulate(b$unit[sel][!in_open_support(values_new[[v]][sel], b$support)], b$n_unit) > 0
-    jac <- sum_by(log_jacobian(u_new[sel], b$support) - log_jacobian(u[sel], b$support), b$unit[sel], b$n_unit)
-    if (is.null(cur)) cur <- unit_logtarget(cm, b, values)
-    new_t <- unit_logtarget(cm, b, values_new)
-    log_ratio <- new_t - cur + jac
-    accept_unit <- !bad_open & is.finite(new_t) & (log(stats::runif(b$n_unit)) < log_ratio)
-    accept_unit[is.na(accept_unit)] <- FALSE
-    cur[accept_unit] <- new_t[accept_unit]
-    accept <- sel & accept_unit[b$unit]
-    values[[v]][accept] <- values_new[[v]][accept]
-    state$values <- values
-    state$accepted[[v]] <- state$accepted[[v]] + accept
-    state$tries[[v]] <- state$tries[[v]] + sel
-    state$batch_accepted[[v]] <- state$batch_accepted[[v]] + accept
-    state$batch_tries[[v]] <- state$batch_tries[[v]] + sel
+    u <- to_free(values[[v]][sel], s)
+    u_new <- u + state$step[[v]][sel] * stats::rnorm(length(sel))
+    x_new <- from_free(u_new, s)
+    values[[v]][sel] <- x_new
+    if (is.null(cur)) cur <- block_target(cm, b, state$values)
+    new <- block_target(cm, b, values)
+    log_ratio <- new[at] + log_jacobian(u_new, s) - cur[at] - log_jacobian(u, s)
+    accept <- in_open_support(x_new, s) & is.finite(new[at]) & (log(stats::runif(length(sel))) < log_ratio)
+    accept[is.na(accept)] <- FALSE
+    cur[at[accept]] <- new[at[accept]]
+    state$values[[v]][sel[accept]] <- x_new[accept]
+    for (k in c("accepted", "batch_accepted")) state[[k]][[v]][sel] <- state[[k]][[v]][sel] + accept
+    for (k in c("tries", "batch_tries")) state[[k]][[v]][sel] <- state[[k]][[v]][sel] + 1
   }
   state
 }

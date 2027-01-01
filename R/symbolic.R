@@ -15,10 +15,89 @@ call_args <- function(e) Filter(\(a) !identical(a, quote(expr = )), as.list(e)[-
 # jaba.graph::ir_linear_form()
 affine_in <- function(e, vars) is.null(e) || jaba.graph::ir_linear_form(e, vars)$linear
 
-# Functions with a bend (discontinuous derivative) or a jump
-jump_funs <- c("step", "equals", "<", ">", "<=", ">=", "==", "!=", "!", "&", "|", "&&", "||", "floor", "ceiling", "round", "trunc",
-  "sign", "%%", "%/%", "any", "all")
-bend_funs <- c("max", "min", "pmax", "pmin", "abs", jump_funs)
+# ---- What kind a function is ------------------------------------------------------------------
+#
+# The table of the functions that jaba knows; each function is in one line. A function that is not here is looked at through
+# its body when the user wrote it, and otherwise the careful answer is taken.
+#   smooth  no bend by itself (sqrt() and a power can have one where the base touches 0, see not_surely_smooth())
+#   bend    continuous with a jump in the derivative
+#   jump    a jump in the value
+#   flat    far out the value does not change any more, so another variable can look as if it had no effect
+#   row     computed over a whole column it gives the same as row by row, as matrix_index() writes it
+#           (elementwise_funs in R/model.R is a part of these: the functions that may take a whole stretch x[1:3])
+#   exact   has an exact rule in the closed forms of R/cml.R and R/latent_exact.R
+#   column  inside a user function it turns a whole column into one number, or mixes the rows
+#   plain   inside a user function it only arranges numbers or is syntax, and adds no bend
+fun_table <- list(
+  "smooth row exact" = c("(", "+", "-", "*", "/", "^", "pow", "[", "log", "log1p", "expm1", "sqrt", "sin", "cos", "tan", "logit", "qlogis",
+    "probit", "qnorm"),
+  "smooth row exact plain" = "exp",
+  "smooth row exact flat" = c("ifelse", "tanh", "ilogit", "inv_logit", "expit", "plogis", "phi", "Phi", "iprobit", "pnorm", "icloglog"),
+  "smooth row" = c("cloglog", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce", ".jc_each"),
+  "smooth exact" = c("c", "inprod"),
+  "smooth exact column" = c("sum", "prod"),
+  "smooth column" = "mean",
+  "smooth" = "%*%",
+  "bend row exact" = c("pmax", "pmin", "abs"),
+  "bend column" = c("max", "min"),
+  "jump row" = c("step", "equals", "<", ">", "<=", ">=", "==", "!=", "!", "&", "|", "floor", "ceiling", "round", "trunc", "sign", "%%", "%/%"),
+  "jump column" = c("&&", "||", "any", "all"),
+  "flat row" = "inv_cloglog",
+  "row" = c("gamma", "lgamma", "digamma", "trigamma", "lbeta", "choose", "lchoose", "asin", "acos", "asinh", "acosh", "atanh", "log2", "log10"),
+  "row exact plain" = ":",
+  "row plain" = c("sinh", "cosh", "atan", "cbind", "rep_len", "length"),
+  "column" = c("range", "if", "while", "switch", "sd", "var", "median", "cumprod", "rev", "sort", "order", "which", "which.max", "which.min",
+    "isTRUE", "isFALSE", "Reduce", "do.call"),
+  "column plain" = "cumsum",
+  "plain" = c("{", "<-", "=", "return", "[[", "$", "nrow", "ncol", "NROW", "NCOL", "dim", "seq_len", "seq_along", "rep", "matrix", "array",
+    "numeric", "rbind", "t", "outer", "crossprod", "tcrossprod", "%o%", "drop", "unname", "as.numeric", "as.vector", "as.matrix", "rowSums",
+    "colSums", "rowMeans", "colMeans")
+)
+
+# The functions with at least one of the properties
+funs_with <- function(...) unlist(fun_table[vapply(strsplit(names(fun_table), " "), \(p) any(p %in% c(...)), logical(1))], use.names = FALSE)
+
+smooth_funs <- funs_with("smooth")
+jump_funs <- funs_with("jump")
+bend_funs <- funs_with("bend", "jump")
+flat_funs <- funs_with("flat", "bend", "jump")
+row_funs <- funs_with("row")
+std_ast_funs <- funs_with("exact")
+column_funs <- funs_with("column")
+plain_funs <- funs_with("plain")
+
+# The functions written by the user: fn, and those that it calls, each found from where the other was written. An empty list when
+# fn has no body to read. A function of a package that the body calls is not followed: for the questions below it is
+# an unknown name
+user_funs <- function(fn, env = cond_fun_env(), found = list()) {
+  f <- if (nzchar(fn)) get0(fn, envir = env, mode = "function")
+  if (is.null(f) || is.primitive(f) || (length(found) > 0 && isNamespace(environment(f)))) return(found)
+  if (any(vapply(found, identical, logical(1), f))) return(found)
+  found <- c(found, stats::setNames(list(f), fn))
+  for (g in unique(all.names(body(f)))) found <- user_funs(g, environment(f), found)
+  found
+}
+
+# The names used in a user function and in the user functions that it calls
+user_fun_heads <- function(fn) unique(unlist(lapply(user_funs(fn), \(f) all.names(body(f)))))
+
+user_fun_bends <- function(fn, funs = bend_funs) any(user_fun_heads(fn) %in% c(funs, "if", "ifelse", "switch"))
+
+# Computing a whole column at once may differ from computing row by row: max(x, 1) turns the whole column into one number
+user_fun_mixes <- function(fn) any(user_fun_heads(fn) %in% column_funs)
+
+# Every function that it uses is known to be smooth. The argument can be any expression, so a square root and a power that is
+# not a whole number never count as smooth
+user_fun_smooth <- function(fn) {
+  fs <- user_funs(fn)
+  known <- c(setdiff(c(smooth_funs, plain_funs), c("sqrt", "ifelse")), names(fs))
+  powers_ok <- function(e) {
+    if (!is.call(e)) return(TRUE)
+    if (call_name(e) %in% c("^", "pow") && !whole_power(e[[3L]])) return(FALSE)
+    all(vapply(as.list(e)[-1L], powers_ok, logical(1)))
+  }
+  length(fs) > 0 && !isNamespace(environment(fs[[1L]])) && all(vapply(fs, \(f) powers_ok(body(f)) && all(expr_call_heads(body(f)) %in% known), logical(1)))
+}
 
 # The names of the functions with a bend in vars in an expression, character() when there are none. For user functions
 # their content is looked at
@@ -43,32 +122,6 @@ bend_heads <- function(e, vars, funs = bend_funs) {
 
 bends <- function(e, vars) length(bend_heads(e, vars)) > 0
 
-smooth_funs <- c("(", "+", "-", "*", "/", "^", "pow", "c", "sum", "prod", "mean", "inprod", "%*%", "[", "ifelse", "exp", "log", "log1p",
-  "expm1", "sqrt", "sin", "cos", "tan", "tanh", "ilogit", "inv_logit", "expit", "plogis", "logit", "qlogis", "phi", "Phi", "iprobit",
-  "pnorm", "probit", "qnorm", "icloglog", "cloglog", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce", ".jc_each")
-
-# Whether a user function contains a function that bends. When the functions it calls are also written by the user,
-# they are looked at too
-user_fun_bends <- function(fn, funs = bend_funs, env = cond_fun_env(), seen = list()) {
-  f <- get0(fn, envir = env, mode = "function")
-  if (is.null(f) || is.primitive(f) || any(vapply(seen, identical, logical(1), f))) return(FALSE)
-  used <- all.names(body(f))
-  if (any(used %in% c(funs, "if", "ifelse", "switch"))) return(TRUE)
-  own <- Filter(\(g) is_own_fun(g, environment(f)), unique(used))
-  any(vapply(own, user_fun_bends, logical(1), funs = funs, env = environment(f), seen = c(seen, f)))
-}
-
-# Whether the name fn is a function written by the user (not in any package)
-is_own_fun <- function(fn, env) {
-  f <- get0(fn, envir = env, mode = "function")
-  !is.null(f) && !is.primitive(f) && !isNamespace(environment(f))
-}
-
-# Syntax used to write functions, and functions that arrange data: they do not bend the result by themselves
-plain_funs <- c("{", "<-", "=", "return", ":", "[[", "$", "length", "nrow", "ncol", "NROW", "NCOL", "dim", "seq_len", "seq_along",
-  "rep", "rep_len", "matrix", "array", "numeric", "cbind", "rbind", "t", "outer", "crossprod", "tcrossprod", "%o%", "drop", "unname",
-  "as.numeric", "as.vector", "as.matrix", "rowSums", "colSums", "rowMeans", "colMeans", "cumsum", "exp", "sinh", "cosh", "atan")
-
 # An expression may have a bend in vars; wider than bend_heads(): besides those visible from the name, also
 # sqrt((a - 1)^2), unknown functions, and user functions whose content is not entirely smooth functions. Used only for
 # parameters; on_crease() decides by plugging in values whether there really is one; listing too many costs only a
@@ -91,22 +144,6 @@ not_surely_smooth <- function(e, vars) {
 whole_power <- function(e) {
   while (is.call(e) && call_name(e) == "(") e <- e[[2L]]
   is.numeric(e) && length(e) == 1L && e == round(e)
-}
-
-user_fun_smooth <- function(fn, env = cond_fun_env(), seen = list()) {
-  # Those without a name (stats::approx(), a function written on the spot): not known
-  if (!nzchar(fn)) return(FALSE)
-  f <- get0(fn, envir = env, mode = "function")
-  if (is.null(f) || is.primitive(f) || isNamespace(environment(f))) return(FALSE)
-  if (any(vapply(seen, identical, logical(1), f))) return(TRUE)
-  powers_ok <- function(e) {
-    if (!is.call(e)) return(TRUE)
-    if (call_name(e) %in% c("^", "pow") && !whole_power(e[[3L]])) return(FALSE)
-    all(vapply(as.list(e)[-1L], powers_ok, logical(1)))
-  }
-  # The argument can be any expression, so a square root never counts as smooth
-  known <- setdiff(c(smooth_funs, plain_funs), c("sqrt", "ifelse"))
-  powers_ok(body(f)) && all(vapply(setdiff(expr_call_heads(body(f)), known), user_fun_smooth, logical(1), env = environment(f), seen = c(seen, f)))
 }
 
 # ---- Which variables the coefficient and the constant term read ------------------------------
@@ -170,23 +207,13 @@ value_reads <- function(e) {
   unique(as.character(unlist(lapply(if (fn %in% c("[", ".jc_slice")) a[1L] else if (fn == "ifelse") a[-1L] else a, value_reads))))
 }
 
-# Functions that can make another variable "look as if it had no effect": those with a bend, and those that are flat
-# far out
-flat_funs <- c(bend_funs, "ifelse", "tanh", "ilogit", "inv_logit", "expit", "plogis", "phi", "Phi", "iprobit", "pnorm", "icloglog", "inv_cloglog")
-
-# When a user function contains one of these, computing a whole column at once may differ from computing row by row:
-# max(x, 1) turns the whole column into one number
-column_funs <- c("sum", "prod", "mean", "max", "min", "range", "any", "all", "if", "while", "switch", "sd", "var", "median",
-  "cumsum", "cumprod", "rev", "sort", "order", "which", "which.max", "which.min", "&&", "||", "isTRUE", "isFALSE", "Reduce", "do.call")
-
 # idx holds the loop variables, est the variables to be estimated
 mixes_rows <- function(e, idx = character(), est = character()) {
   if (!is.call(e)) return(FALSE)
   fn <- call_name(e)
   a <- call_args(e)
-  if (!fn %in% c(smooth_funs, bend_funs, "", ":") && fn %in% names(getOption("jaba.graph.custom_funs", list()))) {
-    if (user_fun_mixes(fn) || one_condition(e, idx, est)) return(TRUE)
-  }
+  if (!fn %in% c(smooth_funs, bend_funs, "", ":") && fn %in% names(getOption("jaba.graph.custom_funs", list())) &&
+    (user_fun_mixes(fn) || one_condition(e, idx, est))) return(TRUE)
   any(vapply(a, mixes_rows, logical(1), idx = idx, est = est))
 }
 
@@ -225,22 +252,6 @@ one_condition <- function(e, idx, est, seen = list()) {
   # The user functions that it calls are looked at in the same way
   inner <- setdiff(calls_to(body(f), names(getOption("jaba.graph.custom_funs", list()))), seen)
   any(vapply(inner, one_condition, logical(1), idx = by_row, est = moving, seen = c(seen, inner)))
-}
-
-# The names used in a user function (and in the user functions that it calls)
-user_fun_heads <- function(fn, seen = character()) {
-  used <- all.names(body(get0(fn, envir = cond_fun_env(), mode = "function")))
-  own <- setdiff(intersect(used, names(getOption("jaba.graph.custom_funs", list()))), c(seen, fn))
-  unique(c(used, unlist(lapply(own, user_fun_heads, seen = c(seen, fn)))))
-}
-
-user_fun_mixes <- function(fn, seen = character()) {
-  f <- get0(fn, envir = cond_fun_env(), mode = "function")
-  if (is.null(f) || is.primitive(f)) return(FALSE)
-  used <- all.names(body(f))
-  if (any(used %in% column_funs)) return(TRUE)
-  own <- setdiff(intersect(used, names(getOption("jaba.graph.custom_funs", list()))), c(seen, fn))
-  any(vapply(own, user_fun_mixes, logical(1), seen = c(seen, fn)))
 }
 
 # ---- Bends and jumps in the integrated variables ---------------------------------------------

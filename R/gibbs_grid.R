@@ -191,10 +191,6 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
       "and an integral on a grid is too coarse for them. Use collapse = FALSE, which samples from the exact posterior"), cm$ir$decls[[which(bent)[1]]]$target,
       intersect(c(all.vars(cm$ir$decls[[which(bent)[1]]]$rhs), cm$ir$decls[[which(bent)[1]]]$target), cm$latent$quadrature)[1]), call. = FALSE)
   }
-  # The augmentation variables in the sweep use the parallel random number stream (its seed comes from the random
-  # numbers of R, so set.seed() still reproduces the results), whatever the setting of the user is
-  old <- options(jaba.rng = "stream")
-  on.exit(options(old), add = TRUE)
   t0 <- proc.time()[[3]]
   st <- grid_start(cm, plan, n_nodes, init)
   start <- st$start
@@ -420,42 +416,16 @@ proposal_weights <- function(m, prop, n) {
     mcse = stats::sd(w) / (mean(w) * sqrt(n)))
 }
 
-# Slice sampling along coordinate j (stepping out and shrinkage of Neal 2003). The width is two standard
-# deviations of the proposal in this coordinate, with at most 7 steps outwards. Returns the new position and the
-# marginal posterior there
+# Slice sampling along coordinate j. The width is two standard deviations of the proposal in this coordinate. Returns the
+# new position and the marginal posterior there, which the last evaluation of slice_draw() has computed
 grid_slice <- function(m, u, cur, j, sd) {
-  at <- function(x) {
-    v <- u
-    v[j] <- x
-    m$lp(v)
+  state <- cur
+  f <- function(x) {
+    state <<- if (x == u[j]) cur else m$lp(replace(u, j, x))
+    if (is.finite(state$value)) state$value else -Inf
   }
-  level <- cur$value - stats::rexp(1)
-  w <- 2 * sd[j]
-  lo <- u[j] - w * stats::runif(1)
-  hi <- lo + w
-  left <- floor(8 * stats::runif(1))
-  right <- 7 - left
-  inside <- function(x) {
-    v <- at(x)$value
-    is.finite(v) && v > level
-  }
-  while (left > 0 && inside(lo)) {
-    lo <- lo - w
-    left <- left - 1
-  }
-  while (right > 0 && inside(hi)) {
-    hi <- hi + w
-    right <- right - 1
-  }
-  repeat {
-    x <- lo + (hi - lo) * stats::runif(1)
-    new <- at(x)
-    if (is.finite(new$value) && new$value > level) break
-    if (x < u[j]) lo <- x else hi <- x
-    if (hi - lo < 1e-10 * max(1, abs(u[j]))) return(list(u = u, state = cur))
-  }
-  u[j] <- x
-  list(u = u, state = new)
+  x <- slice_draw(f, 2 * sd[j], 8, u[j])
+  if (x == u[j]) list(u = u, state = cur) else list(u = replace(u, j, x), state = state)
 }
 
 # Hamiltonian move: leapfrog steps in the coordinates u = u0 + R'x, with a total length of about a quarter of

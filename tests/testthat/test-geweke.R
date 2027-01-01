@@ -9,10 +9,8 @@ test_that("Geweke: PG, probit, gamma and MH-within-Gibbs samplers reproduce the 
   }
 })
 
-test_that("Geweke test with the threaded random number streams (the default of cond_gibbs())", {
+test_that("Geweke: the Polya-Gamma and probit samplers reproduce the prior", {
   skip_on_cran()
-  old <- options(jaba.rng = "stream")
-  on.exit(options(old))
   set.seed(8)
   for (m in list(model_2pl, model_probit_ln)) {
     res <- cond_geweke(cond_model(m, sim_2pl(N = 4, J = 3)), n_iter = 20000, n_forward = 20000)

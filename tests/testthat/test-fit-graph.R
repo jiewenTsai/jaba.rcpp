@@ -25,6 +25,7 @@ test_that("fit(graph, ecm()) gives the numbers of cond_ecm()", {
   expect_error(jaba.graph::fit(m, ecm(init = list(bb = 1))), "`init` names `bb`", fixed = TRUE)
   expect_error(jaba.graph::fit(m, ecm(init = list(b = 1))), "must have 4 values", fixed = TRUE)
   expect_error(ecm(control = list(n_nodes = 5)), "`control` has no setting `n_nodes`", fixed = TRUE)
+  expect_error(gibbs(control = list(rng = "r")), "`control` has no setting `rng`", fixed = TRUE)
   expect_error(jaba.graph::fit(g, ecm()), "Run: fit(g |> integrate_out(theta), ecm())", fixed = TRUE)
 })
 

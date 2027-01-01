@@ -156,28 +156,6 @@ group_rows <- function(cm, g, members, k, values, aug) {
   list(c0 = c0, cols = cols, own = own)
 }
 
-# The precision w of each row, and w * r0
-group_weights <- function(cm, k, rows, values, aug) {
-  fam <- cm$families[[k]]
-  n <- cm$ir$decls[[k]]$n_rows
-  y <- if (rows$own) 0 else decl_target(cm, k, values)
-  if (fam$type == "logit") {
-    w <- aug[[as.character(k)]]
-    return(list(w = w, wr = y - eval_decl(cm, k, fam$size, values) / 2 - w * rows$c0))
-  }
-  if (fam$type == "probit") return(list(w = rep(1, n), wr = aug[[as.character(k)]] - rows$c0))
-  if (fam$type == "ald") {
-    a <- ald_terms(cm, k, values)
-    v <- aug[[as.character(k)]]
-    w <- 1 / (a$k2 * a$sigma * v)
-    return(list(w = w, wr = w * (y - a$shift * v - rows$c0)))
-  }
-  sd <- if (is.null(fam$scale)) decl_args(cm, k, values)$sd else eval_decl(cm, k, fam$scale, values)
-  if (isTRUE(fam$log_response)) y <- log(y)
-  w <- rep_len(1 / sd^2, n)
-  list(w = w, wr = w * (y - rows$c0))
-}
-
 # The joint precision and linear term. z is already kept apart: qz, hz, Q_xz (a vector when matched one to one,
 # otherwise p × n_z)
 group_system <- function(cm, plan, g, values, aug) {
@@ -193,7 +171,7 @@ group_system <- function(cm, plan, g, values, aug) {
   }
   for (k in g$decls) {
     rows <- group_rows(cm, g, members, k, values, aug)
-    u <- group_weights(cm, k, rows, values, aug)
+    u <- row_weights(cm, k, rows$c0, values, aug[[as.character(k)]], y = if (rows$own) 0 else decl_target(cm, k, values))
     is_z <- vapply(rows$cols, \(col) identical(col$var, g$out), logical(1))
     at <- lapply(rows$cols, \(col) if (identical(col$var, g$out)) col$elem else g$offset[[col$var]] + col$elem)
     for (i in seq_along(rows$cols)) {

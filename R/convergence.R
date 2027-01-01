@@ -13,18 +13,5 @@ draws_diagnostics <- function(draws, chain = NULL, type = c("rank", "classic")) 
   data.frame(par = colnames(draws), do.call(rbind, out))
 }
 
-# pars: names of variables (all elements) or names of elements. Returns the column numbers
-draws_columns <- function(fit, pars) {
-  names <- colnames(fit$draws)
-  if (is.null(pars)) return(seq_along(names))
-  base <- sub("\\[.*$", "", names)
-  bad <- setdiff(pars, c(names, base))
-  if (length(bad) > 0) {
-    stop(sprintf("jaba: `%s` in `pars` is not in the draws.%s The variables are: %s", bad[1], did_you_mean(bad[1], unique(base)),
-      paste(unique(base), collapse = ", ")), call. = FALSE)
-  }
-  which(names %in% pars | base %in% pars)
-}
-
 # Effective sample size of one chain, without splitting it in half
 chain_ess <- function(x) suppressWarnings(posterior::ess_basic(x, split = FALSE))

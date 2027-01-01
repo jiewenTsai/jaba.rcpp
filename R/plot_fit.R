@@ -1,17 +1,5 @@
 # Plots of a fit: estimates with intervals, traces, a set of fits. Uses base graphics.
 
-# Pick elements by name: variable names (all elements) or element names; stop when the variables do not have it
-pick_elements <- function(names, pars) {
-  if (is.null(pars)) return(seq_along(names))
-  block <- sub("\\[.*$", "", names)
-  lost <- pars[!pars %in% c(block, names)]
-  if (length(lost) > 0) {
-    stop(sprintf("jaba: the fit has no `%s`.%s It has %s", lost[1], did_you_mean(lost[1], unique(c(block, names))),
-      paste(utils::head(unique(block), 12), collapse = ", ")), call. = FALSE)
-  }
-  which(block %in% pars | names %in% pars)
-}
-
 # How many rows and columns the panels are arranged in; restored after drawing
 with_panels <- function(n, draw) {
   cols <- min(3, ceiling(sqrt(n)))
@@ -24,7 +12,7 @@ plot_ink <- c(line = "#2B6CB0", band = "#90CDF4", grey = "#A0AEC0", second = "#C
 
 # One panel per variable: points and intervals. tab has par, estimate, lower, upper
 plot_intervals <- function(tab, note) {
-  block <- sub("\\[.*$", "", tab$par)
+  block <- coordinate_vars(tab$par)
   # Parameters without an index go into the same panel
   single <- !grepl("\\[", tab$par)
   panel <- ifelse(single, "parameters", block)
@@ -99,9 +87,9 @@ plot.jaba_cond_ecm <- function(x, type = c("coef", "trace"), pars = NULL, level 
     return(invisible(x))
   }
   est <- stats::coef(x)
-  i <- pick_elements(names(est), pars)
-  ci <- stats::confint(x, level = level)
-  plot_intervals(data.frame(par = names(est)[i], estimate = unname(est[i]), lower = unname(ci[i, 1]), upper = unname(ci[i, 2])),
+  i <- chosen_elements(pars, names(est))
+  ci <- stats::confint(x, i, level = level)
+  plot_intervals(data.frame(par = names(est)[i], estimate = unname(est[i]), lower = unname(ci[, 1]), upper = unname(ci[, 2])),
     sprintf("estimate, %g%% interval", 100 * level))
   invisible(x)
 }
@@ -114,13 +102,13 @@ plot.jaba_cond_gibbs <- function(x, type = c("coef", "trace"), pars = NULL, leve
   if (is.null(pars)) {
     # The latent variables of each person are not drawn
     person <- unlist(x$cm$latent)
-    pars <- setdiff(unique(sub("\\[.*$", "", colnames(D))), person)
+    pars <- setdiff(unique(coordinate_vars(colnames(D))), person)
     if (length(pars) == 0) pars <- NULL
   }
-  i <- pick_elements(colnames(D), pars)
+  i <- chosen_elements(pars, colnames(D))
   if (type == "coef") {
-    q <- apply(D[, i, drop = FALSE], 2, stats::quantile, probs = 0.5 + c(-1, 1) * level / 2, names = FALSE)
-    plot_intervals(data.frame(par = colnames(D)[i], estimate = unname(colMeans(D[, i, drop = FALSE])), lower = q[1, ], upper = q[2, ]),
+    ci <- confint.jaba_cond_gibbs(x, i, level)
+    plot_intervals(data.frame(par = colnames(D)[i], estimate = unname(colMeans(D[, i, drop = FALSE])), lower = ci[, 1], upper = ci[, 2]),
       sprintf("posterior mean, %g%% interval", 100 * level))
     return(invisible(x))
   }

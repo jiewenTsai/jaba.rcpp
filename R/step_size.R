@@ -50,27 +50,14 @@ curve_size <- function(second, t, todo = rep(TRUE, length(t))) {
   out
 }
 
-# The log conditional density of each unit of a block
-block_target <- function(cm, b, values) if (is.null(b$unit)) block_logtarget(cm, b, values) else unit_logtarget(cm, b, values)
-
-# Only the rows that read the block, without the prior
-block_likelihood <- function(cm, b, values) {
-  out <- numeric(b$n_unit %||% b$n_elem)
-  for (ch in b$children) {
-    ch <- child_at(cm, ch, values)
-    out <- out + loglik_by(cm, ch$decl, values, if (is.null(b$unit)) ch$elem else ch$unit_row %||% b$unit[ch$elem], length(out))
-  }
-  out
-}
-
 # The conditional standard deviation of each element of a block at the position values (only for blocks without a
 # range). NA when it cannot be computed. Uses no random numbers
 elem_size <- function(cm, b, values, guess = 1, todo = NULL, target = block_target) {
   n <- b$n_elem
   todo <- (todo %||% rep(TRUE, n)) & rep_len(b$free %||% TRUE, n)
   if (!any(todo)) return(rep(NA_real_, n))
-  unit <- b$unit %||% seq_len(n)
-  pos <- b$pos %||% rep(1L, n)
+  unit <- block_unit(b)
+  pos <- block_pos(b)
   x <- as.vector(values[[b$var]])
   at <- function(x) {
     values[[b$var]][] <- x
@@ -88,7 +75,7 @@ elem_size <- function(cm, b, values, guess = 1, todo = NULL, target = block_targ
   curve_size(second, rep_len(guess, n) * 0.1, todo)
 }
 
-step_blocks <- function(plan) Filter(\(b) b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate)), plan)
+step_blocks <- function(plan) Filter(is_mh, plan)
 
 # Initial step size: 0.5 for those with a range (log scale), 2.4 times the conditional standard deviation for those
 # without
@@ -199,8 +186,8 @@ flat_start <- function(cm, plan, given = character()) {
   first <- vapply(scales, observed, logical(1))
   values <- enforce_fixed(cm, cm$values)
   settle <- function(b, target = block_target) {
-    unit <- b$unit %||% seq_len(b$n_elem)
-    pos <- b$pos %||% rep(1L, b$n_elem)
+    unit <- block_unit(b)
+    pos <- block_pos(b)
     free <- rep_len(b$free %||% TRUE, b$n_elem)
     set <- function(u) {
       x <- as.vector(values[[b$var]])

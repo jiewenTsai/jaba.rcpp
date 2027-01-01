@@ -87,7 +87,7 @@ used_in_state <- function(cm, k, v, state) {
   # Computed as a whole column only when that equals computing row by row: user functions and max(g[i]) go row by row
   value <- function(e, values) {
     call <- matrix_index(e, d$index_names, d$index_names)
-    x <- tryCatch(suppressWarnings(if (all(expr_call_heads(call) %in% c(elementwise_funs, column_safe))) {
+    x <- tryCatch(suppressWarnings(if (all(expr_call_heads(call) %in% row_funs)) {
       eval(call, cols, eval_env(cm, values))
     } else {
       eval_rows_vec(cm, k, e, values)
@@ -168,11 +168,6 @@ used_in_state <- function(cm, k, v, state) {
   for (e in decl_exprs(cm, k)) walk(e, FALSE)
   unique(on)
 }
-
-# Besides elementwise_funs, those that do not mix in other rows when computed as a whole column (as rewritten by
-# matrix_index())
-column_safe <- c("pmax", "pmin", "cloglog", "icloglog", "inv_logit", "Phi", ".jc_each", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce", "cbind",
-  "rep_len", "length")
 
 # The elements that stay at their starting values with prior = "ml" (when a whole variable is not read, only the name
 # of the variable is given)
@@ -424,8 +419,9 @@ wald_interval <- function(x, se, limits, level = 0.95) {
 # The variable that the name of an element or coordinate belongs to: b[2], alr(b)[1] and chol(b)[1] are all b
 coordinate_vars <- function(names) sub("^(alr|chol)\\((.*)\\)$", "\\2", sub("\\[.*$", "", names))
 
-# Positions in names of the elements named by the user: variable names (all elements), element names or positions
-chosen_elements <- function(pars, names, what = "parameter") {
+# Positions in names of the elements named by the user, in the order of the user: variable names (all elements), element
+# names or positions. For confint(), summary() and plot()
+chosen_elements <- function(pars, names) {
   if (is.null(pars)) return(seq_along(names))
   if (is.numeric(pars)) {
     if (anyNA(pars) || any(pars != round(pars)) || any(abs(pars) > length(names)) || any(pars == 0)) {
@@ -433,14 +429,14 @@ chosen_elements <- function(pars, names, what = "parameter") {
     }
     return(seq_along(names)[pars])
   }
-  if (!is.character(pars)) stop(sprintf("jaba: give the names of the %ss, for example \"b\" or \"b[2]\"", what), call. = FALSE)
+  if (!is.character(pars)) stop("jaba: give the names of the parameters, for example \"b\" or \"b[2]\"", call. = FALSE)
   vars <- coordinate_vars(names)
   unique(unlist(lapply(pars, \(x) {
     at <- which(names == x)
     if (length(at) == 0) at <- which(vars == x)
     if (length(at) == 0) {
-      stop(sprintf("jaba: no %s is called `%s`.%s The variables are %s", what, x, did_you_mean(x, c(unique(vars), names)),
-        paste(utils::head(unique(vars), 10), collapse = ", ")), call. = FALSE)
+      stop(sprintf("jaba: no parameter is called `%s`.%s The variables are %s", x, did_you_mean(x, c(unique(vars), names)),
+        paste(unique(vars), collapse = ", ")), call. = FALSE)
     }
     at
   })))
@@ -453,7 +449,7 @@ chosen_elements <- function(pars, names, what = "parameter") {
 summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), pars = NULL, diagnostics = c("classic", "rank"), ...) {
   diagnostics <- match.arg(diagnostics)
   d <- object$draws
-  if (!is.null(d) && !is.null(pars)) d <- d[, draws_columns(object, pars), drop = FALSE]
+  if (!is.null(d) && !is.null(pars)) d <- d[, chosen_elements(pars, colnames(d)), drop = FALSE]
   if (is.null(d) || ncol(d) == 0L) {
     return(data.frame(par = character(), mean = numeric(), sd = numeric(), ess = numeric(), rhat = numeric()))
   }
@@ -478,18 +474,14 @@ vcov.jaba_cond_gibbs <- function(object, ...) stats::cov(object$draws)
 
 #' @rdname jaba-methods
 #' @export
-confint.jaba_cond_gibbs <- function(object, parm, level = 0.95, ...) {
+confint.jaba_cond_gibbs <- function(object, parm = NULL, level = 0.95, ...) {
   # The intervals of draws are quantiles, not a normal approximation
-  d <- object$draws
+  check_level(level)
+  d <- object$draws[, chosen_elements(parm, colnames(object$draws)), drop = FALSE]
   a <- (1 - level) / 2
   out <- t(apply(d, 2, stats::quantile, probs = c(a, 1 - a), names = FALSE, na.rm = TRUE))
   dimnames(out) <- list(colnames(d), sprintf("%.1f %%", 100 * c(a, 1 - a)))
-  if (missing(parm)) return(out)
-  if (is.numeric(parm)) return(out[parm, , drop = FALSE])
-  hit <- lapply(parm, \(v) which(rownames(out) == v | sub("\\[.*$", "", rownames(out)) == v))
-  lost <- parm[lengths(hit) == 0L]
-  if (length(lost) > 0L) stop(sprintf("jaba: no parameter `%s`; the names are %s, ...", lost[1L], paste(utils::head(rownames(out), 3), collapse = ", ")), call. = FALSE)
-  out[unlist(hit), , drop = FALSE]
+  out
 }
 
 #' @rdname jaba-methods

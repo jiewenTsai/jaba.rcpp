@@ -277,7 +277,7 @@ discrete_logtarget <- function(cm, b, values) {
   if (isTRUE(b$coupled)) return(discrete_coupled_logtarget(cm, b, values))
   sapply(b$levels, \(lv) {
     values[[b$var]][] <- lv
-    block_logtarget(cm, b, values)
+    block_target(cm, b, values)
   })
 }
 

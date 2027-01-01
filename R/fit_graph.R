@@ -97,8 +97,6 @@
 #' * `keep_mean`: variables whose posterior mean and SD are computed without storing the draws; they are in `f$mean`.
 #' * `mh` (`"newton"`): proposals from a normal approximation learned in the warmup. `"rw"` is the random walk only.
 #' * `moves` (`TRUE`): also move whole vectors together, such as all abilities and all difficulties.
-#' * `rng` (`"stream"`): random numbers for several threads. `"r"` uses R's generator on one thread. Both are reproducible with
-#'   `set.seed()`. `RcppParallel::setThreadOptions()` sets the number of threads; it does not change the result.
 #' * `keep_burn` (`FALSE`): also store the warmup, for `plot(f, "trace")`.
 #' * `progress`: print the progress.
 #' * `n_weights`: after `integrate_out()` of a continuous variable, the number of points for `f$proposal`.
@@ -128,7 +126,8 @@
 #' Variables with a known conditional distribution are drawn from it, after Polya-Gamma variables (logit) or latent normal
 #' responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. `f$accept` has the acceptance
 #' rates. After `integrate_out()` of a continuous variable the parameters are drawn from their marginal posterior, and
-#' `predict(f, type = "theta")` still gives the persons. Warnings name the variables whose draws move badly.
+#' `predict(f, type = "theta")` still gives the persons. Warnings name the variables whose draws move badly. `set.seed()` makes the
+#' draws reproducible. `RcppParallel::setThreadOptions()` sets the number of threads; it does not change the result.
 #'
 #' @section Fixed, ordered and missing values:
 #' `|> fix(values)` holds elements at known values (`NA` marks a free element). They are not data for the unknowns of their

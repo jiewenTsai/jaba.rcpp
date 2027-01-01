@@ -85,7 +85,7 @@ own_draw <- function(cm, b, state) {
   x <- as.vector(values[[v]])
   bad <- free & (x <= sup_side(b$support, 1) | x >= sup_side(b$support, 2))
   if (!any(bad)) {
-    unit <- b$unit %||% seq_len(b$n_elem)
+    unit <- block_unit(b)
     bad <- free & !is.finite(target(x))[unit]
     # The density at the starting point may be 0: not having left it yet is not an error
     if (any(bad)) bad <- bad & is.finite(target(now))[unit]

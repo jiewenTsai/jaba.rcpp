@@ -90,6 +90,31 @@ test_that("the progress line names the chain and the time left", {
   expect_equal(jaba.rcpp:::progress_line(c(1, 1), 1500, 3000, 1000, 600), "chain 1 of 1:  50%, 10 min left")
 })
 
+test_that("the chains of fit(g, gibbs(init = )) start at different points, near the estimates of an ecm() fit", {
+  set.seed(5)
+  N <- 200
+  g <- jaba.graph::jaba_graph(jaba.graph::jaba_model({
+    b ~ normal(0, 3, dim = J)
+    theta ~ normal(0, 1, dim = N)
+    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  }), jaba.graph::jaba_data(matrix(rbinom(N * 4, 1, plogis(outer(rnorm(N), c(-1, 0, 0, 1), "-"))), N)))
+  e <- jaba.graph::fit(g |> jaba.graph::integrate_out(theta), ecm())
+  starts <- list()
+  run <- gibbs_run
+  local_mocked_bindings(gibbs_run = \(cm, plan, s, init, ...) {
+    starts[[length(starts) + 1]] <<- init
+    run(cm, plan, s, init, ...)
+  })
+  for (init in list(NULL, e)) {
+    starts <- list()
+    suppressWarnings(jaba.graph::fit(g, gibbs(draws = 5, warmup = 5, chains = 3, init = init)))
+    b <- vapply(starts, \(v) as.vector(v$b), numeric(4))
+    expect_true(all(apply(b, 1, stats::sd) > 0))
+    expect_true(all(apply(vapply(starts, \(v) as.vector(v$theta), numeric(N)), 1, stats::sd) > 0))
+  }
+  expect_lt(max(abs(b - coef(e))), 1)
+})
+
 test_that("gibbs(init = fit) goes on with the chains, and the result is a fit like any other", {
   skip_if_not_installed("jaba.graph")
   set.seed(3)

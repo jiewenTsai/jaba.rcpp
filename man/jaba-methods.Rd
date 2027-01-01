@@ -36,7 +36,7 @@
   ...
 )
 
-\method{confint}{jaba_cond_gibbs}(object, parm, level = 0.95, ...)
+\method{confint}{jaba_cond_gibbs}(object, parm = NULL, level = 0.95, ...)
 
 \method{summary}{jaba_cond_ecm}(object, pars = NULL, se = TRUE, level = 0.95, method = "auto", ...)
 

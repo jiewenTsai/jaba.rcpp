@@ -298,37 +298,17 @@ plan_mat_block <- function(cm, v, prior_decl) {
 # ---- Gibbs ---------------------------------------------------------------------
 
 # The contribution of a child declaration to the precision (D × D × units) and the linear term (units × D) of each unit.
-# h, t: for logit ω, κ - ω c0; for probit 1, z - c0; for normal 1 / s², (y - c0) / s²
 # push: an amount added to the right-hand side for each row (laplace_row_slope())
 child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1, push = 0) {
-  fam <- cm$families[[child$decl]]
   rows <- !is.na(child$unit)
+  n <- length(rows)
   co <- mvn_coef(cm, b, child, values)
   C <- co$C[rows, , drop = FALSE]
-  c0 <- co$c0[rows]
-  w <- rep_len(weight, length(rows))[rows]
-  if (fam$type == "logit") {
-    y <- decl_target(cm, child$decl, values)[rows]
-    size <- rep_len(eval_decl(cm, child$decl, fam$size, values), length(rows))[rows]
-    omega <- aug_k[rows]
-    h <- w * omega
-    t <- w * (y - size / 2 - omega * c0)
-  } else if (fam$type == "probit") {
-    h <- w
-    t <- w * (aug_k[rows] - c0)
-  } else if (fam$type == "ald") {
-    a <- lapply(ald_terms(cm, child$decl, values), `[`, rows)
-    v <- aug_k[rows]
-    h <- w / (a$k2 * a$sigma * v)
-    t <- h * (decl_target(cm, child$decl, values)[rows] - a$shift * v - c0)
-  } else {
-    resp <- decl_target(cm, child$decl, values)[rows]
-    if (fam$log_response) resp <- log(resp)
-    s2 <- eval_decl(cm, child$decl, fam$scale, values)[rows]^2
-    h <- w / s2
-    t <- w * (resp - c0) / s2
-  }
-  t <- t + rep_len(push, length(rows))[rows]
+  r <- row_weights(cm, child$decl, co$c0, values, aug_k)
+  w <- rep_len(weight, n)[rows]
+  h <- w * rep_len(r$w, n)[rows]
+  t <- w * r$wr[rows]
+  t <- t + rep_len(push, n)[rows]
   unit <- child$unit[rows]
   D <- b$dim
   Q <- array(0, c(D, D, b$n_units))

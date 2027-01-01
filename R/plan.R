@@ -241,13 +241,6 @@ expr_call_heads <- function(e) {
   unique(c(hd, unlist(lapply(as.list(e)[-1L], expr_call_heads))))
 }
 
-std_ast_funs <- c(
-  "+", "-", "*", "/", "^", "pow", "(", "[", ":", "c", "ifelse", "sum", "prod", "inprod",
-  "exp", "log", "log1p", "expm1", "sqrt", "abs", "sin", "cos", "tan", "tanh",
-  "ilogit", "inv_logit", "expit", "plogis", "logit", "qlogis",
-  "phi", "Phi", "iprobit", "pnorm", "probit", "qnorm", "icloglog", "pmax", "pmin"
-)
-
 # Checks whether any estimated variable read by the expressions still has free elements that are not fixed
 expr_reads_free_est <- function(cm, exprs) {
   vs <- intersect(unique(unlist(lapply(exprs, all.vars))), cm$est_vars)
@@ -277,14 +270,15 @@ is_scale_linear <- function(cm, v, child, power) {
   st$ok && identical(st$kind, if (power == -2) "precision" else "variance")
 }
 
-# 1 / sd^2 of each row when v is set to 1 (only the rows that read v). This is c for a precision block and 1 / c for a
-# variance block
-precision_coef <- function(cm, v, child, values) {
-  fam <- cm$families[[child$decl]]
+# The scale of each row when v is set to 1 (only the rows that read v)
+scale_coef <- function(cm, v, child, values) {
   values[[v]][] <- 1
-  s <- eval_decl_short(cm, child$decl, fam$scale, values)
-  1 / (if (length(s) == 1L) s else pick(s, used_rows(child$elem)))^2
+  s <- eval_decl_short(cm, child$decl, cm$families[[child$decl]]$scale, values)
+  if (length(s) == 1L) s else pick(s, used_rows(child$elem))
 }
+
+# 1 / sd^2 of each row when v is set to 1. This is c for a precision block and 1 / c for a variance block
+precision_coef <- function(cm, v, child, values) 1 / scale_coef(cm, v, child, values)^2
 
 # The declarations that read v, and which element of v each row reads
 child_maps <- function(cm, v, skip = integer()) {
@@ -487,21 +481,4 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
   }
   list(var = v, prior_decl = prior_decl, n_elem = n, children = children, update = "mh",
     support = sup, ordered_tr = ord_tr, unit = unit, n_unit = max(unit), pos = pos)
-}
-
-# The log conditional density of each unit of a unit block (without augmentation variables)
-unit_logtarget <- function(cm, b, values) {
-  out <- order_penalty(cm, b, values[[b$var]])
-  out <- out + sum_by(decl_loglik(cm, b$prior_decl, values), b$unit[cm$elem_of_row[[b$prior_decl]]], b$n_unit)
-  for (ch in b$children) {
-    ur <- if (isTRUE(ch$dynamic)) {
-      ca <- child_at(cm, ch, values)
-      if (is.null(ca$elem)) stop(sprintf("jaba: dynamic index on `%s` reads multiple elements per row", b$var), call. = FALSE)
-      b$unit[ca$elem]
-    } else {
-      ch$unit_row
-    }
-    out <- out + loglik_by(cm, ch$decl, values, ur, b$n_unit)
-  }
-  out
 }

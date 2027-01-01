@@ -192,12 +192,6 @@ test_that("the marginal sampler mixes three moves and reports them", {
   empty <- cond_gibbs(cm, collapse = TRUE, n_iter = 0, n_burn = 10, n_weights = 0)
   expect_equal(nrow(empty$draws), 0)
   expect_null(empty$eap)
-  # The user's settings for random numbers do not affect the result (the sweep always uses the parallel random streams)
-  old <- options(jaba.rng = "r")
-  set.seed(1)
-  other <- cond_gibbs(cm, collapse = TRUE, n_iter = 400, n_burn = 400, n_weights = 0)
-  options(old)
-  expect_identical(other$draws, g$draws)
   # Switch for the tests: 0 and 0L both turn off the sweep
   for (off in list(0, 0L)) {
     old <- options(jaba.collapse_da = off)
@@ -211,8 +205,6 @@ test_that("the marginal sampler mixes three moves and reports them", {
 
 # Start and sweep, tested directly on the internal parts
 grid_parts <- function(cm) {
-  old <- options(jaba.rng = "stream")
-  on.exit(options(old))
   plan <- cond_plan(cm)
   st <- jaba.rcpp:::grid_start(cm, plan)
   cur <- st$m$lp(st$lap$mode)
@@ -431,12 +423,10 @@ test_that("the sweep starts its Metropolis steps from the normal approximation a
   csd <- 1 / sqrt(diag(solve(parts$lap$cov)))
   for (v in c("a", "d")) expect_equal(as.numeric(parts$da$state$step[[v]]), as.numeric(1.5 * csd[parts$m$index[[v]]]))
   # The counters go back to zero
-  old <- options(jaba.rng = "stream")
   state <- parts$da$state
   state$it <- 1
   set.seed(2)
   state <- parts$da$sweep(state, parts$values, parts$cur$weights)
-  options(old)
   expect_gt(sum(unlist(state$tries[c("a", "d")])), 0)
   expect_equal(sum(unlist(parts$da$reset(state)$tries)), 0)
   set.seed(6)
@@ -466,7 +456,6 @@ test_that("the sweep draws the lasso scale variable again: what an earlier sweep
   d <- list(y = rbinom(N * J, 1, plogis(rnorm(N)[person] - c(2, -2, 2.5)[item])), person = person, item = item, N = N, J = J, s = 1)
   parts <- grid_parts(cond_model(model_conf, d))
   expect_false(is.null(parts$da))
-  old <- options(jaba.rng = "stream")
   sweep_from <- function(tau2) {
     state <- parts$da$state
     state$it <- 1
@@ -476,7 +465,6 @@ test_that("the sweep draws the lasso scale variable again: what an earlier sweep
   }
   small <- sweep_from(1e-6)
   large <- sweep_from(1e6)
-  options(old)
   expect_identical(small, large)
   expect_true(all(small$dl != parts$values$dl))
 })

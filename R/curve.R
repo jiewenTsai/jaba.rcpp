@@ -97,28 +97,17 @@ curve_parts <- function(cm, b, values, aug) {
   h <- numeric(b$n_elem)
   for (ch in b$children) {
     k <- ch$decl
-    fam <- cm$families[[k]]
     Z <- curve_Z(cm, b, k, values)
     c0 <- curve_eta(cm, k, b$var, values, 0)
-    y <- decl_target(cm, k, values)
-    if (fam$type == "logit") {
-      om <- aug[[as.character(k)]]
-      lin <- y - eval_decl_short(cm, k, fam$size, values) / 2 - om * c0
-    } else if (fam$type == "probit") {
-      om <- 1
-      lin <- aug[[as.character(k)]] - c0
-    } else {
-      om <- 1 / eval_decl_short(cm, k, fam$scale, values)^2
-      lin <- om * ((if (fam$log_response) log(y) else y) - c0)
-    }
-    if (length(om) == 1 && b$curve$constant) {
+    r <- row_weights(cm, k, c0, values, aug[[as.character(k)]])
+    if (length(r$w) == 1 && b$curve$constant) {
       key <- paste0("ZZ", k)
       if (is.null(b$curve$cache[[key]])) b$curve$cache[[key]] <- crossprod(Z)
-      M <- M + om * b$curve$cache[[key]]
+      M <- M + r$w * b$curve$cache[[key]]
     } else {
-      M <- M + crossprod(Z, om * Z)
+      M <- M + crossprod(Z, r$w * Z)
     }
-    h <- h + drop(crossprod(Z, lin))
+    h <- h + drop(crossprod(Z, r$wr))
   }
   list(M = M, h = h)
 }
@@ -160,7 +149,7 @@ curve_draw <- function(cm, b, state) {
   w <- as.numeric(values[[b$var]])
   for (j in b$curve$joint) {
     p <- curve_group(cm, values, part, prior, j, w)
-    s <- exp(slice_step(\(t) p$log_sd(exp(t)) + t, log(max(values[[j$var]][j$elem], 1e-300))))
+    s <- exp(slice_draw(\(t) p$log_sd(exp(t)) + t, 1, 100, log(max(values[[j$var]][j$elem], 1e-300))))
     q <- p$l + 1 / s^2
     # The random numbers are first rotated onto the eigenvectors: the drawn value does not depend on the signs of
     # the eigenvectors
@@ -182,29 +171,6 @@ curve_rest <- function(b) setdiff(seq_len(b$n_elem), unlist(lapply(b$curve$joint
 curve_rest_part <- function(b, part, prior, i, w) {
   R <- chol(part$M[i, i, drop = FALSE] + diag(1 / prior$sd[i]^2, length(i)))
   list(R = R, h = part$h[i] - drop(part$M[i, -i, drop = FALSE] %*% w[-i]) + prior$mean[i] / prior$sd[i]^2)
-}
-
-# One slice sampling step (Neal, 2003): step out, then shrink. At most m steps outwards, split at random between
-# left and right, so the target distribution is still kept
-slice_step <- function(f, x, width = 1, m = 100) {
-  y <- f(x) - stats::rexp(1)
-  left <- x - stats::runif(1, 0, width)
-  right <- left + width
-  n_left <- floor(stats::runif(1, 0, m))
-  n_right <- m - 1 - n_left
-  while (n_left > 0 && isTRUE(f(left) > y)) {
-    left <- left - width
-    n_left <- n_left - 1
-  }
-  while (n_right > 0 && isTRUE(f(right) > y)) {
-    right <- right + width
-    n_right <- n_right - 1
-  }
-  repeat {
-    new <- stats::runif(1, left, right)
-    if (isTRUE(f(new) > y) || right - left < 1e-12) return(if (isTRUE(f(new) > y)) new else x)
-    if (new < x) left <- new else right <- new
-  }
 }
 
 # Standard deviations that are drawn together with w no longer need their own step. When the user replaces the

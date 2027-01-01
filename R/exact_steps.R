@@ -7,7 +7,7 @@
 #   "coef"    coefficients with a normal prior where one row reads several elements (X %*% beta): given the
 #             augmentation variables it is a multivariate normal, one vector per unit
 #   "scale"   the scale of an ALD, or a standard deviation or variance with a half-t prior: given the auxiliary
-#             variable of the half-t it is an inverse Gamma
+#             variable of the half-t it is an inverse Gamma (gamma_draw() in R/gibbs.R)
 # cond_gibbs(mh = "newton") (the default) uses exact sampling; mh = "rw" uses the random walk. gibbs_plan()
 # decides which one is used
 
@@ -63,14 +63,13 @@ plan_groups <- function(plan, own = plan) {
 # Given the mixing variable v: x ~ N(mu + shift v, k2 sigma v)
 prior_ald_part <- function(cm, b, values, aug) {
   k <- b$prior_decl
-  v <- aug[[as.character(k)]]
-  a <- ald_terms(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  w <- 1 / (a$k2 * a$sigma * v)
+  r <- normal_rows(cm, k, values, aug[[as.character(k)]], y = 0)
+  w <- 1 / r$var
   prec <- rep(1, b$n_elem)
   num <- numeric(b$n_elem)
   prec[e] <- w
-  num[e] <- w * (eval_decl(cm, k, cm$families[[k]]$eta, values) + a$shift * v)
+  num[e] <- w * (eval_decl(cm, k, cm$families[[k]]$eta, values) - r$y)
   list(prec = prec, num = num)
 }
 
@@ -172,67 +171,6 @@ draw_mvn_box <- function(Q, h, lower, upper, x) {
     x[i] <- .draw_tgauss(Q[i, i], num, lower[i], upper[i])
   }
   x
-}
-
-# ---- Scales --------------------------------------------------------------------------
-
-# The likelihood part of a variance or ALD scale s, s^-shape exp(-rate / s).
-# Normal rows: shape 1/2, rate r^2 / (2 c) (the variance is c s).
-# ALD rows (the scale is c s): with the mixing variable integrated out the density is
-# (c s)^-1 exp(-rho(r) / (c s)), rho(r) = r (tau - I(r < 0)), so shape 1, rate rho(r) / c, and no mixing
-# variable is needed. The version given the mixing variable (shape 3/2) is also conjugate, but the two hold each
-# other back and the chain moves very slowly. This step must therefore come before the augmentation variables
-scale_part <- function(cm, b, values) {
-  shape <- rate <- numeric(b$n_elem)
-  for (ch in b$children) {
-    k <- ch$decl
-    fam <- cm$families[[k]]
-    rows <- used_rows(ch$elem)
-    y <- decl_target(cm, k, values)
-    if (isTRUE(fam$log_response)) y <- log(y)
-    r <- y - eval_decl(cm, k, fam$eta, values)
-    one <- values
-    one[[b$var]][] <- 1
-    c1 <- eval_decl(cm, k, fam$scale, one)
-    if (ch$type == "ald") {
-      s <- 1
-      q <- r * (eval_decl(cm, k, fam$tau, values) - (r < 0)) / c1
-    } else {
-      s <- 0.5
-      q <- r^2 / (2 * c1^2)
-    }
-    e <- pick(ch$elem, rows)
-    shape <- shape + sum_by(rep(s, length(e)), e, b$n_elem)
-    rate <- rate + sum_by(as.vector(pick(q, rows)), e, b$n_elem)
-  }
-  list(shape = shape, rate = rate)
-}
-
-# The part of the prior. half-t: s | u ~ IG(df / 2, df / u), u ~ IG(1 / 2, 1 / A^2) (Huang & Wand, 2013).
-# u is drawn again from the current s every time and need not be stored
-scale_prior <- function(cm, b, values, s) {
-  k <- b$prior_decl
-  a <- decl_args(cm, k, values)
-  e <- cm$elem_of_row[[k]]
-  shape <- rate <- rep(1, b$n_elem)
-  if (cm$ir$decls[[k]]$dist == "dinvgamma") {
-    shape[e] <- a$shape
-    rate[e] <- 1 / a$rate
-  } else {
-    u <- 1 / stats::rgamma(length(e), (a$df + 1) / 2, rate = a$df / s[e] + 1 / a$scale^2)
-    shape[e] <- a$df / 2
-    rate[e] <- a$df / u
-  }
-  list(shape = shape, rate = rate)
-}
-
-scale_draw <- function(cm, b, values) {
-  x <- as.vector(values[[b$var]])
-  prior <- scale_prior(cm, b, values, if (isTRUE(b$sd)) x^2 else x)
-  part <- scale_part(cm, b, values)
-  new <- 1 / stats::rgamma(b$n_elem, prior$shape + part$shape, rate = prior$rate + part$rate)
-  values[[b$var]][] <- if (isTRUE(b$sd)) sqrt(new) else new
-  enforce_fixed(cm, values)
 }
 
 # ---- Rescaling a scale together with its latent variable ---------------------------------

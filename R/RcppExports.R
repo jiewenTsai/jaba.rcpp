@@ -13,14 +13,6 @@
     .Call(`_jaba_rcpp_draw_tgauss`, prec, num, lower, upper)
 }
 
-.draw_pg <- function(n, z) {
-    .Call(`_jaba_rcpp_draw_pg`, n, z)
-}
-
-.draw_probit_z <- function(y, eta) {
-    .Call(`_jaba_rcpp_draw_probit_z`, y, eta)
-}
-
 .draw_aug_stream <- function(what, a, eta, s1, s2) {
     .Call(`_jaba_rcpp_draw_aug_stream`, what, a, eta, s1, s2)
 }

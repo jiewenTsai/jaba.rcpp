@@ -241,3 +241,21 @@ test_that("cond_se(): a weak bend at the estimate", {
   # The kink is more than 0.03 standard errors away: the curvature here is fine
   expect_false(on_crease(\(t) -90 * t^2 - 2 * pmax(t - 0.004, 0)))
 })
+
+test_that("the table of functions has each function once, and the functions of the user are followed through their calls", {
+  expect_false(anyDuplicated(unlist(fun_table)) > 0)
+  expect_true(all(elementwise_funs %in% row_funs))
+  expect_length(intersect(smooth_funs, bend_funs), 0)
+  total <- function(x) x / sum(x)
+  twice <- function(x) 2 * total(x)
+  again <- function(x) if (length(x) > 1) again(x[1]) else x
+  withr::local_options(jaba.graph.custom_funs = list(twice = twice, again = again, wave = \(x) stats::spline(x)))
+  expect_named(user_funs("twice"), c("twice", "total"))
+  expect_named(user_funs("again"), "again")
+  expect_true(user_fun_mixes("twice"))
+  expect_false(user_fun_bends("twice"))
+  expect_true(user_fun_smooth("twice"))
+  expect_true(user_fun_bends("again"))
+  expect_false(user_fun_smooth("wave"))
+  expect_length(user_funs("no_such_function"), 0)
+})

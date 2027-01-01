@@ -7,6 +7,14 @@
 - `multi_normal(prec = P)` uses `P` itself. It was inverted twice, which lost digits when `P` is almost singular.
 - When the normal distribution of a draw is not finite, `gibbs()` stops with the name of the variable.
 - `gibbs()` stops for counts above 2147483647, which it drew wrongly.
+- `gibbs(control = list(rng = ))` is gone. All draws use the random numbers that were the default: `set.seed()` makes them
+  reproducible and the number of threads does not change them.
+- With a seed, `gibbs()` draws differ from before in models where `fix()` holds some elements of a vector that one row reads
+  whole, such as the steps of `partial_credit()`. The posterior is the same.
+- The joint moves of weakly linked groups take the step of their numerical differences from the prior standard deviation of the
+  abilities. It was found by trying sizes. With a seed, the draws of such models can differ; the posterior is the same.
+- `summary()`, `confint()` and `plot()` find parameters by name in the same way and stop with the same message, which lists the variables.
+  The elements come in the order that you ask for: `summary(f, pars = c("mu", "k"))` of a `gibbs()` fit gives `mu` first.
 - The elements of a matrix are named by row and column: `k[2,3]`, not `k[7]`. **Change code that picks elements by the old names.**
 - `confint()` of a `gibbs()` fit gives quantiles of the draws, not a normal interval, and takes the name of a variable.
 - `plot(fit)` said that a variable was drawn exactly when it was drawn with Metropolis-Hastings.

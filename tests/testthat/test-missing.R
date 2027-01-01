@@ -22,7 +22,7 @@ test_that("rows with a missing response are left out, for every fit", {
   expect_equal(BIC(ea), BIC(eb))
   expect_equal(cbind(ea$eap, ea$psd), cbind(eb$eap, eb$psd))
   expect_equal(cond_se(ea)$se_vector, cond_se(eb)$se_vector)
-  for (args in list(list(), list(rng = "r", mh = "rw"), list(collapse = TRUE, n_nodes = 31))) {
+  for (args in list(list(), list(mh = "rw"), list(collapse = TRUE, n_nodes = 31))) {
     run <- \(cm) {
       set.seed(1)
       do.call(cond_gibbs, c(list(cm, n_iter = 60, n_burn = 220), args))$draws

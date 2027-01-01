@@ -153,8 +153,6 @@ likelihood estimate goes to infinity.
 \item \code{keep_mean}: variables whose posterior mean and SD are computed without storing the draws; they are in \code{f$mean}.
 \item \code{mh} (\code{"newton"}): proposals from a normal approximation learned in the warmup. \code{"rw"} is the random walk only.
 \item \code{moves} (\code{TRUE}): also move whole vectors together, such as all abilities and all difficulties.
-\item \code{rng} (\code{"stream"}): random numbers for several threads. \code{"r"} uses R's generator on one thread. Both are reproducible with
-\code{set.seed()}. \code{RcppParallel::setThreadOptions()} sets the number of threads; it does not change the result.
 \item \code{keep_burn} (\code{FALSE}): also store the warmup, for \code{plot(f, "trace")}.
 \item \code{progress}: print the progress.
 \item \code{n_weights}: after \code{integrate_out()} of a continuous variable, the number of points for \code{f$proposal}.
@@ -189,7 +187,8 @@ says what needs the space; \code{options(jaba.memory_limit_gb = 8)} sets another
 Variables with a known conditional distribution are drawn from it, after Polya-Gamma variables (logit) or latent normal
 responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. \code{f$accept} has the acceptance
 rates. After \code{integrate_out()} of a continuous variable the parameters are drawn from their marginal posterior, and
-\code{predict(f, type = "theta")} still gives the persons. Warnings name the variables whose draws move badly.
+\code{predict(f, type = "theta")} still gives the persons. Warnings name the variables whose draws move badly. \code{set.seed()} makes the
+draws reproducible. \code{RcppParallel::setThreadOptions()} sets the number of threads; it does not change the result.
 }
 
 \section{Fixed, ordered and missing values}{

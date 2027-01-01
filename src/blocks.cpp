@@ -1,5 +1,5 @@
 // Block draws: each function draws a whole block from one full conditional, independently for each element.
-// All random numbers are those of R, so set.seed() makes the draws reproducible.
+// The random numbers are those of R, or streams whose seed comes from R, so set.seed() makes the draws reproducible.
 // The samplers themselves are in libjaba (header-only, LinkingTo); here are only the elementwise loops.
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <climits>
@@ -34,41 +34,9 @@ arma::vec draw_tgauss(const arma::vec& prec, const arma::vec& num,
   return x;
 }
 
-// PG(n, z): for a non-negative integer n it is the sum of n PG(1, z)
-// [[Rcpp::export(.draw_pg)]]
-arma::vec draw_pg(const arma::vec& n, const arma::vec& z) {
-  if (n.n_elem != 1 && n.n_elem != z.n_elem) Rcpp::stop("draw_pg: n and z must have compatible lengths");
-  arma::vec w(z.n_elem, arma::fill::zeros);
-  for (arma::uword r = 0; r < z.n_elem; ++r) {
-    const double nr = n(n.n_elem == 1 ? 0 : r);
-    if (!std::isfinite(nr) || nr < 0.0 || nr != std::floor(nr)) Rcpp::stop("draw_pg: size must be a non-negative integer");
-    if (nr > INT_MAX) Rcpp::stop("gibbs(): counts above 2147483647 are not supported");
-    w(r) = libjaba::rpg<B>(static_cast<int>(nr), z(r));
-  }
-  return w;
-}
-
-// Latent normal response of Albert and Chib (1993): z ~ N(eta, 1), truncated to (0, Inf) when y = 1 and to (-Inf, 0)
-// when y = 0
-// [[Rcpp::export(.draw_probit_z)]]
-arma::vec draw_probit_z(const arma::vec& y, const arma::vec& eta) {
-  if (y.n_elem != eta.n_elem) Rcpp::stop("draw_probit_z: y and eta must have the same length");
-  arma::vec z(y.n_elem);
-  for (arma::uword r = 0; r < y.n_elem; ++r) {
-    if (!std::isfinite(y(r))) Rcpp::stop("draw_probit_z: response y contains missing or non-finite values");
-    if (y(r) > 0.5) {
-      z(r) = libjaba::rtnorm<B>(eta(r), 1.0, 0.0, R_PosInf);
-    } else {
-      z(r) = libjaba::rtnorm<B>(eta(r), 1.0, R_NegInf, 0.0);
-    }
-  }
-  return z;
-}
-
 // ---- Parallel draws (one random stream per chunk) -------------------------------------
 // The rows are split into chunks of fixed size (4096 rows). Chunk c uses the xoshiro256++ stream of (seed, c), and one
-// thread draws it from start to end. The result depends only on the seed, not on the number of threads; the values
-// differ from those of .draw_pg(), which uses the random numbers of R.
+// thread draws it from start to end. The result depends only on the seed, not on the number of threads.
 #include <RcppParallel.h>
 #include "libjaba/backend_stream.hpp"
 using SB = libjaba::StreamBackend<libjaba::PureMath>;  // the workers do not touch R
@@ -76,7 +44,9 @@ using SB = libjaba::StreamBackend<libjaba::PureMath>;  // the workers do not tou
 static const std::size_t stream_chunk = 4096;
 
 struct StreamAug : public RcppParallel::Worker {
-  int what;  // 0: PG(size, eta); 1: probit truncated normal
+  // 0: PG(size, eta), for a non-negative integer size the sum of size PG(1, eta)
+  // 1: the latent normal response of Albert and Chib (1993), N(eta, 1) above 0 when y = 1 and below 0 when y = 0
+  int what;
   const arma::vec &a, &eta;
   std::uint64_t seed;
   arma::vec& out;

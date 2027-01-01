@@ -53,30 +53,6 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// draw_pg
-arma::vec draw_pg(const arma::vec& n, const arma::vec& z);
-RcppExport SEXP _jaba_rcpp_draw_pg(SEXP nSEXP, SEXP zSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const arma::vec& >::type n(nSEXP);
-    Rcpp::traits::input_parameter< const arma::vec& >::type z(zSEXP);
-    rcpp_result_gen = Rcpp::wrap(draw_pg(n, z));
-    return rcpp_result_gen;
-END_RCPP
-}
-// draw_probit_z
-arma::vec draw_probit_z(const arma::vec& y, const arma::vec& eta);
-RcppExport SEXP _jaba_rcpp_draw_probit_z(SEXP ySEXP, SEXP etaSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
-    Rcpp::traits::input_parameter< const arma::vec& >::type eta(etaSEXP);
-    rcpp_result_gen = Rcpp::wrap(draw_probit_z(y, eta));
-    return rcpp_result_gen;
-END_RCPP
-}
 // draw_aug_stream
 arma::vec draw_aug_stream(int what, const arma::vec& a, const arma::vec& eta, double s1, double s2);
 RcppExport SEXP _jaba_rcpp_draw_aug_stream(SEXP whatSEXP, SEXP aSEXP, SEXP etaSEXP, SEXP s1SEXP, SEXP s2SEXP) {
@@ -695,8 +671,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"_jaba_rcpp_ald_speed_loglik", (DL_FUNC) &_jaba_rcpp_ald_speed_loglik, 6},
     {"_jaba_rcpp_draw_gauss", (DL_FUNC) &_jaba_rcpp_draw_gauss, 2},
     {"_jaba_rcpp_draw_tgauss", (DL_FUNC) &_jaba_rcpp_draw_tgauss, 4},
-    {"_jaba_rcpp_draw_pg", (DL_FUNC) &_jaba_rcpp_draw_pg, 2},
-    {"_jaba_rcpp_draw_probit_z", (DL_FUNC) &_jaba_rcpp_draw_probit_z, 2},
     {"_jaba_rcpp_draw_aug_stream", (DL_FUNC) &_jaba_rcpp_draw_aug_stream, 5},
     {"_jaba_rcpp_draw_invgauss", (DL_FUNC) &_jaba_rcpp_draw_invgauss, 2},
     {"_jaba_rcpp_cml_score", (DL_FUNC) &_jaba_rcpp_cml_score, 5},

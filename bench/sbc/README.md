@@ -10,7 +10,7 @@ The calls in the table are those of that version; the scripts make the same runs
 | `gibbs_2pl_gibbs` | `cond_gibbs(cm, n_iter = 5000, n_burn = 1000)` | 2PL, 100 persons, 5 items | 500 | 99 (thinned from 5000) | 0.09311 | no miscalibration found |
 | `gibbs_2pl_collapse` | `cond_gibbs(cm, n_iter = 5000, n_burn = 1000, collapse = TRUE)` | the same 2PL | 500 | 99 (thinned from 5000) | 0.1056 | no miscalibration found |
 
-All other arguments are the defaults (one chain, `rng = "stream"`, `mh = "newton"`, `moves = TRUE`).
+All other arguments are the defaults (one chain, `mh = "newton"`, `moves = TRUE`).
 
 These are results of version 0.10.0. The studies have not been repeated with 0.11.0, which draws the 2PL with new steps:
 the slope and the difficulty of an item are also proposed together, and the grid of `collapse = TRUE` has 61 nodes.

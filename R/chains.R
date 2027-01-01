@@ -11,7 +11,7 @@ gibbs_settings <- function(cm, o, n_iter = NULL, n_burn = NULL) {
   }
   s <- list(n_iter = whole(n_iter %||% 2000, "n_iter", 1L), n_burn = whole(n_burn %||% 1000, "n_burn", 0L),
     thin = whole(o$thin %||% 1, "thin", 1L), monitor = o$monitor %||% setdiff(named_vars(cm), cm$cml$excluded),
-    rng = match.arg(o$rng %||% "stream", c("stream", "r")), mh = match.arg(o$mh %||% "newton", c("newton", "rw")),
+    mh = match.arg(o$mh %||% "newton", c("newton", "rw")),
     moves = o$moves %||% TRUE, keep_mean = o$keep_mean, keep_burn = isTRUE(o$keep_burn),
     progress = isTRUE(o$progress))
   check_kept(s$n_iter, s$thin)

@@ -6,10 +6,10 @@
 # Condition: the same declarations read them, and every row of each declaration falls in the same unit
 
 mh_groups <- function(cm, plan, max_d = 12) {
-  ok <- Filter(\(b) is.null(b$own) && (b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate))) &&
+  ok <- Filter(\(b) is.null(b$own) && is_mh(b) &&
     length(b$children) > 0 && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
   parts <- lapply(ok, \(b) {
-    unit <- b$unit %||% seq_len(b$n_elem)
+    unit <- block_unit(b)
     list(vars = b$var, blocks = list(b), unit = list(unit), n_unit = max(unit),
       rows = lapply(b$children, \(ch) ch$unit_row %||% ch$elem),
       decls = vapply(b$children, `[[`, integer(1), "decl"))
@@ -217,7 +217,7 @@ group_order <- function(cm, g, values) {
   for (i in seq_along(g$vars)) {
     b <- g$blocks[[i]]
     if (is.null(cm$ordered[[b$var]])) next
-    own <- b$unit %||% seq_len(b$n_elem)
+    own <- block_unit(b)
     pen <- order_penalty(cm, b, values[[b$var]])
     to <- g$unit[[i]][match(seq_along(pen), own)]
     out[to] <- out[to] + pen
@@ -451,13 +451,9 @@ turned_step <- function(cm, g, state) {
 # likelihood does not change (R/invariance.R). When it is not, the move
 # is not made, so along the orbit only the priors remain in the target.
 # When the target is quadratic, draw directly from a normal; otherwise draw delta or kappa by slice sampling (Neal, 2003)
-#
-# For the joint move of weakly linked groups, the step of the numerical differences that give the information
-# (link_directions()) follows the size of the variable (trial_sizes()), so that it suits any unit of the data
 
 group_moves <- function(cm, plan) {
   warn_narrow_spike(cm, plan)
-  sizes <- trial_sizes(cm, plan)
   # lasso blocks do not move: their augmentation variable tau2 is kept across sweeps, and a move would break the relation
   # between the two
   cont <- Filter(\(b) b$update %in% c("mh", "normal", "gamma", "invgamma", "coef", "scale", "curve") &&
@@ -475,7 +471,7 @@ group_moves <- function(cm, plan) {
     along <- Filter(\(w) length(cm$values[[w]]) == t$n_elem && length(dim(cm$values[[w]])) < 2, names(near))
     kinds <- c(list(list(type = "shift"), list(type = "scale")), lapply(along, \(w) list(type = "shear", by = w)))
     for (kind in kinds) {
-      move <- find_move(cm, plan, t, near[setdiff(names(near), kind$by)], others, readers, kind, sizes)
+      move <- find_move(cm, plan, t, near[setdiff(names(near), kind$by)], others, readers, kind)
       if (is.null(move)) next
       moved <- c(t$var, names(move$coef))
       orbit <- paste(c(move$type, sort(moved), move$by), collapse = " ")
@@ -521,9 +517,9 @@ warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
 # The companion variables of one kind of move: first list, separately for each declaration that reads t, the
 # combinations that leave it unchanged, then join them on the shared variables,
 # and finally check all declarations involved. Those that move fewer variables are tried first
-find_move <- function(cm, plan, t, near, others, readers, kind, sizes = list(), max_try = 1000) {
+find_move <- function(cm, plan, t, near, others, readers, kind, max_try = 1000) {
   opts <- lapply(near, \(b) move_options(cm, b, others, t$var, kind$type))
-  base <- list(type = kind$type, t = t$var, by = kind$by, sizes = sizes)
+  base <- list(type = kind$type, t = t$var, by = kind$by)
   as_move <- function(idx) {
     coef <- lapply(names(idx), \(v) opts[[v]][[idx[[v]]]])
     names(coef) <- names(idx)
@@ -595,34 +591,6 @@ apply_move <- function(move, values, delta) {
     for (v in names(move$coef)) new[[v]][] <- values[[v]] * exp(move$coef[[v]] * delta)
   }
   new
-}
-
-# For variables without a range: how large a perturbation must be to show a change in the log density without being so
-# large that only rounding error is left: a power of 10, unchanged when 1 is suitable
-trial_sizes <- function(cm, plan) {
-  out <- list()
-  for (b in plan) {
-    x <- cm$values[[b$var]]
-    if (!b$update %in% c("mh", "normal", "coef", "curve") || !all(is.infinite(b$support)) || length(b$children) == 0) next
-    decls <- unique(vapply(b$children, `[[`, integer(1), "decl"))
-    ll <- function(v) unlist(lapply(decls, \(k) decl_loglik(cm, k, v)))
-    a <- ll(cm$values)
-    ok <- is.finite(a)
-    z <- 0.3 * cos(2.4 * seq_along(x) + 0.4)
-    change <- function(size) {
-      values <- cm$values
-      values[[b$var]][] <- as.vector(x) + size * z
-      max(abs(ll(values) - a)[ok], 0)
-    }
-    size <- 1
-    d <- change(1)
-    if (!any(ok) || !is.finite(d)) next
-    low <- 1e-4 * (1 + max(abs(a[ok])))
-    while (is.finite(d) && d < low && size < 1e20) d <- change(size <- size * 10)
-    if (size == 1) while (is.finite(d) && d > 1e6 && size > 1e-20) d <- change(size <- size / 10)
-    if (is.finite(d) && size != 1 && size < 1e20) out[[b$var]] <- size
-  }
-  out
 }
 
 # The factor for the width of the slice sampler: changed (by powers of 10) only when, near the starting values, the
@@ -751,23 +719,26 @@ move_width <- function(move, values) {
   if (by > 0) w / by else w
 }
 
-# One-dimensional slice sampling starting from 0 (stepping out plus shrinkage)
-slice_draw <- function(f, width, max_out = 20) {
+# One step of slice sampling from x (Neal, 2003): step out by width, at most max_out - 1 times, split at random between the
+# two sides, then shrink. f is the log density. The only slice sampler of the package; the last value at which f was
+# computed is the one returned, unless x itself is returned
+slice_draw <- function(f, width, max_out = 20, x = 0) {
   f_na <- \(x) { y <- f(x); if (is.na(y)) -Inf else y }
-  level <- f_na(0) - stats::rexp(1)
+  level <- f_na(x) - stats::rexp(1)
   # The density at the current state is 0: there is no slice to draw from, so do not move
-  if (!is.finite(level)) return(0)
-  lo <- -width * stats::runif(1)
+  if (!is.finite(level)) return(x)
+  lo <- x - width * stats::runif(1)
   hi <- lo + width
   left <- floor(max_out * stats::runif(1))
   right <- max_out - 1 - left
   while (left > 0 && f_na(lo) > level) { lo <- lo - width; left <- left - 1 }
   while (right > 0 && f_na(hi) > level) { hi <- hi + width; right <- right - 1 }
   repeat {
-    x <- stats::runif(1, lo, hi)
-    if (f_na(x) > level) return(x)
-    if (x < 0) lo <- x else hi <- x
-    if (hi - lo < 1e-14 * width) return(0)
+    new <- stats::runif(1, lo, hi)
+    if (f_na(new) > level) return(new)
+    if (new < x) lo <- new else hi <- new
+    # Nothing but rounding is left between lo and hi
+    if (hi - lo < 1e-14 * (width + abs(x))) return(x)
   }
 }
 
@@ -804,15 +775,19 @@ link_setup <- function(cm, plan, moves, max_dirs = 3) {
     row_group <- group[t$children[[1]]$elem]
     if (is.null(row_unit) || anyNA(row_unit) || anyNA(row_group)) next
     return(list(move = m, mean = v, items = items, G = G, group = group, decl = k, row_unit = as.integer(row_unit),
-      row_group = as.integer(row_group), unit = b$unit %||% seq_len(b$n_elem), max_dirs = max_dirs, dirs = list(),
+      row_group = as.integer(row_group), unit = block_unit(b), max_dirs = max_dirs, dirs = list(),
       one = rep(1L, length(row_unit))))
   }
   NULL
 }
 
 # The slow directions at the current state
-link_directions <- function(cm, l, values, size = 1) {
-  h <- 0.01 * size
+link_directions <- function(cm, l, values) {
+  kp <- cm_prior_decl(cm, l$move$t)
+  sd_elem <- rep(NA_real_, length(l$group))
+  sd_elem[cm$elem_of_row[[kp]]] <- decl_args(cm, kp, values)$sd
+  # The step of the differences is a hundredth of the prior standard deviation, so that it suits any unit of the data
+  h <- 0.01 * stats::median(sd_elem)
   at <- function(d) {
     new <- values
     new[[l$move$t]][] <- values[[l$move$t]] + d
@@ -824,9 +799,6 @@ link_directions <- function(cm, l, values, size = 1) {
   W <- sweep(I, 2, pmax(colSums(I), 1e-10 * max(I), 1e-300), "/")
   Q <- diag(rowSums(I), l$G) - I %*% t(W)
   Q <- (Q + t(Q)) / 2
-  kp <- cm_prior_decl(cm, l$move$t)
-  sd_elem <- rep(NA_real_, length(l$group))
-  sd_elem[cm$elem_of_row[[kp]]] <- decl_args(cm, kp, values)$sd
   M <- sum_by(1 / sd_elem^2, l$group, l$G)
   M <- pmax(M, 1e-8 * max(M))
   e <- eigen(Q / sqrt(outer(M, M)), symmetric = TRUE)
@@ -887,7 +859,7 @@ link_learn <- function(cm, state, it, n_burn) {
   l <- state$link
   if (is.null(l) || n_burn < 200) return(state)
   if (it %in% c(n_burn %/% 4, n_burn %/% 2)) {
-    l$dirs <- link_directions(cm, l, state$values, l$move$sizes[[l$move$t]] %||% 1)
+    l$dirs <- link_directions(cm, l, state$values)
   } else if (it %% 25 == 0) {
     l$dirs <- lapply(l$dirs, \(d) {
       if (d$tries >= 20) {

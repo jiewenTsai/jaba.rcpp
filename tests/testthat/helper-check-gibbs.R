@@ -191,7 +191,7 @@ mat_spread <- function(cm, b, values, n_points) {
 # MH and unit blocks (with non-conjugate mvnormal and ordered): when some units move, the difference in the block target
 # equals the difference in the joint density of the full model, and it is 0 for the units that did not move
 mh_spread <- function(cm, b, values, n_points) {
-  eval_b <- if (is.null(b$unit)) \(v) block_logtarget(cm, b, v) else \(v) unit_logtarget(cm, b, v)
+  eval_b <- \(v) block_target(cm, b, v)
   f0 <- eval_b(values)
   l0 <- full_logjoint(cm, values, b$cut)
   n_u <- b$n_unit %||% b$n_elem
@@ -574,9 +574,12 @@ coef_spread <- function(cm, b, values, aug, aug_decls, n_points) {
 # Given the auxiliary variable u: the half-t prior becomes IG(df / 2, df / u)
 scale_spread <- function(cm, b, values, n_points) {
   sd <- isTRUE(b$sd)
-  x0 <- as.vector(values[[b$var]])
-  prior <- scale_prior(cm, b, values, if (sd) x0^2 else x0)
-  part <- scale_part(cm, b, values)
+  # u is drawn again at every call: the same seed gives the same u
+  seed <- sample.int(1e6, 1)
+  set.seed(seed)
+  prior <- if (cm$ir$decls[[b$prior_decl]]$dist == "dinvgamma") prior_gamma_part(cm, b, values) else half_t_part(cm, b, values)
+  set.seed(seed)
+  part <- gamma_conditional(cm, b, values)
   log_ig <- \(s, shape, rate) sum(-(shape + 1) * log(s) - rate / s)
   diffs <- vapply(seq_len(n_points), \(p) {
     x <- as.vector(random_point_block(cm, b, values))
@@ -584,7 +587,7 @@ scale_spread <- function(cm, b, values, n_points) {
     s <- if (sd) x^2 else x
     joint <- full_logjoint(cm, values, b$cut) - sum(decl_loglik(cm, b$prior_decl, values)) +
       log_ig(s, prior$shape, prior$rate)
-    log_ig(s, prior$shape + part$shape, prior$rate + part$rate) - joint
+    log_ig(s, part$shape, part$rate) - joint
   }, numeric(1))
   diff(range(diffs))
 }
@@ -645,9 +648,6 @@ group_draw_spread <- function(cm, plan, g, values, aug, aug_decls, n_points = 6)
   diff(range(diffs))
 }
 
-# Unit of a shift (a scaling is a ratio and has no unit)
-move_step <- function(move) if (move$type == "scale") 1 else move$sizes[[move$t]] %||% 1
-
 move_logtarget <- function(cm, plan, move, values, delta) move_target(cm, plan, move, values)(delta)
 
 # Target of one group: when only some units move, the change in the sum equals the change in the full log joint density,
@@ -668,8 +668,9 @@ group_spread <- function(cm, g, values, n_points = 4) {
 
 # Group move: the target along the orbit minus the full log joint density (for a scaling, the Jacobian is subtracted
 # first) is constant; the quadratic form and the Jacobian of the scaling are checked too
-move_spread <- function(cm, plan, move, values, n_points = 6) {
-  step <- move_step(move)
+move_spread <- function(cm, plan, move, values, sizes = list(), n_points = 6) {
+  # Unit of a shift (a scaling is a ratio and has no unit)
+  step <- if (move$type == "scale") 1 else sizes[[move$t]] %||% 1
   d <- step * c(0, stats::rnorm(n_points, 0, 0.1))
   diffs <- vapply(d, \(x) move_logtarget(cm, plan, move, values, x) -
     (if (move$type == "scale") move$n_scaled * x else 0) - full_logjoint(cm, apply_move(move, values, x)), numeric(1))
@@ -710,11 +711,40 @@ move_spread <- function(cm, plan, move, values, n_points = 6) {
 cond_check_mixing <- function(cm, plan = cond_plan(cm), values = NULL) {
   plan <- gibbs_plan(plan, "newton")
   groups <- mh_groups(cm, plan)
-  if (is.null(values)) values <- sorted_jitter(cm, trial_sizes(cm, plan))
+  sizes <- trial_sizes(cm, plan)
+  if (is.null(values)) values <- sorted_jitter(cm, sizes)
   moves <- group_moves(cm, plan)
   out <- c(vapply(groups, \(g) group_spread(cm, g, values), numeric(1)),
-    vapply(moves, \(m) move_spread(cm, plan, m, values), numeric(1)))
+    vapply(moves, \(m) move_spread(cm, plan, m, values, sizes), numeric(1)))
   names(out) <- c(names(groups), vapply(moves, \(m) sprintf("%s(%s)", m$type, paste(c(m$t, m$by, names(m$mask)), collapse = ", ")), character(1)))
+  out
+}
+
+# For variables without a range: how large a perturbation must be to show a change in the log density without being so
+# large that only rounding error is left: a power of 10, unchanged when 1 is suitable
+trial_sizes <- function(cm, plan) {
+  out <- list()
+  for (b in plan) {
+    x <- cm$values[[b$var]]
+    if (!b$update %in% c("mh", "normal", "coef", "curve") || !all(is.infinite(b$support)) || length(b$children) == 0) next
+    decls <- unique(vapply(b$children, `[[`, integer(1), "decl"))
+    ll <- function(v) unlist(lapply(decls, \(k) decl_loglik(cm, k, v)))
+    a <- ll(cm$values)
+    ok <- is.finite(a)
+    z <- 0.3 * cos(2.4 * seq_along(x) + 0.4)
+    change <- function(size) {
+      values <- cm$values
+      values[[b$var]][] <- as.vector(x) + size * z
+      max(abs(ll(values) - a)[ok], 0)
+    }
+    size <- 1
+    d <- change(1)
+    if (!any(ok) || !is.finite(d)) next
+    low <- 1e-4 * (1 + max(abs(a[ok])))
+    while (is.finite(d) && d < low && size < 1e20) d <- change(size <- size * 10)
+    if (size == 1) while (is.finite(d) && d > 1e6 && size > 1e-20) d <- change(size <- size / 10)
+    if (is.finite(d) && size != 1 && size < 1e20) out[[b$var]] <- size
+  }
   out
 }
 
