@@ -82,7 +82,7 @@ test_that("rows that read the curve and an integrated variable: the SD climbs th
   b <- cond_plan(cm)$curve_sd
   at <- \(h) replace(o$values, "curve_sd", list(0.7 + h))
   slope <- \(f, h = 1e-4) (f(at(h)) - f(at(-h))) / (2 * h)
-  expect_equal(slope(\(v) jaba.rcpp:::expected_block_target(cm, setup, b, v, o$weights)), slope(\(v) jaba.rcpp:::ecm_objective(cm, setup, v)$value),
+  expect_equal(slope(\(v) jaba.rcpp:::expected_target(cm, setup, b, v, o$weights)), slope(\(v) jaba.rcpp:::ecm_objective(cm, setup, v)$value),
     tolerance = 1e-6)
   # The shortcut for straight lines equals evaluation node by node
   slow <- setup

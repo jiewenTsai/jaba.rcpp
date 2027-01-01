@@ -64,7 +64,6 @@ bifactor_setup <- function(cm, plan, bf, setup, n_nodes) {
   # The order of the nodes is that of expand.grid(g, s): node k = q + (r - 1) Q[1]
   grid_z <- as.matrix(expand.grid(gh[[1]]$nodes, gh[[2]]$nodes))
   nodes <- cbind(ag$mean[1] + ag$sd[1] * grid_z[, 1], as$mean[1] + as$sd[1] * grid_z[, 2])
-  setup$joint <- TRUE
   setup$latent <- c(bf$gen, bf$spec)
   setup$parts <- list(
     list(var = bf$gen, cols = 1L, unit_elems = matrix(bf$person), discrete = FALSE, block = plan[[bf$gen]]),
@@ -83,8 +82,6 @@ bifactor_setup <- function(cm, plan, bf, setup, n_nodes) {
   setup$disc_cols <- integer()
   setup$cont_cols <- 1:2
   setup$prior_varies <- FALSE
-  setup$node_array <- array(rep(nodes, each = n_units), c(n_units, nrow(nodes), 2))
-  setup$shared_grid <- TRUE  # the C++ core reads only a grid of nodes x 2
   setup$log_prior_nodes <- NULL
   setup$bifactor <- list(Q = Q, logw = lapply(gh, \(g) log(g$weights)), person = bf$person, n_person = bf$n_person)
   setup$params <- setdiff(cm$est_vars, setup$latent)

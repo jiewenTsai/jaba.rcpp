@@ -73,7 +73,7 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
     s$adaptive <- adaptive
     s
   }
-  others <- if (length(node_vars(setup)) > 0) setdiff(setup$other_decls, held_copies(cm))
+  others <- if (length(setup$latent) > 0) setdiff(setup$other_decls, held_copies(cm))
   # One set of parameter values: the log-likelihood of each unit, together with the modes of this time (the next draw
   # searches from here)
   one <- function(setup, values, from = NULL) {
@@ -152,7 +152,7 @@ finer_grid <- function(setup, prepare) {
 }
 
 marginal_names <- function(cm, setup, others, n) {
-  v <- node_vars(setup)
+  v <- setup$latent
   row_names <- \(ks) unlist(lapply(ks, \(k) elem_names(cm$ir$decls[[k]]$target, length(cm$values[[cm$ir$decls[[k]]$target]]))[cm$elem_of_row[[k]]]))
   if (length(v) == 0) return(row_names(setdiff(setup$other_decls, held_copies(cm))))
   if (!is.null(setup$bifactor)) v <- v[1]
@@ -162,7 +162,7 @@ marginal_names <- function(cm, setup, others, n) {
 
 # Variables with one value per person that are not marked: they stay at the drawn value and are not integrated out
 note_not_integrated <- function(cm, setup) {
-  v <- node_vars(setup)
+  v <- setup$latent
   big <- Filter(\(w) length(cm$values[[w]]) > 1, setup$params)
   if (length(v) == 0) {
     if (length(big) > 0) {
@@ -171,7 +171,7 @@ note_not_integrated <- function(cm, setup) {
     }
     return(invisible())
   }
-  n <- if (is.null(setup$bifactor)) latent_n(setup, cm$values) else setup$bifactor$n_person
+  n <- if (is.null(setup$bifactor)) setup$n_units else setup$bifactor$n_person
   left <- Filter(\(w) length(cm$values[[w]]) == n, big)
   if (length(left) > 0) {
     message(sprintf(paste0("jaba: `%s` has as many elements as there are persons and is not integrated out; it is taken at its drawn values. ",

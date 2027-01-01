@@ -18,7 +18,7 @@ step_dists <- c("dbern", "dbin", "dcat", "dcatlogit", ordinal_dists)
 steep_away <- function(fit, jump = 0.9, slack = 1e-3, max_tried = 5, max_others = 8) {
   cm <- fit$cm
   setup <- fit$setup
-  if (is.null(setup$latent) || length(setup$latent) != 1 || isTRUE(setup$discrete) || length(setup$disc_cols) > 0 ||
+  if (is.null(setup$latent) || length(setup$latent) != 1 || length(setup$disc_cols) > 0 ||
     !is.null(setup$bifactor) || !is.null(setup$laplace) || ncol(setup$nodes) != 1 || !is.finite(utils::tail(fit$objective, 1))) return(character())
   rows <- steep_rows(cm, setup, fit$values, jump)
   if (length(rows) == 0) return(character())
@@ -104,9 +104,8 @@ steep_rows <- function(cm, setup, values, jump) {
 dense_grid <- function(fit, spacing = 0.005, reach = 6) {
   cm <- fit$collapse$cm %||% fit$cm
   setup <- fit$collapse$setup %||% fit$setup
-  n <- affine_n_units(setup, fit$values)
-  k <- if (isTRUE(setup$joint)) setup$prior_list[[1]]$decl else fit$plan[[setup$latent]]$prior_decl
-  a <- decl_args(cm, k, fit$values)
+  n <- setup$n_units
+  a <- decl_args(cm, setup$prior_list[[1]]$decl, fit$values)
   from <- min(a$mean - reach * a$sd)
   to <- max(a$mean + reach * a$sd)
   n_rows <- sum(vapply(setup$latent_decls, \(k) as.numeric(cm$ir$decls[[k]]$n_rows), numeric(1)))
@@ -117,13 +116,10 @@ dense_grid <- function(fit, spacing = 0.005, reach = 6) {
   h <- x[2] - x[1]
   setup$nodes <- setup$grid_z <- matrix(x)
   setup$adaptive <- FALSE
-  if (isTRUE(setup$joint)) {
-    # The objective adds the density of the prior itself
-    setup$node_array <- array(rep(x, each = n), c(n, length(x), 1))
-    setup$log_prior_nodes <- rep(log(h), length(x))
-  } else {
-    setup$log_prior_nodes <- stats::dnorm(x, a$mean[1], a$sd[1], log = TRUE) + log(h)
-  }
+  setup$node_array <- NULL
+  # The objective adds the density of the prior itself
+  setup$prior_varies <- TRUE
+  setup$log_prior_nodes <- rep(log(h), length(x))
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- fit$values
   list(cm = cm, setup = setup)

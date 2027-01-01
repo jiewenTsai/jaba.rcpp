@@ -99,8 +99,7 @@ gradients <- function(cm, vars, move = \(v) v) {
     h <- 1e-4 * max(1, abs(o$values[[v]][1]))
     at <- function(d) replace(o$values, v, list(replace(o$values[[v]], 1, o$values[[v]][1] + d)))
     L <- \(d) jaba.rcpp:::ecm_objective(cm, setup, at(d))$value
-    Q <- \(d) if (is.null(b$unit)) jaba.rcpp:::expected_block_target(cm, setup, b, at(d), o$weights)[1] else
-      jaba.rcpp:::expected_unit_target(cm, setup, b, at(d), o$weights)[1]
+    Q <- \(d) jaba.rcpp:::expected_target(cm, setup, b, at(d), o$weights)[1]
     c(L = (L(h) - L(-h)) / (2 * h), Q = (Q(h) - Q(-h)) / (2 * h))
   })
 }

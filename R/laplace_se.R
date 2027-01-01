@@ -29,8 +29,7 @@ laplace_points <- function(cm, setup, blocks, space, unit) {
     v[gr$index] <- v[gr$index] + move
     values <- o$values
     values[[gr$b$var]] <- space$values_at(v)[[gr$b$var]]
-    (if (is.null(gr$b$unit)) expected_block_target(cm, setup, gr$b, values, cm_weights(o)) else
-      expected_unit_target(cm, setup, gr$b, values, cm_weights(o)))[gr$unit]
+    expected_target(cm, setup, gr$b, values, cm_weights(o))[gr$unit]
   }
   value_at <- \(v) ecm_objective(cm, setup, space$values_at(v))$value
   function(v, h = 1e-4, curvature = FALSE) {

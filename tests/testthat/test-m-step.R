@@ -120,3 +120,42 @@ test_that("x is a vector or a matrix of doubles, and target() has one value per 
   expect_length(seen$target, 3)
   expect_null(seen$posterior)
 })
+
+test_that("the expected target of a group is the priors of its blocks plus the shared rows, once per unit", {
+  set.seed(2)
+  N <- 60
+  J <- 4
+  d <- list(N = N, J = J, K = 2, person = rep(1:N, J), item = rep(1:J, each = N))
+  d$y <- 1 + (rnorm(N)[d$person] + rnorm(N * J) > -0.5) + (rnorm(N)[d$person] + rnorm(N * J) > 0.8)
+  cm <- jaba.rcpp:::cond_model(jaba.graph::jaba_model({
+    a ~ lognormal(0, 0.5, dim = J)
+    b ~ normal(0, 2, dim = c(J, K)) |> ordered()
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ ordered_logistic(a[item] * theta[person], b[item, 1:2], observed = TRUE)
+  }), d)
+  plan <- jaba.rcpp:::cond_plan(cm)
+  setup <- jaba.rcpp:::ecm_setup(cm, plan, "map", NULL)
+  v <- cm$values
+  v$a[] <- c(0.7, 1, 1.3, 1.6)
+  v$b[] <- cbind(c(-1, -0.5, 0, 0.3), c(0.2, 0.6, 0.7, 1.4))
+  w <- jaba.rcpp:::ecm_objective(cm, setup, v)$weights
+  target <- jaba.rcpp:::expected_target
+  # a has one unit per element, b one unit per item with two positions: both give one value per item
+  expect_null(plan$a$unit)
+  expect_equal(plan$b$n_unit, J)
+  prior_a <- dlnorm(v$a, 0, 0.5, log = TRUE)
+  prior_b <- rowSums(matrix(dnorm(v$b, 0, 2, log = TRUE), J))
+  rows <- target(cm, setup, plan$a, v, w) - prior_a
+  expect_equal(target(cm, setup, plan$b, v, w) - prior_b, rows)
+  g <- jaba.rcpp:::mh_groups(cm, plan[c("a", "b")])
+  expect_length(g, 1)
+  u <- jaba.rcpp:::group_free(g[[1]], v)
+  expect_equal(jaba.rcpp:::expected_group_target(cm, setup, g[[1]], v, u, w), rows + prior_a + prior_b)
+  # The rows by themselves: node by node, without the kernels
+  slow <- 0
+  for (q in seq_len(nrow(setup$nodes))) {
+    vq <- jaba.rcpp:::set_node(setup, v, q)
+    slow <- slow + w[d$person, q] * jaba.rcpp:::decl_loglik(cm, which(vapply(cm$ir$decls, `[[`, "", "target") == "y"), vq)
+  }
+  expect_equal(rows, as.vector(tapply(slow, d$item, sum)))
+})

@@ -593,16 +593,9 @@ free_is_linear <- function(b) {
 
 # The log marginal likelihood of each unit (one value per unit of the integrated variable), for xpd
 unit_log_marginal <- function(cm, setup, values) {
-  joint <- node_loglik(cm, setup, values)
+  joint <- log_joint_nodes(cm, setup, values)
   # bifactor: the groups of the same person are not independent over g, so the scores must be per person
-  if (!is.null(setup$bifactor)) return(bifactor_reduce(setup, joint, 0, person_only = TRUE))
-  if (isTRUE(setup$prior_varies)) joint <- joint + latent_log_prior(cm, setup, values)
-  if (is.matrix(setup$log_prior_nodes)) {
-    joint <- joint + setup$log_prior_nodes
-  } else if (!is.null(setup$log_prior_nodes)) {
-    joint <- sweep(joint, 2, setup$log_prior_nodes, "+")
-  }
-  row_logsumexp(joint)
+  if (!is.null(setup$bifactor)) bifactor_reduce(setup, joint, 0, person_only = TRUE) else row_logsumexp(joint)
 }
 
 #' @export

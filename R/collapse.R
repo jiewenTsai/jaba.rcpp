@@ -38,21 +38,13 @@
 
 collapse_setup <- function(cm, plan, setup) {
   v <- setup$latent
-  joint <- isTRUE(setup$joint)
-  if (length(v) != 1 || isTRUE(setup$discrete) || !is.null(setup$bifactor) || ncol(setup$nodes) != 1) return(NULL)
-  if (joint) {
-    if (length(setup$parts) != 1 || setup$parts[[1]]$discrete || !setup$parts[[1]]$block$update %in% c("normal", "mh")) {
-      return(NULL)
-    }
-  } else if (!is.null(setup$grid_z) || !is.null(setup$node_array) || isTRUE(setup$prior_varies) || !is.null(setup$unit_elems)) {
-    return(NULL)
-  }
+  if (length(v) != 1 || !is.null(setup$bifactor) || !setup$parts[[1]]$block$update %in% c("normal", "mh")) return(NULL)
   N <- length(cm$values[[v]])
   kids <- setup$latent_children
   if (length(kids) == 0) return(NULL)
   # A prior that depends on parameters also has one row per person; it decides together with the child
   # declarations who can be collapsed
-  priors <- lapply(setup$prior_list, \(p) list(decl = p$decl, elem = p$unit))
+  priors <- setup$prior_list
   ir <- cm$ir
   for (ch in kids) {
     d <- ir$decls[[ch$decl]]
@@ -99,26 +91,17 @@ collapse_setup <- function(cm, plan, setup) {
   }
   # Which elements each row reads is needed only for planning; the collapsed model does not keep it
   cm_c$ir$reads <- NULL
-  unit_of <- \(k) units[[as.character(k)]]
   setup_c <- setup
   setup_c$shape_cache <- new.env(parent = emptyenv())
   setup_c$n_units <- pat$n_patterns
   setup_c$rep <- pat$rep
   setup_c$n_rows_full <- vapply(ir$decls, `[[`, numeric(1), "n_rows")
-  if (joint) {
-    setup_c$parts[[1]]$unit_elems <- matrix(pat$rep)
-    setup_c$row_unit <- units
-    setup_c$prior_list <- lapply(priors, \(p) list(decl = p$decl, unit = unit_of(p$decl)))
-    setup_c$latent_children <- lapply(kids, \(c) list(decl = c$decl, elem = unit_of(c$decl)))
-    if (!is.null(setup$node_array)) setup_c$node_array <- setup$node_array[pat$rep, , , drop = FALSE]
-  } else {
-    setup_c$unit_elems <- matrix(pat$rep)
-    # The unit that each row of a child declaration reads becomes the number of the class
-    setup_c$latent_children <- lapply(plan_c[[v]]$children, \(c) {
-      c$elem <- unit_of(c$decl)
-      c
-    })
-  }
+  setup_c$parts[[1]]$unit_elems <- matrix(pat$rep)
+  setup_c$row_unit <- units
+  lines <- \(x) lapply(x, \(l) list(decl = l$decl, elem = units[[as.character(l$decl)]]))
+  setup_c$prior_list <- lines(priors)
+  setup_c$latent_children <- lines(kids)
+  if (!is.null(setup$node_array)) setup_c$node_array <- setup$node_array[pat$rep, , , drop = FALSE]
   setup_c$row_freq <- lapply(pat$rows, `[[`, "freq")
   setup_c$scatter <- list(elem = pat$used, unit = pat$pattern[pat$used])
   setup_c$freq <- pat$freq
@@ -144,7 +127,7 @@ collapse_child <- function(ch, keep, newpos) {
 # units)
 expand_setup <- function(full, collapsed) {
   p <- collapsed$pattern
-  if (!is.null(full$node_array)) full$node_array <- collapsed$node_array[p, , , drop = FALSE]
+  if (!is.null(collapsed$node_array)) full$node_array <- collapsed$node_array[p, , , drop = FALSE]
   full$prior_varies <- collapsed$prior_varies
   if (is.matrix(collapsed$log_prior_nodes)) full$log_prior_nodes <- collapsed$log_prior_nodes[p, , drop = FALSE]
   full

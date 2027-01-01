@@ -113,10 +113,10 @@ laplace_slopes <- function(cm, setup, weighted) {
 # Residual of declaration k = e0 + C t. t holds the integration variables of the person of this row (C is rows ×
 # dimensions). laplace_slopes() has confirmed that it is linear
 laplace_residual <- function(cm, setup, k, values) {
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   D <- ncol(setup$nodes)
   at <- function(Tm) {
-    v <- set_latent_units(setup, values, Tm)
+    v <- set_joint(setup, values, Tm)
     y <- decl_target(cm, k, v)
     if (cm$families[[k]]$log_response) y <- log(y)
     y - eval_decl(cm, k, cm$families[[k]]$eta, v)
@@ -131,9 +131,9 @@ laplace_residual <- function(cm, setup, k, values) {
 # Linear predictor of the rows = e0 + C t. If so, each node needs only multiplications and additions, not
 # another evaluation of the whole expression. Used only for setup$laplace$straight
 laplace_straight <- function(cm, setup, k, values) {
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   D <- ncol(setup$nodes)
-  at <- \(Tm) eval_decl(cm, k, cm$families[[k]]$eta, set_latent_units(setup, values, Tm))
+  at <- \(Tm) eval_decl(cm, k, cm$families[[k]]$eta, set_joint(setup, values, Tm))
   zero <- matrix(0, n, D)
   e0 <- at(zero)
   C <- matrix(vapply(seq_len(D), \(d) at(replace(zero, cbind(seq_len(n), d), 1)) - e0, numeric(length(e0))), ncol = D)
@@ -202,7 +202,7 @@ by_unit <- function(X, unit, n) {
 laplace_fixed <- function(cm, setup, values, u) {
   lap <- setup$laplace
   if (length(lap$weighted) == 0) return(NULL)
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   D <- ncol(setup$nodes)
   res <- list()
   B <- rep(list(matrix(0, n, lap$K)), D)
@@ -235,7 +235,7 @@ laplace_info <- function(cm, setup, values, u, weights, fixed) {
   }
   if (is.null(setup$latent)) return(list(g = g, G = G))
   n <- nrow(weights)
-  X <- node_values(setup, n)
+  X <- node_values(setup)
   D <- dim(X)[3]
   m <- matrix(vapply(seq_len(D), \(d) rowSums(weights * X[, , d]), numeric(n)), n)
   Tm <- rep(list(matrix(0, n, lap$K)), D)

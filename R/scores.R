@@ -18,8 +18,8 @@
 person_scores <- function(fit, method = c("wle", "jeffreys", "map"), range = c(-7, 7), tol = 1e-9) {
   method <- match.arg(method)
   setup <- fit$setup
-  if (is.null(setup$latent) || length(setup$latent) != 1 || isTRUE(setup$has_discrete) || isTRUE(setup$discrete) ||
-    ncol(setup$nodes) != 1 || length(fit$values[[setup$latent]]) != (setup$n_units %||% length(fit$values[[setup$latent]]))) {
+  if (is.null(setup$latent) || length(setup$latent) != 1 || isTRUE(setup$has_discrete) ||
+    ncol(setup$nodes) != 1 || length(fit$values[[setup$latent]]) != setup$n_units) {
     stop(sprintf("jaba: predict(method = \"%s\") needs one latent variable with one value per person. Use method = \"mean\"", method), call. = FALSE)
   }
   cm <- fit$cm

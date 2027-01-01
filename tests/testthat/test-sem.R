@@ -101,7 +101,7 @@ test_that("ECM integrates eta1 and eta2 jointly and matches lavaan's ML SEM", {
   d <- sim_sem()
   fit <- cond_ecm(cond_model(model_sem_q, d), prior = "ml", tol = 1e-9, n_nodes = 5)
   chk <- cond_check_ecm(fit)
-  expect_true(fit$setup$joint)
+  expect_setequal(names(fit$setup$parts), c("eta1", "eta2"))
   expect_gt(chk$monotone, -1e-8)
   expect_lt(chk$gradient, 1e-3)
   expect_lt(chk$optim_gain, 1e-6)

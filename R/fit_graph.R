@@ -368,8 +368,8 @@ fit_worlds.jaba_cond_ecm <- function(f) {
   if (is.null(s$latent)) return(list(n = 1L, values = \(i) f$values, weight = NULL))
   if (!is.null(s$bifactor)) stop("predict() is not available for this kind of model after ecm() yet. Use gibbs()", call. = FALSE)
   weight <- if (is.null(f$posterior)) f$weights else unname(f$posterior)
-  eta <- node_values(s, if (is.null(s$freq)) nrow(weight) else max(s$pattern))
-  parts <- s$parts %||% list(list(var = s$latent, cols = seq_len(dim(eta)[3L])))
+  eta <- node_values(s)
+  parts <- s$parts
   # Persons with exactly the same responses were merged into one row; split them again
   row <- s$pattern %||% seq_len(nrow(weight))
   if (nrow(weight) != length(row)) weight <- weight[row, , drop = FALSE]

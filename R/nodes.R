@@ -8,16 +8,10 @@
 # The result is exactly the same as that of the loop over the nodes (the same expression, only computed in one go). Cases
 # that are not supported return NULL, and the caller falls back to the loop over the nodes.
 
-# The names of the integrated variables
-node_vars <- function(setup) {
-  if (isTRUE(setup$joint)) return(vapply(setup$parts, `[[`, "", "var"))
-  setup$latent
-}
-
 # The values of each integrated variable at all nodes: the original shape plus a last dimension for the nodes
 node_stack <- function(setup, values) {
   Q <- nrow(setup$nodes)
-  vars <- node_vars(setup)
+  vars <- setup$latent
   out <- stats::setNames(lapply(vars, \(v) {
     x <- values[[v]]
     d <- if (is.null(dim(x))) length(x) else dim(x)
@@ -109,7 +103,6 @@ decl_target_nodes <- function(cm, setup, k, values, stacked) {
 decl_loglik_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   if (is_ordinal_dist(d$dist) && !d$truncated) return(ordinal_loglik_nodes(cm, setup, k, values, stacked))
-  if (d$dist == "dcatlogit" && !d$truncated) return(cat_loglik_nodes(cm, setup, k, values, stacked))
   if (d$truncated || d$dist %in% c("dmnorm", "ddirch", mat_dists) || is_cat_dist(d$dist)) return(NULL)
   fam <- cm$families[[k]]
   ev <- \(e) eval_decl_nodes(cm, setup, k, e, values, stacked)

@@ -231,7 +231,11 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     out <- cml_logpost(cm, unpack(u), prior = prior == "map")
     if (is.finite(out)) out else -1e300
   }
-  fit <- cml_newton(cm, pack(init), unpack, f, prior, max_iter, b = b) %||% cml_bfgs(pack(init), f, max_iter)
+  fit <- cml_newton(cm, pack(init), unpack, f, prior, max_iter, b = b)
+  if (is.null(fit)) {
+    stop("jaba: conditional ML reached values where the likelihood or its slope is not a finite number. Give other starting ",
+      "values with `init`, use ecm(\"map\"), or write integrate_out() in place of condition_out()", call. = FALSE)
+  }
   u <- fit$u
   H <- fit$H
   values <- unpack(u)
@@ -288,8 +292,7 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
 # formulas (src/cml.cpp), then taken to the unbounded scale through the derivatives of delta in the parameters.
 # When delta is linear in the parameters (Rasch, PCM, RSM, LLTM without transformed parameters) the conditional
 # likelihood is concave, and a Newton step with step halving always goes up.
-# When the range of the difficulties is so large that the log scale is needed, NULL is returned and the caller
-# uses cml_bfgs() instead
+# Returns NULL when the likelihood or its slope is not a finite number
 cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, b = NULL) {
   cml <- cm$cml
   p <- length(u)
@@ -431,23 +434,6 @@ cml_prior_derivs <- function(cm, unpack, h = 1e-4, b = NULL) {
     }
     list(g = g, H = H)
   }
-}
-
-# Conditional likelihood on the log scale with numerical differences: slow, used only when cml_newton() cannot
-# be used
-cml_bfgs <- function(u0, f, max_iter) {
-  opt <- stats::optim(u0, f, method = "BFGS", control = list(fnscale = -1, reltol = 1e-15, maxit = max_iter))
-  H <- stats::optimHess(opt$par, f)
-  u <- opt$par
-  for (it in 1:5) {
-    g <- num_grad(f, u)
-    if (max(abs(g)) < 1e-7) break
-    step <- tryCatch(solve(H, g), error = function(e) NULL)
-    if (is.null(step)) break
-    if (f(u - step) >= f(u)) u <- u - step else break
-    H <- stats::optimHess(u, f)
-  }
-  list(u = u, g = num_grad(f, u), H = H, converged = opt$convergence == 0, iterations = opt$counts[[1]], method = "bfgs")
 }
 
 num_grad <- function(f, u, h = 1e-5) {

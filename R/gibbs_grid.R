@@ -89,7 +89,7 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
     cplan <- start$collapse$plan %||% start$plan
     setup <- start$collapse$setup %||% start$setup
     blocks <- cplan[setup$params]
-    if (is.null(setup$latent) || isTRUE(setup$has_discrete) || isTRUE(setup$discrete)) {
+    if (is.null(setup$latent) || isTRUE(setup$has_discrete)) {
       stop("jaba: collapse = TRUE needs quadrature() variables (enumerate() variables are not supported)", call. = FALSE)
     }
     setup$stack_cache <- new.env(parent = emptyenv())
@@ -224,11 +224,11 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   size <- setup$freq %||% rep(1, nrow(cur$weights))
   # The weights of the bifactor are "units × nodes squared", not one row per person, so ability is not summarised
   # here
-  eta <- if (is.null(setup$bifactor)) node_values(setup, nrow(cur$weights))
+  eta <- if (is.null(setup$bifactor)) node_values(setup)
   moments <- function(state) {
     if (is.null(eta)) return(list(m1 = 0, m2 = 0))
     # The nodes of an adaptive grid follow this set of parameters
-    x <- if (m$adaptive) node_values(state$setup, nrow(state$weights)) else eta
+    x <- if (m$adaptive) node_values(state$setup) else eta
     p <- state$weights / size
     m1_mat <- vapply(seq_len(dim(x)[3]), \(d) rowSums(p * x[, , d]), numeric(nrow(p)))
     m2_mat <- vapply(seq_len(dim(x)[3]), \(d) rowSums(p * x[, , d]^2), numeric(nrow(p)))
@@ -500,14 +500,15 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
   share <- getOption("jaba.collapse_da")
   if (isTRUE(share == 0) || isTRUE(m$adaptive)) return(NULL)
   lat <- setup$latent
-  if (length(lat) != 1 || !is.null(setup$bifactor) || isTRUE(setup$joint) || is.null(plan[[lat]])) return(NULL)
+  if (length(lat) != 1 || !is.null(setup$bifactor) || is.null(plan[[lat]]) ||
+    (isTRUE(setup$prior_varies) && is.null(setup$latent_block))) return(NULL)
   if (!all(setdiff(names(plan), lat) %in% setup$params)) return(NULL)
   n_units <- nrow(cur$weights)
-  eta <- node_values(setup, n_units)
+  eta <- node_values(setup)
   collapsed <- !is.null(start$collapse)
   if (collapsed && (dim(eta)[3] != 1 || is.null(setup$pattern))) return(NULL)
   pattern <- if (collapsed) setup$pattern else seq_len(n_units)
-  elems <- if (collapsed || is.null(setup$unit_elems)) matrix(seq_along(pattern)) else setup$unit_elems
+  elems <- if (collapsed) matrix(seq_along(pattern)) else setup$parts[[1]]$unit_elems
   if (nrow(elems) != length(pattern) || ncol(elems) != dim(eta)[3] || max(elems) > length(cm$values[[lat]])) return(NULL)
   size <- setup$freq %||% rep(1, n_units)
   steps <- Filter(\(s) s$name == "(augment)" || all(s$vars %in% setup$params) && length(s$vars) > 0, gibbs_steps(cm, plan))
@@ -566,17 +567,8 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   blocks <- lapply(blocks, ecm_filter_block, setup = setup)
   # The adaptive grid follows the parameters. The mode of each person is searched from the mode at the end of ECM
   # (the centre of the grid), so the positions depend only on the parameters
-  adapt <- if (isTRUE(setup$adaptive) && !is.null(setup$node_array)) {
-    if (isTRUE(setup$joint) || isFALSE(setup$latent_block$conjugate)) adapt_setup_numeric else adapt_setup
-  }
-  if (!is.null(adapt)) {
-    X <- apply(setup$node_array, c(1, 3), mean)
-    if (isTRUE(setup$joint)) {
-      values <- set_joint(setup, values, X)
-    } else {
-      values[[setup$latent_block$var]][as.vector(setup$latent_block$unit_elems)] <- as.vector(X)
-    }
-  }
+  adapt <- if (nodes_move(setup)) grid_mover(setup)
+  if (!is.null(adapt)) values <- set_joint(setup, values, apply(setup$node_array, c(1, 3), mean))
   # setup$stack_cache holds what does not change within one ECM stage; among these, the stacks of the nodes and
   # the computed results go with the nodes. They must be computed again after the grid is placed again; what has
   # nothing to do with the nodes (whether an expression is affine, dependencies, indices) is reused
@@ -678,7 +670,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     }
   }
   target <- function(b, vals, weights, at) {
-    if (!is.null(b$unit)) expected_unit_target(cm, at, b, vals, weights) else expected_block_target(cm, at, b, vals, weights)
+    expected_target(cm, at, b, vals, weights)
   }
   to_v <- cumsum(free)
   # The EM identity: weights fixed, nodes fixed on the grid of u. The nodes of an adaptive grid move with the
@@ -730,7 +722,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     # and two per group for the rest, where the nodes need not be placed again and the two together are about one
     # seventh
     grad_evals = 1 + 2 * sum(free & rep(!easy, n)) + length(groups) / 7,
-    n_row = if (is.null(setup$latent)) NULL else as.numeric(latent_n(setup, values)) * nrow(setup$nodes))
+    n_row = if (is.null(setup$latent)) NULL else as.numeric(setup$n_units) * nrow(setup$nodes))
 }
 
 # Which positions of the Hessian of the expected complete-data log-likelihood (weights fixed) may be nonzero:

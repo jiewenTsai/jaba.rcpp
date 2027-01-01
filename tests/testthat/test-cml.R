@@ -115,7 +115,52 @@ test_that("the CML score and information equal numerical derivatives", {
   expect_close(r$info, -vapply(1:15, \(k) (g(bump(k, 1e-5)) - g(bump(k, -1e-5))) / 2e-5, numeric(15)), 1e-6)
 })
 
-test_that("Newton and the log-scale fallback give the same CML fit, also for transformed parameters", {
+test_that("the CML score is right when the coefficients are outside the range of a double", {
+  for (L in 1:2) {
+    J <- 40
+    D <- matrix(seq(-50, 50, length.out = J * L), J)
+    pats <- list(0:(J - 1), 3:(J - 2))
+    cn <- lapply(pats, \(p) as.numeric(seq_len(length(p) * L + 1) %% 3 + 1))
+    m <- matrix(as.numeric(seq_len(J * L) %% 5 + 20), J)
+    r <- .cml_score(D, m, pats, cn, TRUE)
+    f <- function(D) .cml_loglik(D, m, pats, cn)
+    bump <- function(k, h) replace(D, k, D[k] + h)
+    expect_true(r$ok)
+    expect_close(r$value, f(D), 1e-9)
+    at <- c(1, J %/% 2, J * L)
+    expect_close(r$grad[at], vapply(at, \(k) (f(bump(k, 1e-3)) - f(bump(k, -1e-3))) / 2e-3, numeric(1)), 1e-5)
+    g <- function(D) as.vector(.cml_score(D, m, pats, cn, FALSE)$grad)
+    expect_close(r$info[, at], -vapply(at, \(k) (g(bump(k, 1e-4)) - g(bump(k, -1e-4))) / 2e-4, numeric(J * L)), 1e-5)
+  }
+})
+
+test_that("conditional ML stops when the likelihood is not a finite number", {
+  d <- sim_poly(N = 50, J = 3, type = "pcm")
+  d$fixd <- matrix(c(0, rep(NA, d$J * d$L - 1)), d$J)
+  cm <- cond_model(model_pcm_cml, d, cml = "theta")
+  testthat::local_mocked_bindings(cml_newton = function(...) NULL, .package = "jaba.rcpp")
+  expect_error(cond_ecm(cm), "not a finite number.*init")
+})
+
+# An independent maximiser for the test below: BFGS with numerical differences
+bfgs_mode <- function(cm, u, unpack, f, prior, max_iter, ...) {
+  slope <- \(u) vapply(seq_along(u), \(j) {
+    e <- replace(numeric(length(u)), j, 1e-5)
+    (f(u + e) - f(u - e)) / 2e-5
+  }, numeric(1))
+  opt <- stats::optim(u, f, method = "BFGS", control = list(fnscale = -1, reltol = 1e-15, maxit = max_iter))
+  u <- opt$par
+  H <- stats::optimHess(u, f)
+  for (it in 1:5) {
+    step <- solve(H, slope(u))
+    if (f(u - step) < f(u)) break
+    u <- u - step
+    H <- stats::optimHess(u, f)
+  }
+  list(u = u, g = slope(u), H = H, converged = opt$convergence == 0, iterations = opt$counts[[1]], method = "bfgs")
+}
+
+test_that("Newton and BFGS with numerical differences give the same CML fit, also for transformed parameters", {
   d <- sim_poly(N = 300, J = 4, type = "pcm")
   d$fixd <- matrix(NA, d$J, d$L)
   d$fixd[1, 1] <- 0
@@ -132,7 +177,7 @@ test_that("Newton and the log-scale fallback give the same CML fit, also for tra
     a <- cond_ecm(cm, prior = case[[3]])
     expect_equal(a$method, "newton")
     b <- local({
-      testthat::local_mocked_bindings(cml_newton = function(...) NULL, .package = "jaba.rcpp")
+      testthat::local_mocked_bindings(cml_newton = bfgs_mode, .package = "jaba.rcpp")
       cond_ecm(cm, prior = case[[3]])
     })
     expect_true(a$converged)

@@ -22,3 +22,28 @@ test_that("all-node evaluation equals the per-node loop (objective, weights, nor
     }
   }
 })
+
+test_that("the nominal model with two abilities in one multi_normal() has the likelihood computed by hand", {
+  set.seed(4)
+  N <- 30
+  J <- 4
+  d <- list(N = N, J = J, person = rep(1:N, J), item = rep(1:J, each = N), y = sample(1:3, N * J, TRUE), m0 = c(0, 0), S = matrix(c(1, 0.4, 0.4, 1), 2))
+  cm <- cond_model(jaba.graph::jaba_model({
+    a ~ normal(0, 1, dim = c(J, 3))
+    b ~ normal(0, 1, dim = c(J, 3))
+    cc ~ normal(0, 2, dim = c(J, 3))
+    th ~ multi_normal(m0, cov = S, dim = N) |> quadrature()
+    y ~ categorical(logit = a[item, ] * th[person, 1] + b[item, ] * th[person, 2] + cc[item, ], observed = TRUE)
+  }), d)
+  f <- suppressWarnings(cond_ecm(cm, prior = "ml", n_nodes = 15, max_iter = 2))
+  v <- f$values
+  x <- seq(-6, 6, length.out = 81)
+  g <- as.matrix(expand.grid(x, x))
+  w <- exp(-0.5 * rowSums((g %*% solve(d$S)) * g)) / (2 * pi * sqrt(det(d$S))) * (x[2] - x[1])^2
+  L <- matrix(0, N, nrow(g))
+  for (r in seq_along(d$y)) {
+    Z <- outer(g[, 1], v$a[d$item[r], ]) + outer(g[, 2], v$b[d$item[r], ]) + rep(v$cc[d$item[r], ], each = nrow(g))
+    L[d$person[r], ] <- L[d$person[r], ] + Z[, d$y[r]] - log(rowSums(exp(Z)))
+  }
+  expect_equal(utils::tail(f$objective, 1), sum(log(drop(exp(L) %*% w))), tolerance = 1e-4)
+})

@@ -13,40 +13,16 @@
 # If it is not (for example the product in DINA, mu[z] in LCA), NULL is returned and the caller goes back to
 # the original path.
 
-affine_available <- function(setup) {
-  # Joint integration is taken only when all variables are continuous (bifactor, eta1 and eta2 in SEM);
-  # enumerated discrete variables take the original path
-  !is.null(setup$latent) && !isTRUE(setup$discrete) && !is.null(setup$stack_cache) &&
-    (!isTRUE(setup$joint) || length(setup$disc_cols) == 0)
-}
-
-affine_n_units <- function(setup, values) setup$n_units %||% length(values[[setup$latent]])
-
-# Set the integration variable to one value per unit (Tm is units x dimensions)
-set_latent_units <- function(setup, values, Tm) {
-  if (isTRUE(setup$joint)) return(set_joint(setup, values, Tm))
-  v <- setup$latent
-  if (!is.null(setup$scatter)) {
-    values[[v]][setup$scatter$elem] <- Tm[setup$scatter$unit, 1]
-  } else if (is.null(setup$unit_elems)) {
-    values[[v]][] <- Tm[, 1]
-  } else {
-    for (d in seq_len(ncol(Tm))) values[[v]][setup$unit_elems[, d]] <- Tm[, d]
-  }
-  values
-}
+# Only when all integration variables are continuous
+affine_available <- function(setup) !is.null(setup$latent) && !is.null(setup$stack_cache) && length(setup$disc_cols) == 0
 
 # Node values (units x nodes x dimensions), computed once per ECM stage. When all units share the same grid
 # (no adaptation, bifactor) only 1 x Q x D is passed and the C++ core reads it as a shared grid: no N copies,
 # and the grid stays in the cache
-affine_nodes <- function(setup, values) {
+affine_nodes <- function(setup) {
   cache <- setup$stack_cache
   if (is.null(cache$T)) {
-    cache$T <- if (is.null(setup$node_array) || isTRUE(setup$shared_grid)) {
-      dbl(array(setup$nodes, c(1L, dim(setup$nodes))))
-    } else {
-      dbl(node_values(setup, affine_n_units(setup, values)))
-    }
+    cache$T <- dbl(setup$node_array %||% array(setup$nodes, c(1L, dim(setup$nodes))))
   }
   cache$T
 }
@@ -65,9 +41,9 @@ keep_seed <- function(expr) {
 # dims: compute only these dimensions (NULL is every dimension that the expression reads)
 latent_affine_coef <- function(cm, setup, k, expr, values, dims = NULL) {
   n_rows <- cm$ir$decls[[k]]$n_rows
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   D <- ncol(setup$nodes)
-  f <- function(Tm) eta_rows(cm, setup, k, expr, set_latent_units(setup, values, Tm))
+  f <- function(Tm) eta_rows(cm, setup, k, expr, set_joint(setup, values, Tm))
   tryCatch({
     z <- matrix(0, n, D)
     g0 <- f(z)
@@ -84,7 +60,6 @@ latent_affine_coef <- function(cm, setup, k, expr, values, dims = NULL) {
 # Which dimensions of the integration variable the expression reads (also counted when the response is an
 # integration variable). The coefficients of the other dimensions are 0
 read_by <- function(cm, setup, k, expr, D) {
-  if (!isTRUE(setup$joint)) return(seq_len(D))
   vars <- c(all.vars(expr), cm$ir$decls[[k]]$target)
   as.integer(unlist(lapply(setup$parts, \(p) if (p$var %in% vars) p$cols)))
 }
@@ -159,8 +134,8 @@ affine_cat_family <- function(cm, setup, k, values, unit) {
   d <- cm$ir$decls[[k]]
   if (d$dist != "dcatlogit" || d$truncated || ncol(setup$nodes) != 1 || anyNA(unit)) return(NULL)
   z <- jaba.graph::ir_dist_args(d)$z
-  n_units <- affine_n_units(setup, values)
-  at <- function(v, t) eval_decl_mat(cm, k, z, set_latent_units(setup, v, matrix(t, n_units, 1)))
+  n_units <- setup$n_units
+  at <- function(v, t) eval_decl_mat(cm, k, z, set_joint(setup, v, matrix(t, n_units, 1)))
   cache <- setup$stack_cache
   key <- paste0("catdep:", k)
   dep <- if (is.null(cache)) NULL else cache[[key]]
@@ -207,8 +182,8 @@ affine_direct <- function(cm, setup, k, values, unit, fa, W = NULL, rows = NULL)
     freq <- pick(freq)
     unit <- unit[rows]
   }
-  .affine_loglik(fa$kind, fa$y, fa$g0, fa$G, unit, affine_nodes(setup, values), fa$a1, fa$a2, fa$otype,
-    fa$cut, fa$disc, if (is.null(W)) matrix(0, 0, 0) else dbl(W), as.integer(affine_n_units(setup, values)), freq)
+  .affine_loglik(fa$kind, fa$y, fa$g0, fa$G, unit, affine_nodes(setup), fa$a1, fa$a2, fa$otype,
+    fa$cut, fa$disc, if (is.null(W)) matrix(0, 0, 0) else dbl(W), as.integer(setup$n_units), freq)
 }
 
 # Distribution information and the coefficients of the linear predictor. Returns NULL when not applicable
@@ -257,8 +232,8 @@ affine_score <- function(cm, setup, k, values, moved, h, unit, W, group, n, hess
     changed <- names(v)[!mapply(identical, v, values[names(v)])]
     out <- base[c("g0", "G", "cut", "disc")]
     if (cat) {
-      n_units <- affine_n_units(setup, v)
-      z <- \(t) eval_decl_mat(cm, k, a$z, set_latent_units(setup, v, matrix(t, n_units, 1)))
+      n_units <- setup$n_units
+      z <- \(t) eval_decl_mat(cm, k, a$z, set_joint(setup, v, matrix(t, n_units, 1)))
       z0 <- z(0)
       return(utils::modifyList(out, list(cut = dbl(z0), disc = dbl(z(1) - z0))))
     }
@@ -278,7 +253,7 @@ affine_score <- function(cm, setup, k, values, moved, h, unit, W, group, n, hess
   if (!ok) return(NULL)
   fast <- if (score_kind(d$dist) == 5L) cum_logit_score(cm, setup, k, values, base, bumped, h, unit, W, group, n, hess)
   if (!is.null(fast)) return(fast)
-  .affine_score(score_kind(d$dist), base$y, base[c("g0", "G", "cut", "disc")], bumped, h, unit, affine_nodes(setup, values), dbl(W),
+  .affine_score(score_kind(d$dist), base$y, base[c("g0", "G", "cut", "disc")], bumped, h, unit, affine_nodes(setup), dbl(W),
     hess, as.integer(group), as.integer(n), row_freq(setup, k) %||% numeric(0))
 }
 
@@ -297,12 +272,12 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
   unit <- as.integer(latent_elem(setup, k))
   rows <- !is.na(child$elem)
   if (anyNA(unit[rows])) return(NULL)
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   D <- ncol(setup$nodes)
   n_rows <- cm$ir$decls[[k]]$n_rows
   f <- function(vals, x, Tm) {
     vals[[b$var]][] <- x
-    eta_rows(cm, setup, k, fam$eta, set_latent_units(setup, vals, Tm))
+    eta_rows(cm, setup, k, fam$eta, set_joint(setup, vals, Tm))
   }
   # Slope in the block variable: B + sum_d D_d t_d
   slopes <- function(vals, t1 = affine_step(b, values)) {
@@ -331,7 +306,7 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
   # eta = g0 + G t = (A + C t) + (B + D t) x
   p <- fast_normal_part(cm, setup, k, values, fa, s, x, sel, unit, weights)
   if (is.null(p)) p <- .affine_normal_part(fa$kind, dbl(fa$g0[sel] - s$B[sel] * x), dbl(s$B[sel]), dbl(fa$G[sel, , drop = FALSE] - s$D[sel, , drop = FALSE] * x),
-    dbl(s$D[sel, , drop = FALSE]), dbl(x), unit[sel], affine_nodes(setup, values), dbl(weights),
+    dbl(s$D[sel, , drop = FALSE]), dbl(x), unit[sel], affine_nodes(setup), dbl(weights),
     dbl(fa$y[sel]), dbl(if (length(fa$a1) == 0) 0 else fa$a1[sel]))
   e <- child$elem[sel]
   f <- row_freq(setup, k)[sel] %||% 1

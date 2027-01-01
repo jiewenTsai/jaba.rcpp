@@ -13,6 +13,14 @@
 - `ecm()` starts the classes of a latent class model where pyjaba does. With the old start it stopped at a lower maximum in 3 of 12
   simulated data sets with 5 classes.
 - `plot(fit)` says what `ecm()` and `gibbs()` did with each variable.
+- `ecm()` computed a wrong likelihood for `categorical(logit = )` responses with two or more abilities in one `multi_normal()`.
+  **Fit such models again.**
+- `ecm()` after `condition_out()` with very many items, or difficulties very far apart, no longer changes to a slow method with
+  numerical differences: 200 persons and 400 items take 9 seconds instead of more than 9 minutes. When the likelihood is not a
+  finite number it stops and says what to write.
+- `ecm("ml")` checks a steep slope for a finite maximum on a dense grid. For abilities with a fixed mean and standard deviation that
+  grid left out the distribution of the abilities.
+- `ecm(control = list(accelerate = FALSE))` takes one more step before it stops; estimates move by less than 1e-4.
 - When `ecm()` would need too much memory, the message says what to do: fewer nodes, or `gibbs()` without `integrate_out()`. It
   used to recommend a setting that `fit()` does not take.
 

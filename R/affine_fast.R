@@ -27,7 +27,7 @@ local_memo <- function(setup, key, snap, compute) {
 # node corresponds to), top (largest absolute value in each dimension)
 local_grid <- function(setup, values, dims) {
   local_memo(setup, paste0("grid:", paste(dims, collapse = ",")), dims, \() {
-    g <- .fold_nodes(affine_nodes(setup, values), dims)
+    g <- .fold_nodes(affine_nodes(setup), dims)
     g$top <- apply(abs(g$nodes), 2, max)
     g
   })
@@ -49,7 +49,7 @@ all_finite <- function(...) .all_finite(lapply(list(...), dbl))
 
 # Expected log-likelihood of each row under the node weights (multiplied by the row frequency)
 fast_row_loglik <- function(cm, setup, k, values, unit, fa, W) {
-  if (nrow(W) != affine_n_units(setup, values) || !all_finite(W)) return(NULL)
+  if (nrow(W) != setup$n_units || !all_finite(W)) return(NULL)
   split <- cum_rows(setup, k, fa, unit)
   if (!fa$kind %in% c(0L, 2L) && is.null(split)) return(NULL)
   dims <- read_dims(fa$G)
@@ -106,7 +106,7 @@ cum_rows <- function(setup, k, fa, unit, memo = TRUE) {
 # Expectation, gradient and negative Hessian of the cumulative logit (kind 5 of affine_score()), with the split
 # binary rows and the base point
 cum_logit_score <- function(cm, setup, k, values, base, bumped, h, unit, W, group, n, hess) {
-  if (nrow(W) != affine_n_units(setup, values) || !all_finite(W)) return(NULL)
+  if (nrow(W) != setup$n_units || !all_finite(W)) return(NULL)
   group <- as.integer(group)
   if (length(bumped) == 0) {
     ll <- fast_row_loglik(cm, setup, k, values, unit, base, W)
@@ -173,7 +173,7 @@ logit_make_base <- function(setup, k, y, size, g0, G, dims, unit, values, W) {
 
 # Log-likelihood of each unit at each node
 fast_unit_loglik <- function(cm, setup, k, values, unit, fa) {
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   if (fa$kind == 2L) return(local_memo(setup, paste0("units:", k), fa[c("y", "g0", "G", "a1", "a2")], \() {
     dims <- read_dims(fa$G)
     G <- fa$G[, dims, drop = FALSE]
@@ -215,7 +215,7 @@ affine_units <- function(cm, setup, k, values, unit, fa, rows = NULL) {
   }
   split <- cum_rows(setup, k, part, at, memo = whole)
   if (part$kind != 0L && is.null(split)) return(affine_direct(cm, setup, k, values, unit, fa, rows = rows))
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   if (is.null(split)) {
     add <- if (all(part$a1 == 1)) 0 else lchoose(part$a1, part$y)
     logit <- part
@@ -235,7 +235,7 @@ affine_units <- function(cm, setup, k, values, unit, fa, rows = NULL) {
 # Expected contribution to a normal block (prec and num of each row). The predictor is (g0 + G t), its slope in
 # the block variable x is s$B + s$D t, and sel holds the rows that are used
 fast_normal_part <- function(cm, setup, k, values, fa, s, x, sel, unit, W) {
-  if (!fa$kind %in% c(0L, 2L) || nrow(W) != affine_n_units(setup, values) || !all_finite(W)) return(NULL)
+  if (!fa$kind %in% c(0L, 2L) || nrow(W) != setup$n_units || !all_finite(W)) return(NULL)
   whole <- length(sel) == length(unit)
   # Rows that are not used have no value of x: with such rows the original method is used
   if (fa$kind == 0L && !whole) return(NULL)
@@ -267,7 +267,7 @@ fast_normal_part <- function(cm, setup, k, values, fa, s, x, sel, unit, W) {
 child_gamma_part_affine <- function(cm, setup, b, child, values, weights) {
   if (!affine_available(setup) || isTRUE(child$dynamic) || is.null(child$elem)) return(NULL)
   k <- child$decl
-  if (cm$families[[k]]$type != "gauss" || nrow(weights) != affine_n_units(setup, values) || !all_finite(weights)) return(NULL)
+  if (cm$families[[k]]$type != "gauss" || nrow(weights) != setup$n_units || !all_finite(weights)) return(NULL)
   unit <- as.integer(latent_elem(setup, k))
   fa <- affine_parts(cm, setup, k, values, unit)
   if (is.null(fa) || fa$kind != 2L) return(NULL)
@@ -288,10 +288,10 @@ child_gamma_part_affine <- function(cm, setup, b, child, values, weights) {
 # Analytic version of placing the nodes (adapt_setup_numeric()): usable only when every row is logit or normal
 # and the predictor is affine in the integration variable
 place_concave <- function(cm, setup, values, start) {
-  if (is.null(setup$latent) || isTRUE(setup$discrete) || length(setup$disc_cols) > 0) return(NULL)
+  if (is.null(setup$latent) || length(setup$disc_cols) > 0) return(NULL)
   if (is.null(setup$stack_cache)) setup$stack_cache <- new.env(parent = emptyenv())
   parts <- list()
-  for (ch in c(setup$latent_children, lapply(setup$prior_list, \(p) list(decl = p$decl, elem = p$unit)))) {
+  for (ch in c(setup$latent_children, setup$prior_list)) {
     unit <- as.integer(ch$elem)
     fa <- affine_parts(cm, setup, ch$decl, values, unit)
     if (is.null(fa) || !fa$kind %in% c(0L, 2L) || !all_finite(fa$y, fa$a1, fa$g0, fa$G) || !all(fa$a1 > 0)) return(NULL)
@@ -308,7 +308,7 @@ place_concave <- function(cm, setup, values, start) {
 # The coefficients of the predictor and the standard deviation use central differences; the score is analytic in
 # the nodes. Takes only logit, normal and cumulative logit, returns NULL for the others
 affine_louis_part <- function(cm, setup, blocks, groups, values, W, h, p) {
-  n <- affine_n_units(setup, values)
+  n <- setup$n_units
   if (!affine_available(setup) || !is.null(setup$laplace) || nrow(W) != n || !all_finite(W)) return(NULL)
   tasks <- list()
   for (gr in groups) {

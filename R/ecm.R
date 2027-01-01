@@ -114,15 +114,15 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   adaptive <- adaptive %||% (isTRUE(setup$prior_varies) && !is.null(setup$grid_z) && length(setup$disc_cols) == 0 &&
     !isTRUE(setup$kinks))
   if (adaptive && length(setup$disc_cols) > 0) {
-    stop("jaba: adaptive quadrature is not available when a discrete variable is enumerated with it", call. = FALSE)
+    stop("jaba: adaptive quadrature is not available when a discrete variable is enumerated", call. = FALSE)
   }
   if (adaptive && !is.null(setup$bifactor)) {
     stop("jaba: adaptive quadrature is not available for the bifactor reduction (it needs one grid shared by a person's groups)",
       call. = FALSE)
   }
-  adapt <- if (isTRUE(setup$joint) || isFALSE(setup$latent_block$conjugate)) adapt_setup_numeric else adapt_setup
+  adapt <- grid_mover(setup)
   if (adaptive && is.null(setup$grid_z)) {
-    stop("jaba: adaptive quadrature is available for a multi_normal() |> quadrature() variable", call. = FALSE)
+    stop("jaba: adaptive = TRUE needs a variable marked with quadrature()", call. = FALSE)
   }
   # Collapse of identical cases (R/collapse.R): NULL when out of scope, and then the original path is run
   setup$adaptive <- adaptive
@@ -450,9 +450,9 @@ reads_ald <- function(cm, decls) any(vapply(decls, \(k) identical(cm$families[[k
 grid_check <- function(run, fit, adapt, grid_at) {
   setup <- fit$setup
   n_nodes <- setup$n_nodes
-  Z <- setup$grid_z %||% setup$z_nodes
+  Z <- setup$grid_z
   if (is.null(n_nodes) || is.null(Z) || is.null(fit$weights)) return(NULL)
-  parts <- Filter(\(p) !p$discrete, setup$parts %||% list(list(var = setup$latent, cols = 1, discrete = FALSE)))
+  parts <- Filter(\(p) !p$discrete, setup$parts)
   W <- fit$weights
   if (!is.null(setup$pattern)) W <- W[setup$rep, , drop = FALSE]
   sds <- grid_posterior_sd(Z, W, setup$cont_cols, setup$disc_cols)
@@ -466,7 +466,7 @@ grid_check <- function(run, fit, adapt, grid_at) {
     if (isTRUE(setup$adaptive) && p$var %in% setup$exact_vars) spacing[[p$var]] <- 0
     # The rows after the collapse are classes; report the representative person of the class
     unit[[p$var]] <- as.integer(unname(if (!is.null(setup$rep)) setup$rep[low[[1]]] else
-      if (is.null(p$unit_elems)) low[[1]] else p$unit_elems[low[[1]], low[[2]]]))
+      p$unit_elems[low[[1]], low[[2]]]))
     # On a very coarse grid the standard deviation itself is inaccurate (the posterior probability crowds on one
     # node), so the grid is at most doubled at a time
     need[[p$var]] <- as.integer(min(2 * ceiling((pi / (1.4 * min(s)))^2 / 2) + 1, 2 * n_nodes[[p$var]] + 1))
@@ -505,7 +505,7 @@ grid_check <- function(run, fit, adapt, grid_at) {
   list(n_nodes = n_nodes, spacing = spacing, unit = unlist(unit), need = unlist(need), finer = finer,
     change = change,
     collapsed = !is.null(collapsed), small = collapsed, can_adapt = !isTRUE(setup$adaptive) && !isTRUE(setup$kinks) &&
-      length(setup$disc_cols) == 0 && is.null(setup$bifactor) && (isTRUE(setup$joint) || isTRUE(setup$can_move) || D > 1))
+      length(setup$disc_cols) == 0 && is.null(setup$bifactor))
 }
 
 finer_nodes <- function(n, D) if (D == 1) 2L * n + 1L else n + 2L * as.integer(ceiling(n / 4))
@@ -631,12 +631,10 @@ grid_more <- function(setup, chk) {
   n
 }
 
-# The same model with the grid of another setup. A collapsed setup keeps only the representative units
+# The same model with the grid of another setup, not yet moved to the units
 swap_grid <- function(setup, grid) {
-  for (w in c("nodes", "z_nodes", "log_prior_nodes", "grid_z", "logw", "n_nodes", "bifactor", "grid_base")) setup[w] <- grid[w]
-  if (!is.null(setup$node_array)) {
-    setup$node_array <- if (is.null(setup$rep)) grid$node_array else grid$node_array[setup$rep, , , drop = FALSE]
-  }
+  for (w in c("nodes", "log_prior_nodes", "prior_varies", "grid_z", "logw", "n_nodes", "bifactor", "grid_base")) setup[w] <- grid[w]
+  setup$node_array <- NULL
   setup
 }
 
@@ -832,7 +830,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   prior <- if (setup$use_prior) "map" else "ml"
   # The values of the integration variable at all nodes are decided only by the grid and are shared by the whole
   # ECM stage (one evaluation for all nodes)
-  if (!is.null(setup$latent) || isTRUE(setup$joint)) {
+  if (!is.null(setup$latent)) {
     # The full-column stack (rows × nodes) is built only when it is needed (stacked_of()); models that take only the
     # affine fast path do not allocate it
     setup$stack_cache <- new.env(parent = emptyenv())
@@ -951,11 +949,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     low <- size < scale_floor(cm, setup)[names(size)]
     any(low) && any((size < scale_sizes(cm, setup, old$values)[names(size)])[low])
   }
-  run <- if (accelerate) {
-    ecm_squarem(start, step, evaluate, blocks, max_iter, tol, jump, stale, settle, degenerate, keep_near)
-  } else {
-    ecm_plain(start, step, max_iter, tol, \(v) ecm_pack(blocks, v), jump, stale, settle, degenerate)
-  }
+  run <- ecm_squarem(start, step, evaluate, blocks, max_iter, tol, accelerate, jump, stale, settle, degenerate, keep_near)
   final <- run$state
   # Collapsed: divide the weights by the number of persons. The means and standard deviations are computed with
   # classes as units, and expanded back to every person only at the end
@@ -1018,7 +1012,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
       }
     }
   } else if (!is.null(setup$latent)) {
-    eta <- node_values(setup, nrow(weights))
+    eta <- node_values(setup)
     out$eap <- sapply(seq_len(dim(eta)[3]), \(j) rowSums(weights * eta[, , j]))
     out$psd <- sqrt(pmax(sapply(seq_len(dim(eta)[3]), \(j) rowSums(weights * eta[, , j]^2)) - out$eap^2, 0))
     out$eap <- matrix(out$eap, nrow(weights))
@@ -1078,10 +1072,9 @@ own_m_step <- function(cm, setup, b, f) {
   force(b)
   force(f)
   function(values, weights) {
-    expected <- if (is.null(b$unit)) expected_block_target else expected_unit_target
-    goal <- own_target(cm, b, values, \(v) expected(cm, setup, b, v, weights))
+    goal <- own_target(cm, b, values, \(v) expected_target(cm, setup, b, v, weights))
     now <- values[[b$var]]
-    posterior <- if (!is.null(setup$latent)) list(nodes = own_copy(node_values(setup, nrow(weights))), weights = own_copy(weights / rowSums(weights)))
+    posterior <- if (!is.null(setup$latent)) list(nodes = own_copy(node_values(setup)), weights = own_copy(weights / rowSums(weights)))
     new <- f(own_copy(now), goal, lapply(values, own_copy), posterior)
     if (!is.numeric(new) || length(new) != length(now) || anyNA(new)) {
       stop(sprintf("ecm(): the M step for `%s` must return %d numbers, without NA", b$var, length(now)), call. = FALSE)
@@ -1130,7 +1123,7 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
     f <- function(x) {
       v <- values
       v[[b$var]][] <- x
-      out <- if (is.null(b$unit)) expected_block_target(cm, setup, b, v, cm_weights(state)) else expected_unit_target(cm, setup, b, v, cm_weights(state))
+      out <- expected_target(cm, setup, b, v, cm_weights(state))
       out[is.nan(out)] <- -Inf
       out
     }
@@ -1234,7 +1227,7 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
     f <- function(x) {
       v <- near
       v[[b$var]][] <- x
-      if (is.null(b$unit)) expected_block_target(cm, no_prior, b, v, cm_weights(state)) else expected_unit_target(cm, no_prior, b, v, cm_weights(state))
+      expected_target(cm, no_prior, b, v, cm_weights(state))
     }
     x <- as.numeric(near[[b$var]])
     f0 <- f(x)
@@ -1274,18 +1267,16 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
 # How many times each row of every declaration in the objective is counted. The child declarations of the
 # integration variable are summed by unit, and rows that read no unit would be left out
 ecm_rows_used <- function(cm, setup) {
-  decls <- unique(c(setup$latent_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"),
-    if (isTRUE(setup$discrete)) setup$latent_prior, setup$other_decls))
+  decls <- unique(c(setup$latent_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"), setup$other_decls))
   out <- do.call(rbind, lapply(decls, \(k) {
     n <- cm$ir$decls[[k]]$n_rows
     used <- 0
-    for (ch in c(setup$latent_children, lapply(setup$prior_list, \(p) list(decl = p$decl, elem = p$unit)))) {
-      if (ch$decl != k || (isTRUE(setup$discrete) && k %in% setup$latent_prior)) next
+    for (ch in c(setup$latent_children, setup$prior_list)) {
+      if (ch$decl != k) next
       each <- (row_freq(setup, k) %||% rep(1, n)) * (if (is.null(setup$freq)) 1 else setup$freq[ch$elem])
       used <- used + sum(each[!is.na(ch$elem)])
     }
     if (k %in% setup$other_decls) used <- used + n
-    if (isTRUE(setup$discrete) && k == setup$latent_prior) used <- used + length(setup$latent_prior_elem)
     data.frame(decl = k, target = cm$ir$decls[[k]]$target, times = as.numeric(setup$n_rows_full[k] %||% n), used = used)
   }))
   out
@@ -1293,61 +1284,13 @@ ecm_rows_used <- function(cm, setup) {
 
 went_down <- function(old, new) is.finite(old$objective) && !isTRUE(new$objective >= old$objective - 1e-6 * (1 + abs(old$objective)))
 
-ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(state) FALSE,
-                      settle = \(state) NULL, degenerate = \(old, new) FALSE) {
-  trace <- state$objective
-  converged <- moved <- FALSE
-  not_stationary <- character()
-  tries <- 0
-  history <- list()
-  for (it in seq_len(max_iter)) {
-    # The objective is never a finite number: the starting values are too far off, and a longer run will not change
-    # that
-    if (it > 10 && !any(is.finite(trace))) break
-    new <- step(state)
-    trace <- c(trace, new$objective)
-    history <- c(utils::tail(history, 20), list(pack(new$values)))
-    if (!is.null(jump) && it %% 25 == 0) {
-      j <- jump(new, history)
-      if (!is.null(j)) {
-        new <- j
-        trace[length(trace)] <- new$objective
-        history <- list()
-      }
-    }
-    # A standard deviation has shrunk to almost 0: the objective has only rounding error left or no upper bound, so
-    # stop at the previous point
-    if ((it %% 5 == 0 || went_down(state, new)) && degenerate(state, new)) {
-      trace <- trace[-length(trace)]
-      break
-    }
-    done <- is.finite(new$objective) && is.finite(state$objective) && abs(new$objective - state$objective) < tol
-    state <- new
-    moved <- stale(state)
-    if (moved) break
-    if (done) {
-      left <- settle(state)
-      converged <- is.null(left)
-      tries <- tries + 1
-      if (converged || is.null(left$state) || tries > 20) {
-        not_stationary <- left$names
-        break
-      }
-      state <- left$state
-      trace <- c(trace, state$objective)
-      history <- list()
-    }
-  }
-  list(state = state, trace = trace, n_steps = length(trace) - 1, n_accepted = 0L, converged = converged,
-    stale = moved, history = history, not_stationary = not_stationary)
-}
-
 # SQUAREM (Varadhan and Roland, 2008, S3 step length).
 # s0 is x, s1 is F(x). Each round first computes s2 = F(F(x)), extrapolates to xa on the unbounded scale,
 # and then runs one more step F(xa). F(xa) is accepted only when its objective is not lower than that of s2;
 # otherwise the two ordinary ECM steps are kept.
 # The trace records the objective of s1, so it does not go down.
-ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, stale = \(state) FALSE,
+# With extrapolate = FALSE each round is one plain ECM step
+ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, extrapolate = TRUE, jump = NULL, stale = \(state) FALSE,
                         settle = \(state) NULL, degenerate = \(old, new) FALSE, keep_near = NULL) {
   not_stationary <- character()
   tries <- 0
@@ -1361,6 +1304,7 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
   history <- list()
   moved <- stale(s1) || !is.null(near)
   for (it in seq_len(if (moved) 0 else max_iter)) {
+    # The objective is never a finite number: the starting values are too far off, and a longer run will not change that
     if (it > 10 && !any(is.finite(trace))) break
     s2 <- step(s1)
     n_steps <- n_steps + 1L
@@ -1384,7 +1328,7 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
     s_d1 <- sum(d1^2)
     s_d2 <- sum(d2^2)
     moved <- stale(s2)
-    if (!moved && any(ok) && is.finite(s_d1) && is.finite(s_d2) && s_d2 > 0) {
+    if (extrapolate && !moved && any(ok) && is.finite(s_d1) && is.finite(s_d2) && s_d2 > 0) {
       alpha <- min(-sqrt(s_d1 / s_d2), -1)
       # When the extrapolation reaches a place that the grid does not cover, the objective there cannot be trusted:
       # shorten the extrapolation (alpha = -1 is s2), at most four times
@@ -1421,6 +1365,8 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
         moved <- stale(new_s1)
       }
     }
+    # A standard deviation has shrunk to almost 0: the objective has only rounding error left or no upper bound, so stop
+    # at the previous point
     if ((it %% 5 == 0 || went_down(s1, new_s1)) && degenerate(s1, new_s1)) {
       trace <- trace[-length(trace)]
       break
@@ -1486,147 +1432,19 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   setup <- list(latent = NULL, params = cm$est_vars, latent_decls = integer(), weighted_decls = integer(),
     discrete = FALSE, shape_cache = new.env(parent = emptyenv()))
   for (v in latent) stop_truncated_latent(cm, v, defining_decl(cm, v)[1])
-  # Several variables integrated together (eta1 and eta2 in SEM), or a one-dimensional normal whose prior depends
-  # on parameters: joint integration, with the general adaptive grid
-  # Several integration variables, a mix of enumerate() and quadrature(), and attribute matrices (joint discrete
-  # blocks) go through joint integration
-  joint_vars <- c(latent, enumerated)
-  bf <- if (length(latent) == 2 && length(enumerated) == 0) bifactor_shape(cm, plan, latent) else NULL
+  # A general factor and one group factor per item have a reduction of their own, and one multi_normal() variable needs
+  # one factorisation per unit; all other variables, alone or together, continuous or enumerated, take the joint grid
+  vars <- c(latent, enumerated)
+  bf <- if (length(latent) == 2 && length(enumerated) == 0) bifactor_shape(cm, plan, latent)
   if (!is.null(bf)) {
     setup <- bifactor_setup(cm, plan, bf, setup, n_nodes)
     stoch <- setdiff(stoch, bf$priors)
-    latent <- character()
+  } else if (length(vars) == 1 && plan[[vars]]$update == "mvnormal") {
+    setup <- mvn_latent_setup(cm, plan, vars, setup, n_nodes)
+  } else if (length(vars) > 0) {
+    setup <- joint_latent_setup(cm, plan, vars, setup, n_nodes, adaptive, analytic)
   }
-  if (length(joint_vars) > 1 && is.null(bf) ||
-    any(vapply(enumerated, \(v) plan[[v]]$update == "discrete_joint", logical(1))) ||
-    (length(latent) == 1 && (varying_normal_prior(cm, plan[[latent]]) || (isTRUE(adaptive) && moving_grid(cm, plan))))) {
-    setup <- joint_latent_setup(cm, plan, joint_vars, setup, n_nodes, adaptive, analytic)
-    stoch <- setdiff(stoch, vapply(setup$prior_list, `[[`, integer(1), "decl"))
-    latent <- character()
-    enumerated <- character()
-  }
-  if (length(enumerated) == 1) {
-    # Integration by enumeration (|> enumerate()): the nodes are the values of the discrete variable, and the prior
-    # weight of a node is its prior (it depends on the parameters and is recomputed every time the objective is
-    # computed)
-    lb <- plan[[enumerated]]
-    if (lb$update != "discrete") {
-      stop(sprintf("jaba: `%s` is marked enumerate() but is not a categorical or Bernoulli variable", enumerated),
-        call. = FALSE)
-    }
-    if (length(lb$mvn_children) > 0) {
-      stop(sprintf("jaba: multi_normal() declarations reading the integrated variable `%s` are not supported", enumerated),
-        call. = FALSE)
-    }
-    ecm_memory_check(cm, length(cm$values[[enumerated]]), length(lb$levels), 1, child_decls(lb), classes = TRUE)
-    setup$latent <- enumerated
-    setup$discrete <- TRUE
-    setup$prior_varies <- TRUE
-    setup$nodes <- matrix(lb$levels)
-    setup$latent_prior <- lb$prior_decl
-    setup$latent_children <- lb$children
-    setup$latent_decls <- vapply(lb$children, `[[`, integer(1), "decl")
-    setup$weighted_decls <- c(setup$latent_decls, lb$prior_decl)
-    setup$latent_prior_elem <- cm$elem_of_row[[lb$prior_decl]]
-    setup$params <- setdiff(cm$est_vars, enumerated)
-    stoch <- setdiff(stoch, lb$prior_decl)
-  }
-  if (length(latent) == 1 && plan[[latent]]$update == "mvnormal") {
-    # Multivariate normal: the prior mean and covariance must be constant, and the nodes are the product
-    # Gauss–Hermite grid m + A z (A A' = covariance)
-    lb <- plan[[latent]]
-    if (length(lb$mvn_children) > 0) {
-      stop(sprintf("jaba: multi_normal() declarations reading the integrated variable `%s` are not supported", latent),
-        call. = FALSE)
-    }
-    pr <- mvn_prior(cm, lb$prior_decl, cm$values)
-    # Whether the expressions of the mean and the covariance read estimated variables that are not fixed
-    prior_args <- jaba.graph::ir_dist_args(cm$ir$decls[[lb$prior_decl]])
-    reads_param <- expr_reads_free_est(cm, prior_args)
-    constant <- !reads_param && pr$shared && nrow(unique(pr$mean)) == 1
-    D <- lb$dim
-    # Check the memory before the product grid is built (the grid itself, with n^D rows, may be very large)
-    setup$kinks <- has_kinks(cm, child_decls(lb), latent)
-    nn <- node_counts(n_nodes, stats::setNames(default_nodes(D, kinks = setup$kinks), latent), model_points(cm, latent))
-    setup$n_nodes <- nn$n
-    setup$n_nodes_user <- nn$user
-    setup$n_nodes_base <- nn$base
-    n_gh <- nn$n[[1]]
-    ecm_memory_check(cm, lb$n_units, n_gh^D, D, child_decls(lb))
-    gh <- gauss_hermite(n_gh)
-    grid <- as.matrix(expand.grid(rep(list(gh$nodes), D)))
-    logw <- rowSums(log(as.matrix(expand.grid(rep(list(gh$weights), D)))))
-    # The grid is placed on the prior at the starting values: the centre is the mean of the means, and A A' is the
-    # covariance of the first person
-    m0 <- colMeans(pr$mean)
-    cov0 <- solve(pr$prec[[1]])
-    A <- t(chol(cov0))
-    setup$latent <- latent
-    setup$nodes <- sweep(grid %*% t(A), 2, m0, "+")
-    setup$log_prior_nodes <- logw
-    setup$grid_z <- grid
-    setup$cont_cols <- seq_len(D)
-    setup$logw <- logw
-    setup$latent_prior <- lb$prior_decl
-    setup$latent_prior_elem <- seq_len(lb$n_units)
-    if (!constant) {
-      # The prior depends on parameters (for example Phi is estimated): the grid is fixed, and the prior weight of a
-      # node becomes the multivariate normal density at the current parameters divided by the base density of the
-      # grid, N(m0, cov0). The marginal target is then still a numerical approximation of the same integral, the M
-      # step of Phi (second moments under the node weights) is exact, and ECM stays monotone
-      setup$prior_varies <- TRUE
-      setup$latent_prior <- lb$prior_decl
-      setup$latent_prior_elem <- seq_len(lb$n_units)
-      P0 <- solve(cov0)
-      z <- sweep(setup$nodes, 2, m0)
-      log_base <- 0.5 * as.numeric(determinant(P0)$modulus) - D / 2 * log(2 * pi) - 0.5 * rowSums((z %*% P0) * z)
-      setup$log_prior_nodes <- logw - log_base
-    }
-    setup$n_units <- lb$n_units
-    setup$unit_elems <- lb$unit_elems
-    setup$parts <- stats::setNames(list(list(var = latent, cols = seq_len(D), unit_elems = lb$unit_elems,
-      discrete = FALSE, block = lb)), latent)
-    setup$prior_list <- list(list(decl = lb$prior_decl, unit = seq_len(lb$n_units)))
-    setup$latent_children <- lb$children
-    setup$latent_decls <- vapply(lb$children, `[[`, integer(1), "decl")
-    setup$weighted_decls <- if (constant) setup$latent_decls else c(setup$latent_decls, lb$prior_decl)
-    setup$latent_block <- lb
-    setup$params <- setdiff(cm$est_vars, latent)
-    stoch <- setdiff(stoch, lb$prior_decl)
-  } else if (length(latent) == 1) {
-    lb <- plan[[latent]]
-    if (length(lb$mvn_children) > 0) {
-      stop(sprintf("jaba: multi_normal() declarations reading the integrated variable `%s` are not supported", latent),
-        call. = FALSE)
-    }
-    a <- decl_args(cm, lb$prior_decl, cm$values)
-    constant <- constant_normal_prior(cm, lb)
-    # Integration only needs a normal prior; whether the conditional distribution is normal (can be drawn with PG)
-    # does not matter: theta of ordinal responses is an MH block in Gibbs
-    normal_prior <- cm$ir$decls[[lb$prior_decl]]$dist == "dnorm" && !cm$ir$decls[[lb$prior_decl]]$truncated
-    if (!normal_prior || !constant) {
-      stop(sprintf("jaba: `%s` needs a normal prior with a constant mean and sd for quadrature", latent),
-        call. = FALSE)
-    }
-    setup$kinks <- has_kinks(cm, child_decls(lb), latent)
-    nn <- node_counts(n_nodes, stats::setNames(default_nodes(1, kinks = setup$kinks), latent), model_points(cm, latent))
-    setup$n_nodes <- nn$n
-    setup$n_nodes_user <- nn$user
-    setup$n_nodes_base <- nn$base
-    ecm_memory_check(cm, length(cm$values[[latent]]), nn$n[[1]], 1, child_decls(lb))
-    gh <- gauss_hermite(nn$n[[1]])
-    setup$latent <- latent
-    setup$nodes <- matrix(a$mean[1] + a$sd[1] * gh$nodes)
-    setup$log_prior_nodes <- log(gh$weights)
-    setup$z_nodes <- matrix(gh$nodes)
-    setup$can_move <- moving_grid(cm, plan)
-    setup$cont_cols <- 1L
-    setup$latent_children <- lb$children
-    setup$latent_decls <- vapply(lb$children, `[[`, integer(1), "decl")
-    setup$weighted_decls <- setup$latent_decls
-    setup$params <- setdiff(cm$est_vars, latent)
-    stoch <- setdiff(stoch, lb$prior_decl)
-  }
+  stoch <- setdiff(stoch, vapply(setup$prior_list, `[[`, integer(1), "decl"))
   other <- setdiff(stoch, setup$latent_decls)
   if (prior == "ml") {
     targets <- vapply(cm$ir$decls[other], `[[`, character(1), "target")
@@ -1637,7 +1455,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   check_jumps(cm, setup$weighted_decls, setup$latent)
   setup$use_prior <- prior == "map"
   setup$active_decls <- union(setup$weighted_decls, setup$other_decls)
-  setup$has_discrete <- isTRUE(setup$discrete) || length(setup$disc_cols) > 0
+  setup$has_discrete <- length(setup$disc_cols) > 0
   discrete_params <- Filter(\(v) plan[[v]]$update %in% c("discrete", "discrete_joint"), setup$params)
   if (length(discrete_params) > 0) {
     stop(sprintf("jaba: ECM needs the discrete variable `%s` integrated out with |> enumerate()", discrete_params[1]),
@@ -1713,7 +1531,66 @@ constant_normal_prior <- function(cm, lb) {
   length(unique(a$mean)) == 1L && length(unique(a$sd)) == 1L
 }
 
-# ---- Joint integration: several variables on the same set of units (persons) -------------
+# ---- One multi_normal() variable ------------------------------------------------------
+
+# The nodes are the product Gauss-Hermite grid m + A z (A A' = covariance), placed on the prior at the starting values: the
+# centre is the mean of the means, and A A' is the covariance of the first unit
+mvn_latent_setup <- function(cm, plan, latent, setup, n_nodes) {
+  lb <- plan[[latent]]
+  if (length(lb$mvn_children) > 0) stop_mvn_children(latent)
+  pr <- mvn_prior(cm, lb$prior_decl, cm$values)
+  # Whether the expressions of the mean and the covariance read estimated variables that are not fixed
+  reads_param <- expr_reads_free_est(cm, jaba.graph::ir_dist_args(cm$ir$decls[[lb$prior_decl]]))
+  constant <- !reads_param && pr$shared && nrow(unique(pr$mean)) == 1
+  D <- lb$dim
+  kids <- child_decls(lb)
+  setup$kinks <- has_kinks(cm, kids, latent)
+  nn <- node_counts(n_nodes, stats::setNames(default_nodes(D, kinks = setup$kinks), latent), model_points(cm, latent))
+  setup$n_nodes <- nn$n
+  setup$n_nodes_user <- nn$user
+  setup$n_nodes_base <- nn$base
+  n_gh <- nn$n[[1]]
+  # Check the memory before the product grid is built (the grid itself, with n^D rows, may be very large)
+  ecm_memory_check(cm, lb$n_units, n_gh^D, D, kids)
+  gh <- gauss_hermite(n_gh)
+  m0 <- colMeans(pr$mean)
+  cov0 <- solve(pr$prec[[1]])
+  setup$latent <- latent
+  setup$latent_block <- lb
+  setup$grid_z <- as.matrix(expand.grid(rep(list(gh$nodes), D)))
+  setup$logw <- rowSums(log(as.matrix(expand.grid(rep(list(gh$weights), D)))))
+  setup$nodes <- sweep(setup$grid_z %*% chol(cov0), 2, m0, "+")
+  setup$log_prior_nodes <- setup$logw
+  setup$cont_cols <- seq_len(D)
+  if (!constant) {
+    # The prior depends on parameters (for example Phi is estimated): the grid is fixed, and the prior weight of a
+    # node becomes the multivariate normal density at the current parameters divided by the base density of the
+    # grid, N(m0, cov0). The marginal target is then still a numerical approximation of the same integral, the M
+    # step of Phi (second moments under the node weights) is exact, and ECM stays monotone
+    setup$prior_varies <- TRUE
+    P0 <- solve(cov0)
+    z <- sweep(setup$nodes, 2, m0)
+    log_base <- 0.5 * as.numeric(determinant(P0)$modulus) - D / 2 * log(2 * pi) - 0.5 * rowSums((z %*% P0) * z)
+    setup$log_prior_nodes <- setup$logw - log_base
+  }
+  setup$n_units <- lb$n_units
+  setup$parts <- stats::setNames(list(list(var = latent, cols = seq_len(D), unit_elems = lb$unit_elems,
+    discrete = FALSE, block = lb)), latent)
+  setup$prior_list <- list(list(decl = lb$prior_decl, elem = seq_len(lb$n_units)))
+  setup$latent_children <- lapply(lb$children, \(ch) list(decl = ch$decl, elem = ch$elem))
+  lines <- c(setup$latent_children, setup$prior_list)
+  setup$row_unit <- stats::setNames(lapply(lines, `[[`, "elem"), vapply(lines, `[[`, integer(1), "decl"))
+  setup$latent_decls <- kids
+  setup$weighted_decls <- if (constant) kids else c(kids, lb$prior_decl)
+  setup$params <- setdiff(cm$est_vars, latent)
+  setup
+}
+
+stop_mvn_children <- function(v) {
+  stop(sprintf("jaba: multi_normal() declarations reading the integrated variable `%s` are not supported", v), call. = FALSE)
+}
+
+# ---- All other integrated variables: one or several, on the same set of units (persons) -------------
 
 # Maps the elements of each integration variable to units: element i of a one-dimensional normal is person i, a
 # multivariate normal uses the unit_elems of the block.
@@ -1730,10 +1607,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
   for (v in latent) {
     lb <- plan[[v]]
     is_disc <- v %in% discrete_vars
-    if (length(lb$mvn_children) > 0) {
-      stop(sprintf("jaba: multi_normal() declarations reading the integrated variable `%s` are not supported", v),
-        call. = FALSE)
-    }
+    if (length(lb$mvn_children) > 0) stop_mvn_children(v)
     if (is_disc && !lb$update %in% c("discrete", "discrete_joint")) {
       stop(sprintf("jaba: `%s` is marked enumerate() but is not a categorical or Bernoulli variable", v),
         call. = FALSE)
@@ -1786,9 +1660,11 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
   D <- col
   disc_cols <- unlist(lapply(Filter(\(p) p$discrete, parts), `[[`, "cols"))
   cont_cols <- setdiff(seq_len(D), disc_cols)
+  prior_known <- length(latent) == 1 && constant_normal_prior(cm, plan[[latent]])
   if (length(cont_cols) > 0) {
     setup$kinks <- has_kinks(cm, c(kids, priors), names(Filter(\(p) !p$discrete, parts)))
-    moves <- !isFALSE(adaptive) && length(disc_cols) == 0 && !setup$kinks
+    # Without `adaptive` the grid of a constant prior stays where it is
+    moves <- (adaptive %||% !prior_known) && length(disc_cols) == 0 && !setup$kinks
     # Variables that are normal given the other integration variables (speed) come last: with a grid that follows
     # each person, 3 nodes are exact
     exact <- if (moves && analytic) normal_given_rest(cm, parts, c(kids, priors)) else character()
@@ -1804,13 +1680,15 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     setup$grid_order <- order(unlist(lapply(parts, \(p) rep(p$var %in% exact, length(p$cols)))))
     gh <- lapply(nn$n, gauss_hermite)
   }
-  setup$joint <- TRUE
   setup$latent <- latent
+  # One class variable alone: the posterior of its classes is part of the result
+  setup$discrete <- length(latent) == 1 && plan[[latent]]$update == "discrete"
   setup$parts <- parts
   setup$n_units <- n_units
   setup$row_unit <- row_unit
-  setup$prior_list <- lapply(priors, \(k) list(decl = k, unit = row_unit[[as.character(k)]]))
-  setup$latent_children <- lapply(kids, \(k) list(decl = k, elem = row_unit[[as.character(k)]]))
+  lines <- \(decls) lapply(decls, \(k) list(decl = k, elem = row_unit[[as.character(k)]]))
+  setup$prior_list <- lines(priors)
+  setup$latent_children <- lines(kids)
   setup$latent_decls <- kids
   setup$weighted_decls <- c(kids, priors)
   # Grid: the continuous dimensions are standard Gauss–Hermite z, the discrete dimensions are the values
@@ -1822,14 +1700,12 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     wax[[p$cols[j]]] <- if (p$discrete) rep(1, length(p$levels)) else gh[[p$var]]$weights
   }
   # Check the memory before the product grid is built
-  ecm_memory_check(cm, n_units, prod(as.numeric(lengths(axes))), D, kids)
+  ecm_memory_check(cm, n_units, prod(as.numeric(lengths(axes))), D, kids, classes = length(cont_cols) == 0)
   setup$grid_z <- as.matrix(expand.grid(axes))
   setup$logw <- rowSums(log(as.matrix(expand.grid(wax))))
-  setup$nodes <- setup$grid_z
   setup$disc_cols <- disc_cols
   setup$cont_cols <- cont_cols
-  setup$prior_varies <- TRUE
-  setup$prior_known <- length(latent) == 1 && constant_normal_prior(cm, plan[[latent]])
+  setup$prior_known <- prior_known
   setup$params <- setdiff(cm$est_vars, latent)
   fixed_joint_nodes(cm, setup)
 }
@@ -1837,7 +1713,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
 # Fixed nodes when there is no adaptation: the continuous part is placed on the prior at the starting values
 # (one-dimensional normal: mean of the means and of the standard deviations; multivariate normal: mean and
 # covariance of the first person), and the prior weight of a node = GH weight − base density (the prior
-# declarations are added separately)
+# declarations are added separately). A prior that is known is exactly the base density: only the GH weight is left
 fixed_joint_nodes <- function(cm, setup) {
   X <- setup$grid_z
   log_base <- numeric(nrow(X))
@@ -1857,9 +1733,9 @@ fixed_joint_nodes <- function(cm, setup) {
     X[, p$cols] <- sweep(Z %*% t(A), 2, m0, "+")
     log_base <- log_base - sum(log(diag(A))) - ncol(Z) / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)
   }
-  n <- setup$n_units
-  setup$node_array <- array(rep(X, each = n), c(n, nrow(X), ncol(X)))
-  setup$log_prior_nodes <- setup$logw - log_base
+  setup$nodes <- X
+  setup$prior_varies <- !setup$prior_known
+  setup$log_prior_nodes <- if (setup$prior_known) setup$logw else setup$logw - log_base
   setup
 }
 
@@ -1867,7 +1743,7 @@ fixed_joint_nodes <- function(cm, setup) {
 unit_logjoint <- function(cm, setup, values) {
   n <- setup$n_units
   out <- numeric(n)
-  for (ch in c(setup$latent_children, lapply(setup$prior_list, \(p) list(decl = p$decl, elem = p$unit)))) {
+  for (ch in c(setup$latent_children, setup$prior_list)) {
     rows <- !is.na(ch$elem)
     out <- out + sum_by(freq_rows(setup, ch$decl, decl_loglik(cm, ch$decl, values))[rows], ch$elem[rows], n)
   }
@@ -2029,10 +1905,8 @@ placed_setup <- function(cm, setup, values, arr, log_base) {
     a <- decl_args(cm, setup$prior_list[[1]]$decl, values)
     setup$log_prior_nodes <- setup$log_prior_nodes + stats::dnorm(arr[, , 1], a$mean[1], a$sd[1], log = TRUE)
   }
-  if (!is.null(setup$prior_list)) {
-    setup$weighted_decls <- unique(c(setup$weighted_decls, vapply(setup$prior_list, `[[`, integer(1), "decl")))
-    setup$active_decls <- c(union(setup$weighted_decls, setup$other_decls), setup$laplace$priors)
-  }
+  setup$weighted_decls <- unique(c(setup$weighted_decls, vapply(setup$prior_list, `[[`, integer(1), "decl")))
+  setup$active_decls <- c(union(setup$weighted_decls, setup$other_decls), setup$laplace$priors)
   setup
 }
 
@@ -2056,90 +1930,60 @@ lower_root <- function(V) {
 # unit
 scale_cap <- function(cm, setup, values) {
   p <- setup$prior_list[[1]]
-  sd <- rep_len(decl_args(cm, p$decl, values)$sd, length(p$unit))
+  sd <- rep_len(decl_args(cm, p$decl, values)$sd, length(p$elem))
   out <- rep(Inf, setup$n_units)
-  out[p$unit] <- ifelse(is.finite(sd) & sd > 0, 2 * sd, Inf)
+  out[p$elem] <- ifelse(is.finite(sd) & sd > 0, 2 * sd, Inf)
   out
 }
 
 # Gauss-Hermite nodes and weights for the standard normal
 gauss_hermite <- function(n) statmod::gauss.quad.prob(n, "normal")
 
-# Log-likelihood of each person at each node (elements of the integration variable × nodes)
-node_loglik <- function(cm, setup, values) {
-  n <- latent_n(setup, values)
-  if (affine_available(setup)) {
-    # Affine fast path (R/affine.R); child declarations for which it does not apply go back, one by one, to
-    # full-column evaluation or to the loop over the nodes
-    out <- matrix(0, n, nrow(setup$nodes))
-    for (ch in setup$latent_children) {
-      ll <- affine_loglik(cm, setup, ch$decl, values, ch$elem)
-      if (is.null(ll)) ll <- child_loglik_nodes(cm, setup, ch, values, n)
-      out <- out + ll
-    }
-    return(out)
-  }
-  if (!is.null(stacked_of(setup))) {
-    out <- matrix(0, n, nrow(setup$nodes))
-    for (ch in setup$latent_children) {
-      ll <- decl_loglik_nodes(cm, setup, ch$decl, values, stacked_of(setup))
-      if (is.null(ll)) {
-        out <- NULL
-        break
-      }
-      rows <- !is.na(ch$elem)
-      out <- out + sum_by_nodes(freq_rows(setup, ch$decl, ll)[rows, , drop = FALSE], ch$elem[rows], n)
-    }
-    if (!is.null(out)) return(out)
-  }
+# Log joint density at the nodes (units × nodes): the lines that read the integration variable, its prior, and the
+# weights of the nodes. A prior that does not change is in the weights already
+log_joint_nodes <- function(cm, setup, values) {
+  out <- matrix(0, setup$n_units, nrow(setup$nodes))
+  for (line in setup$latent_children) out <- out + line_on_nodes(cm, setup, line, values)
+  if (isTRUE(setup$prior_varies)) for (line in setup$prior_list) out <- out + line_on_nodes(cm, setup, line, values)
+  w <- setup$log_prior_nodes
+  if (is.null(w)) out else if (is.matrix(w)) out + w else out + rep(w, each = nrow(out))
+}
+
+# One line of the model, list(decl, elem = the unit that each row reads), summed by unit at every node: the affine
+# kernel (R/affine.R), else the whole column at all nodes (R/nodes.R), else node by node
+line_on_nodes <- function(cm, setup, line, values) {
+  k <- line$decl
+  out <- affine_loglik(cm, setup, k, values, line$elem)
+  if (!is.null(out)) return(out)
+  n <- setup$n_units
+  rows <- !is.na(line$elem)
+  unit <- line$elem[rows]
+  ll <- if (!is.null(stacked_of(setup))) decl_loglik_nodes(cm, setup, k, values, stacked_of(setup))
+  if (!is.null(ll)) return(sum_by_nodes(freq_rows(setup, k, ll)[rows, , drop = FALSE], unit, n))
   out <- matrix(0, n, nrow(setup$nodes))
-  for (q in seq_len(nrow(setup$nodes))) {
-    values <- set_node(setup, values, q)
-    for (ch in setup$latent_children) {
-      rows <- !is.na(ch$elem)
-      ll <- freq_rows(setup, ch$decl, decl_loglik(cm, ch$decl, values))[rows]
-      out[, q] <- out[, q] + sum_by(ll, ch$elem[rows], n)
-    }
+  for (q in seq_len(ncol(out))) {
+    out[, q] <- sum_by(freq_rows(setup, k, decl_loglik(cm, k, set_node(setup, values, q)))[rows], unit, n)
   }
   out
 }
 
-# Log-likelihood of one child declaration by units × nodes (full-column evaluation, or node by node when that is
-# not possible)
-child_loglik_nodes <- function(cm, setup, ch, values, n) {
-  rows <- !is.na(ch$elem)
-  if (!is.null(stacked_of(setup))) {
-    ll <- decl_loglik_nodes(cm, setup, ch$decl, values, stacked_of(setup))
-    if (!is.null(ll)) return(sum_by_nodes(freq_rows(setup, ch$decl, ll)[rows, , drop = FALSE], ch$elem[rows], n))
-  }
-  out <- matrix(0, n, nrow(setup$nodes))
-  for (q in seq_len(nrow(setup$nodes))) {
-    vq <- set_node(setup, values, q)
-    out[, q] <- sum_by(freq_rows(setup, ch$decl, decl_loglik(cm, ch$decl, vq))[rows], ch$elem[rows], n)
-  }
-  out
-}
-
-# Sets the integration variable to node q (every element or every unit to the same node). setup$nodes is
-# nodes × dimensions
+# Sets the integration variables of every unit to node q. setup$nodes (nodes × dimensions) is one grid for all units, and
+# setup$node_array (units × nodes × dimensions) is there when the grid of each unit has moved
 set_node <- function(setup, values, q) {
-  if (isTRUE(setup$joint)) return(set_joint(setup, values, matrix(setup$node_array[, q, ], setup$n_units)))
-  if (!is.null(setup$scatter)) {
-    values[[setup$latent]][setup$scatter$elem] <- setup$nodes[q, 1]
-  } else if (!is.null(setup$node_array)) {
-    values[[setup$latent]][as.vector(setup$unit_elems)] <- as.vector(setup$node_array[, q, ])
-  } else if (is.null(setup$unit_elems)) {
-    values[[setup$latent]][] <- setup$nodes[q, 1]
-  } else {
-    values[[setup$latent]][as.vector(setup$unit_elems)] <- rep(setup$nodes[q, ], each = setup$n_units)
-  }
-  values
+  x <- if (is.null(setup$node_array)) rep(setup$nodes[q, ], each = setup$n_units) else setup$node_array[, q, ]
+  set_joint(setup, values, matrix(x, setup$n_units))
 }
 
 # Value of the integration variable of each person at each node (persons × nodes × dimensions)
-node_values <- function(setup, n) {
+node_values <- function(setup) {
   if (!is.null(setup$node_array)) return(setup$node_array)
-  array(rep(setup$nodes, each = n), c(n, nrow(setup$nodes), ncol(setup$nodes)))
+  array(rep(setup$nodes, each = setup$n_units), c(setup$n_units, dim(setup$nodes)))
+}
+
+# The function that moves the grid of each unit to its posterior: for one multi_normal() variable with conjugate
+# children by its conditional distribution, else by Newton steps
+grid_mover <- function(setup) {
+  if (is.null(setup$latent_block) || isFALSE(setup$latent_block$conjugate)) adapt_setup_numeric else adapt_setup
 }
 
 # Adaptive quadrature (the method of Pinheiro and Bates 1995): the grid of each person becomes mu_i + A_i z,
@@ -2201,59 +2045,10 @@ adapt_setup <- function(cm, setup, values, max_newton = 100) {
 
 # Posterior mean of the integration variable for each unit (units × dimensions)
 latent_posterior_mean <- function(setup, weights) {
-  eta <- node_values(setup, nrow(weights))
+  eta <- node_values(setup)
   matrix(vapply(seq_len(dim(eta)[3]), \(j) rowSums(weights * eta[, , j]), numeric(nrow(weights))), nrow(weights))
 }
 
-latent_n <- function(setup, values) setup$n_units %||% length(values[[setup$latent]])
-
-# Log prior of each element of a discrete integration variable at each value (elements × values)
-latent_log_prior <- function(cm, setup, values) {
-  if (isTRUE(setup$joint)) {
-    if (affine_available(setup)) {
-      out <- matrix(0, setup$n_units, nrow(setup$grid_z))
-      for (p in setup$prior_list) {
-        ll <- affine_loglik(cm, setup, p$decl, values, p$unit)
-        if (is.null(ll)) {
-          out <- NULL
-          break
-        }
-        out <- out + ll
-      }
-      if (!is.null(out)) return(out)
-    }
-    if (!is.null(stacked_of(setup))) {
-      out <- matrix(0, setup$n_units, nrow(setup$grid_z))
-      for (p in setup$prior_list) {
-        ll <- decl_loglik_nodes(cm, setup, p$decl, values, stacked_of(setup))
-        if (is.null(ll)) {
-          out <- NULL
-          break
-        }
-        rows <- !is.na(p$unit)
-        out <- out + sum_by_nodes(ll[rows, , drop = FALSE], p$unit[rows], setup$n_units)
-      }
-      if (!is.null(out)) return(out)
-    }
-    out <- matrix(0, setup$n_units, nrow(setup$grid_z))
-    for (q in seq_len(ncol(out))) {
-      vq <- set_node(setup, values, q)
-      for (p in setup$prior_list) {
-        rows <- !is.na(p$unit)
-        out[, q] <- out[, q] + sum_by(decl_loglik(cm, p$decl, vq)[rows], p$unit[rows], setup$n_units)
-      }
-    }
-    return(out)
-  }
-  k <- setup$latent_prior
-  e <- setup$latent_prior_elem
-  out <- matrix(0, latent_n(setup, values), nrow(setup$nodes))
-  for (q in seq_len(nrow(setup$nodes))) {
-    values <- set_node(setup, values, q)
-    out[e, q] <- decl_loglik(cm, k, values)
-  }
-  out
-}
 
 # Marginal objective and node weights
 ecm_objective <- function(cm, setup, values) {
@@ -2264,14 +2059,8 @@ ecm_objective <- function(cm, setup, values) {
     other <- other + sum(order_penalty(cm, list(var = v, n_elem = length(values[[v]])), values[[v]]))
   }
   if (is.null(setup$latent)) return(list(value = other, weights = NULL))
-  joint <- node_loglik(cm, setup, values)
+  joint <- log_joint_nodes(cm, setup, values)
   if (!is.null(setup$bifactor)) return(bifactor_reduce(setup, joint, other))
-  if (isTRUE(setup$prior_varies)) joint <- joint + latent_log_prior(cm, setup, values)
-  if (is.matrix(setup$log_prior_nodes)) {
-    joint <- joint + setup$log_prior_nodes
-  } else if (!is.null(setup$log_prior_nodes)) {
-    joint <- joint + rep(setup$log_prior_nodes, each = nrow(joint))
-  }
   post <- .node_posterior(joint, TRUE)
   log_marginal <- post$log_marginal
   weights <- post$weights
@@ -2320,14 +2109,8 @@ freq_rows <- function(setup, k, x) {
 # Weight of each row of child declaration k at node q
 node_weight <- function(setup, weights, k, q) freq_rows(setup, k, weights[latent_elem(setup, k), q])
 
-# The element of the integration variable that each row of a child declaration reads (for the prior declaration
-# of a discrete integration variable: the element that each row defines)
-latent_elem <- function(setup, k) {
-  if (isTRUE(setup$joint)) return(setup$row_unit[[as.character(k)]])
-  if (isTRUE(setup$prior_varies) && k == setup$latent_prior) return(setup$latent_prior_elem)
-  ch <- Filter(\(c) c$decl == k, setup$latent_children)
-  ch[[1]]$elem
-}
+# The unit that each row of declaration k reads (for a prior: the unit that the row defines)
+latent_elem <- function(setup, k) setup$row_unit[[as.character(k)]]
 
 expected_prior_normal_part <- function(cm, setup, b, values, weights) {
   k <- b$prior_decl
@@ -2412,7 +2195,7 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
     rhs_vars <- unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[child$decl]]), all.vars))
     if (child$target %in% setup$latent && is.null(setup$freq) && !any(rhs_vars %in% setup$latent)) {
       z <- latent_posterior_mean(setup, weights)
-      if (isTRUE(setup$joint)) z <- z[, setup$parts[[child$target]]$cols, drop = FALSE]
+      z <- z[, setup$parts[[child$target]]$cols, drop = FALSE]
       return(mvn_mean_part(cm, b, child, values, z = z))
     }
     total <- NULL
@@ -2676,20 +2459,11 @@ cm_mat <- function(cm, setup, b, values, weights) {
 # Contribution of the prior to the expected target of a block (or unit): when the prior itself reads the
 # integration variable (as in EMVS), both ML and MAP need the expectation under the node weights
 expected_prior_target <- function(cm, setup, k, values, weights, group, n_out) {
-  if (k %in% setup$weighted_decls) {
-    out <- numeric(n_out)
-    rows <- !is.na(group)
-    for (q in seq_len(nrow(setup$nodes))) {
-      vq <- set_node(setup, values, q)
-      w <- node_weight(setup, weights, k, q)[rows]
-      ll <- decl_loglik(cm, k, vq)[rows]
-      out <- out + sum_by(weighted_ll(w, ll), group[rows], n_out)
-    }
-    return(out)
-  }
-  if (!setup$use_prior) return(numeric(n_out))
+  on_latent <- k %in% setup$weighted_decls
+  if (!on_latent && !setup$use_prior) return(numeric(n_out))
   rows <- !is.na(group)
-  sum_by(decl_loglik(cm, k, values)[rows], group[rows], n_out)
+  ll <- if (on_latent) expected_row_loglik(cm, setup, k, values, weights) else decl_loglik(cm, k, values)
+  sum_by(ll[rows], group[rows], n_out)
 }
 
 expected_group_prior <- function(cm, setup, g, values, weights) {
@@ -2701,39 +2475,54 @@ expected_group_prior <- function(cm, setup, g, values, weights) {
   out
 }
 
-# Expected target of each element of a block (child declarations of the integration variable are averaged with
-# the node weights)
-expected_block_target <- function(cm, setup, b, values, weights) {
-  out <- order_penalty(cm, b, values[[b$var]]) +
-    expected_prior_target(cm, setup, b$prior_decl, values, weights, cm$elem_of_row[[b$prior_decl]], b$n_elem)
-  for (child in b$children) {
-    if (child$decl %in% setup$weighted_decls && !isTRUE(child$dynamic)) {
-      ch <- child_at(cm, child, values)
-      rows <- !is.na(ch$elem)
-      wl <- affine_loglik(cm, setup, child$decl, values, latent_elem(setup, child$decl), W = weights)
-      if (!is.null(wl)) {
-        out <- out + sum_by(wl[rows], ch$elem[rows], b$n_elem)
-        next
-      }
-    }
-    if (child$decl %in% setup$weighted_decls) {
+# Expected target of a block, one value per unit: the prior plus the child declarations, those of the integration
+# variable averaged with the node weights. A block without units has one unit per element
+expected_target <- function(cm, setup, b, values, weights) {
+  e <- cm$elem_of_row[[b$prior_decl]]
+  order_penalty(cm, b, values[[b$var]]) +
+    expected_prior_target(cm, setup, b$prior_decl, values, weights, if (is.null(b$unit)) e else b$unit[e], b$n_unit %||% b$n_elem) +
+    expected_children_target(cm, setup, b, values, weights)
+}
+
+# The part of the child declarations. Each of them gives one value per row (expected_row_loglik()), summed by the unit
+# that the row reads. Through a class index, a row reads another element at every node
+expected_children_target <- function(cm, setup, b, values, weights) {
+  n <- b$n_unit %||% b$n_elem
+  reads <- if (is.null(b$n_unit)) "elem" else "unit_row"
+  out <- numeric(n)
+  add <- function(x, unit) {
+    rows <- !is.na(unit)
+    out <<- out + sum_by(x[rows], unit[rows], n)
+  }
+  for (ch in b$children) {
+    k <- ch$decl
+    if (!k %in% setup$weighted_decls) {
+      add(decl_loglik(cm, k, values), child_at(cm, ch, values)[[reads]])
+    } else if (isTRUE(ch$dynamic) && reads == "elem") {
       for (q in seq_len(nrow(setup$nodes))) {
-        values_q <- values
-        values_q <- set_node(setup, values_q, q)
-        ch <- child_at(cm, child, values_q)
-        rows <- !is.na(ch$elem)
-        w <- node_weight(setup, weights, child$decl, q)[rows]
-        ll <- decl_loglik(cm, child$decl, values_q)[rows]
-        out <- out + sum_by(weighted_ll(w, ll), ch$elem[rows], b$n_elem)
+        vq <- set_node(setup, values, q)
+        add(weighted_ll(node_weight(setup, weights, k, q), decl_loglik(cm, k, vq)), child_at(cm, ch, vq)[[reads]])
       }
     } else {
-      ch <- child_at(cm, child, values)
-      rows <- !is.na(ch$elem)
-      ll <- decl_loglik(cm, child$decl, values)[rows]
-      out <- out + sum_by(ll, ch$elem[rows], b$n_elem)
+      add(expected_row_loglik(cm, setup, k, values, weights), ch[[reads]])
     }
   }
-  out + laplace_target(cm, setup, b, values, "elem", b$n_elem)
+  out + laplace_target(cm, setup, b, values, reads, n)
+}
+
+# Expected log-likelihood of each row of declaration k under the node weights: the affine kernel, else the whole column
+# at all nodes, else node by node
+expected_row_loglik <- function(cm, setup, k, values, weights) {
+  unit <- latent_elem(setup, k)
+  out <- affine_loglik(cm, setup, k, values, unit, W = weights)
+  if (!is.null(out)) return(out)
+  ll <- if (!is.null(stacked_of(setup))) decl_loglik_nodes(cm, setup, k, values, stacked_of(setup))
+  if (!is.null(ll)) return(rowSums(weighted_ll(weights[unit, , drop = FALSE], freq_rows(setup, k, ll))))
+  out <- numeric(length(unit))
+  for (q in seq_len(nrow(setup$nodes))) {
+    out <- out + weighted_ll(node_weight(setup, weights, k, q), decl_loglik(cm, k, set_node(setup, values, q)))
+  }
+  out
 }
 
 # Weight times log-likelihood. Nodes with weight 0 do not count: when a probability is numerically 0 or 1 the
@@ -2771,28 +2560,36 @@ group_step_scale <- function(g, step, u) {
   low[g$tab$unit]
 }
 
+# CM step of one block: one-dimensional Newton coordinate by coordinate (position p of every unit), only upward steps
+# are accepted. A block without units has one unit per element, so all elements move at the same time
 cm_newton <- function(cm, setup, b, values, weights, n_steps = 10, h = 1e-4) {
-  if (!is.null(b$unit)) return(cm_newton_unit(cm, setup, b, values, weights, min(n_steps, 3), h))
+  n <- b$n_elem
+  unit <- b$unit %||% seq_len(n)
+  pos <- rep_len(b$pos %||% 1L, n)
+  # Positions of the same unit are not moved together, so many steps on one of them do not pay
+  if (!is.null(b$unit)) n_steps <- min(n_steps, 3)
   f <- function(u) {
     values[[b$var]][] <- elem_from_free(b, u)
-    expected_block_target(cm, setup, b, values, weights)
+    expected_target(cm, setup, b, values, weights)
   }
   u <- elem_to_free(b, values[[b$var]])
   f0 <- f(u)
   warn_not_number(cm, b$var, f0, setup)
   for (s in seq_len(n_steps)) {
-    d <- diff_pair(f, u, f0, h, setup$sizes, b$var)
-    step <- worth_step(newton_move(d$grad, d$hess, u, b$support) * (b$free %||% 1), d$grad, f0)
-    if (all(step == 0)) break
-    for (halving in 1:30) {
-      if (all(step == 0)) break
-      f_new <- f(u + step)
-      better <- is.finite(f_new) & f_new >= f0
-      better[is.na(better)] <- FALSE
-      u[better] <- u[better] + step[better]
-      f0[better] <- f_new[better]
-      step[better] <- 0
-      step <- step / 2
+    for (p in sort(unique(pos))) {
+      sel <- pos == p & (b$free %||% TRUE)
+      if (!any(sel)) next
+      d <- diff_pair(f, u, f0, h, setup$sizes, b$var, sel, unit)
+      step <- worth_step(newton_move(d$grad, d$hess, u, b$support), d$grad, f0[unit]) * sel
+      for (halving in 1:30) {
+        if (all(step == 0)) break
+        f_new <- f(u + step)
+        better <- (is.finite(f_new) & f_new >= f0)[unit] & step != 0
+        u[better] <- u[better] + step[better]
+        f0[unit[better]] <- f_new[unit[better]]
+        step[better] <- 0
+        step <- step / 2
+      }
     }
   }
   values[[b$var]][] <- elem_from_free(b, u)
@@ -3057,44 +2854,6 @@ newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_doub
 }
 
 
-# Expected target of a unit block (one value per unit). Uses the path that evaluates all nodes at once when
-# there is one
-expected_unit_target <- function(cm, setup, b, values, weights) {
-  out <- order_penalty(cm, b, values[[b$var]]) +
-    expected_prior_target(cm, setup, b$prior_decl, values, weights, b$unit[cm$elem_of_row[[b$prior_decl]]], b$n_unit)
-  out + expected_children_target(cm, setup, b, values, weights)
-}
-
-# The part of the child declarations in the above
-expected_children_target <- function(cm, setup, b, values, weights) {
-  out <- numeric(b$n_unit)
-  for (ch in b$children) {
-    rows <- !is.na(ch$unit_row)
-    if (ch$decl %in% setup$weighted_decls) {
-      le <- latent_elem(setup, ch$decl)[rows]
-      wl <- affine_loglik(cm, setup, ch$decl, values, latent_elem(setup, ch$decl), W = weights)
-      if (!is.null(wl)) {
-        out <- out + sum_by(wl[rows], ch$unit_row[rows], b$n_unit)
-        next
-      }
-      ll <- if (!is.null(stacked_of(setup))) decl_loglik_nodes(cm, setup, ch$decl, values, stacked_of(setup))
-      if (!is.null(ll)) {
-        wl <- weighted_ll(weights[le, , drop = FALSE], freq_rows(setup, ch$decl, ll)[rows, , drop = FALSE])
-        out <- out + sum_by(rowSums(wl), ch$unit_row[rows], b$n_unit)
-      } else {
-        for (q in seq_len(nrow(setup$nodes))) {
-          values_q <- set_node(setup, values, q)
-          ll <- freq_rows(setup, ch$decl, decl_loglik(cm, ch$decl, values_q))[rows]
-          out <- out + sum_by(weighted_ll(weights[le, q], ll), ch$unit_row[rows], b$n_unit)
-        }
-      }
-    } else {
-      out <- out + sum_by(decl_loglik(cm, ch$decl, values)[rows], ch$unit_row[rows], b$n_unit)
-    }
-  }
-  out + laplace_target(cm, setup, b, values, "unit_row", b$n_unit)
-}
-
 # Expected target of each unit for a group of blocks (sharing units): the priors of the blocks plus the child
 # declarations (computed only once)
 expected_group_target <- function(cm, setup, g, values, u, weights) {
@@ -3266,38 +3025,4 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
     }
   }
   group_set(g, values, u)
-}
-
-# CM step of a unit block: one-dimensional Newton coordinate by coordinate (element h of each unit), only upward
-# steps are accepted
-cm_newton_unit <- function(cm, setup, b, values, weights, n_steps, h) {
-  u <- elem_to_free(b, values[[b$var]])
-  f <- function(u) {
-    values[[b$var]][] <- elem_from_free(b, u)
-    expected_unit_target(cm, setup, b, values, weights)
-  }
-  f0 <- f(u)
-  for (s in seq_len(n_steps)) {
-    for (p in seq_len(max(b$pos))) {
-      sel <- b$pos == p & (b$free %||% TRUE)
-      if (!any(sel)) next
-      d <- diff_pair(f, u, f0, h, setup$sizes, b$var, sel, b$unit)
-      step <- worth_step(newton_move(d$grad, d$hess, u, b$support), d$grad, f0[b$unit])
-      step[!sel] <- 0
-      for (halving in 1:30) {
-        if (all(step == 0)) break
-        f_new <- f(u + step)
-        better <- is.finite(f_new) & f_new >= f0
-        better[is.na(better)] <- FALSE
-        moved <- sel & better[b$unit]
-        upd <- better & tabulate(b$unit[sel & step != 0], b$n_unit) > 0
-        u[moved] <- u[moved] + step[moved]
-        f0[upd] <- f_new[upd]
-        step[moved] <- 0
-        step <- step / 2
-      }
-    }
-  }
-  values[[b$var]][] <- elem_from_free(b, u)
-  values
 }

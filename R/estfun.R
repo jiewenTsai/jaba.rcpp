@@ -26,13 +26,13 @@ check_unit_data <- function(fit, what, held = FALSE) {
     stop(sprintf("jaba: %s needs all data to belong to observed units, and fix(as_data = TRUE) counts the fixed elements of `%s` as data. Fit again without as_data = TRUE",
       what, v), call. = FALSE)
   }
-  if (is.null(setup$latent) && !isTRUE(setup$joint)) return(invisible())
+  if (is.null(setup$latent)) return(invisible())
   data_decls <- intersect(setup$other_decls, user_data_decls(cm))
   for (k in data_decls) {
     reads <- unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[k]]), all.vars))
     if (!any(reads %in% setup$params)) next
     stop(sprintf("jaba: %s needs all data to belong to units of `%s`, and the rows of `%s` do not. vcov() still gives standard errors",
-      what, paste(node_vars(setup), collapse = "`, `"), cm$ir$decls[[k]]$target), call. = FALSE)
+      what, paste(setup$latent, collapse = "`, `"), cm$ir$decls[[k]]$target), call. = FALSE)
   }
   invisible()
 }

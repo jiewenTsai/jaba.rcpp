@@ -245,8 +245,7 @@ nearly_singular <- function(cm, p, values, by = 0.02, by_size = 0.01) {
 # FALSE). Only then do the scores add up to the score of the whole likelihood
 unit_loglik_at <- function(cm, setup, values, held = TRUE) {
   rows <- \(ks) as.numeric(unlist(lapply(ks, \(i) decl_loglik(cm, i, values))))
-  latent <- !is.null(setup$latent) || isTRUE(setup$joint)
-  own <- if (latent) as.numeric(unit_log_marginal(cm, setup, values)) else rows(user_data_decls(cm))
+  own <- if (!is.null(setup$latent)) as.numeric(unit_log_marginal(cm, setup, values)) else rows(user_data_decls(cm))
   c(own, if (held) rows(held_copies(cm)))
 }
 
@@ -261,8 +260,7 @@ place_nodes <- function(cm, setup, values) {
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- values
   if (!isTRUE(setup$adaptive) || is.null(setup$grid_z)) return(setup)
-  adapt <- if (isTRUE(setup$joint) || isFALSE(setup$latent_block$conjugate)) adapt_setup_numeric else adapt_setup
-  setup <- adapt(cm, setup, values)
+  setup <- grid_mover(setup)(cm, setup, values)
   setup$stack_cache <- new.env(parent = emptyenv())
   setup$stack_init <- values
   setup

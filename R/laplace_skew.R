@@ -59,7 +59,7 @@ laplace_tilt <- function(cm, setup, values, weights, V, g_plain) {
   Z <- lapply(lap$on_latent, \(k) lap$Z[[as.character(k)]])
   x <- lapply(Z, quad_rows, V = V)
   units <- lapply(lap$on_latent, \(k) latent_elem(setup, k))
-  X <- node_values(setup, n)
+  X <- node_values(setup)
   eta <- lapply(lap$on_latent, \(k) laplace_eta(cm, setup, k, values, X))
   node <- lapply(seq_len(ncol(weights)), \(q) {
     vq <- set_node(setup, values, q)
@@ -107,7 +107,7 @@ laplace_node_term <- function(cm, setup, k, values) {
   now <- setup$laplace$now$x
   key <- as.character(k)
   unit <- latent_elem(setup, k)
-  X <- node_values(setup, nrow(now$weights))
+  X <- node_values(setup)
   # Normal rows: residual = e0 + C t, so the sum over the nodes is computed in one go
   if (cm_is_gauss(cm, k)) {
     line <- laplace_residual(cm, setup, k, values)

@@ -121,3 +121,27 @@ test_that("a check of the slopes that fails is not silent", {
   expect_message(fit <- cond_ecm(cond_model(model_2pl, sim_2pl())), "the slopes were not checked for a missing maximum: no memory")
   expect_true(fit$converged)
 })
+
+test_that("the dense grid gives the objective of the fit, with a known and with an estimated prior", {
+  set.seed(2)
+  d <- as.list(expand.grid(person = 1:100, item = 1:6))
+  d <- c(d, list(N = 100, J = 6))
+  d$y <- stats::rbinom(600, 1, stats::plogis(stats::rnorm(100)[d$person] - stats::rnorm(6)[d$item]))
+  known <- jaba.graph::jaba_model({
+    a ~ lognormal(0, 0.5, dim = J)
+    b ~ normal(0, 3, dim = J)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+  })
+  estimated <- jaba.graph::jaba_model({
+    s ~ half_normal(1)
+    b ~ normal(0, 3, dim = J)
+    theta ~ normal(0, s, dim = N) |> quadrature()
+    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  })
+  for (m in list(known, estimated)) {
+    f <- cond_ecm(cond_model(m, d))
+    g <- dense_grid(f)
+    expect_equal(ecm_objective(g$cm, g$setup, f$values)$value, utils::tail(f$objective, 1), tolerance = 1e-8)
+  }
+})
