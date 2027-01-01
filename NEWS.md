@@ -7,8 +7,9 @@
 - `ecm()` starts the classes of a latent class model where pyjaba does. With the old start it stopped at a lower maximum in 3 of 12
   simulated data sets with 5 classes.
 - `plot(fit)` says what `ecm()` and `gibbs()` did with each variable.
-- When `ecm()` would need too much memory, the message says what to do: fewer points with `integral = quadrature(5)`, or
-  `gibbs()` without `integrate_out()`. It used to recommend a setting that `fit()` does not take.
+- When `ecm()` would need too much memory, the message says what to do: fewer nodes, or `gibbs()` without `integrate_out()`. It
+  used to recommend a setting that `fit()` does not take.
+
 ## New
 
 - `ecm()` and `gibbs()` are methods for `fit()` of jaba.graph: `fit(jaba_graph(model, data) |> integrate_out(theta), ecm())`.

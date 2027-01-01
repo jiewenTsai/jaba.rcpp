@@ -16,7 +16,6 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   filled <- fill_missing(model, data)
   check_support(model, filled)
   translated <- translate_held(model, filled, coords, strict)
-  if (length(translated$cut$vars) > 0) check_support(call("~", as.name(translated$cut$vars[1]), quote(cut(x))), data)
   if (length(translated$tie) > 0) check_support(call("~", as.name(names(translated$tie)[1]), quote(tie(x, y))), data)
   censored <- join_censored(translated$code, data, utils::modifyList(data, c(translated$constants, translated$data)))
   translated$code <- inline_determ(censored$code, censored$data)

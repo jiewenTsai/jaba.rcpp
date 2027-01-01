@@ -52,7 +52,7 @@ ecm_memory_estimate <- function(cm, n_units, Q, D, decls = integer()) {
 }
 
 # 估計超過門檻就報錯。回傳估計的 GB（不可見）
-ecm_memory_check <- function(cm, n_units, Q, D, decls = integer()) {
+ecm_memory_check <- function(cm, n_units, Q, D, decls = integer(), classes = FALSE) {
   est <- ecm_memory_estimate(cm, n_units, Q, D, decls)
   gb <- sum(est) / 2^30
   if (!is.finite(gb)) return(invisible(NA_real_))  # n_nodes 不是數字：交給原本的檢查報錯
@@ -70,9 +70,9 @@ ecm_memory_check <- function(cm, n_units, Q, D, decls = integer()) {
     sprintf("half of the %s GB of physical memory", fmt_gb(physical))
   }
   stop(sprintf(paste0("jaba: the ECM quadrature would allocate about %s GB (largest array: %s), ",
-    "above the limit of %s GB (%s). Use fewer points with integral = quadrature(5), use gibbs() without integrate_out(), ",
+    "above the limit of %s GB (%s). %sse gibbs() without integrate_out(), ",
     "or set options(jaba.memory_limit_gb = ...) (Inf turns the check off)."),
-    fmt_gb(gb), what, fmt_gb(limit), src), call. = FALSE)
+    fmt_gb(gb), what, fmt_gb(limit), src, if (classes) "U" else "Use fewer `n_nodes`, u"), call. = FALSE)
 }
 
 fmt_gb <- function(x) format(signif(x, 3), big.mark = ",", scientific = FALSE)

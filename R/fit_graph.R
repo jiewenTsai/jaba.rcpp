@@ -117,7 +117,11 @@
 #' its range, or without a finite maximum) and `jaba_coarse_grid`.
 #'
 #' `laplace()` is for the weights of a smooth curve ([jaba.graph::smooth_basis()]) and other vectors with a normal prior that
-#' normal, logit or probit rows read as a sum. Estimated together with their SD they would pull it toward 0.
+#' normal, logit or probit rows read as a sum. Estimated together with their SD they would pull it toward 0. Such a vector has
+#' at most 1000 elements.
+#'
+#' Before the nodes are made, `ecm()` works out the size of its largest arrays. Above half of the physical memory it stops and
+#' says what needs the space; `options(jaba.memory_limit_gb = 8)` sets another limit in GB, `Inf` none.
 #'
 #' @section How gibbs() works:
 #' Variables with a known conditional distribution are drawn from it, after Polya-Gamma variables (logit) or latent normal
@@ -236,6 +240,7 @@ new_words <- c(
   "adaptive = TRUE" = "integral = quadrature()",
   "adaptive = FALSE" = "integral = grid()",
   "more `n_nodes`" = "more nodes, for example integral = quadrature(41)",
+  "fewer `n_nodes`" = "fewer nodes, a smaller n in integral = grid(n) or quadrature(n)",
   "Use collapse = FALSE" = "Leave integrate_out() out",
   "use collapse = FALSE" = "leave integrate_out() out",
   "with collapse = TRUE" = "after integrate_out()",

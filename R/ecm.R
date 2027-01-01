@@ -1420,7 +1420,7 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
       stop(sprintf("jaba: multi_normal() declarations reading the integrated variable `%s` are not supported", enumerated),
         call. = FALSE)
     }
-    ecm_memory_check(cm, length(cm$values[[enumerated]]), length(lb$levels), 1, child_decls(lb))
+    ecm_memory_check(cm, length(cm$values[[enumerated]]), length(lb$levels), 1, child_decls(lb), classes = TRUE)
     setup$latent <- enumerated
     setup$discrete <- TRUE
     setup$prior_varies <- TRUE

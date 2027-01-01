@@ -13,7 +13,7 @@ translate_held <- function(model, data, coords, strict) {
   tr <- translate(model)
   held <- tr$held
   if (length(held) == 0) return(tr)
-  if (length(tr$tie) > 0 || length(tr$cut$vars) > 0) return(tr)
+  if (length(tr$tie) > 0) return(tr)
   all_fixed <- vapply(held, \(h) !anyNA(h$values), logical(1))
   tr$whole <- lapply(held[all_fixed], `[[`, "values")
   tr$fixed <- lapply(held[!all_fixed], `[[`, "values")

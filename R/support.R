@@ -78,7 +78,6 @@ support_modifiers <- local({
       "as a sum (a matrix product) or through an index; gibbs() draws the variable")),
     row("variational()", "yes", "no", "gibbs() draws the variable; for ecm() write |> quadrature(); variational inference is in jaba.torch"),
     row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
-    row("cut()", "no", "no", paste0("leave it out and write jaba_graph(model, data) |> cut_from(theta, lt) for gibbs(), or ", other)),
     row("missing responses", "yes", "yes", "the rows are dropped, with a message"),
     row("missing covariates with a distribution", "yes", "no", "gibbs() draws them; continuous univariate distributions only"),
     row("missing values elsewhere", "no", "no", "drop the rows, or give the variable a distribution")
@@ -113,7 +112,7 @@ support_sections <- function() {
 
 # ---- 模型敘述的檢查（翻譯之前，看得到使用者寫的名稱）---------------------------------------------
 
-pipe_verbs <- c("fix", "tie", "ordered", "cut", "censor", "manifest", "quadrature", "laplace", "enumerate", "grid", "latent",
+pipe_verbs <- c("fix", "tie", "ordered", "censor", "manifest", "quadrature", "laplace", "enumerate", "grid", "latent",
   "variational", "vi", "integrate")
 
 # 一個敘述右邊拆成 list(call = 分配的呼叫, verbs = 修飾子的名稱)
@@ -154,7 +153,6 @@ no_variational <- function(cm) {
 check_support <- function(model, data) {
   stmts <- model_statements(model)
   known <- names(data)
-  has_cut <- function(e) is.call(e) && (identical(e[[1]], as.name("cut")) || any(vapply(as.list(e)[-1], has_cut, logical(1))))
   refuse <- function(v, what, note) {
     stop(sprintf("jaba: `%s`: %s is not available in gibbs() or ecm(); %s. `?jaba.rcpp::ecm` lists what is", v, what, note),
       call. = FALSE)
@@ -167,7 +165,6 @@ check_support <- function(model, data) {
     }
     if (length(s) != 3) next
     v <- deparse1(s[[2]])
-    if (has_cut(s[[3]])) refuse(v, "cut()", mod_note("cut()"))
     if (!identical(s[[1]], as.name("~"))) next
     p <- peel_statement(s[[3]])
     if ("tie" %in% p$verbs) refuse(v, "tie()", mod_note("tie()"))

@@ -177,7 +177,11 @@ The warnings have classes for \code{withCallingHandlers()}: \code{jaba_not_conve
 its range, or without a finite maximum) and \code{jaba_coarse_grid}.
 
 \code{laplace()} is for the weights of a smooth curve (\code{\link[jaba.graph:smooth_basis]{jaba.graph::smooth_basis()}}) and other vectors with a normal prior that
-normal, logit or probit rows read as a sum. Estimated together with their SD they would pull it toward 0.
+normal, logit or probit rows read as a sum. Estimated together with their SD they would pull it toward 0. Such a vector has
+at most 1000 elements.
+
+Before the nodes are made, \code{ecm()} works out the size of its largest arrays. Above half of the physical memory it stops and
+says what needs the space; \code{options(jaba.memory_limit_gb = 8)} sets another limit in GB, \code{Inf} none.
 }
 
 \section{How gibbs() works}{

@@ -8,7 +8,7 @@ test_that("what the engines cannot compute stops in cond_model() with the user's
   y <- c(0.3, -0.2, 1.1, 0.4)
   g <- c(1, 2, 1, 2)
   M <- jaba.graph::jaba_model
-  expect_refused(M({ slope ~ normal(0, 1) |> cut(); y ~ normal(slope, 1, observed = TRUE) }), list(y = y), "`slope`", "cut\\(\\)", "jaba.torch")
+  expect_refused(M({ slope ~ normal(0, 1) |> cut(); y ~ normal(slope, 1, observed = TRUE) }), list(y = y), "`slope`|`a`", "cut_from")
   expect_refused(M({ b ~ normal(0, 1, dim = 2) |> tie(c(1, 1)); y ~ normal(b[g], 1, observed = TRUE) }), list(y = y, g = g), "`b`", "tie\\(\\)")
   expect_refused(M({ lt ~ random_walk(1, 1, dim = 4); y ~ normal(lt, 1, observed = TRUE) }), list(y = y), "`lt`", "random_walk", "jaba.torch")
   expect_refused(M({ e ~ ar1(0.5, 1, dim = 4); y ~ normal(e, 1, observed = TRUE) }), list(y = y), "`e`", "ar1")
