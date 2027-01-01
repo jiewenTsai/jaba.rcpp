@@ -183,3 +183,18 @@ test_that("a limit or an index that another statement reads is not filled in", {
   })
   expect_error(suppressMessages(cond_model(m2, list(y = c(1, NA, 0.5), z = c(1, 2, 0.4), g = c(2, NA, 1)))), "`g`.*missing")
 })
+
+test_that("a missing covariate with any continuous univariate distribution is drawn (pc_sd, by a grid)", {
+  cm <- cond_model(jaba.graph::jaba_model({
+    u ~ normal(0, 1)
+    x ~ pc_sd(1, 0.05, observed = TRUE)
+    y ~ normal(u * x, 1, observed = TRUE)
+  }), list(x = c(NA, 1, 2, 0.5), y = c(1, 2, 3, 1)))
+  u <- seq(-5, 6, 0.02)
+  z <- seq(0.0025, 12, 0.005)
+  w <- outer(u, z, \(u, z) dnorm(u) * dexp(z, -log(0.05)) * dnorm(1, u * z)) * vapply(u, \(a) prod(dnorm(c(2, 3, 1), a * c(1, 2, 0.5))), 0)
+  ref <- c(sum(w * u), sum(t(w) * z)) / sum(w)
+  set.seed(1)
+  s <- summary(cond_gibbs(cm, n_iter = 8000, n_burn = 500))
+  expect_lt(max(abs(s$mean[1:2] - ref) / (s$sd[1:2] / sqrt(s$ess[1:2]))), 4)
+})

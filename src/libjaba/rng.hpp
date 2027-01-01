@@ -1,5 +1,5 @@
 // Random samplers. All are functions with the backend B as a template parameter: B provides unif(), norm(), exp(),
-// gamma(shape, scale), pnorm(x, lower, log_p), qnorm(p, lower, log_p). R uses RBackend of libjaba/backend_r.hpp.
+// pnorm(x, lower, log_p), qnorm(p, lower, log_p). R uses RBackend of libjaba/backend_r.hpp.
 // The algorithms were moved from birtRcpp (jiewenTsai/birtRcpp, src/rng.cpp) and used through jaba.cond, unchanged.
 //
 // The Pólya–Gamma sampler (pg_coef, pg_mass_exp, pg_tinvgauss, rpg1) is translated from
@@ -132,10 +132,6 @@ double rinvgauss(double mu, double lambda) {
   double x = mu / (1.0 + 0.5 * z + std::sqrt(z + 0.25 * z * z));
   return (B::unif() <= mu / (mu + x)) ? x : mu * mu / x;
 }
-
-// Inverse Gamma(shape, scale): 1 / Gamma(shape, rate = scale)
-template <class B>
-double rinvgamma(double shape, double scale) { return 1.0 / B::gamma(shape, 1.0 / scale); }
 
 }  // namespace libjaba
 #endif

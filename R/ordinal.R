@@ -29,41 +29,6 @@ eval_decl_mat <- function(cm, k, expr, values) {
   eval_rows_vec(cm, k, expr, values)
 }
 
-# The log probabilities of the categories in each row of an ordinal or partial credit declaration (n_rows × K)
-ordinal_logp <- function(dist, eta, cut, disc = 1) {
-  n <- length(eta)
-  L <- ncol(cut)
-  if (dist %in% c("dpcm", "dtppcm")) {
-    disc <- matrix(disc, n, L)
-    steps <- disc * (eta - cut)
-    lp <- cbind(0, steps)
-    if (L > 1) for (h in 2:L) lp[, h + 1] <- lp[, h] + steps[, h]
-    m <- apply(lp, 1, max)
-    return(lp - (m + log(rowSums(exp(lp - m)))))
-  }
-  # Cumulative model: P(y = k) = F(c_k - eta) - F(c_{k-1} - eta). The upper tail uses the form 1 - F, which is numerically
-  # more stable
-  z <- cut - eta
-  lower <- if (dist == "dordlogit") \(q) stats::plogis(q, log.p = TRUE) else \(q) stats::pnorm(q, log.p = TRUE)
-  upper <- if (dist == "dordlogit") \(q) stats::plogis(q, lower.tail = FALSE, log.p = TRUE) else
-    \(q) stats::pnorm(q, lower.tail = FALSE, log.p = TRUE)
-  lp <- matrix(0, n, L + 1)
-  lp[, 1] <- lower(z[, 1])
-  lp[, L + 1] <- upper(z[, L])
-  if (L > 1) for (h in 2:L) {
-    a <- z[, h - 1]
-    b <- z[, h]
-    # log(F(b) - F(a)), a < b: when both ends are in the right tail, subtract the upper tail probabilities
-    right <- a > 0
-    out <- numeric(n)
-    out[!right] <- lower(b[!right]) + log1p(-exp(lower(a[!right]) - lower(b[!right])))
-    out[right] <- upper(a[right]) + log1p(-exp(upper(b[right]) - upper(a[right])))
-    out[!(b > a)] <- -Inf
-    lp[, h] <- out
-  }
-  lp
-}
-
 ordinal_args <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   a <- jaba.graph::ir_dist_args(d)
@@ -81,16 +46,16 @@ ordinal_chosen <- function(dist, eta, cut, disc, x) {
   .ordinal_loglik_nodes(ordinal_type(dist), dbl(as.matrix(eta)), dbl(cut), dbl(as.matrix(disc)), dbl(x))
 }
 
+# The log probabilities of all categories in each row (n_rows × K), from the same kernel
+ordinal_logp <- function(dist, eta, cut, disc = 1) {
+  n <- length(eta)
+  matrix(vapply(seq_len(ncol(cut) + 1), \(h) as.vector(ordinal_chosen(dist, eta, cut, disc, rep(h, n))), numeric(n)), n)
+}
+
 ordinal_decl_loglik <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   a <- ordinal_args(cm, k, values)
   .ordinal_loglik(ordinal_type(d$dist), dbl(a$eta), dbl(a$cut), dbl(as.matrix(a$disc)), dbl(decl_target(cm, k, values)))
-}
-
-ordinal_decl_simulate <- function(cm, k, values) {
-  d <- cm$ir$decls[[k]]
-  a <- ordinal_args(cm, k, values)
-  draw_rows_cat(ordinal_logp(d$dist, a$eta, a$cut, a$disc))
 }
 
 # ECM: the log-likelihood at all nodes (n_rows × Q). When cut or disc reads an integrated variable they differ between

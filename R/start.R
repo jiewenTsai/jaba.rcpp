@@ -92,9 +92,9 @@ start_data <- function(cm, plan, n_pass = 5) {
   rate <- with_units(rate, param_units(cm, plan, cm$values))
   # Location parameters of t, logistic and asymmetric Laplace: likewise first as if there were no random effects. The
   # step of the differences is 0.1 units, which smooths the kink
-  heavy <- \(k) !is.null(location_scale[[cm$ir$decls[[k]]$dist]]) && !gauss(k)
+  heavy <- \(k) !is.null(location_scale(cm$ir$decls[[k]]$dist)) && !gauss(k)
   place <- Filter(\(b) usable(b, c("normal", "mh", "ald")) && all(is.infinite(b$support)) && is.null(b$unit) && !any(loads[[b$var]]) &&
-    all(vapply(child_decls(b), \(k) heavy(k) && b$var %in% all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])[[location_scale[[cm$ir$decls[[k]]$dist]][1]]]),
+    all(vapply(child_decls(b), \(k) heavy(k) && b$var %in% all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])[[location_scale(cm$ir$decls[[k]]$dist)[1]]]),
       logical(1))), plan)
   place <- with_units(place, param_units(cm, plan, cm$values))
   shift <- shift[setdiff(names(shift), names(place))]

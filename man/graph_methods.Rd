@@ -205,45 +205,45 @@ response is left out, with a message. A missing covariate needs a distribution, 
 \tabular{llll}{
 \strong{Distribution} \tab \strong{Data} \tab \strong{Unknown} \tab \strong{Note} \cr
 normal \tab yes \tab yes \tab  \cr
-half_normal \tab yes \tab yes \tab  \cr
-half_t \tab yes \tab yes \tab  \cr
-half_t_var \tab yes \tab yes \tab a half_t() prior written for the variance \cr
 lognormal \tab yes \tab yes \tab  \cr
+half_normal \tab yes \tab yes \tab  \cr
 student_t \tab yes \tab yes \tab  \cr
-logistic \tab yes \tab yes \tab  \cr
-double_exponential \tab yes \tab yes \tab  \cr
-asymmetric_laplace \tab yes \tab yes \tab  \cr
-shash \tab yes \tab yes \tab  \cr
 exponential \tab yes \tab yes \tab  \cr
-gamma \tab yes \tab yes \tab  \cr
-inv_gamma \tab yes \tab yes \tab  \cr
-weibull \tab yes \tab yes \tab  \cr
-beta \tab yes \tab yes \tab  \cr
-beta_proportion \tab yes \tab yes \tab  \cr
-uniform \tab yes \tab yes \tab  \cr
 pc_sd \tab yes \tab yes \tab  \cr
 pc_prec \tab yes \tab yes \tab  \cr
 flat \tab no \tab yes \tab a prior only \cr
 half_flat \tab no \tab yes \tab a prior only \cr
+gamma \tab yes \tab yes \tab  \cr
+inv_gamma \tab yes \tab yes \tab  \cr
+beta \tab yes \tab yes \tab  \cr
+uniform \tab yes \tab yes \tab  \cr
 bernoulli \tab yes \tab yes \tab an unknown needs |> enumerate() in ecm() \cr
-categorical \tab yes \tab yes \tab an unknown needs |> enumerate() in ecm() \cr
 binomial \tab yes \tab no \tab write an unknown count as categorical() with one class per value \cr
-poisson \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
-negative_binomial \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
-zero_inflated_poisson \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
 ordered_logistic \tab yes \tab no \tab write the unknown class with categorical() \cr
 ordered_probit \tab yes \tab no \tab write the unknown class with categorical() \cr
 partial_credit \tab yes \tab no \tab write the unknown class with categorical() \cr
+shash \tab yes \tab yes \tab  \cr
+double_exponential \tab yes \tab yes \tab  \cr
+asymmetric_laplace \tab yes \tab yes \tab  \cr
+poisson \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
+negative_binomial \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
+zero_inflated_poisson \tab yes \tab no \tab an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K \cr
+weibull \tab yes \tab yes \tab  \cr
+logistic \tab yes \tab yes \tab  \cr
+beta_proportion \tab yes \tab yes \tab  \cr
+categorical \tab yes \tab yes \tab an unknown needs |> enumerate() in ecm() \cr
+lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior, or use jaba.torch \cr
 dirichlet \tab yes \tab yes \tab  \cr
 multi_normal \tab yes \tab yes \tab  \cr
 wishart \tab no \tab yes \tab a prior only \cr
 inv_wishart \tab no \tab yes \tab a prior only \cr
-lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior, or use jaba.torch \cr
+loglik \tab no \tab no \tab use jaba.torch \cr
 ar1 \tab no \tab no \tab use jaba.torch \cr
 random_walk \tab no \tab no \tab use jaba.torch \cr
 markov \tab no \tab no \tab write \code{z[t]} given \code{z[t - 1]} on its own line for each step \cr
+half_t \tab yes \tab yes \tab  \cr
+half_t_var \tab yes \tab yes \tab a half_t() prior written for the variance \cr
 mixture \tab no \tab no \tab write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or use jaba.torch \cr
-loglik \tab no \tab no \tab use jaba.torch \cr
 }
 }
 
@@ -261,7 +261,6 @@ enumerate() \tab yes \tab yes \tab gibbs() draws the variable \cr
 laplace() \tab yes \tab yes \tab ecm(): for a vector with a normal prior that normal, logit or probit rows read as a sum (a matrix product) or through an index; gibbs() draws the variable \cr
 variational() \tab yes \tab no \tab gibbs() draws the variable; for ecm() write |> quadrature(); variational inference is in jaba.torch \cr
 tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch \cr
-cut() \tab no \tab no \tab leave it out and write jaba_graph(model, data) |> cut_from(theta, lt) for gibbs(), or use jaba.torch \cr
 missing responses \tab yes \tab yes \tab the rows are dropped, with a message \cr
 missing covariates with a distribution \tab yes \tab no \tab gibbs() draws them; continuous univariate distributions only \cr
 missing values elsewhere \tab no \tab no \tab drop the rows, or give the variable a distribution \cr

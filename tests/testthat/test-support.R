@@ -67,7 +67,8 @@ test_that("data truncated at an unknown bound: the normalizing constant is in th
 test_that("the table and the densities agree", {
   s <- cond_support()
   expect_setequal(names(s), c("name", "gibbs_observed", "ecm_observed", "gibbs_unknown", "ecm_unknown", "note"))
-  yes <- support_table$ir[support_table$observed == "yes" | support_table$unknown == "yes"]
+  words <- support_table()
+  yes <- words$ir[words$observed == "yes" | words$unknown == "yes"]
   here <- c(names(dist_table), names(jaba.graph::registered_distributions()), "dcat", "ddirch", "dmnorm", mat_dists, ordinal_dists)
   expect_true(all(yes %in% here))
   # Every distribution of the model language is in the table

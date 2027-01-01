@@ -121,7 +121,7 @@ test_that("the categorical and ordinal kernels match the R formulas", {
   disc <- matrix(runif(30, 0.5, 2), 10)
   y <- as.numeric(sample(4, 10, TRUE))
   for (dist in c("dtppcm", "dordlogit", "dordprobit")) {
-    ref <- ordinal_logp(dist, eta, cut, if (dist == "dtppcm") disc else 1)[cbind(1:10, y)]
+    ref <- ordinal_logp_r(dist, eta, cut, if (dist == "dtppcm") disc else 1)[cbind(1:10, y)]
     expect_equal(.ordinal_loglik(ordinal_type(dist), eta, cut, if (dist == "dtppcm") disc else matrix(1), y), ref)
   }
 })

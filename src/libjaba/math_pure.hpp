@@ -212,7 +212,6 @@ struct PureMath {
     const double l = -0.5 * x * x - pure_detail::ln_sqrt_2pi;
     return log_p ? l : std::exp(l);
   }
-  static double lgamma(double x) { return std::lgamma(x); }
   static double lchoose(double n, double k) { return std::lgamma(n + 1) - std::lgamma(k + 1) - std::lgamma(n - k + 1); }
 };
 

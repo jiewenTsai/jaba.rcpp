@@ -16,13 +16,10 @@ struct RBackend {
   static double unif() { return ::unif_rand(); }
   static double norm() { return ::norm_rand(); }
   static double exp() { return ::exp_rand(); }
-  // Gamma(shape, scale)
-  static double gamma(double shape, double scale) { return ::Rf_rgamma(shape, scale); }
   static double pnorm(double x, bool lower, bool log_p) { return ::Rf_pnorm5(x, 0.0, 1.0, lower, log_p); }
   static double qnorm(double p, bool lower, bool log_p) { return ::Rf_qnorm5(p, 0.0, 1.0, lower, log_p); }
   static double plogis(double x, bool lower, bool log_p) { return ::Rf_plogis(x, 0.0, 1.0, lower, log_p); }
   static double lchoose(double n, double k) { return ::Rf_lchoose(n, k); }
-  static double lgamma(double x) { return ::Rf_lgammafn(x); }
   static double dnorm(double x, bool log_p) { return ::Rf_dnorm4(x, 0.0, 1.0, log_p); }
 };
 

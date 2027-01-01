@@ -640,7 +640,7 @@ decl_width <- function(cm, setup, k) {
   args <- jaba.graph::ir_dist_args(d)
   reads <- function(nm) any(unlist(lapply(args[nm], all.vars)) %in% setup$params)
   if (d$target %in% cm$est_vars) return(NULL)
-  nm <- location_scale[[dist]]
+  nm <- location_scale(dist)
   if (!is.null(nm)) {
     if (!reads(nm[2])) return(NULL)
     return(list(log = dist == "dlnorm", width = \(v) eval_decl(cm, k, args[[nm[2]]], v), center = \(v) eval_decl(cm, k, args[[nm[1]]], v),

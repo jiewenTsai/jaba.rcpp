@@ -28,24 +28,25 @@ eval_mat <- function(cm, k, expr, values, i = 1) {
 
 mat_depends_on_row <- function(cm, k, expr) any(all.vars(expr) %in% cm$ir$decls[[k]]$index_names)
 
+# The matrix argument of a dmnorm declaration. jaba.graph writes multi_normal(prec = P) as cov = inverse(P): then expr is P
+# and prec is TRUE
+mvn_matrix <- function(cm, k) {
+  e <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])$cov
+  prec <- call_name(e) == "inverse"
+  list(expr = if (prec) e[[2]] else e, prec = prec)
+}
+
 # The mean of a dmnorm declaration (n_rows × D) and the precision matrix of each row (computed only once when shared)
 mvn_prior <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
-  args <- jaba.graph::ir_dist_args(d)
-  mean <- eval_decl_mat(cm, k, args$mean, values)
-  expr <- if (!is.null(args$cov)) args$cov else args$prec
-  is_cov <- !is.null(args$cov)
-  one <- function(i) {
-    m <- eval_mat(cm, k, expr, values, i)
-    if (is_cov) inverse_cov(m) else m
-  }
-  shared <- !mat_depends_on_row(cm, k, expr)
+  mean <- eval_decl_mat(cm, k, jaba.graph::ir_dist_args(d)$mean, values)
+  arg <- mvn_matrix(cm, k)
+  at <- \(i) eval_mat(cm, k, arg$expr, values, i)
+  one <- \(i) if (arg$prec) at(i) else inverse_cov(at(i))
+  shared <- !mat_depends_on_row(cm, k, arg$expr)
   free <- mvn_free(cm, k)
   if (!is.null(free)) {
-    prec <- mvn_margin_prec(free, shared, \(i) {
-      m <- eval_mat(cm, k, expr, values, i)
-      if (is_cov) m else solve(m)
-    })
+    prec <- mvn_margin_prec(free, shared, \(i) if (arg$prec) solve(at(i)) else at(i))
     return(list(mean = mean, prec = prec, shared = FALSE, free = free))
   }
   prec <- if (shared) list(one(1)) else lapply(seq_len(d$n_rows), one)
@@ -166,7 +167,7 @@ dwish_log <- function(x, df, scale) {
 
 rinvwish <- function(df, psi) solve(stats::rWishart(1, df, solve(psi))[, , 1])
 
-# Log density and draws of vector-valued declarations (called by vec_decl_loglik() and vec_decl_simulate())
+# Log density of vector-valued declarations (called by vec_decl_loglik())
 mvn_decl_loglik <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "dmnorm") return(mvn_loglik(cm, k, values))
@@ -174,28 +175,6 @@ mvn_decl_loglik <- function(cm, k, values) {
   x <- mat_value(cm, d$target, values)
   if (d$dist == "dinvwish") return(as.numeric(dinvwish_log(x, a$df, a$scale)))
   as.numeric(dwish_log(x, a$df, a$scale))
-}
-
-mvn_decl_simulate <- function(cm, k, values) {
-  d <- cm$ir$decls[[k]]
-  if (d$dist == "dmnorm") {
-    pr <- mvn_prior(cm, k, values)
-    x <- if (!is.null(pr$free)) row_values(cm, k, values)
-    out <- t(vapply(seq_len(d$n_rows), \(i) {
-      if (!is.null(x)) {
-        f <- pr$free[i, ]
-        L <- chol(mvn_prec_of(pr, i)[f, f, drop = FALSE])
-        x[i, f] <- pr$mean[i, f] + backsolve(L, stats::rnorm(sum(f)))
-        return(x[i, ])
-      }
-      L <- chol(mvn_prec_of(pr, i))
-      pr$mean[i, ] + backsolve(L, stats::rnorm(ncol(pr$mean)))
-    }, numeric(ncol(pr$mean))))
-    return(as.numeric(t(matrix(out, nrow = d$n_rows))))
-  }
-  a <- mat_prior(cm, k, values)
-  x <- if (d$dist == "dinvwish") rinvwish(a$df, a$scale) else stats::rWishart(1, a$df, a$scale)[, , 1]
-  as.numeric(x)
 }
 
 mvn_initial <- function(cm, k, values) {
@@ -289,7 +268,7 @@ plan_mvn_block <- function(cm, v, prior_decl) {
 }
 
 # Covariance (precision) matrix: every declaration that reads it is dmnorm(cov = v) (or prec = v), and the mean does not
-# contain v
+# contain v. Only the expressions are looked at
 plan_mat_block <- function(cm, v, prior_decl) {
   ir <- cm$ir
   dist <- ir$decls[[prior_decl]]$dist
@@ -303,20 +282,13 @@ plan_mat_block <- function(cm, v, prior_decl) {
   children <- lapply(decls, \(k) {
     d <- ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dmnorm") fail()
-    args <- jaba.graph::ir_dist_args(d)
-    if (any(all.vars(args$mean) == v)) fail()
-    # jaba.graph writes multi_normal(prec = P) as dmnorm(cov = inverse(P)): compare the precision matrix of the child
-    # declaration
-    expr <- if (!is.null(args$cov)) args$cov else args$prec
-    if (mat_depends_on_row(cm, k, expr)) fail()
-    is_cov <- !is.null(args$cov)
-    p <- nrow(eval_mat(cm, k, expr, cm$values))
+    if (any(all.vars(jaba.graph::ir_dist_args(d)$mean) == v)) fail()
+    m <- mvn_matrix(cm, k)
+    if (m$prec != (dist == "dwish") || !only_reads(m$expr, v) || mat_depends_on_row(cm, k, m$expr)) fail()
+    # The whole of v: with the numbers of the elements in v, the expression gives all of them in their order
     values <- cm$values
-    x <- stats::rWishart(1, p + 2, diag(p))[, , 1]
-    values[[v]][] <- x
-    m <- eval_mat(cm, k, expr, values)
-    implied <- if ((dist == "dinvwish") == is_cov) m else solve(m)
-    if (max(abs(implied - x)) > 1e-10 * (1 + max(abs(x)))) fail()
+    values[[v]][] <- as.numeric(seq_along(values[[v]]))
+    if (!identical(as.numeric(eval_mat(cm, k, m$expr, values)), as.numeric(seq_along(values[[v]])))) fail()
     list(decl = k, target = d$target, var = v, elem = rep(NA_integer_, d$n_rows), type = "mvn")
   })
   list(var = v, prior_decl = prior_decl, n_elem = length(cm$values[[v]]), dim = sqrt(length(cm$values[[v]])),
@@ -415,30 +387,18 @@ mvn_hold <- function(cm, b, values, part) {
 
 mvn_draw <- function(cm, b, values, aug) {
   part <- mvn_conditional(cm, b, values, aug)
-  x <- mvn_draw_units(part$Q, part$num)
+  x <- mvn_draw_units(part$Q, part$num, b$var)
   values[[b$var]][as.vector(b$unit_elems)] <- as.vector(matrix(x, b$n_units))
   enforce_fixed(cm, values)
 }
 
-# Draws N(Q_i^-1 num_i, Q_i^-1) for each unit and returns units × D.
-# In the usual case all at once in C++ (rmvn_prec of libjaba, random numbers of R); falls back to the R version when the
-# shapes are not right
-mvn_draw_units <- function(Q, num) {
-  dq <- dim(Q)
-  ok <- length(dq) == 3 && dq[1] == dq[2] && dq[1] >= 1 && dq[3] >= 1 && is.matrix(num) &&
-    all(dim(num) == dq[c(3, 1)]) && all(is.finite(Q)) && all(is.finite(num))
-  if (!ok) return(mvn_draw_units_r(Q, num))
+# Draws N(Q_i^-1 num_i, Q_i^-1) for each unit of variable v and returns units × D (C++, with the random numbers of R)
+mvn_draw_units <- function(Q, num, v) {
+  if (!all(is.finite(Q)) || !all(is.finite(num))) {
+    stop(sprintf(paste("jaba: the conditional distribution of `%s` is not finite: a parameter that it reads went to 0 or to infinity.",
+      "Give the scales and the covariance matrix in the model a tighter prior"), v), call. = FALSE)
+  }
   .mvn_draw_prec(dbl(Q), dbl(num))
-}
-
-# R version: the same algorithm with the same order of random numbers (D values of rnorm() per unit)
-mvn_draw_units_r <- function(Q, num) {
-  D <- ncol(num)
-  t(vapply(seq_len(nrow(num)), \(i) {
-    L <- chol(Q[, , i])
-    mu <- backsolve(L, forwardsolve(t(L), num[i, ]))
-    mu + backsolve(L, stats::rnorm(D))
-  }, numeric(D)))
 }
 
 # Covariance matrix: Σ (x - m)(x - m)' and the count.
@@ -524,9 +484,7 @@ mvn_mean_children <- function(cm, v) {
   for (k in decls) {
     d <- ir$decls[[k]]
     if (d$type != "stoch" || d$dist != "dmnorm" || d$target == v) next
-    args <- jaba.graph::ir_dist_args(d)
-    cov_expr <- if (!is.null(args$cov)) args$cov else args$prec
-    if (v %in% all.vars(cov_expr)) {
+    if (v %in% all.vars(jaba.graph::ir_dist_args(d)$cov)) {
       stop(sprintf("jaba: `%s` enters the covariance of a multi_normal(); it is supported only in the mean", v),
         call. = FALSE)
     }
@@ -553,7 +511,7 @@ mvn_mean_coef <- function(cm, v, child, values) {
 
 is_mvn_mean_affine <- function(cm, v, child) {
   da <- jaba.graph::ir_dist_args(cm$ir$decls[[child$decl]])
-  !reads_any(da$cov %||% da$prec, v) && affine_in(da$mean, v)
+  !reads_any(da$cov, v) && affine_in(da$mean, v)
 }
 
 # The contribution of one multi_normal child declaration to a normal block: Q += sum C_i' P_i C_i,

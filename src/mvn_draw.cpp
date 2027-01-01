@@ -1,7 +1,7 @@
 // Draws of a multivariate normal block: each unit draws once from N(Q_i^-1 b_i, Q_i^-1), all units in one call.
 // The sampler is rmvn_prec of libjaba (Cholesky Q = U'U, two triangular solves for the mean, then plus U^-1 z).
 // Random numbers come from norm_rand() of R (RBackend), so set.seed() makes them reproducible.
-// The algorithm is that of the R version (mvn_draw_units_r()), and so is the order of the random numbers.
+// The order of the random numbers: D values of each unit, unit by unit.
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
 #include "libjaba/backend_r.hpp"

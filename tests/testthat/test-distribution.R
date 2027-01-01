@@ -70,3 +70,52 @@ test_that("a distribution without `random` can be fitted but not simulated", {
   expect_equal(cond_ecm(cm)$values$m, 0.05, tolerance = 1e-5)
   expect_error(simulate_values(cm, cm$values), "without `random`")
 })
+
+test_that("a registered distribution that states location and scale is fitted exactly as the built-in one, in ecm() and gibbs()", {
+  jaba.graph::register_distribution("t_same", c("mu", "s"), \(x, mu, s) stats::dlogis(x, mu, s, log = TRUE),
+    random = \(n, mu, s) stats::rlogis(n, mu, s), init = \(mu, s) mu, location = "mu", scale = "s")
+  jaba.graph::register_distribution("t_weibull", c("shape", "scale"), \(x, shape, scale) dist_table$dweib$logd(x, list(shape = shape, scale = scale)),
+    support = c(0, Inf), init = \(shape, scale) scale * log(2)^(1 / shape))
+  set.seed(1)
+  # Another unit of the data: the size of a step follows from location and scale
+  d <- list(g = rep(1:3, each = 30), G = 3)
+  d$y <- 1e6 * stats::rlogis(90, c(-1, 0, 1)[d$g], 0.8)
+  fits <- lapply(list(
+    jaba.graph::jaba_model({
+      m ~ logistic(0, 1e7, dim = G)
+      s ~ weibull(1, 1e6)
+      y ~ logistic(m[g], s, observed = TRUE)
+    }),
+    jaba.graph::jaba_model({
+      m ~ t_same(0, 1e7, dim = G)
+      s ~ t_weibull(1, 1e6)
+      y ~ t_same(m[g], s, observed = TRUE)
+    })), \(m) {
+    graph <- jaba.graph::jaba_graph(m, d)
+    set.seed(2)
+    list(ecm = suppressMessages(jaba.graph::fit(graph |> jaba.graph::profile_out(m), ecm())),
+      gibbs = suppressMessages(jaba.graph::fit(graph, gibbs(draws = 50, warmup = 50, chains = 1))))
+  })
+  expect_identical(coef(fits[[2]]$ecm), coef(fits[[1]]$ecm))
+  expect_identical(fits[[2]]$gibbs$draws, fits[[1]]$gibbs$draws)
+})
+
+test_that("a registered distribution is checked as a built-in one", {
+  jaba.graph::register_distribution("t_count", "lambda", \(x, lambda) stats::dpois(x, lambda, log = TRUE), support = c(0, Inf), discrete = TRUE)
+  jaba.graph::register_distribution("t_pos", "r", \(x, r) stats::dexp(x, r, log = TRUE), support = c(0, Inf), init = \(r) 1 / r)
+  expect_error(cond_model(jaba.graph::jaba_model({
+    k ~ t_count(3)
+    y ~ normal(k, 1, observed = TRUE)
+  }), list(y = c(1, 2))), "`k`: t_count\\(\\) for an unknown is not available.*categorical\\(\\)")
+  count <- jaba.graph::jaba_model({
+    a ~ gamma(1, 1)
+    y ~ t_count(a, observed = TRUE)
+  })
+  expect_error(cond_model(count, list(y = c(1, 2.5))), "non-integer values \\(first at element 2: 2.5\\)")
+  expect_error(cond_model(count, list(y = c(1, -2))), "values below 0")
+  expect_equal(cond_ecm(cond_model(count, list(y = c(1, 2, 3))), prior = "ml")$values$a, 2, tolerance = 1e-5)
+  expect_error(cond_model(jaba.graph::jaba_model({
+    a ~ t_pos(1)
+    y ~ normal(a, 1, observed = TRUE)
+  }), list(y = c(1, 2)), inits = list(a = -1)), "the starting value of `a` is -1, outside its range from 0 to Inf")
+})

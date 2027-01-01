@@ -161,10 +161,9 @@ check_quantiles <- function(cm) {
 
 # Where the response of a row can lie: the range of the distribution plus lower = and upper =. NULL when a bound contains
 # an unknown
-answer_range <- function(cm, k, dist, rows) {
+answer_range <- function(cm, k, rows) {
   d <- cm$ir$decls[[k]]
-  d$dist <- dist
-  bounds <- c(if (d$truncated) as.list(d$rhs)[c("lower_", "upper_")], if (dist == "dunif") jaba.graph::ir_dist_args(d))
+  bounds <- c(if (d$truncated) as.list(d$rhs)[c("lower_", "upper_")], if (d$dist == "dunif") jaba.graph::ir_dist_args(d))
   if (any(unlist(lapply(bounds, all.vars)) %in% cm$est_vars)) return(NULL)
   lapply(decl_range(cm, k, cm$values), \(v) rep_len(v, d$n_rows)[rows])
 }
@@ -172,7 +171,6 @@ answer_range <- function(cm, k, dist, rows) {
 # Domain check of the observed data: what is wrong is an error; data out of range must not silently become -Inf or be
 # taken as another value (for example y = 2 for bernoulli, negative or fractional numbers for poisson, an observed NA)
 check_observed <- function(cm) {
-  int_dists <- c("dbern", "dbin", "dpois", "dnegbin", "dzipois", "dcat", "dcatlogit", ordinal_dists)
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch") next
@@ -182,12 +180,14 @@ check_observed <- function(cm) {
     rows <- which(as.logical(obs[e]))
     if (length(rows) == 0) next
     x <- decl_target(cm, k, cm$values)[rows]
+    dist <- jaba.graph::ir_dist(d$dist)
+    categories <- !is.null(dist$classes)
     bad <- function(what, i) {
       stop(sprintf("jaba: observed %s has %s (first at element %d: %s)", d$target, what,
         e[rows][i[1]], format(x[i[1]])), call. = FALSE)
     }
     # A factor becomes 1, 2, ...: 0/1 responses become 1/2, and counts become the number of the level
-    if (is.factor(cm$source$data[[d$target]]) && !d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) {
+    if (is.factor(cm$source$data[[d$target]]) && !categories) {
       lv <- levels(cm$source$data[[d$target]])
       numbers <- !anyNA(suppressWarnings(as.numeric(lv)))
       stop(sprintf("jaba: `%s` is a factor (levels %s), and its codes are 1, 2, ..., not the numbers that this distribution needs. Use %s", d$target,
@@ -196,21 +196,18 @@ check_observed <- function(cm) {
           sprintf("a number for each level, for example %s = as.numeric(%s == \"%s\")", d$target, d$target, utils::tail(lv, 1))), call. = FALSE)
     }
     if (anyNA(x)) bad("missing values; drop those rows or leave them unobserved", which(is.na(x)))
-    if (d$dist %in% int_dists && any(x != round(x))) bad("non-integer values", which(x != round(x)))
-    dist <- sub("^d_cens_", "", d$dist)
-    lo <- hi <- NA
-    if (d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) {
+    if (dist$discrete && any(x != round(x))) bad("non-integer values", which(x != round(x)))
+    if (categories) {
       lo <- 1
       hi <- n_categories(cm, k)
       if (isTRUE(hi == 1)) {
         stop(sprintf("jaba: the probabilities of `%s` are one number per row; %s() needs a vector with one element per category",
-          d$target, if (is_cat_dist(d$dist)) "categorical" else support_table$name[match(d$dist, support_table$ir)]), call. = FALSE)
+          d$target, if (is_cat_dist(d$dist)) "categorical" else sub("()", "", dist_label(d$dist), fixed = TRUE)), call. = FALSE)
       }
       if (!is.na(hi) && any(x > hi)) bad(sprintf("values above %d, the number of categories", as.integer(hi)), which(x > hi))
-    }
-    if (is.na(lo)) {
-      if (dist %in% c(vec_dists, "dloglik")) next
-      range <- answer_range(cm, k, dist, rows)
+    } else {
+      if (dist$out != "scalar") next
+      range <- answer_range(cm, k, rows)
       if (is.null(range)) next
       lo <- range$lo
       hi <- range$hi
@@ -218,7 +215,7 @@ check_observed <- function(cm) {
     low <- which(x < lo)
     if (length(low) > 0) bad(sprintf("values below %g", rep_len(lo, length(x))[low[1]]), low)
     # For distributions whose density at 0 is 0, the value 0 is not allowed either
-    if (dist %in% c("dlnorm", "dinvgamma", "dweib", "dpc_prec") && any(x <= 0)) bad("values not above 0", which(x <= 0))
+    if (sub("^d_cens_", "", d$dist) %in% c("dlnorm", "dinvgamma", "dweib", "dpc_prec") && any(x <= 0)) bad("values not above 0", which(x <= 0))
     high <- which(x > hi)
     if (length(high) > 0) bad(sprintf("values above %g", rep_len(hi, length(x))[high[1]]), high)
   }
@@ -486,7 +483,7 @@ decl_family <- function(d) {
   list(type = "general")
 }
 
-# ---- Log densities and draws (vectorised) ---------------------------------------
+# ---- Log densities (vectorised) -------------------------------------------------
 
 # |u|. Inside with_soft_kinks() it becomes sqrt(u^2 + w^2): the kink is rounded and Newton steps are possible (see
 # kink_climb())
@@ -500,30 +497,30 @@ with_soft_kinks <- function(width, expr) {
   force(expr)
 }
 
+# What this engine adds to the univariate distributions of jaba.graph. The arguments, the range, the draws and the kind (whole
+# numbers, categories, vectors) are read from jaba.graph::ir_dist(). a is the list of arguments, one vector each
+# - logd(x, a): the log density of each row
+# - cdf_log(x, a, lower): the log of the lower or the upper tail; the distributions that have it take censor(), and
+#   those that the language can truncate need it for lower = and upper =
+# - center(a): the starting value; without it the start is one draw
+# The record of a registered distribution has logd and center itself (dist_entry())
 dist_table <- list(
   dnorm = list(
     logd = \(x, a) stats::dnorm(x, a$mean, a$sd, log = TRUE),
     cdf_log = \(x, a, lower) stats::pnorm(x, a$mean, a$sd, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rnorm(n, a$mean, a$sd),
-    support = c(-Inf, Inf),
     center = \(a) a$mean
   ),
   dlnorm = list(
     logd = \(x, a) stats::dlnorm(x, a$meanlog, a$sdlog, log = TRUE),
     cdf_log = \(x, a, lower) stats::plnorm(x, a$meanlog, a$sdlog, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rlnorm(n, a$meanlog, a$sdlog),
-    support = c(0, Inf),
     center = \(a) exp(a$meanlog)
   ),
   dgamma = list(
     logd = \(x, a) stats::dgamma(x, shape = a$shape, scale = a$scale, log = TRUE),
     cdf_log = \(x, a, lower) stats::pgamma(x, shape = a$shape, scale = a$scale, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rgamma(n, shape = a$shape, scale = a$scale),
-    support = c(0, Inf),
     center = \(a) a$shape * a$scale
   ),
-  # Inverse gamma: dinvgamma(shape, rate) of the IR; the scale in the density is 1 / rate (as in dist_spec of jaba.graph), that
-  # is, 1 / x ~ Gamma(shape, rate = 1 / rate). The centre is the mode; the mean does not exist when shape <= 1
+  # 1 / x ~ Gamma(shape, rate = 1 / rate). The centre is the mode; the mean does not exist when shape <= 1
   dinvgamma = list(
     logd = \(x, a) {
       xp <- ifelse(x > 0, x, 1)
@@ -534,8 +531,6 @@ dist_table <- list(
       ifelse(x > 0, stats::pgamma(1 / xp, shape = a$shape, rate = 1 / a$rate, lower.tail = !lower, log.p = TRUE),
         if (lower) -Inf else 0)
     },
-    rand = \(n, a) 1 / stats::rgamma(n, shape = a$shape, rate = 1 / a$rate),
-    support = c(0, Inf),
     center = \(a) (1 / a$rate) / (a$shape + 1)
   ),
   # Asymmetric Laplace (dald(mu, sigma, tau) of the IR, same as the Stan code of jaba.graph):
@@ -546,82 +541,51 @@ dist_table <- list(
       u <- (x - a$mu) / a$sigma
       log(a$tau) + log1p(-a$tau) - log(a$sigma) - 0.5 * (soft_abs(u) + (2 * a$tau - 1) * u)
     },
-    cdf = \(x, a) {
-      u <- (x - a$mu) / a$sigma
-      ifelse(u <= 0, a$tau * exp((1 - a$tau) * u), 1 - (1 - a$tau) * exp(-a$tau * u))
-    },
-    rand = \(n, a) {
-      p <- stats::runif(n)
-      u <- ifelse(p <= a$tau, log(p / a$tau) / (1 - a$tau), -log((1 - p) / (1 - a$tau)) / a$tau)
-      a$mu + a$sigma * u
-    },
-    support = c(-Inf, Inf),
     center = \(a) a$mu
   ),
   dexp = list(
     logd = \(x, a) stats::dexp(x, a$rate, log = TRUE),
     cdf_log = \(x, a, lower) stats::pexp(x, a$rate, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rexp(n, a$rate),
-    support = c(0, Inf),
     center = \(a) 1 / a$rate
   ),
   dbeta = list(
     logd = \(x, a) stats::dbeta(x, a$shape1, a$shape2, log = TRUE),
     cdf_log = \(x, a, lower) stats::pbeta(x, a$shape1, a$shape2, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rbeta(n, a$shape1, a$shape2),
-    support = c(0, 1),
     center = \(a) a$shape1 / (a$shape1 + a$shape2)
   ),
   dunif = list(
     logd = \(x, a) stats::dunif(x, a$min, a$max, log = TRUE),
-    cdf = \(x, a) stats::punif(x, a$min, a$max),
-    rand = \(n, a) stats::runif(n, a$min, a$max),
-    support = c(NA, NA),
     center = \(a) (a$min + a$max) / 2
   ),
   dt = list(
     logd = \(x, a) stats::dt((x - a$mu) / a$sigma, a$df, log = TRUE) - log(a$sigma),
     cdf_log = \(x, a, lower) stats::pt((x - a$mu) / a$sigma, a$df, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) a$mu + a$sigma * stats::rt(n, a$df),
-    support = c(-Inf, Inf),
     center = \(a) a$mu
   ),
   dlogis = list(
     logd = \(x, a) stats::dlogis(x, a$location, a$scale, log = TRUE),
     cdf_log = \(x, a, lower) stats::plogis(x, a$location, a$scale, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rlogis(n, a$location, a$scale),
-    support = c(-Inf, Inf),
     center = \(a) a$location
   ),
   dbern = list(
-    logd = \(x, a) stats::dbinom(x, 1, clamp_prob(a$prob), log = TRUE),
-    rand = \(n, a) stats::rbinom(n, 1, a$prob),
-    support = c(0, 1)
+    logd = \(x, a) stats::dbinom(x, 1, clamp_prob(a$prob), log = TRUE)
   ),
   dbin = list(
-    logd = \(x, a) stats::dbinom(x, a$size, clamp_prob(a$prob), log = TRUE),
-    rand = \(n, a) stats::rbinom(n, a$size, a$prob),
-    support = c(0, Inf)
+    logd = \(x, a) stats::dbinom(x, a$size, clamp_prob(a$prob), log = TRUE)
   ),
   dpois = list(
-    logd = \(x, a) stats::dpois(x, a$lambda, log = TRUE),
-    rand = \(n, a) stats::rpois(n, a$lambda),
-    support = c(0, Inf)
+    logd = \(x, a) stats::dpois(x, a$lambda, log = TRUE)
   ),
   # Negative binomial (prob = phi / (phi + mu) and size = phi in the IR)
   dnegbin = list(
-    logd = \(x, a) stats::dnbinom(x, size = a$size, prob = a$prob, log = TRUE),
-    rand = \(n, a) stats::rnbinom(n, size = a$size, prob = a$prob),
-    support = c(0, Inf)
+    logd = \(x, a) stats::dnbinom(x, size = a$size, prob = a$prob, log = TRUE)
   ),
   # Zero-inflated Poisson: a structural zero with probability zi
   dzipois = list(
     logd = \(x, a) {
       pois <- log1p(-a$zi) + stats::dpois(x, a$lambda, log = TRUE)
       ifelse(x == 0, log(a$zi + (1 - a$zi) * exp(-a$lambda)), pois)
-    },
-    rand = \(n, a) ifelse(stats::runif(n) < a$zi, 0, stats::rpois(n, a$lambda)),
-    support = c(0, Inf)
+    }
   ),
   dweib = list(
     # stats::dweibull(log = TRUE) is -Inf + Inf when the shape is very large, so compute directly on the log scale
@@ -630,8 +594,6 @@ dist_table <- list(
       ifelse(x > 0, log(a$shape) - log(ifelse(x > 0, x, 1)) + z - exp(z), stats::dweibull(x, a$shape, a$scale, log = TRUE))
     },
     cdf_log = \(x, a, lower) stats::pweibull(x, a$shape, a$scale, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rweibull(n, a$shape, a$scale),
-    support = c(0, Inf),
     center = \(a) a$scale * log(2)^(1 / a$shape)
   ),
   # sinh-arcsinh (Jones & Pewsey 2009)
@@ -641,17 +603,11 @@ dist_table <- list(
       u <- a$tau * asinh(z) - a$nu
       log(a$tau) - log(a$sigma) - 0.5 * log(2 * pi) + abs(u) + log1p(exp(-2 * abs(u))) - log(2) - 0.5 * log1p(z^2) - 0.5 * sinh(u)^2
     },
-    cdf = \(x, a) stats::pnorm(sinh(a$tau * asinh((x - a$mu) / a$sigma) - a$nu)),
-    rand = \(n, a) a$mu + a$sigma * sinh((asinh(stats::rnorm(n)) + a$nu) / a$tau),
-    support = c(-Inf, Inf),
     center = \(a) a$mu + a$sigma * sinh(a$nu / a$tau)
   ),
   # PC prior (Simpson et al. 2017): P(sd > u) = alpha. dpc_prec is the density of the precision 1 / sd^2
   dpc_sd = list(
     logd = \(x, a) stats::dexp(x, -log(a$alpha) / a$u, log = TRUE),
-    cdf_log = \(x, a, lower) stats::pexp(x, -log(a$alpha) / a$u, lower.tail = lower, log.p = TRUE),
-    rand = \(n, a) stats::rexp(n, -log(a$alpha) / a$u),
-    support = c(0, Inf),
     center = \(a) a$u / -log(a$alpha)
   ),
   dpc_prec = list(
@@ -660,22 +616,24 @@ dist_table <- list(
       xp <- ifelse(x > 0, x, 1)
       ifelse(x > 0, log(lambda / 2) - 1.5 * log(xp) - lambda / sqrt(xp), -Inf)
     },
-    cdf = \(x, a) ifelse(x > 0, exp(log(a$alpha) / a$u / sqrt(pmax(x, 0))), 0),
-    rand = \(n, a) stats::rexp(n, -log(a$alpha) / a$u)^-2,
-    support = c(0, Inf),
     center = \(a) (log(a$alpha) / a$u)^2
   ),
   dflat = list(
     logd = \(x, a) rep(0, length(x)),
-    support = c(-Inf, Inf),
     center = \(a) 0
   ),
   dhalfflat = list(
     logd = \(x, a) ifelse(x > 0, 0, -Inf),
-    support = c(0, Inf),
     center = \(a) 1
   )
 )
+
+# The arguments of a distribution that are its location and its scale, read from its record: x = location + scale * z, or the
+# same for log(x). NULL when one of them is not an argument itself (gamma, uniform) or is not stated (register_distribution())
+location_scale <- function(dist) {
+  r <- jaba.graph::ir_dist(dist)
+  if (is.name(r$location) && is.name(r$scale)) c(as.character(r$location), as.character(r$scale))
+}
 
 # A probability written as a general expression (not logit = or probit =) can be numerically exactly 0 or 1, for example
 # 1 - exp(-exp(eta)).
@@ -695,8 +653,8 @@ clamp_prob <- function(p) {
 }
 
 dist_entry <- function(dist) {
-  entry <- dist_table[[dist]] %||% jaba.graph::registered_distributions()[[dist]]
-  if (is.null(entry)) stop(sprintf("jaba: the distribution %s() is not available; `?jaba.rcpp::ecm` lists the distributions", dist), call. = FALSE)
+  entry <- dist_table[[dist]] %||% jaba.graph::ir_dist(dist)
+  if (is.null(entry$logd)) stop(sprintf("jaba: the distribution %s() is not available; `?jaba.rcpp::ecm` lists the distributions", dist), call. = FALSE)
   entry
 }
 
@@ -731,37 +689,6 @@ decl_loglik <- function(cm, k, values) {
   out
 }
 
-# Draws the rows of declaration k from the distribution (with truncation, by the inverse function or by rejection)
-decl_simulate <- function(cm, k, values) {
-  vec <- vec_decl_simulate(cm, k, values)
-  if (!is.null(vec)) return(vec)
-  d <- cm$ir$decls[[k]]
-  if (d$target %in% names(cm$ordered) && !ordered_exchangeable(cm, k, values)) return(ordered_simulate(cm, k, values))
-  decl_draw(cm, k, values)
-}
-
-# Draws each row independently, without looking at ordered()
-decl_draw <- function(cm, k, values) {
-  d <- cm$ir$decls[[k]]
-  args <- decl_args(cm, k, values)
-  n <- d$n_rows
-  if (!d$truncated) return(dist_entry(d$dist)$rand(n, args))
-  b <- decl_bounds(cm, k, values)
-  if (d$dist == "dnorm") {
-    return(.draw_tgauss(1 / args$sd^2, args$mean / args$sd^2, b$lower, b$upper))
-  }
-  out <- rep(NA_real_, n)
-  for (tries in 1:10000) {
-    todo <- which(is.na(out))
-    if (length(todo) == 0) break
-    sub_args <- lapply(args, \(a) a[todo])
-    x <- dist_entry(d$dist)$rand(length(todo), sub_args)
-    ok <- x >= b$lower[todo] & x <= b$upper[todo]
-    out[todo[ok]] <- x[ok]
-  }
-  out
-}
-
 # Writes back to the variable: the values of the rows of declaration k go into the left-hand variable
 put_decl <- function(cm, k, values, x) {
   target <- cm$ir$decls[[k]]$target
@@ -769,14 +696,14 @@ put_decl <- function(cm, k, values, x) {
   values
 }
 
-# Starting values: in the order of the declarations, use the centre of the prior (moved into the truncation interval when
-# truncated); without a centre, draw once from the prior
+# Starting values: in the order of the declarations, the centre of the prior (moved into the truncation interval when
+# truncated). Classes, and distributions without a centre, get one draw
 initial_values <- function(cm, values, inits) {
   for (k in cm$decl_order) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch" || !d$target %in% cm$est_vars) next
     if (!is.null(inits[[d$target]])) next
-    # Dirichlet starts from the prior mean, class variables are drawn once from the prior
+    # Dirichlet starts from the prior mean
     if (d$dist == "ddirch") {
       a <- ddirch_alpha(cm, k, values)
       for (e in ddirch_rows(cm, k)) values[[d$target]][e] <- a[e] / sum(a[e])
@@ -787,12 +714,12 @@ initial_values <- function(cm, values, inits) {
       next
     }
     if (is_cat_dist(d$dist)) {
-      values <- put_decl(cm, k, values, decl_simulate(cm, k, values))
+      values <- put_decl(cm, k, values, draw_rows_cat(log(cat_prob_matrix(cm, k, values))))
       next
     }
     args <- decl_args(cm, k, values)
-    entry <- dist_entry(d$dist)
-    x <- if (is.null(entry$center)) decl_simulate(cm, k, values) else rep_len(entry$center(args), d$n_rows)
+    center <- dist_entry(d$dist)$center
+    x <- if (is.null(center)) jaba.graph::ir_dist(d$dist)$rand(d$n_rows, args) else rep_len(center(args), d$n_rows)
     # The 0, 1 and K of discrete variables lie at the ends of the range and are not moved
     if (is_discrete_var(cm, d$target)) {
       values <- put_decl(cm, k, values, x)
@@ -812,13 +739,9 @@ initial_values <- function(cm, values, inits) {
 # Stop when the bounds are known numbers and the range is empty
 decl_range <- function(cm, k, values, args = decl_args(cm, k, values)) {
   d <- cm$ir$decls[[k]]
-  s <- dist_entry(d$dist)$support
-  lo0 <- rep(if (is.na(s[1])) -Inf else s[1], d$n_rows)
-  hi0 <- rep(if (is.na(s[2])) Inf else s[2], d$n_rows)
-  if (d$dist == "dunif") {
-    lo0 <- args$min
-    hi0 <- args$max
-  }
+  ends <- if (d$dist == "dunif") args[c("min", "max")] else jaba.graph::ir_dist(d$dist)$support
+  lo0 <- rep_len(ends[[1]], d$n_rows)
+  hi0 <- rep_len(ends[[2]], d$n_rows)
   b <- if (d$truncated) decl_bounds(cm, k, values) else list(lower = -Inf, upper = Inf)
   lo <- pmax(lo0, b$lower)
   hi <- pmin(hi0, b$upper)
@@ -842,7 +765,7 @@ check_start <- function(cm, values, vars = cm$est_vars, what = "starting value")
   for (v in intersect(vars, cm$est_vars)) {
     k <- defining_decl(cm, v)[1]
     d <- cm$ir$decls[[k]]
-    if (!d$dist %in% names(dist_table) || is_discrete_var(cm, v)) next
+    if (d$dist %in% vec_dists || is_discrete_var(cm, v)) next
     s <- elem_support(cm, k)
     x <- as.numeric(values[[v]])
     lo <- rep_len(sup_side(s, 1), length(x))
@@ -1161,25 +1084,6 @@ ordered_reads_unknown <- function(cm, k) {
   expr_reads_free_est(cm, c(jaba.graph::ir_dist_args(cm$ir$decls[[k]]), as.list(cm$ir$decls[[k]]$rhs)[c("lower_", "upper_")]))
 }
 
-ordered_simulate <- function(cm, k, values) {
-  v <- cm$ir$decls[[k]]$target
-  if (ordered_reads_unknown(cm, k)) {
-    stop(sprintf(paste("jaba: `%s` cannot be simulated from its prior: its elements have different priors with unknown parameters,",
-      "and the ordered() density is not divided by the probability of the order"), v), call. = FALSE)
-  }
-  e <- cm$elem_of_row[[k]]
-  slice <- cm$ordered[[v]]$slice[e]
-  out <- decl_draw(cm, k, values)
-  for (tries in 1:10000) {
-    o <- order(slice, e)
-    bad <- unique(slice[o][-1][diff(slice[o]) == 0 & diff(out[o]) <= 0])
-    if (length(bad) == 0) return(out)
-    new <- decl_draw(cm, k, values)
-    out[slice %in% bad] <- new[slice %in% bad]
-  }
-  stop(sprintf("jaba: draws of `%s` from its prior are almost never in increasing order", v), call. = FALSE)
-}
-
 warn_ordered <- function(cm) {
   for (v in names(cm$ordered)) {
     k <- defining_decl(cm, v)
@@ -1291,13 +1195,8 @@ order_pairs <- function(x, ord) {
 }
 
 # log(F(upper) - F(lower)) without underflow in either tail: for an interval above the median the upper tails 1 - F are
-# subtracted instead. Uses cdf_log of the table of distributions when there is one (lower.tail / log.p of R); with
-# cdf only, the plain difference. [["cdf"]]: $cdf would partially match cdf_log
+# subtracted instead. The language has lower = and upper = only for distributions with cdf_log in dist_table
 log_trunc_mass <- function(entry, b, args) {
-  if (is.null(entry$cdf_log)) {
-    if (is.null(entry[["cdf"]])) stop("jaba: truncation (lower / upper) is not supported for custom distributions without a CDF", call. = FALSE)
-    return(log(entry[["cdf"]](b$upper, args) - entry[["cdf"]](b$lower, args)))
-  }
   lu <- entry$cdf_log(b$upper, args, TRUE)
   ll <- entry$cdf_log(b$lower, args, TRUE)
   uu <- entry$cdf_log(b$lower, args, FALSE)

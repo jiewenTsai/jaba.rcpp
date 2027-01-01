@@ -1,65 +1,63 @@
-# What the engine supports: one table, which cond_model() checks before planning ----------------
+# What the engine supports, which cond_model() checks before planning ----------------
 #
-# Each row of the table is one form of the model language, with two uses: observed (a statement with data) and unknown (a
-# variable to be estimated).
-# The values are "yes" or "no". Forms outside the table always stop and are not left
-# to the blocks to guess.
+# The words come from jaba.graph. For each word: observed (a statement with data) and unknown (a variable to be estimated),
+# "yes" or "no". Forms outside the table always stop and are not left to the blocks to guess.
 # The two tables of the help page (?ecm) are made from here too
 
-support_table <- local({
-  row <- function(name, ir, observed, unknown, note = "") {
-    data.frame(name = name, ir = ir, observed = observed, unknown = unknown, note = note)
-  }
+# The words with a restriction or a note of their own. Every other word is "yes" and "yes", and a distribution of whole
+# numbers is for data only
+support_notes <- local({
+  row <- function(name, observed, unknown, note) data.frame(name = name, observed = observed, unknown = unknown, note = note)
   other <- "use jaba.torch"
   rbind(
-    row("normal", "dnorm", "yes", "yes"),
-    row("half_normal", "dnorm", "yes", "yes"),
-    row("half_t", "d_half_t", "yes", "yes"),
-    row("half_t_var", "d_half_t_var", "yes", "yes", "a half_t() prior written for the variance"),
-    row("lognormal", "dlnorm", "yes", "yes"),
-    row("student_t", "dt", "yes", "yes"),
-    row("logistic", "dlogis", "yes", "yes"),
-    row("double_exponential", "dald", "yes", "yes"),
-    row("asymmetric_laplace", "dald", "yes", "yes"),
-    row("shash", "dshash", "yes", "yes"),
-    row("exponential", "dexp", "yes", "yes"),
-    row("gamma", "dgamma", "yes", "yes"),
-    row("inv_gamma", "dinvgamma", "yes", "yes"),
-    row("weibull", "dweib", "yes", "yes"),
-    row("beta", "dbeta", "yes", "yes"),
-    row("beta_proportion", "dbeta", "yes", "yes"),
-    row("uniform", "dunif", "yes", "yes"),
-    row("pc_sd", "dpc_sd", "yes", "yes"),
-    row("pc_prec", "dpc_prec", "yes", "yes"),
-    row("flat", "dflat", "no", "yes", "a prior only"),
-    row("half_flat", "dhalfflat", "no", "yes", "a prior only"),
-    row("bernoulli", "dbern", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
-    row("categorical", "dcat", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
-    row("binomial", "dbin", "yes", "no", "write an unknown count as categorical() with one class per value"),
-    row("poisson", "dpois", "yes", "no", "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K"),
-    row("negative_binomial", "dnegbin", "yes", "no", "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K"),
-    row("zero_inflated_poisson", "dzipois", "yes", "no", "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K"),
-    row("ordered_logistic", "dordlogit", "yes", "no", "write the unknown class with categorical()"),
-    row("ordered_probit", "dordprobit", "yes", "no", "write the unknown class with categorical()"),
-    row("partial_credit", "dpcm", "yes", "no", "write the unknown class with categorical()"),
-    row("dirichlet", "ddirch", "yes", "yes"),
-    row("multi_normal", "dmnorm", "yes", "yes"),
-    row("wishart", "dwish", "no", "yes", "a prior only"),
-    row("inv_wishart", "dinvwish", "no", "yes", "a prior only"),
-    row("lkj_corr", "", "no", "no", paste0("give the covariance matrix an inv_wishart() prior, or ", other)),
-    row("ar1", "", "no", "no", other),
-    row("random_walk", "", "no", "no", other),
-    row("markov", "", "no", "no", "write `z[t]` given `z[t - 1]` on its own line for each step"),
-    row("mixture", "", "no", "no", paste0("write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or ", other)),
-    row("loglik", "dloglik", "no", "no", other)
+    row("half_t_var", "yes", "yes", "a half_t() prior written for the variance"),
+    row("flat", "no", "yes", "a prior only"),
+    row("half_flat", "no", "yes", "a prior only"),
+    row("bernoulli", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
+    row("categorical", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
+    row("binomial", "yes", "no", "write an unknown count as categorical() with one class per value"),
+    row("wishart", "no", "yes", "a prior only"),
+    row("inv_wishart", "no", "yes", "a prior only"),
+    row("lkj_corr", "no", "no", paste0("give the covariance matrix an inv_wishart() prior, or ", other)),
+    row("ar1", "no", "no", other),
+    row("random_walk", "no", "no", other),
+    row("markov", "no", "no", "write `z[t]` given `z[t - 1]` on its own line for each step"),
+    row("mixture", "no", "no", paste0("write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or ", other)),
+    row("loglik", "no", "no", other)
   )
 })
+
+# One row per word, the registered ones included: name, ir (the name of its density in the IR, "" without one), observed,
+# unknown, note
+support_table <- function() {
+  words <- jaba.graph::dsl_dist_table()
+  out <- data.frame(name = union(names(words), support_notes$name))
+  out$ir <- vapply(out$name, \(w) word_density(words[[w]]), "", USE.NAMES = FALSE)
+  d <- lapply(out$ir, \(ir) if (nzchar(ir)) jaba.graph::ir_dist(ir))
+  whole <- vapply(d, \(r) isTRUE(r$discrete), NA)
+  classes <- vapply(d, \(r) !is.null(r$classes), NA)
+  out$observed <- "yes"
+  out$unknown <- ifelse(whole, "no", "yes")
+  out$note <- ifelse(classes, "write the unknown class with categorical()",
+    ifelse(whole, "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K", ""))
+  out[match(support_notes$name, out$name), names(support_notes)] <- support_notes
+  out
+}
+
+# The density of a word, read from the call that the word becomes; of alternative arguments (p, logit) the first is used
+word_density <- function(w) {
+  if (!is.function(w$ir)) return("")
+  e <- w$ir(lapply(stats::setNames(nm = setdiff(w$args, unlist(w$one_of[-1L]))), as.name))
+  if (identical(e[[1L]], as.name("T"))) e <- e[[2L]]
+  as.character(e[[1L]])
+}
 
 # Turn the distribution names of the IR back into the form used in the model, for messages
 dist_label <- function(dist) {
   base <- sub("^d_cens_", "", dist)
   base <- switch(base, dtppcm = "dpcm", dcatlogit = "dcat", base)
-  name <- support_table$name[match(base, support_table$ir)]
+  words <- support_table()
+  name <- words$name[match(base, words$ir)]
   paste0(if (is.na(name)) dist else name, "()")
 }
 
@@ -93,7 +91,7 @@ support_modifiers <- local({
 cond_support <- function(what = c("distributions", "modifiers")) {
   what <- match.arg(what)
   if (what == "modifiers") return(support_modifiers)
-  s <- support_table
+  s <- support_table()
   data.frame(name = s$name, gibbs_observed = s$observed, ecm_observed = s$observed, gibbs_unknown = s$unknown,
     ecm_unknown = s$unknown, note = s$note)
 }
@@ -159,6 +157,7 @@ no_variational <- function(cm) {
 check_support <- function(model, data) {
   stmts <- model_statements(model)
   known <- names(data)
+  words <- support_table()
   refuse <- function(v, what, note) {
     stop(sprintf("jaba: `%s`: %s is not available in gibbs() or ecm(); %s. `?jaba.rcpp::ecm` lists what is", v, what, note),
       call. = FALSE)
@@ -167,7 +166,7 @@ check_support <- function(model, data) {
   for (s in stmts) {
     if (is.call(s) && is.name(s[[1]]) && as.character(s[[1]]) %in% c("mixture", "loglik")) {
       fn <- as.character(s[[1]])
-      refuse(deparse1(s), sprintf("%s()", fn), support_table$note[support_table$name == fn])
+      refuse(deparse1(s), sprintf("%s()", fn), words$note[words$name == fn])
     }
     if (length(s) != 3) next
     v <- deparse1(s[[2]])
@@ -176,16 +175,16 @@ check_support <- function(model, data) {
     if ("tie" %in% p$verbs) refuse(v, "tie()", mod_note("tie()"))
     if (!is.call(p$call) || !is.name(p$call[[1]])) next
     fn <- as.character(p$call[[1]])
-    r <- match(fn, support_table$name)
+    r <- match(fn, words$name)
     if (is.na(r)) next
     observed <- all(all.vars(s[[2]]) %in% known)
-    ok <- if (observed) support_table$observed[r] else support_table$unknown[r]
+    ok <- if (observed) words$observed[r] else words$unknown[r]
     if (ok == "no") {
-      both <- support_table$observed[r] == "no" && support_table$unknown[r] == "no"
-      refuse(v, sprintf("%s()%s", fn, if (both) "" else if (observed) " for data" else " for an unknown"), support_table$note[r])
+      both <- words$observed[r] == "no" && words$unknown[r] == "no"
+      refuse(v, sprintf("%s()%s", fn, if (both) "" else if (observed) " for data" else " for an unknown"), words$note[r])
     }
     if ("censor" %in% p$verbs) {
-      check_censor(v, fn, support_table$ir[r], names(p$call))
+      check_censor(v, fn, words$ir[r], names(p$call))
       na <- Filter(\(w) anyNA(data[[w]]), censor_bounds(s[[3]]))
       if (length(na) > 0) {
         stop(sprintf("jaba: `%s` has missing values, and censor() reads it for `%s`. For a row without a limit write Inf (upper) or -Inf (lower)",
@@ -199,7 +198,7 @@ check_support <- function(model, data) {
 # ---- Censored data ----------------------------------------------------------------------------
 
 # Distributions that can be censored: the cumulative probability has a log-scale algorithm in both tails
-censor_dists <- c("dnorm", "dlnorm", "dt", "dlogis", "dexp", "dgamma", "dinvgamma", "dweib", "dbeta")
+censor_dists <- names(Filter(\(d) !is.null(d$cdf_log), dist_table))
 
 # The variables read by the lower and upper limits of censor()
 censor_bounds <- function(e) {
@@ -233,8 +232,9 @@ fill_missing <- function(model, data) {
 
 check_censor <- function(v, fn, ir, arg_names) {
   if (!ir %in% censor_dists || fn == "half_normal" || any(c("lower", "upper") %in% arg_names)) {
+    words <- support_table()
     stop(sprintf("jaba: `%s`: censor() is available for observed %s, without lower = or upper =; use jaba.nuts",
-      v, paste(unique(support_table$name[support_table$ir %in% censor_dists & support_table$name != "half_normal"]), collapse = ", ")),
+      v, paste(setdiff(words$name[words$ir %in% censor_dists], "half_normal"), collapse = ", ")),
       call. = FALSE)
   }
 }
@@ -290,7 +290,7 @@ join_censored <- function(code, data, ir_data) {
 # names
 register_censored <- function(dists) {
   for (nm in setdiff(names(dists), sub("^d_", "", names(jaba.graph::registered_distributions())))) local({
-    base <- dist_table[[sub("^cens_", "", nm)]]
+    base <- c(dist_table[[sub("^cens_", "", nm)]], jaba.graph::ir_dist(sub("^cens_", "", nm)))
     own <- \(a) a[setdiff(names(a), c("cens_lo", "cens_hi"))]
     jaba.graph::register_distribution(nm, dists[[nm]], support = base$support,
       log_prob = \(x, ...) {
@@ -302,11 +302,6 @@ register_censored <- function(dists) {
         if (any(low)) out[low] <- base$cdf_log(pmax(a$cens_lo, base$support[1]), p, TRUE)[low]
         if (any(high)) out[high] <- base$cdf_log(pmin(a$cens_hi, base$support[2]), p, FALSE)[high]
         out
-      },
-      # Redrawn data are recorded with the same limits
-      random = \(n, ...) {
-        a <- list(...)
-        pmin(pmax(base$rand(n, own(a)), a$cens_lo), a$cens_hi)
       },
       init = \(...) base$center(own(list(...))))
   })
@@ -540,8 +535,8 @@ check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
 check_partial <- function(ir, partial) {
   for (v in partial) {
     ds <- Filter(\(d) d$type == "stoch" && d$target == v, ir$decls)
-    dist <- unique(vapply(ds, `[[`, character(1), "dist"))
-    if (length(ds) != 1 || !dist %in% c(censor_dists, "dald", "dunif", "dshash", names(jaba.graph::registered_distributions()))) {
+    dist <- if (length(ds) == 1) jaba.graph::ir_dist(ds[[1]]$dist)
+    if (is.null(dist) || dist$discrete || dist$out != "scalar") {
       stop(sprintf(paste("jaba: `%s` has missing values that other statements read. gibbs() can draw them only when `%s` has",
         "one continuous univariate distribution, such as normal(). Drop these rows"), v, v), call. = FALSE)
     }
@@ -565,15 +560,15 @@ check_partial_block <- function(cm, v) {
 check_ir_support <- function(ir, est_vars) {
   for (d in ir$decls) {
     if (d$type != "stoch") next
-    known <- d$dist %in% c(names(dist_table), "dcat", "dcatlogit", "dtppcm", "ddirch", "dmnorm", mat_dists, ordinal_dists) ||
-      startsWith(d$dist, "d_cens_") || d$dist %in% names(jaba.graph::registered_distributions())
+    known <- d$dist %in% c(names(dist_table), "dcat", "dcatlogit", ordinal_dists, vec_dists) || !is.null(jaba.graph::ir_dist(d$dist)$logd)
     if (!known) {
       stop(sprintf("jaba: the distribution %s of `%s` is not available; `?jaba.rcpp::ecm` lists the distributions", dist_label(d$dist), d$target),
         call. = FALSE)
     }
-    if (d$target %in% est_vars && d$dist %in% c("dbin", "dpois", "dnegbin", "dzipois", ordinal_dists)) {
+    if (d$target %in% est_vars && jaba.graph::ir_dist(d$dist)$discrete && !is_cat_dist(d$dist) && d$dist != "dbern") {
+      words <- support_table()
       stop(sprintf("jaba: `%s` is an unknown with the distribution %s; %s", d$target, dist_label(d$dist),
-        support_table$note[match(sub("dtppcm", "dpcm", d$dist), support_table$ir)]), call. = FALSE)
+        words$note[match(sub("dtppcm", "dpcm", d$dist), words$ir)]), call. = FALSE)
     }
   }
   series <- vapply(Filter(\(d) d$type == "stoch", ir$decls), `[[`, character(1), "target")

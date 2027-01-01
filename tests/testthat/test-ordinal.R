@@ -20,8 +20,9 @@ test_that("category log-probabilities equal the hand formulas and sum to one", {
   for (dist in ordinal_dists) {
     dd <- if (dist == "dtppcm") disc else 1
     expect_equal(rowSums(exp(ordinal_logp(dist, eta, cut, dd))), rep(1, n), tolerance = 1e-12)
+    expect_equal(ordinal_logp(dist, eta, cut, dd), ordinal_logp_r(dist, eta, cut, dd), tolerance = 1e-12)
     expect_equal(as.vector(ordinal_chosen(dist, eta, cut, dd, x)),
-      ordinal_logp(dist, eta, cut, dd)[cbind(seq_len(n), x)], tolerance = 1e-12)
+      ordinal_logp_r(dist, eta, cut, dd)[cbind(seq_len(n), x)], tolerance = 1e-12)
   }
   # Cutpoints that do not increase: the probability of the middle category is 0
   expect_equal(as.vector(ordinal_chosen("dordlogit", 0, matrix(c(1, -1, 2), 1), 1, 2)), -Inf)

@@ -11,9 +11,6 @@
 # size is a power of 2: multiplying and dividing are exact, and parameters of size about 1 are exactly as without a change
 # of unit.
 
-location_scale <- list(dnorm = c("mean", "sd"), dlnorm = c("meanlog", "sdlog"), dt = c("mu", "sigma"), dlogis = c("location", "scale"),
-  dald = c("mu", "sigma"), dshash = c("mu", "sigma"))
-
 # Functions whose argument has size 1 (log or logit scale)
 unit_free_funs <- c("exp", "ilogit", "expit", "plogis", "phi", "iprobit", "pnorm", "tanh", "log1p", "expm1", "sin", "cos", "atan", "logit",
   "probit", "qlogis", "qnorm", "log1mexp", "inv_cloglog", "icloglog")
@@ -53,8 +50,8 @@ param_sizes_impl <- function(cm) {
     if (d$type != "stoch" || !d$target %in% latent) next
     s <- if (d$dist == "dmnorm") {
       tryCatch(sqrt(diag(solve(mvn_prior(cm, k, values)$prec[[1]]))), error = function(e) NULL)
-    } else if (d$dist %in% names(location_scale)) {
-      a <- jaba.graph::ir_dist_args(d)[[location_scale[[d$dist]][2]]]
+    } else if (!is.null(location_scale(d$dist))) {
+      a <- jaba.graph::ir_dist_args(d)[[location_scale(d$dist)[2]]]
       if (!any(all.vars(a) %in% est)) eval_decl(cm, k, a, values)
     }
     reads <- any(all.vars(d$rhs) %in% est)
@@ -264,8 +261,8 @@ param_sizes_impl <- function(cm) {
       fam <- cm$families[[k]]
       if (fam$type %in% c("logit", "probit")) {
         walk(k, fam$eta, 1)
-      } else if (!is.null(location_scale[[dist]])) {
-        nm <- location_scale[[dist]]
+      } else if (!is.null(location_scale(dist))) {
+        nm <- location_scale(dist)
         if (!all(is.na(own))) {
           walk(k, args[[nm[1]]], own)
           if (has_est(args[[nm[2]]])) {
@@ -293,7 +290,7 @@ param_sizes_impl <- function(cm) {
     e <- cm$elem_of_row[[k]]
     miss <- is.na(size[[d$target]][e])
     if (!any(miss)) next
-    nm <- location_scale[[d$dist]][2]
+    nm <- location_scale(d$dist)[2]
     s <- if (length(nm) == 1 && !is.na(nm)) tryCatch(eval_decl(cm, k, jaba.graph::ir_dist_args(d)[[nm]], values), error = function(e) NULL)
     s <- if (is.null(s)) rep(NA_real_, length(e)) else rep_len(s, length(e))
     # A very wide prior does not tell the size
@@ -308,7 +305,7 @@ param_sizes_impl <- function(cm) {
 # per item), the items can have different units, so it is computed item by item
 row_sizes <- function(cm, k, y, est, latent, classes) {
   d <- cm$ir$decls[[k]]
-  nm <- location_scale[[sub("^d_cens_", "", d$dist)]]
+  nm <- location_scale(sub("^d_cens_", "", d$dist))
   # t, logistic and asymmetric Laplace tolerate outliers, but the standard deviation is decided entirely by the outliers:
   # when the two differ a lot, look at the middle half of the data
   tails <- isTRUE(sub("^d_cens_", "", d$dist) %in% c("dt", "dlogis", "dald"))

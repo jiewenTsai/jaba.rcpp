@@ -1,5 +1,11 @@
 # jaba 0.12.0
 
+- A distribution from `register_distribution()` is treated as a built-in one. With `location =` and `scale =` stated, `ecm()` takes
+  its steps in the unit of the data; for data in the millions it used to warn, wrongly, that there is no maximum. Starting
+  values outside its range stop. With `discrete = TRUE`, data that are not whole numbers and its use for an unknown stop.
+- `gibbs()` draws the missing values of a covariate with a `pc_sd()` or `pc_prec()` distribution.
+- `multi_normal(prec = P)` uses `P` itself. It was inverted twice, which lost digits when `P` is almost singular.
+- When the normal distribution of a draw is not finite, `gibbs()` stops with the name of the variable.
 - `gibbs()` stops for counts above 2147483647, which it drew wrongly.
 - The elements of a matrix are named by row and column: `k[2,3]`, not `k[7]`. **Change code that picks elements by the old names.**
 - `confint()` of a `gibbs()` fit gives quantiles of the draws, not a normal interval, and takes the name of a variable.

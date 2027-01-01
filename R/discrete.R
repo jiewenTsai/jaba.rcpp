@@ -77,8 +77,7 @@ simplex_normalize <- function(b, num, old) {
 
 is_cat_dist <- function(dist) dist %in% c("dcat", "dcatlogit")
 
-# Log density and sampling of declaration k: the special cases of vector-valued distributions (decl_loglik() and
-# decl_simulate() ask here first)
+# Log density of declaration k: the special cases of vector-valued distributions (decl_loglik() asks here first)
 vec_decl_loglik <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$dist %in% c("dmnorm", mat_dists)) return(mvn_decl_loglik(cm, k, values))
@@ -105,21 +104,6 @@ vec_decl_loglik <- function(cm, k, values) {
       if (any(x == 0 & a > 1)) return(-Inf)
       lgamma(sum(a)) - sum(lgamma(a)) + sum(ifelse(a == 1, 0, (a - 1) * log(pmax(x, .Machine$double.xmin))))
     }, numeric(1)))
-  }
-  NULL
-}
-
-vec_decl_simulate <- function(cm, k, values) {
-  d <- cm$ir$decls[[k]]
-  if (d$dist %in% c("dmnorm", mat_dists)) return(mvn_decl_simulate(cm, k, values))
-  if (is_ordinal_dist(d$dist)) return(ordinal_decl_simulate(cm, k, values))
-  if (is_cat_dist(d$dist)) return(draw_rows_cat(log(cat_prob_matrix(cm, k, values))))
-  if (d$dist == "ddirch") {
-    a_mat <- eval_rows_vec(cm, k, jaba.graph::ir_dist_args(d)$alpha, values)
-    rows <- ddirch_rows(cm, k)
-    x <- lapply(seq_along(rows), \(r) rdirichlet_safe(as.numeric(a_mat[r, ])))
-    # In the order of def_elems, otherwise put_decl() does not put them in the right places
-    return(by_elem(do.call(rbind, x), rows, length(values[[d$target]]))[cm$def_elems[[k]]])
   }
   NULL
 }

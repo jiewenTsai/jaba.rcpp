@@ -652,7 +652,7 @@ move_target <- function(cm, plan, move, values) {
   priors <- lapply(move$priors, \(k) {
     d <- cm$ir$decls[[k]]
     slow <- \(new) sum(decl_loglik(cm, k, new))
-    if (is.null(dist_table[[d$dist]]) || cm$families[[k]]$type %in% c("logit", "probit") || any(all.vars(d$rhs) %in% moved)) return(slow)
+    if (d$dist %in% vec_dists || cm$families[[k]]$type %in% c("logit", "probit") || any(all.vars(d$rhs) %in% moved)) return(slow)
     entry <- dist_entry(d$dist)
     args <- decl_args(cm, k, values)
     if (!d$truncated) return(\(new) sum(entry$logd(decl_target(cm, k, new), args)))

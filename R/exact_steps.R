@@ -122,7 +122,7 @@ coef_draw <- function(cm, b, values, aug) {
   free <- rep_len(b$free %||% TRUE, b$n_elem)
   x <- as.vector(values[[b$var]])
   if (all(free) && all(is.infinite(unlist(lim)))) {
-    x[as.vector(U)] <- as.vector(matrix(mvn_draw_units(part$Q, part$num), nrow(U)))
+    x[as.vector(U)] <- as.vector(matrix(mvn_draw_units(part$Q, part$num, b$var), nrow(U)))
   } else {
     for (i in seq_len(nrow(U))) x[U[i, ]] <- draw_given(part$Q[, , i], part$num[i, ], x[U[i, ]], free[U[i, ]], lim$lower[U[i, ]], lim$upper[U[i, ]])
   }
