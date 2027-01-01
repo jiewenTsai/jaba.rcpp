@@ -1,91 +1,11 @@
 # 從 jaba.graph 的 IR 建立 jaba 的模型物件 ------------------------------------------
 
-#' Compile a jaba.graph model for conditional updating
-#'
-#' Translates a [jaba.graph::jaba_model()] blueprint with the data, compiles the
-#' IR and records, for every stochastic declaration, how its likelihood
-#' depends on a linear predictor (its family). [cond_plan()] then reads this
-#' object to decide how each block is updated.
-#'
-#' @param model A `jaba_dsl` object from [jaba.graph::jaba_model()].
-#' @param data A named list of data and constants, or a result of [jaba.graph::jaba_data()],
-#'   which brings its own `coords`.
-#' @param inits A named list of starting values (optional).
-#' @param strict Passed to [jaba.graph::dsl_translate()].
-#' @param cml Name of a person variable to condition out (conditional
-#'   likelihood). The model must be of the Rasch family: the variable is read
-#'   by one observed `partial_credit()` (no `disc`) or `bernoulli(logit = )`
-#'   declaration, as `theta[person]` with slope 1. [cond_ecm()] then gives the
-#'   conditional ML estimate (`prior = "ml"`) or the mode of the conditional
-#'   likelihood times the prior (`"map"`), and [cond_gibbs()] samples the item
-#'   parameters from that posterior (Bayesian CML). The person variable and
-#'   its hyperparameters are not estimated. Fix one item parameter with
-#'   `fix()`: the conditional likelihood only sets the differences.
-#' @param coords Labels of the dimensions, a named list such as
-#'   `list(item = c("item01", "item02"))`. The model then uses the names:
-#'   `dim = "item"`. An index in `data` may hold the labels instead of numbers.
-#' @section Labels:
-#' With `coords`, or when an index in `data` is a factor or a character vector,
-#' the elements get the labels in [coef()], [summary()], [vcov()] and the draws:
-#' `b[item01]` instead of `b[1]`, `L[item01,2]` for a matrix with labels on its
-#' first axis. The values themselves (`fit$values$b`) keep their order.
-#' @section Checks:
-#' The model is checked before anything is planned. A distribution or a
-#' modifier that the engines cannot compute stops here; [cond_support()] lists
-#' what they can. An index that is missing, 0 or larger than the variable it
-#' indexes stops too. Elements that no row reads (`N` or `J` larger than the
-#' data) are named in a message: they keep their prior.
-#' `ifelse()` works row by row, as in R: with one condition per row it gives one
-#' number. `sum(ifelse(k > 0, b[1:2] * X[i, 1:2], 0))` uses only `b[1]`, and a
-#' warning says so. Write `ifelse(k > 0, sum(b[1:2] * X[i, 1:2]), 0)`.
-#' @section Missing values:
-#' A row whose observed response is `NA` is left out, with a message that
-#' gives the count. The result is the same as when you delete the row first.
-#' `NA` in an index or in a covariate stops, unless the covariate has a
-#' distribution (`x ~ normal(m, s, observed = TRUE)`): then [cond_gibbs()]
-#' draws its missing values along with the other unknowns, and [cond_ecm()]
-#' is not available. Such a covariate needs one continuous univariate
-#' distribution.
-#' @section Fixed elements:
-#' `|> fix(values)` holds elements at known values (`NA` marks a free
-#' element). By default the fixed values are not data: in
-#' `b ~ normal(mu, s, dim = J) |> fix(values)` only the free elements of `b`
-#' inform `mu` and `s`. `fix(values, as_data = TRUE)` counts the fixed values
-#' as observations of the prior too. They are then a part of the likelihood:
-#' in [cond_ecm()] they enter `prior = "ml"` and `prior = "map"`, and
-#' `logLik()`, `AIC()` and `BIC()`. `nobs()` does not count them. Every fit
-#' prints which of the two was used.
-#'
-#' A fixed element keeps its name and its value in `coef()`, `summary()` and
-#' the draws, without a standard error. This is also so for a variable with
-#' all its elements fixed; it has no block in [cond_plan()].
-#'
-#' `fix()` takes a row of a `multi_normal()` variable too, or some elements of
-#' a row. The free elements then have the normal distribution of these
-#' elements alone, not the conditional one given the fixed elements.
-#' With `as_data = TRUE` a row must be fixed completely or not at all.
-#'
-#' Anchor items with ordered thresholds (a graded response model): `ordered()`
-#' and `fix()` do not go together. Write
-#' `k ~ normal(0, 2, dim = c(J, K)) |> fix(anchors)` without `ordered()`, and
-#' give increasing starting values for the free rows:
-#' `cond_model(model, data, inits = list(k = start), strict = FALSE)`. Thresholds in
-#' the wrong order have likelihood 0, so the estimates stay in order.
-#'
-#' Persons with a known ability: a variable with `quadrature()` cannot have
-#' `fix()`. Leave `quadrature()` out and use [cond_gibbs()]. Then
-#' `cond_scores(draws, vars = "theta")` gives the scores.
-#' @section Ordered elements:
-#' `|> ordered()` multiplies the priors of the elements by the condition that
-#' they increase. The product is not divided by the probability of that
-#' condition. With the same prior for all elements that probability is
-#' `1 / K!` and nothing changes. When the elements have different priors with
-#' unknown parameters, as in `k ~ normal(mu * x, 1, dim = 3) |> ordered()`,
-#' it depends on `mu`: the prior that `mu` has in effect is its own prior
-#' times the probability of the order. [cond_model()] warns about that, and
-#' [cond_simulate()] and [cond_geweke()] refuse such a model.
-#' @return An object of class `jaba_cond`.
-#' @noRd
+# 把 jaba_model() 的藍圖和資料轉成 IR，替每個隨機宣告記下概似怎麼依賴線性預測式（族）；cond_plan() 讀這個物件決定更新方式。
+# 規劃之前先檢查（R/support.R）：引擎不會算的分配與修飾詞、缺失或超出範圍的索引在這裡停；反應是 NA 的列拿掉並說明。
+# cml：要條件掉的人變數（Rasch 族：一個觀察的 partial_credit()（沒有 disc）或 bernoulli(logit = ) 以斜率 1 讀它）。它和它的超參數不估；
+# 條件概似只定出題目參數的差，所以要用 fix() 固定一個。coords 是各維度的標籤，沒給時用 jaba_data() 帶來的。
+# fix() 固定的值預設不是先驗裡未知數的資料（as_data = TRUE 才是：進 ml 與 map 的目標和 logLik()，nobs() 不算）。multi_normal() 的一列
+# 只固定一部分時，自由元素用這些元素自己的邊際常態，不是給定固定元素的條件分配
 cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL, coords = NULL) {
   # jaba_data() 的標籤跟著資料走
   keep_seed(cond_model_impl(model, data, inits, strict, cml, coords %||% attr(data, "coords")))

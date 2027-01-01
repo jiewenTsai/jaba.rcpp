@@ -85,22 +85,8 @@ support_modifiers <- local({
   )
 })
 
-#' What the engines can compute
-#'
-#' [cond_model()] checks a model against this table before anything is
-#' planned. A model with a part that is not in it stops there, with the names
-#' of your variables and what to write or which package to use instead.
-#'
-#' @param what `"distributions"` for the distributions of the model language,
-#'   `"modifiers"` for what can be added to a statement (`|> fix()`,
-#'   `lower =`, missing values).
-#' @return A data frame. For distributions: `name`; `gibbs_observed`,
-#'   `ecm_observed` (as the distribution of data) and `gibbs_unknown`,
-#'   `ecm_unknown` (as the distribution of a variable to estimate), each
-#'   `"yes"` or `"no"`; and `note`, which says what to do otherwise. For
-#'   modifiers: `name`, `gibbs`, `ecm` and `note`. `gibbs` is [cond_gibbs()],
-#'   `ecm` is [cond_ecm()].
-#' @noRd
+# 引擎會算什麼：cond_model() 在規劃之前拿模型對這張表，不在表裡的寫法在那裡停。分配的表：name，當資料的 gibbs_observed、ecm_observed
+# 與當未知數的 gibbs_unknown、ecm_unknown 各是 "yes" 或 "no"（兩個引擎的欄相同），note 說該怎麼辦。修飾詞的表：name、gibbs、ecm、note
 cond_support <- function(what = c("distributions", "modifiers")) {
   what <- match.arg(what)
   if (what == "modifiers") return(support_modifiers)

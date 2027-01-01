@@ -511,42 +511,15 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
     })
 }
 
-#' Check the quadrature grid
-#'
-#' For a [cond_ecm()] fit: the objective at the estimates is
-#' computed again on a finer grid, and so is its gradient. One Newton step from
-#' the difference of the gradients says how far the estimates would move.
-#'
-#' For the result of `cond_gibbs(collapse = TRUE)`: the marginal posterior is
-#' evaluated again on a finer grid at some of the draws, and the draws are
-#' reweighted. If the grid was fine enough, the weights are nearly equal and the
-#' posterior means do not move.
-#'
-#' @param fit A fit of [cond_ecm()], or the result of
-#'   `cond_gibbs(collapse = TRUE)`.
-#' @param n_nodes Number of nodes per dimension of the finer grid (for a fit also
-#'   one number per variable, by name). The default is two times the number the fit
-#'   used, plus one; about half as many nodes more per dimension for a fit with
-#'   several integrated dimensions.
-#' @return For a fit, a list with `n_nodes` (`coarse` and `fine`),
-#'   `loglik_coarse` and `loglik_fine` (under `prior = "map"` with the log prior),
-#'   `gap` (their difference), `shift` (how far every free parameter would move, in
-#'   standard errors) and `max_shift` (its largest absolute value).
-#'
-#'   For draws, a list with `n_nodes`, `n_draws`, `ess` (the
-#'   effective share of the reweighted draws; 1 means the two grids agree),
-#'   `sd_log_weight`, and `shift`: for every monitored element, the
-#'   reweighted mean minus the mean of the same draws, in posterior standard
-#'   deviations. `max_shift` is its largest absolute value.
-#' @noRd
+# 格點夠不夠密。ECM 的解：目標與梯度在較密的格點上再算一次，用梯度的差走一個 Newton 步，shift 是每個自由參數會移動幾個標準誤。
+# collapse = TRUE 的抽樣：挑一些抽樣值在較密的格點上重算邊際後驗再加權；格點夠密時權重幾乎相等（ess 接近 1），shift 是
+# 加權平均的移動，單位是事後標準差。n_nodes 沒給時是原來的兩倍加一（好幾維的 ECM 解每維約多一半，finer_nodes()）
 cond_check_grid <- function(fit, n_nodes = NULL) UseMethod("cond_check_grid")
 
-#' @noRd
 cond_check_grid.default <- function(fit, n_nodes = NULL) {
   stop("jaba: cond_check_grid() needs a cond_ecm() fit or the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
 }
 
-#' @noRd
 cond_check_grid.jaba_cond_ecm <- function(fit, n_nodes = NULL) {
   run <- fit$collapse %||% list(cm = fit$cm, plan = fit$plan, setup = fit$setup)
   coarse <- fit$n_nodes
@@ -578,7 +551,6 @@ cond_check_grid.jaba_cond_ecm <- function(fit, n_nodes = NULL) {
     shift = shift, max_shift = if (length(shift) > 0) max(abs(shift)) else 0)
 }
 
-#' @noRd
 cond_check_grid.jaba_cond_gibbs <- function(fit, n_nodes = NULL) {
   g <- fit$grid
   if (is.null(g) || is.null(fit$start)) stop("jaba: cond_check_grid() needs the result of cond_gibbs(collapse = TRUE)", call. = FALSE)

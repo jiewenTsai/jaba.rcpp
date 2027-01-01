@@ -1,213 +1,10 @@
 # Gibbs 引擎：MH 區塊、擴充變數、常態區塊 ------------------------------------------
 
-#' Gibbs sampler built from the plan
-#'
-#' Draws from the posterior with the steps that [cond_plan()] chose for every
-#' variable.
-#'
-#' @details
-#' One sweep runs in this order:
-#'
-#' 0. every `"discrete"` block (a categorical or Bernoulli variable), from its
-#'    exact conditional over all its values; then every `"dirichlet"` and
-#'    `"beta"` block, from its conjugate conditional;
-#' 1. every `"mh"` block, with the augmentation variables integrated out
-#'    (the target is the exact conditional of the block), and every scale
-#'    with an exact inverse gamma draw (`"scale"`, see [cond_plan()]); then the
-#'    item steps;
-#' 2. the augmentation variables of every logit child (Pólya–Gamma) and probit
-#'    child (Albert–Chib) of a `"normal"` block, given everything;
-#' 3. every `"normal"` block, given the augmentation variables, and the joint
-#'    and marginalized draws of [cond_plan()];
-#' 4. every `"gamma"` block (a precision with a gamma prior) and `"invgamma"`
-#'    block (a variance with an inverse gamma prior), from its exact conditional.
-#'
-#' Steps 1 and 2 together draw (block, augmentation) from a valid joint
-#' kernel, because the augmentation variables are drawn after the MH step and
-#' do not enter it. So the sweep leaves the posterior invariant.
-#'
-#' MH steps work on an unconstrained scale (log or logit of the prior
-#' support), with the Jacobian; see `mh` for the proposals. During burn-in the
-#' random walk step of each element is tuned toward an acceptance rate of 0.44.
-#' The first step of an unlimited variable comes from the curvature of its log
-#' conditional density, and it is computed again while the acceptance rate is
-#' too low or too high, so the unit of the data does not matter. A warning
-#' names the elements whose acceptance rate after the burn-in is below 0.05 or
-#' above 0.9, those whose draws still move in one direction, and those with an
-#' effective sample size below 40 in 1000 draws or more. These checks look at
-#' the elements with Metropolis steps only.
-#'
-#' `flat()` and `half_flat()` say nothing about the size of a parameter. The
-#' starting values of such parameters come from the data, unless `init` gives
-#' them.
-#'
-#' Intercepts and slopes are strongly correlated when a covariate is far from
-#' 0, like a year. Coefficients with normal priors are then drawn together,
-#' and Metropolis steps use turned coordinates. With `flat()` priors, a random
-#' intercept and a covariate far from 0, the chain can still move very slowly.
-#' Center the covariate in that case.
-#'
-#' The sampler stops with an error, and does not return draws, when a log
-#' density is `NaN` at the starting values, when a draw is not finite, or when
-#' an element never moved in 200 or more proposals.
-#'
-#' @param cm A `jaba_cond` object.
-#' @param plan A plan from [cond_plan()].
-#' @param n_iter Number of kept sweeps.
-#' @param n_burn Number of burn-in sweeps.
-#' @param init Starting values: a named list with some or all variables; a fit
-#'   from [cond_ecm()] or [cond_gibbs()] of the same model and data; or
-#'   `"random"`, the starting values of the model moved at random on the
-#'   unconstrained scale. From an ECM fit the chain starts at the estimates and,
-#'   for the integrated variables, at their posterior means; with more than one
-#'   chain every value is moved by its standard error times a normal number.
-#'   From Gibbs draws each chain starts at the last state of a chain. A fit
-#'   of other data or another model is refused. The default is `"random"` with
-#'   more than one chain, and the starting values of the model with one chain
-#'   or `collapse = TRUE`.
-#' @param monitor Variables to store. The default is all of them. A variable
-#'   held completely by `fix()` has constant columns.
-#' @param rng `"stream"` (default) draws the augmentation variables
-#'   (Polya-Gamma, probit) on several threads: the rows
-#'   are split into batches of 4096, each with its own xoshiro256++ stream
-#'   seeded from R's generator. `"r"` uses R's generator, one row after
-#'   another, on one thread. Both are reproducible with `set.seed()`, and
-#'   `"stream"` gives the same draws whatever the number of threads.
-#' @param mh `"newton"` proposes all elements of a unit together (an item's
-#'   slope and cutpoints, a person's value), also across blocks that share the
-#'   same units, from `N(u + P^-1 g(u), P^-1)` on the unconstrained scale,
-#'   where `g` is a finite-difference gradient of the unit's log conditional
-#'   and `P` its negative Hessian, learned during burn-in and fixed after it.
-#'   Every fifth sweep uses the random walk instead, so a unit whose
-#'   conditional is far from normal cannot get stuck. `"rw"` uses the random
-#'   walk, one element at a time, in every sweep. Burn-in shorter than 200
-#'   sweeps always means `"rw"`.
-#' @param moves Add group moves (Liu & Sabatti, 2000) at the end of each sweep: a
-#'   shift or a rescaling of a whole vector such as `theta`, with the
-#'   change of the other parameters that leaves the likelihood unchanged
-#'   (`theta + d` with `cutpoints + a * d`; `theta * k` with `a / k`;
-#'   `speed + d * theta` with `rho - d`). The sampler finds these by a
-#'   numerical check of the likelihood, and draws the size of the move from
-#'   its exact normal conditional or by slice sampling, so only the priors are
-#'   evaluated.
-#'   For a multiple-group prior `theta[i] ~ normal(mu[g[i]], s[g[i]])` the shift
-#'   also carries the free elements of `mu`. Groups that share little
-#'   information with the others can drift together with the items mostly they
-#'   answered; the directions in which this is slowest (up to three) are found
-#'   during burn-in and get a random walk step of their own.
-#' @param collapse `TRUE` samples the parameters from their marginal posterior:
-#'   the `quadrature()` variable is summed out on the grid that [cond_ecm()]
-#'   uses, and persons with the same posterior are merged (see `collapse` in
-#'   [cond_ecm()]). This is the posterior whose mode `cond_ecm(prior = "map")`
-#'   finds. The fit starts with that ECM fit and takes the curvature at the
-#'   mode. Each iteration then makes one of three moves, picked at random:
-#'   a proposal of all parameters at once from the normal approximation mixed
-#'   with a heavy-tailed copy of it (a t distribution with 4 degrees of
-#'   freedom, one proposal in five; Metropolis-Hastings), a random-walk step
-#'   with the same covariance, or a data augmentation sweep. The sweep draws
-#'   a node of the grid for every person from its conditional distribution
-#'   and updates the parameters once from the conditional distributions that
-#'   `cond_gibbs()` uses without `collapse`; the nodes are drawn again at every
-#'   sweep, so the draws are still from the marginal posterior. It is what
-#'   moves the chain in the tails when the posterior is far from normal (a
-#'   difficulty whose slope is near zero, few persons). The first two moves
-#'   cost one evaluation of the marginal likelihood, which depends on the
-#'   number of classes, not of persons; a sweep depends on the number of
-#'   persons, so it is used less when many persons are merged (at most one
-#'   move in four). During the burn-in the step sizes are tuned and, when
-#'   its first half has enough distinct draws (five per free parameter), the
-#'   proposal is centred and scaled again from them (`adapted` in the result
-#'   says whether it was); nothing is tuned after the burn-in. `init` gives
-#'   the starting values of the ECM fit (a list with some or all of the
-#'   variables; elements fixed with `fix()` keep their values). When that
-#'   fit stops at a point that is not a mode (a saddle point, as for slopes
-#'   that start at 0 in a model that is the same with all signs changed),
-#'   the sampler restarts it from a point further up, and warns if that does
-#'   not help. Such a model has mirror modes: the sampler starts in the one
-#'   towards larger parameter values, and with little data the chain can
-#'   move to the other one, so that the summaries (and `eap`) mix both
-#'   signs. Fix a sign in the model (a bound or `fix()`) to avoid that. A
-#'   parameter that the ECM fit puts on its bound is sampled like the others.
-#'   `rng`, `mh` and `moves` are not used; `monitor` can
-#'   only name parameters. The result also has `eap` and `psd` of the
-#'   quadrature variable for every person (averaged over the draws), `moves`
-#'   (the share of each move, the slice and Hamiltonian moves below included), `accept` and
-#'   `accept_rw` (the acceptance rates of the first two), `accept_da` (of the Metropolis steps inside the
-#'   sweep, if any), `accept_hmc` (of the Hamiltonian moves; all four after the burn-in), `n_patterns`, `n_free`, `seconds` and `start` (the ECM
-#'   fit), and `proposal` (see `n_weights`). [cond_check_grid()] checks the
-#'   grid. When the prior of the quadrature variable has parameters (its
-#'   standard deviation or covariance matrix is estimated, or several
-#'   variables are integrated together), every person has their own grid
-#'   around the mode of their own posterior; it is placed again for every
-#'   set of parameter values, so the marginal likelihood stays accurate
-#'   away from the ECM fit. Placing the grids costs one pass over the
-#'   persons at every evaluation, so for these models an iteration is much
-#'   slower than without `collapse` (10 to 30 times for 100 to 300 persons
-#'   who do not merge) and the gain is only in how far apart the draws are.
-#'   The sweep is left out for these models, and for two quadrature
-#'   variables reduced as a bifactor model. In its place, one move in ten
-#'   is a slice sampling step (Neal, 2003) along one bounded parameter
-#'   (a standard deviation, a variance, an element of a covariance matrix),
-#'   which reaches the tail near the bound. When every person has their own
-#'   grid, there are more than five free parameters and a gradient is cheap
-#'   (measured in evaluations of the posterior), about half of the
-#'   moves are Hamiltonian: a few steps along the gradient of the marginal
-#'   posterior, scaled by the curvature, then a Metropolis decision. One
-#'   costs several evaluations, but moves all parameters far. The gradient is not cheap
-#'   when many parameters need differences (an `inv_wishart()` covariance
-#'   matrix, for example); the other moves are then used alone. Data with
-#'   `asymmetric_laplace()` that read the integrated variable need a finer grid than this
-#'   sampler can use: it stops and says to use `collapse = FALSE`. When the ECM fit that starts
-#'   the sampler is not near a mode, it is run once more from perturbed
-#'   starting values (those of `init`, if given; this uses R's random
-#'   numbers, so `set.seed()` still fixes the result). The sampler stops
-#'   with an error when a parameter is then still on its bound with no
-#'   mode nearby, as happens with a hierarchical prior on a block of
-#'   parameters (`b ~ normal(0, sg)`) when its scale goes to 0. Other
-#'   values in `init` help only when the posterior has a mode away from
-#'   the bound; `collapse = FALSE` samples such models in any case.
-#' @param n_nodes With `collapse = TRUE`: the number of nodes per dimension,
-#'   as in [cond_ecm()].
-#' @param n_weights With `collapse = TRUE`: after sampling, this many points
-#'   are drawn from the proposal (the normal approximation mixed with its
-#'   heavy-tailed copy, as centred and scaled in the burn-in) and weighted by
-#'   the posterior. `proposal$ess` is their effective share (near 1 when the
-#'   posterior is close to that normal), `proposal$log_evidence` the log
-#'   marginal likelihood of the model on this grid, and `proposal$mcse` its
-#'   relative Monte Carlo error. The heavy-tailed part keeps the weights
-#'   bounded, and so the variance of these finite, as long as the tails of
-#'   the posterior (on the unbounded scale) are lighter than those of a t
-#'   distribution with 4 degrees of freedom. The default is 50 points per
-#'   free parameter, and at least 200: with fewer points and many parameters
-#'   `mcse` itself is too small. `0` skips this.
-#' @param chains Number of chains. They are run one after another with R's
-#'   random numbers, so `set.seed()` fixes all of them. With more than one,
-#'   `draws` holds the chains one after another, `chain` says which chain a
-#'   row comes from, and the R-hat of `summary()` compares the chains. The
-#'   chains start apart by default (see `init`), which is what makes R-hat
-#'   able to show more than one mode. A named list in `init` is used by all
-#'   chains; an unnamed list holds one set of starting values per chain.
-#' @param thin Keep every `thin`-th sweep. `n_iter` counts all sweeps after
-#'   the burn-in, so `n_iter / thin` draws are kept.
-#' @param keep_mean Variables, such as `"theta"`, whose posterior mean and
-#'   standard deviation are computed during the run, from every sweep after the
-#'   burn-in, without storing the draws. They are in `fit$mean`. Leave the
-#'   variable out of `monitor` to save memory.
-#' @param keep_burn `TRUE` also stores the draws of the burn-in, in `fit$burn`. They are only
-#'   used by `plot(fit, "trace")`, which shows them on a grey background.
-#' @param progress Print the chain, the share done and the time left on the
-#'   standard error, at most once per second.
-#' @param draw_step Named list of functions, the user's own draw of a variable: `f(x, target, values)`. See [ecm()].
-#' @return A `jaba_cond_gibbs` object: a list with `draws` (a matrix, one
-#'   column per element), `accept` (MH acceptance rates by block), `values`
-#'   (the last state) and `plan`. `summary()` gives posterior means, standard
-#'   deviations, quantiles, effective sample sizes and split R-hat; see
-#'   [jaba-methods]. Also `cm` (the model) and, with `keep_mean`, `mean`: a data frame
-#'   with `mean` and `sd` for each of these variables.
-#'   With `chains` above 1 also `chain` and `n_chains`;
-#'   `values`, `accept` and the other fields are those of the first chain,
-#'   except `eap` and `psd` (`collapse = TRUE`), which pool the chains.
-#' @noRd
+# 照計畫的步驟抽樣，順序見 gibbs_steps()。MH 區塊的目標已經把擴充變數積掉，擴充變數在 MH 之後才抽、不進 MH：
+# 兩步合起來是（區塊，擴充變數）的合法聯合核，所以一次掃描保持後驗不變。MH 在無界尺度上做，含 Jacobian。
+# mh = "newton"：同一單位的元素（可以跨區塊）一起從 N(u + P^-1 g(u), P^-1) 提議，g 是差分的梯度，P 是負 Hessian，在燒入期學好後固定；
+# 每五次掃描改用隨機漫步，條件分配離常態很遠的單位才不會卡住；燒入期不到 200 次時只用隨機漫步。init 沒給時的起點見 R/chains.R。
+# collapse = TRUE 是另一個抽樣器（R/gibbs_grid.R 開頭）。回傳 jaba_cond_gibbs；多條鏈時 values、accept 等是第一條鏈的
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
                        init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
@@ -386,8 +183,7 @@ gibbs_state <- function(cm, plan, values) {
     batch_accepted = zeros, batch_tries = zeros)
 }
 
-#' @param state A sampler state (internal).
-#' @noRd
+# 一次掃描：照 state$steps（沒有時現排）一步一步更新狀態
 gibbs_sweep <- function(cm, plan, state) {
   for (s in state$steps %||% gibbs_steps(cm, plan)) state <- s$run(state)
   # 擴充變數與「這次掃描已經更新過的區塊」只在一次掃描內有效
@@ -397,7 +193,7 @@ gibbs_sweep <- function(cm, plan, state) {
 }
 
 # 一次掃描的步驟，照執行順序排好。每個步驟是 list(name, update, vars, run)，run(state) 回傳新的狀態。
-# 順序（和 cond_gibbs() 的說明相同）：離散 → Dirichlet 與 Beta → MH（先整組的 Newton 提議，再逐區塊）
+# 順序：離散 → Dirichlet 與 Beta → MH（先整組的 Newton 提議，再逐區塊）
 # → 擴充變數 → 常態類 → 精確度、變異數與共變數矩陣 → 連動群組 → 群移動。
 gibbs_steps <- function(cm, plan) {
   own <- curve_own(plan)

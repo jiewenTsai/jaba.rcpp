@@ -17,95 +17,12 @@
 # "xpd" 是每個單位分數的外積（Mislevy 1984 的 cross-product），只要 2p 次目標函數，
 # 大模型較快，但只適用 ML 且是近似。"sandwich" 是 H^{-1} J H^{-1}，J 是外積（R/estfun.R）。
 
-#' Standard errors after ECM
-#'
-#' Observed information at the ECM solution: the negative Hessian of the
-#' observed-data objective (marginal log-likelihood under `prior = "ml"`, log
-#' posterior under `"map"`) on ECM's unconstrained scale, carried to the
-#' natural scale by the delta method. The quadrature nodes are those of the
-#' estimate.
-#'
-#' The methods:
-#' * `"auto"` (the default) takes the Hessian from the identity of Louis
-#'   (1982). Models outside its reach (a bifactor reduction, covariance
-#'   matrices, no integrated variable) use central differences of the EM
-#'   gradient. If that is not finite, or does not agree with a direct
-#'   difference of the objective, it uses `"hessian"`.
-#' * `"louis"` uses only that identity and stops when it does not apply.
-#' * `"hessian"` uses second differences of the objective, about 2p^2
-#'   evaluations.
-#' * `"xpd"` uses the cross-product of the scores of the units (persons)
-#'   instead of the Hessian. It needs `prior = "ml"` and 2p evaluations, and is
-#'   less accurate in small samples.
-#' * `"sandwich"` is H^-1 J H^-1 with the information H of `"auto"` and
-#'   the cross-product J. It stays valid when the likelihood is not quite right
-#'   but the estimates are still the ones you want. Under `prior = "map"` H
-#'   includes the priors and J has the scores of the data around their mean.
-#'
-#' Elements fixed by `fix()` or ending on a bound get `NA`. So do elements whose
-#' estimate runs to infinity (complete separation, an item that everyone
-#' passes): the objective has no curvature there that a standard error could be
-#' computed from, and a warning names them. Elements tied to such an element (`a` and `b` in
-#' `a * (theta - b)`) also get `NA` and a warning.
-#'
-#' An estimate can lie exactly on a bend of a parameter: with a slope `pmin(a, 1)` the data ask for
-#' `a > 1` and the prior pulls `a` back to 1. The objective has a different slope on each side and no
-#' second derivative, so the element gets `NA` with a warning, and the other standard errors take it
-#' as known. The posterior standard deviation of [cond_gibbs()] has no such problem. This is tested with
-#' values of the objective, for every parameter inside a function that can bend: `pmin()`, `ifelse()`,
-#' `sqrt((a - 1)^2)`, or a function of your own, with the functions that it calls. An element that ends on a flat
-#' piece (`pmax(s, 20)` with `s` at 15) has no effect on the likelihood: with `prior = "ml"` it gets `NA`, and
-#' under `"map"` the standard error is that of its prior.
-#'
-#' The standard deviation of a random effect can end so close to 0 that the objective is almost flat from the
-#' estimate down to 0. It then gets `NA`, and the warning says so.
-#'
-#' The covariance matrix of random effects (`multi_normal(mu, cov = Phi)`) can end singular: a variance is 0, or a
-#' correlation is 1 or -1. The fit says so. The standard errors then hold for the matrix as it is, without the direction in
-#' which it is 0, and those of the other parameters are not affected. A variance that is itself almost 0 gets `NA`, with
-#' the reason.
-#'
-#' Elements that the data (and, under `prior = "map"`, the priors) do not identify get `NA`:
-#' collinear covariates, a Rasch model where the mean of `theta` and all difficulties are free,
-#' two factors without a rule for their rotation. One warning names them. The other elements keep their
-#' standard errors, and all methods and all calls give the same elements.
-#'
-#' When the quadrature
-#' nodes are more than 2 posterior standard deviations apart
-#' (`fit$grid_check$spacing`), the curvature comes from the grid and not from
-#' the data: all standard errors are `NA`, with a warning. The same holds for a
-#' model with `asymmetric_laplace()` or `double_exponential()` data, and for a likelihood with a kink in an
-#' integrated variable (`min(theta - b, 1.5)`, `max()`, `abs()`): the log-likelihood has no
-#' usable second derivative. Only `"xpd"` gives numbers for the second kind. Use the
-#' posterior standard deviations of [cond_gibbs()] there; Gibbs output needs none of this.
-#'
-#' The differences are taken in units of each parameter that come from the data and the
-#' model, so the unit of a response or a covariate does not matter. Covariates that are far
-#' from 0 (a calendar year) make the intercept and the slope almost perfectly correlated;
-#' the differences are then taken along the eigenvectors of the information, with the nodes
-#' placed again for each of them.
-#'
-#' A vector marked `laplace()` (the weights of a smooth curve) comes after the parameters.
-#' Its covariance contains the uncertainty of the other parameters, the SD of the curve
-#' included. With such a vector the methods are `"auto"` (differences of the EM gradient,
-#' with the vector integrated out at each point) and `"hessian"`.
-#'
-#' @param fit Output of [cond_ecm()].
-#' @param method `"auto"`, `"louis"`, `"hessian"`, `"xpd"` or `"sandwich"`; see
-#'   above.
-#' @param h First step of the differences on the unconstrained scale. Where it changes
-#'   the objective too little or too much, the step is set to about 2 percent of
-#'   the element's conditional standard error, so the unit of the data does not matter.
-#' @return A list with `se` (a list shaped like the estimated values),
-#'   `vcov` (natural scale, rows and columns named like `a[3]`), `vcov_free`
-#'   (unconstrained scale), `estimate`, `method` (what was used, with
-#'   `"gradient"` for the differences of the EM gradient), `n_eval`, and `on_bend` (the names
-#'   of the elements left out because they lie on a bend or a flat piece).
-#' @references
-#' Louis, T. A. (1982). Finding the observed information matrix when using the
-#' EM algorithm. *Journal of the Royal Statistical Society B*, 44(2), 226-233.
-#' \doi{10.1111/j.2517-6161.1982.tb01203.x}
-#' @noRd
+# 回傳 list(se, vcov（原尺度）, vcov_free（無界尺度）, estimate, method（EM 梯度的差分記成 "gradient"）, n_eval, on_bend)。
+# 標準誤是 NA 的元素各有警告：估計跑到無限大的和跟它綁在一起的（a * (theta - b) 的 a 與 b）；正好在折點或平段上的（on_bend，
+# 其他元素把它當已知；平段在 map 時給先驗的標準誤）；幾乎是 0 的隨機效果標準差；資料和先驗都定不出來的。節點間距超過 2 個事後標準差、
+# 資料是 asymmetric_laplace() 或 double_exponential()、概似在積分變數上有折點時全部是 NA（折點的情形只有 "xpd" 有數字）。
+# h 是差分在無界尺度上的第一個步長，目標變化太小或太大時改成元素條件標準誤的 2% 左右。laplace() 的向量只有 "auto" 與 "hessian"。
+# Louis, T. A. (1982). Finding the observed information matrix when using the EM algorithm. JRSS B, 44(2), 226-233
 cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich"), h = 1e-3) {
   method <- match.arg(method)
   if (!inherits(fit, "jaba_cond_ecm")) stop("jaba: cond_se() needs a cond_ecm() fit", call. = FALSE)

@@ -6,52 +6,8 @@
 #   2. 每個人的能力取平坦先驗下的事後平均，只看作答型態與總分。能力先驗平均是常數的那些人決定原點
 #   3. 難度固定，先估先驗的參數（各群平均、變異），再交給 ECM 一起估
 
-#' Starting values from the conditional likelihood
-#'
-#' For a partial credit or Rasch-type model whose ability prior has estimated
-#' parameters (group means and variances, a latent regression), starting ECM
-#' from zero difficulties can take thousands of iterations, because the groups
-#' are linked only through their common items. `cond_start()` first estimates
-#' the difficulties by conditional maximum likelihood, which needs no ability
-#' distribution, sets the origin from the persons whose prior mean is fixed,
-#' and then estimates the parameters of the ability prior with the
-#' difficulties held. An estimated slope counts as 1 in the first step.
-#'
-#' For other models with a `quadrature()` variable, the intercepts and the residual
-#' standard deviations start from the data: with the integrated variables at
-#' their prior means, an intercept of normal rows starts at the mean of its rows
-#' and an intercept of logit rows at the logit of the proportion.
-#'
-#' A coefficient of a random effect that would start at 0 (a loading, or `su` in
-#' `mu + su * z`) starts at a value above 0 instead: at 0 the objective has no
-#' slope in that coefficient, so ECM could not leave it. Coefficients of random effects and
-#' standard deviations that are more than 30 times too large or too small for the
-#' data start at the size that the data suggest. The other values are those in
-#' `cm$values`.
-#'
-#' [cond_ecm()] calls it when `init` is not given. It then also looks at the sign of
-#' the coefficients of a `quadrature()` variable that may be negative (`lam` in
-#' `xi + lam * theta[person]`). When other slopes are held above 0
-#' (`a ~ lognormal(0, 0.5)`), the two signs are not mirror images, and from the
-#' wrong side ECM can stop at a much lower maximum. The objective at the starting
-#' values decides. It compares all changes of one sign, and with 12 or fewer
-#' coefficients also of two signs together, and takes the best one until no
-#' change makes the objective higher. The highest start does not always lead to the highest
-#' maximum. So ECM also runs from the best two of the other signs whose starting objective is
-#' less than 4 lower, and keeps the highest result. With more data the signs usually differ by much
-#' more than 4, and there is no extra run. This does not prove that no higher maximum
-#' exists: [cond_check_ecm()] tries other starts. The sign
-#' of coefficients in `init`, `bounds` or the `inits` of [cond_model()] is not changed.
-#'
-#' For Gibbs sampling pass the
-#' result as `init`.
-#'
-#' @param cm A `jaba_cond` object.
-#' @param plan A plan from [cond_plan()].
-#' @param collapse Group persons with the same posterior, as in [cond_ecm()].
-#' @return Starting values in the form of `cm$values`; `cm$values` itself when
-#'   the model has no such parameters.
-#' @noRd
+# ECM 沒給 init 時的起始值，依序：start_scale()（離資料的單位很遠的才換）、start_cml()（檔案開頭的三步）、不適用時 start_data()、最後 start_classes()。
+# 哪一步失敗就用前一步的值。回傳的形狀同 cm$values。係數的正負另外由 start_signs() 在 ecm_fit() 裡決定
 cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
   first <- if (is.null(cm$cml)) tryCatch(start_scale(cm, plan), error = function(e) NULL)
   if (!is.null(first)) cm$values <- first
