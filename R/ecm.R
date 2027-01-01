@@ -1961,10 +1961,14 @@ line_on_nodes <- function(cm, setup, line, values) {
   unit <- line$elem[rows]
   ll <- if (!is.null(stacked_of(setup))) decl_loglik_nodes(cm, setup, k, values, stacked_of(setup))
   if (!is.null(ll)) return(sum_by_nodes(freq_rows(setup, k, ll)[rows, , drop = FALSE], unit, n))
+  # The mean and the precision of multi_normal() are the same at every node unless they read an integrated variable
+  d <- cm$ir$decls[[k]]
+  loglik <- if (identical(d$dist, "dmnorm") && !reads_any(d$rhs, setup$latent)) {
+    prior <- mvn_prior_or_null(cm, k, values)
+    \(x) mvn_loglik(cm, k, x, prior)
+  } else \(x) decl_loglik(cm, k, x)
   out <- matrix(0, n, nrow(setup$nodes))
-  for (q in seq_len(ncol(out))) {
-    out[, q] <- sum_by(freq_rows(setup, k, decl_loglik(cm, k, set_node(setup, values, q)))[rows], unit, n)
-  }
+  for (q in seq_len(ncol(out))) out[, q] <- sum_by(freq_rows(setup, k, loglik(set_node(setup, values, q)))[rows], unit, n)
   out
 }
 

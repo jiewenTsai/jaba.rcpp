@@ -4,6 +4,8 @@
   its steps in the unit of the data; for data in the millions it used to warn, wrongly, that there is no maximum. Starting
   values outside its range stop. With `discrete = TRUE`, data that are not whole numbers and its use for an unknown stop.
 - `gibbs()` draws the missing values of a covariate with a `pc_sd()` or `pc_prec()` distribution.
+- `ecm()` with `multi_normal()` abilities computes their mean and covariance once for all nodes, not once per node: a CFA with two
+  factors and 60 persons takes 2.8 seconds, and took 4.6.
 - `gibbs()` after `integrate_out()` of a continuous variable draws that variable with the others, and says so. The posterior of the
   others is the same. The second sampler, which summed the variable out on a grid in every step, was not faster and is in
   jaba.legacy; with it went `gibbs(integral = )`, `n_weights` and `f$proposal`. `loo()` and `waic()` integrate as before.

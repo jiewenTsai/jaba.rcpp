@@ -76,6 +76,8 @@ mvn_prior <- function(cm, k, values) {
   list(mean = mean, prec = prec, shared = shared)
 }
 
+mvn_prior_or_null <- function(cm, k, values) tryCatch(mvn_prior(cm, k, values), error = function(e) NULL)
+
 # fix() fixed only a part of some rows: which elements of each row are free (rows × D). NULL when there is no such row
 mvn_free <- function(cm, k) {
   fx <- cm$fixed[[cm$ir$decls[[k]]$target]]
@@ -135,8 +137,7 @@ row_values <- function(cm, k, values) {
   matrix(values[[cm$ir$decls[[k]]$target]][unlist(e)], nrow = length(e), byrow = TRUE)
 }
 
-mvn_loglik <- function(cm, k, values) {
-  pr <- tryCatch(mvn_prior(cm, k, values), error = function(e) NULL)
+mvn_loglik <- function(cm, k, values, pr = mvn_prior_or_null(cm, k, values)) {
   if (is.null(pr)) return(rep(-Inf, cm$ir$decls[[k]]$n_rows))
   x <- row_values(cm, k, values)
   r <- x - pr$mean
