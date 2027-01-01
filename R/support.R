@@ -39,7 +39,9 @@ support_table <- function() {
   out$observed <- "yes"
   out$unknown <- ifelse(whole, "no", "yes")
   out$note <- ifelse(classes, "write the unknown class with categorical()",
-    ifelse(whole, "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K", ""))
+    ifelse(!whole, "", ifelse(vapply(d, \(r) is.numeric(r$support) && is.finite(r$support[2]), NA),
+      "write an unknown count as categorical() with one class per value",
+      "an unknown count has no upper limit: write it as categorical() over 0, 1, ..., K")))
   out[match(support_notes$name, out$name), names(support_notes)] <- support_notes
   out
 }

@@ -134,12 +134,12 @@ test_that("the CML score is right when the coefficients are outside the range of
   }
 })
 
-test_that("conditional ML stops when the likelihood is not a finite number", {
+test_that("conditional ML stops when the likelihood cannot be used", {
   d <- sim_poly(N = 50, J = 3, type = "pcm")
   d$fixd <- matrix(c(0, rep(NA, d$J * d$L - 1)), d$J)
   cm <- cond_model(model_pcm_cml, d, cml = "theta")
   testthat::local_mocked_bindings(cml_newton = function(...) NULL, .package = "jaba.rcpp")
-  expect_error(cond_ecm(cm), "not a finite number.*init")
+  expect_error(cond_ecm(cm), "cannot be used.*init")
 })
 
 # An independent maximiser for the test below: BFGS with numerical differences

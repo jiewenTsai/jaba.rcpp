@@ -97,6 +97,7 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   cm$switches <- sw$switches
   check_switches(cm)
   check_observed(cm)
+  check_prec(cm)
   check_variation(cm)
   warn_ordered(cm)
   note_unread(ir, cm$est_vars, cm$fixed)
@@ -790,13 +791,6 @@ elementwise_funs <- c("+", "-", "*", "/", "^", "pow", "(", "[", ":", "exp", "log
   "sin", "cos", "tan", "tanh", "atan", "floor", "round", "step", "lgamma", "gamma", "digamma", "plogis", "qlogis",
   "pnorm", "qnorm")
 
-call_heads <- function(e) {
-  if (!is.call(e)) return(character())
-  c(if (is.name(e[[1]])) as.character(e[[1]]) else "", unlist(lapply(as.list(e)[-1], \(a) {
-    if (identical(a, quote(expr = ))) character() else call_heads(a)
-  })))
-}
-
 # Removes deterministic declarations such as `for (i ...) for (j ...) x[i, j] <- rhs` from the code and substitutes them
 # into the later expressions that read them: x[e1, e2] becomes rhs (with i, j replaced by e1, e2). The planner then sees
 # only stochastic declarations; for example, after
@@ -819,7 +813,7 @@ inline_determ <- function(code, data = list()) {
     ragged <- vapply(args, \(a) ":" %in% all.names(a) && any(all.vars(a) %in% loops), logical(1))
     slices <- lapply(args, slice_values)
     is_slice <- !vapply(slices, is.null, logical(1))
-    whole <- all(call_heads(d$rhs) %in% elementwise_funs)
+    whole <- all(expr_call_heads(d$rhs) %in% elementwise_funs)
     if (any(ragged) && (!whole || sum(ragged | is_slice) > 1)) {
       stop(sprintf("jaba: `%s` is read over a range that changes from row to row, and it sums over other variables. Read a range of fixed length",
         name), call. = FALSE)

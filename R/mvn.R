@@ -36,6 +36,29 @@ mvn_matrix <- function(cm, k) {
   list(expr = if (prec) e[[2]] else e, prec = prec)
 }
 
+# A precision matrix is used as it is written, so it must be symmetric and positive definite at the starting values
+check_prec <- function(cm) {
+  for (k in which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && identical(d$dist, "dmnorm"), NA))) {
+    arg <- mvn_matrix(cm, k)
+    if (!arg$prec) next
+    # As in the model: jaba.graph writes a whole matrix Q as Q[1:D, 1:D]
+    P <- gsub("\\[1L?:[0-9]+L?(, 1L?:[0-9]+L?)*\\]", "", deparse1(arg$expr))
+    for (i in seq_len(if (mat_depends_on_row(cm, k, arg$expr)) cm$ir$decls[[k]]$n_rows else 1)) {
+      m <- eval_mat(cm, k, arg$expr, cm$values, i)
+      if (anyNA(m)) next
+      if (!isSymmetric(unname(m), tol = 1e-8)) {
+        stop(sprintf("jaba: `%s`: the precision matrix `%s` is not symmetric. If that is rounding, give (P + t(P)) / 2",
+          cm$ir$decls[[k]]$target, P), call. = FALSE)
+      }
+      if (any(is.infinite(m)) || is.null(tryCatch(chol(m), error = \(e) NULL))) {
+        stop(sprintf("jaba: `%s`: the precision matrix `%s` is not positive definite. Give one that has an inverse", cm$ir$decls[[k]]$target, P),
+          call. = FALSE)
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
 # The mean of a dmnorm declaration (n_rows × D) and the precision matrix of each row (computed only once when shared)
 mvn_prior <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
@@ -268,7 +291,7 @@ plan_mvn_block <- function(cm, v, prior_decl) {
 }
 
 # Covariance (precision) matrix: every declaration that reads it is dmnorm(cov = v) (or prec = v), and the mean does not
-# contain v. Only the expressions are looked at
+# contain v. The expressions and the order of the elements are looked at
 plan_mat_block <- function(cm, v, prior_decl) {
   ir <- cm$ir
   dist <- ir$decls[[prior_decl]]$dist

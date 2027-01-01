@@ -142,3 +142,18 @@ test_that("Geweke: mvnormal, inverse Wishart and Wishart samplers reproduce the 
     expect_lt(max(abs(res$z)), z_max)
   }
 })
+
+test_that("a known precision matrix must be symmetric and positive definite", {
+  m <- jaba_model({
+    mu ~ normal(0, 5, dim = D)
+    Y ~ multi_normal(mu, prec = Q, observed = TRUE)
+  })
+  Y <- matrix(sin(1:40), 20)
+  run <- \(Q, method) fit(jaba_graph(m, list(Y = Y, D = 2, Q = Q)), method)
+  for (method in list(ecm(), gibbs(draws = 20, warmup = 20, chains = 1))) {
+    expect_error(run(matrix(c(2, .5, .1, 2), 2), method), "`Q` is not symmetric")
+    expect_error(run(matrix(1, 2, 2), method), "`Q` is not positive definite")
+    expect_error(run(matrix(c(1, 2, 2, 1), 2), method), "`Q` is not positive definite")
+  }
+  expect_true(all(is.finite(coef(run(matrix(c(2, .5, .5, 2), 2), ecm())))))
+})

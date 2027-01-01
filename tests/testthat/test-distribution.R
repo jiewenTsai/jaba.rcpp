@@ -119,3 +119,12 @@ test_that("a registered distribution is checked as a built-in one", {
     y ~ normal(a, 1, observed = TRUE)
   }), list(y = c(1, 2)), inits = list(a = -1)), "the starting value of `a` is -1, outside its range from 0 to Inf")
 })
+
+test_that("an unknown count with an upper limit gets the advice for one class per value", {
+  jaba.graph::register_distribution("t_upto2", "p", \(x, p) stats::dbinom(x, 2, p, log = TRUE), support = c(0, 2), discrete = TRUE)
+  m <- jaba_model({
+    k ~ t_upto2(.4)
+    y ~ normal(k, 1, observed = TRUE)
+  })
+  expect_error(fit(jaba_graph(m, list(y = .3)), gibbs(draws = 10, warmup = 10)), "one class per value")
+})

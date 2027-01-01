@@ -26,4 +26,5 @@ test_that("summary(), confint() and plot() pick elements with one function, in t
   expect_equal(chosen_elements("b[1]", n), 3)
   expect_equal(chosen_elements(c("a[2]", "a"), n), c(2, 1))
   expect_error(chosen_elements("vv", n), "no parameter is called `vv`. Did you mean `v`? The variables are a, b, v", fixed = TRUE)
+  expect_error(chosen_elements(character(), n), "`pars` is empty")
 })

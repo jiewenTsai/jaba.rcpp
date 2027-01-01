@@ -4,13 +4,14 @@
   its steps in the unit of the data; for data in the millions it used to warn, wrongly, that there is no maximum. Starting
   values outside its range stop. With `discrete = TRUE`, data that are not whole numbers and its use for an unknown stop.
 - `gibbs()` draws the missing values of a covariate with a `pc_sd()` or `pc_prec()` distribution.
-- `multi_normal(prec = P)` uses `P` itself. It was inverted twice, which lost digits when `P` is almost singular.
+- `multi_normal(prec = P)` uses `P` itself. It was inverted twice, which lost digits when `P` is almost singular. Results change by
+  rounding. A `P` that is not symmetric or not positive definite stops when the model is built.
 - When the normal distribution of a draw is not finite, `gibbs()` stops with the name of the variable.
 - `gibbs()` stops for counts above 2147483647, which it drew wrongly.
 - `gibbs(control = list(rng = ))` is gone. All draws use the random numbers that were the default: `set.seed()` makes them
   reproducible and the number of threads does not change them.
 - With a seed, `gibbs()` draws differ from before in models where `fix()` holds some elements of a vector that one row reads
-  whole, such as the steps of `partial_credit()`. The posterior is the same.
+  whole, such as the steps of `partial_credit()`, or where the rows read sets of elements of different sizes. The posterior is the same.
 - The joint moves of weakly linked groups take the step of their numerical differences from the prior standard deviation of the
   abilities. It was found by trying sizes. With a seed, the draws of such models can differ; the posterior is the same.
 - `summary()`, `confint()` and `plot()` find parameters by name in the same way and stop with the same message, which lists the variables.
@@ -21,14 +22,18 @@
 - `ecm()` starts the classes of a latent class model where pyjaba does. With the old start it stopped at a lower maximum in 3 of 12
   simulated data sets with 5 classes.
 - `plot(fit)` says what `ecm()` and `gibbs()` did with each variable.
-- `ecm()` computed a wrong likelihood for `categorical(logit = )` responses with two or more abilities in one `multi_normal()`.
-  **Fit such models again.**
+- `ecm()`, and `gibbs()` after `integrate_out()`, computed a wrong likelihood for `categorical(logit = )` responses with two or
+  more abilities in one `multi_normal()`. **Fit such models again.**
 - `ecm()` after `condition_out()` with very many items, or difficulties very far apart, no longer changes to a slow method with
   numerical differences: 200 persons and 400 items take 9 seconds instead of more than 9 minutes. When the likelihood is not a
   finite number it stops and says what to write.
 - `ecm("ml")` checks a steep slope for a finite maximum on a dense grid. For abilities with a fixed mean and standard deviation that
   grid left out the distribution of the abilities.
-- `ecm(control = list(accelerate = FALSE))` takes one more step before it stops; estimates move by less than 1e-4.
+- `ecm(control = list(accelerate = FALSE))` stops by the same rule as the default; the estimates of a converged fit move by less
+  than 1e-4.
+- `ecm()` estimates can differ from before in the last digits, and in earlier digits where the likelihood is almost flat (three or
+  four parameter models and negative binomial counts with `"ml"`). In latent class models with `categorical(logit = )` the classes
+  can come in another order.
 - When `ecm()` would need too much memory, the message says what to do: fewer nodes, or `gibbs()` without `integrate_out()`. It
   used to recommend a setting that `fit()` does not take.
 

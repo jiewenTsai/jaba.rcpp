@@ -342,7 +342,7 @@ Rcpp::NumericVector loglik_by(int kind, int otype, const Rcpp::List& args, const
 
 // Precision and linear term that one child declaration gives to a normal block, summed elementwise. The linear predictor
 // is c0 + c1 x: eta0 and eta1 are the values of the same expression at x = 0 and x = 1, c0 = eta0, c1 = eta1 - eta0.
-// kind 0: logit (a1 = size, aug = PG variable), 1: probit (aug = latent response), 2: normal (a1 = variance)
+// kind 0: logit (a1 = size, aug = PG variable), 1: normal (a1 = variance)
 struct NormalRows : public RcppParallel::Worker {
   const int kind;
   const std::size_t n;
@@ -367,9 +367,6 @@ struct NormalRows : public RcppParallel::Worker {
         if (kind == 0) {
           pr[r] = wi * aug[r] * (b * b);
           nm[r] = wi * b * ((y[r] - s[i] / 2.0) - aug[r] * c0);
-        } else if (kind == 1) {
-          pr[r] = wi * (b * b);
-          nm[r] = wi * b * (aug[r] - c0);
         } else {
           pr[r] = wi * (b * b) / s[i];
           nm[r] = wi * b * (y[r] - c0) / s[i];
@@ -385,7 +382,7 @@ Rcpp::List normal_part(int kind, const Rcpp::List& eta0, const Rcpp::List& eta1,
                        const Rcpp::NumericVector& aug, const Rcpp::NumericVector& w, const Rcpp::IntegerVector& elem,
                        int n_elem) {
   const std::size_t n = elem.size();
-  if ((w.size() != 1 && (std::size_t) w.size() != n) || (kind != 2 && (std::size_t) aug.size() != n) ||
+  if ((w.size() != 1 && (std::size_t) w.size() != n) || (kind == 0 && (std::size_t) aug.size() != n) ||
       (std::size_t) y.size() != n) {
     Rcpp::stop("normal_part: lengths differ");
   }

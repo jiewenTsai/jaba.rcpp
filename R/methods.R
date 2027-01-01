@@ -423,6 +423,7 @@ coordinate_vars <- function(names) sub("^(alr|chol)\\((.*)\\)$", "\\2", sub("\\[
 # names or positions. For confint(), summary() and plot()
 chosen_elements <- function(pars, names) {
   if (is.null(pars)) return(seq_along(names))
+  if (length(pars) == 0) stop("jaba: `pars` is empty. Leave it out for all parameters, or give names, for example \"b\"", call. = FALSE)
   if (is.numeric(pars)) {
     if (anyNA(pars) || any(pars != round(pars)) || any(abs(pars) > length(names)) || any(pars == 0)) {
       stop(sprintf("jaba: positions must be whole numbers from 1 to %d", length(names)), call. = FALSE)

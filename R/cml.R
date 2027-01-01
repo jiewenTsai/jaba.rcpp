@@ -233,8 +233,9 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
   }
   fit <- cml_newton(cm, pack(init), unpack, f, prior, max_iter, b = b)
   if (is.null(fit)) {
-    stop("jaba: conditional ML reached values where the likelihood or its slope is not a finite number. Give other starting ",
-      "values with `init`, use ecm(\"map\"), or write integrate_out() in place of condition_out()", call. = FALSE)
+    stop("jaba: conditional ML stopped at values where the likelihood, its slope or its curvature cannot be used. Give other ",
+      "starting values with `init`, ", if (prior != "map") "use ecm(\"map\"), ", "or write integrate_out() in place of condition_out()",
+      call. = FALSE)
   }
   u <- fit$u
   H <- fit$H
@@ -292,7 +293,7 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
 # formulas (src/cml.cpp), then taken to the unbounded scale through the derivatives of delta in the parameters.
 # When delta is linear in the parameters (Rasch, PCM, RSM, LLTM without transformed parameters) the conditional
 # likelihood is concave, and a Newton step with step halving always goes up.
-# Returns NULL when the likelihood or its slope is not a finite number
+# Returns NULL when the likelihood, its slope or its curvature cannot be used (not finite, or without a Cholesky factor)
 cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, b = NULL) {
   cml <- cm$cml
   p <- length(u)

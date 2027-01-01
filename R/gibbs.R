@@ -467,8 +467,8 @@ normal_rows <- function(cm, k, values, aug_k, y = decl_target(cm, k, values)) {
 }
 
 # The precision w of each row of declaration k (one number when it is the same in every row) and w * (y - c0), where c0 is
-# the predictor without the block. Every exact draw of a block that is linear in the predictor is built from these; a new
-# augmentation is added here
+# the predictor without the block. The joint, curve and multivariate normal draws are built from these; child_normal_part()
+# has the logit case once more, in C++. A new augmentation is added here, there and in augment()
 row_weights <- function(cm, k, c0, values, aug_k, y = decl_target(cm, k, values)) {
   fam <- cm$families[[k]]
   if (fam$type == "logit") return(list(w = aug_k, wr = y - eval_decl_short(cm, k, fam$size, values) / 2 - aug_k * c0))
@@ -495,13 +495,13 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
   v0 <- at(0)
   v1 <- at(t)
   # The same as row_weights(), in C++ together with the predictor because this is the most frequent step: kind 0 is a logit
-  # row, a1 its size; kind 2 a normal row, a1 its variance. Rows that do not read the block (elem is NA) are skipped
+  # row, a1 its size; kind 1 a normal row, a1 its variance. Rows that do not read the block (elem is NA) are skipped
   if (fam$type == "logit") {
     kind <- 0L
     a1 <- row_arg(cm, k, fam$size, values)
     y <- decl_target(cm, k, values)
   } else {
-    kind <- 2L
+    kind <- 1L
     r <- normal_rows(cm, k, values, aug_k)
     a1 <- list(x = dbl(r$var), rows = length(r$var), cols = 1L)
     y <- r$y

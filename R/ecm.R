@@ -1303,7 +1303,8 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, extrapolate =
   converged <- FALSE
   history <- list()
   moved <- stale(s1) || !is.null(near)
-  for (it in seq_len(if (moved) 0 else max_iter)) {
+  # With extrapolate = FALSE the step s1 above counts as the first of max_iter
+  for (it in seq_len(if (moved) 0 else if (extrapolate) max_iter else max(max_iter - 1, 0))) {
     # The objective is never a finite number: the starting values are too far off, and a longer run will not change that
     if (it > 10 && !any(is.finite(trace))) break
     s2 <- step(s1)
