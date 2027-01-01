@@ -1,4 +1,4 @@
-# 估計值在參數的折點上、ML 沒讀到的參數、fix(as_data = TRUE) 的比較與命名
+# Estimates at a kink of a parameter, parameters that ML does not read, comparison and naming with fix(as_data = TRUE)
 
 quietly <- \(x) suppressMessages(suppressWarnings(x))
 caught <- function(expr) {
@@ -49,7 +49,7 @@ test_that("prior = \"ml\": hyperparameters that the likelihood does not read giv
   expect_identical(r$v$values$vb, cm$values$vb)
   expect_output(print(r$v), "Not read by the likelihood, left at the starting value: mb, vb")
   expect_equal(attr(logLik(r$v), "df"), 5)
-  # 真的跑到無限遠的還是要說
+  # One that really runs off to infinity must still be reported
   d$y[d$item == 2] <- 1
   expect_match(paste(caught(cond_ecm(cond_model(cm$source$model, d), prior = "ml"))$w, collapse = " "), "b[2]", fixed = TRUE)
 })
@@ -166,7 +166,7 @@ test_that("a scale on the flat side of pmax() starts from the size of the data",
   expect_identical(r$w, character())
   expect_equal(r$v$values$mu, mean(y), tolerance = 1e-6)
   expect_equal(r$v$values$s, sqrt(mean((y - mean(y))^2)), tolerance = 1e-4)
-  # 資料的標準差比 20 小：s 沒有作用，訊息要這樣說
+  # The standard deviation of the data is smaller than 20: s has no effect, and the message must say so
   r <- caught(cond_ecm(cond_model(m, list(y = y / 60)), prior = "ml"))
   expect_match(r$w, "s has no effect on the likelihood at the last value", all = TRUE)
 })

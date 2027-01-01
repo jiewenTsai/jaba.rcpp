@@ -1,6 +1,6 @@
-# 轉成 coda 與 posterior 的物件 -----------------------------------------------------------
+# Conversion to objects of coda and posterior --------------------------------------------
 
-# 每條鏈一個矩陣
+# One matrix per chain
 chain_draws <- function(fit) {
   if (ncol(fit$draws) == 0) stop("jaba: no variable was stored; run gibbs() again without control = list(monitor = character())", call. = FALSE)
   chain <- fit$chain %||% rep(1L, nrow(fit$draws))

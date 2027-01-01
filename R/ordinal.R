@@ -1,20 +1,21 @@
-# 多類別題目：次序反應（GRM 的累積 logit／probit）、部分給分（PCM、GPCM、TPPCM）、
-# 名目反應（NRM，categorical(logit = ...)）。
+# Items with several categories: ordinal responses (cumulative logit / probit of the GRM), partial credit (PCM, GPCM,
+# TPPCM), nominal responses (NRM, categorical(logit = ...)).
 #
-# jaba.graph 的 IR：
-# - dordlogit(eta, cut)、dordprobit(eta, cut)：類別 1..K，P(y <= k) = F(cut[k] - eta)
-# - dpcm(eta, cut, disc)：log P(y = k) ∝ sum_{h < k} disc * (eta - cut[h])
-# - dtppcm(eta, cut, disc)：同上，disc 每個步驟一個（disc[h]）
-# - dcatlogit(z)：log P(y = k) = z[k] - logsumexp(z)
-# cut、disc、z 每一列是一個向量，整欄求值得到 n_rows × L 的矩陣。
-# 這些宣告的族是 general：讀到它們的參數在 Gibbs 用 MH，在 ECM 用數值牛頓的 CM 步。
+# The IR of jaba.graph:
+# - dordlogit(eta, cut), dordprobit(eta, cut): categories 1..K, P(y <= k) = F(cut[k] - eta)
+# - dpcm(eta, cut, disc): log P(y = k) ∝ sum_{h < k} disc * (eta - cut[h])
+# - dtppcm(eta, cut, disc): as above, with one disc per step (disc[h])
+# - dcatlogit(z): log P(y = k) = z[k] - logsumexp(z)
+# cut, disc and z are a vector in each row; evaluation as a whole column gives an n_rows × L matrix.
+# The family of these declarations is general: the parameters they read use MH in Gibbs, and CM steps with numerical
+# Newton in ECM.
 
 ordinal_dists <- c("dordlogit", "dordprobit", "dpcm", "dtppcm")
 
 is_ordinal_dist <- function(dist) dist %in% ordinal_dists
 
-# 宣告 k 的式子整欄求值，每一列一個長度 L 的向量：回傳 n_rows × L。
-# 向量化求值不成功時逐列求值（慢，但一定對）
+# Evaluate an expression of declaration k as a whole column, one vector of length L per row: returns n_rows × L.
+# When the vectorised evaluation fails, evaluate row by row (slow, but always right)
 eval_decl_mat <- function(cm, k, expr, values) {
   d <- cm$ir$decls[[k]]
   n <- d$n_rows
@@ -28,7 +29,7 @@ eval_decl_mat <- function(cm, k, expr, values) {
   eval_rows_vec(cm, k, expr, values)
 }
 
-# 次序與部分給分宣告每一列的類別對數機率（n_rows × K）
+# The log probabilities of the categories in each row of an ordinal or partial credit declaration (n_rows × K)
 ordinal_logp <- function(dist, eta, cut, disc = 1) {
   n <- length(eta)
   L <- ncol(cut)
@@ -40,7 +41,8 @@ ordinal_logp <- function(dist, eta, cut, disc = 1) {
     m <- apply(lp, 1, max)
     return(lp - (m + log(rowSums(exp(lp - m)))))
   }
-  # 累積模型：P(y = k) = F(c_k - eta) - F(c_{k-1} - eta)。上尾用 1 - F 的形式，數值較穩
+  # Cumulative model: P(y = k) = F(c_k - eta) - F(c_{k-1} - eta). The upper tail uses the form 1 - F, which is numerically
+  # more stable
   z <- cut - eta
   lower <- if (dist == "dordlogit") \(q) stats::plogis(q, log.p = TRUE) else \(q) stats::pnorm(q, log.p = TRUE)
   upper <- if (dist == "dordlogit") \(q) stats::plogis(q, lower.tail = FALSE, log.p = TRUE) else
@@ -51,7 +53,7 @@ ordinal_logp <- function(dist, eta, cut, disc = 1) {
   if (L > 1) for (h in 2:L) {
     a <- z[, h - 1]
     b <- z[, h]
-    # log(F(b) - F(a))，a < b：兩端都在右尾時用上尾機率相減
+    # log(F(b) - F(a)), a < b: when both ends are in the right tail, subtract the upper tail probabilities
     right <- a > 0
     out <- numeric(n)
     out[!right] <- lower(b[!right]) + log1p(-exp(lower(a[!right]) - lower(b[!right])))
@@ -74,7 +76,7 @@ ordinal_args <- function(cm, k, values) {
 
 ordinal_type <- function(dist) c(dpcm = 0L, dtppcm = 0L, dordlogit = 1L, dordprobit = 2L)[[dist]]
 
-# 被選到那一類的對數機率（C++，不必算整個類別矩陣）
+# The log probability of the chosen category (C++, no need to compute the whole category matrix)
 ordinal_chosen <- function(dist, eta, cut, disc, x) {
   .ordinal_loglik_nodes(ordinal_type(dist), dbl(as.matrix(eta)), dbl(cut), dbl(as.matrix(disc)), dbl(x))
 }
@@ -91,7 +93,8 @@ ordinal_decl_simulate <- function(cm, k, values) {
   draw_rows_cat(ordinal_logp(d$dist, a$eta, a$cut, a$disc))
 }
 
-# ECM：所有節點上的對數概似（n_rows × Q）。cut、disc 讀到積分變數時每個節點不同，回傳 NULL（逐節點迴圈）
+# ECM: the log-likelihood at all nodes (n_rows × Q). When cut or disc reads an integrated variable they differ between
+# nodes, and NULL is returned (loop over the nodes)
 ordinal_loglik_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   a <- jaba.graph::ir_dist_args(d)
@@ -104,8 +107,10 @@ ordinal_loglik_nodes <- function(cm, setup, k, values, stacked) {
   ordinal_chosen(d$dist, eta, cut, disc, decl_target(cm, k, values))
 }
 
-# NRM（categorical(logit = ...)）在所有節點上的對數概似。只有一個積分變數、logit 對它是仿射時：
-# z = A + B theta，A、B 各求值一次，再對每個節點算 logsumexp。不符合時回傳 NULL（逐節點迴圈）
+# The log-likelihood of the NRM (categorical(logit = ...)) at all nodes. With only one integrated variable, in which the
+# logits are affine:
+# z = A + B theta; A and B are evaluated once each, then logsumexp is computed at each node. Returns NULL when this does
+# not hold (loop over the nodes)
 cat_loglik_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   if (d$dist != "dcatlogit" || is.null(setup$latent_children) || !is.null(setup$freq)) return(NULL)
@@ -113,7 +118,7 @@ cat_loglik_nodes <- function(cm, setup, k, values, stacked) {
   v <- intersect(all.vars(z), names(stacked))
   if (length(v) != 1) return(NULL)
   ch <- Find(\(c) c$decl == k && identical(c$var, v), setup$latent_children)
-  # 類別變數在索引裡（lg[item, z[person], ]），值只能是 1..K，沒有線性可言
+  # A class variable inside the index (lg[item, z[person], ]) can only take the values 1..K, and linearity has no meaning
   if (is.null(ch) || anyNA(ch$elem) || is_discrete_var(cm, v)) return(NULL)
   at <- function(x) {
     values[[v]][] <- x
@@ -123,7 +128,7 @@ cat_loglik_nodes <- function(cm, setup, k, values, stacked) {
   B <- at(1) - A
   Q <- nrow(setup$nodes)
   if (!affine_in(z, v)) return(NULL)
-  # 係數在大數值上也要準
+  # The coefficients must also be accurate at large values
   for (x in c(range(stacked[[v]]), -0.7, 2)) {
     if (!isTRUE(max(abs(at(x) - (A + x * B))) <= 1e-8 * (1 + abs(x)) * (1 + max(abs(A), abs(B))))) return(NULL)
   }

@@ -1,4 +1,5 @@
-# 平滑曲線在 cond_ecm()：laplace() 把權重積掉。參考值：jaba.torch 與獨立的程式直接求 L 的眾數
+# Smooth curves in cond_ecm(): laplace() integrates out the weights. Reference values: jaba.torch and a separate program
+# that looks for the mode of L directly
 
 close_to <- function(got, want, tol) expect_lt(max(abs(got - want) / pmax(abs(want), 1e-8)), tol)
 fit_values <- \(f, vars) unlist(f$values[vars], use.names = FALSE)
@@ -12,10 +13,10 @@ test_that("a curve on a normal response is at the mode with the weights integrat
   expect_true(g$converged)
   close_to(fit_values(g, c("curve_sd", "slope", "sigma")), c(0.05337, 0.24553, 0.50946), 2e-4)
 
-  # w 在參數後面，不算自由參數
+  # w comes after the parameters and does not count as free parameters
   expect_equal(names(coef(f)), c("level", "slope", "curve_sd", "sigma", sprintf("w[%d]", 1:18)))
   expect_equal(attr(logLik(f), "df"), 4)
-  # logLik：y 的邊際分配是多變量常態，這個模型的 Laplace 近似是精確的
+  # logLik: the marginal distribution of y is multivariate normal, and the Laplace approximation of this model is exact
   v <- f$values
   S <- v$curve_sd^2 * tcrossprod(d$wiggle) + diag(v$sigma^2, 300)
   r <- d$y - v$level - v$slope * d$line
@@ -23,12 +24,13 @@ test_that("a curve on a normal response is at the mode with the weights integrat
   expect_equal(as.numeric(logLik(f)), exact, tolerance = 1e-8)
   expect_output(print(f), "Integrated out (Laplace): w (18)", fixed = TRUE)
 
-  # 資料在先驗之外不影響：prior = "ml" 仍然保留 w 的先驗
+  # Data outside the prior make no difference: prior = "ml" still keeps the prior of w
   ml <- cond_ecm(smooth_cm(smooth_m1, d), prior = "ml")
   expect_true(ml$converged)
   expect_gt(as.numeric(logLik(ml)), exact)
 
-  # 帶子：線性高斯模型的 w 與 slope 給定標準差時有封閉解，帶子至少要那麼寬
+  # Band: in a linear Gaussian model, w and slope given the standard deviations have a closed form, and the band must be at
+  # least that wide
   s <- summary(f)
   expect_equal(s$par, names(coef(f)))
   expect_true(all(is.finite(s$se)))
@@ -53,7 +55,7 @@ test_that("a curve in the mean of an ability", {
   g <- cond_ecm(smooth_cm(smooth_m2, smooth_data2(TRUE)))
   close_to(fit_values(g, c("curve_sd", "slope")), c(0.1321, 0.4557), 0.01)
 
-  # 帶子和抽樣器的相近
+  # The band is close to that of the sampler
   set.seed(2)
   draws <- cond_gibbs(smooth_cm(smooth_m2, d), n_iter = 3000, n_burn = 1000)
   at <- seq(6, 18, length.out = 41)
@@ -77,13 +79,13 @@ test_that("one curve per group, a curve on a logit, two curves", {
   expect_equal(f$setup$laplace$vars, c("w", "v"))
 })
 
-# L 的差分，和 CM 步用的期望目標（含 x_r）的差分
+# Differences of L, and differences of the expected objective that the CM step uses (with x_r)
 gradients <- function(cm, vars, move = \(v) v) {
   plan <- jaba.rcpp:::ald_blocks_numeric(cond_plan(cm))
   setup <- jaba.rcpp:::ecm_setup(cm, plan, "map", NULL)
   values <- move(cm$values)
   if (!is.null(setup$grid_z)) {
-    # 先解出 u，再放格點
+    # First solve for u, then place the grid
     for (i in 1:3) {
       setup <- jaba.rcpp:::adapt_setup_numeric(cm, setup, values)
       values <- jaba.rcpp:::ecm_objective(cm, setup, values)$values
@@ -111,7 +113,7 @@ test_that("the CM steps climb the objective: every term for the uncertainty of t
   }
   g <- gradients(smooth_cm(smooth_mC, smooth_dataC()), c("sigma", "speed_sd", "curve_sd", "p_sd", "slope", "xi"), start)
   expect_equal(g["L", ], g["Q", ], tolerance = 1e-4)
-  # 因素負荷：殘差的斜率隨參數改變
+  # Factor loadings: the slope of the residual changes with the parameters
   set.seed(3)
   N <- 120
   age <- runif(N, 6, 18)
@@ -164,7 +166,7 @@ test_that("without laplace() the fit says that the SD is not an estimate", {
   expect_warning(f <- cond_ecm(smooth_cm(plain, d)), "laplace()", fixed = TRUE)
   if (length(f$zero_sd$zero) > 0) expect_false(f$converged)
   expect_equal(f$zero_sd$joint, "w")
-  # 一般的階層先驗：標準差掉到 0
+  # An ordinary hierarchical prior: the standard deviation drops to 0
   set.seed(1)
   g <- list(y = rnorm(60, 0, 1), id = rep(1:12, 5), G = 12)
   m <- jaba.graph::jaba_model({
@@ -197,7 +199,7 @@ test_that("an SD of 0 with laplace() is a straight line, and the fit says so", {
 })
 
 test_that("a weak curve ends at an SD of 0 when a straight line is the higher maximum", {
-  # 剖面有兩座山：su 約 0.31（-155.3096）與 0（-154.6836），中間隔著低谷
+  # The profile has two peaks: su about 0.31 (-155.3096) and 0 (-154.6836), with a valley in between
   hinge <- function(x, K) outer(x, seq(0.1, 0.9, length.out = K), \(a, b) pmax(a - b, 0))
   m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 50)
@@ -215,7 +217,7 @@ test_that("a weak curve ends at an SD of 0 when a straight line is the higher ma
   tr <- sample(c(0, 0.1, 0.3, 1), 1)
   y <- 1 + x + drop(Z %*% rnorm(9)) * tr + rnorm(n, 0, 0.5)
   X <- cbind(1, x)
-  # 其他參數取最大之後，su / s 的精確概似
+  # Exact likelihood of su / s after maximizing over the other parameters
   profile <- function(ratio) {
     ch <- chol(diag(n) + ratio^2 * tcrossprod(Z))
     r <- qr.resid(qr(backsolve(ch, X, transpose = TRUE)), backsolve(ch, y, transpose = TRUE))
@@ -258,11 +260,11 @@ test_that("cond_ecm() stops when it cannot integrate the vector", {
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); y ~ asymmetric_laplace(wiggle %*% w, 1, 0.5, observed = TRUE) }), d)
   stops(quote({ s ~ gamma(2, 2); w ~ normal(0, s, dim = K) |> laplace(); m ~ normal(0, 1, dim = K2)
     z1 ~ categorical(c(0.5, 0.5), dim = n) |> enumerate(); y ~ normal(m[z1] + wiggle %*% w, 1, observed = TRUE) }), d, "enumerate()")
-  # collapse = TRUE 的抽樣器不積掉 w
+  # The sampler with collapse = TRUE does not integrate out w
   cm <- smooth_cm(smooth_m2, smooth_data2(N = 40, J = 4))
   expect_error(cond_gibbs(cm, collapse = TRUE), "Use collapse = FALSE", fixed = TRUE)
   expect_error(cond_ecm(cm, bounds = list(w = c(-1, 1))), "cannot have `bounds`", fixed = TRUE)
-  # 其他方法照常能用
+  # The other methods work as usual
   fit <- cond_ecm(cm)
   expect_length(fit$eap, 40)
   expect_equal(nrow(confint(fit)), length(coef(fit)))

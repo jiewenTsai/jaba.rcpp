@@ -1,16 +1,21 @@
-# ---- bifactor 的維度縮減（Gibbons 與 Hedeker 1992；Cai、Yang 與 Hansen 2011）-------------------
+# ---- Dimension reduction for bifactor (Gibbons and Hedeker 1992; Cai, Yang and Hansen 2011) ------
 #
-# 兩個 quadrature() 變數：一般因素 g（每人一個）與特定因素 s（每人每組一個，N × S），先驗都是常數的常態。
-# 每一列讀 g[人] 與 s[人, 組]。單位是 s 的元素（人, 組），節點是 (g, s) 的二維格點 (q, r)，所以既有的
-# 二維積分核心（仿射快速路徑、set_node()）照用。人 p 的邊際概似
-#   L_p = sum_q W_q prod_s L_ps(q)，L_ps(q) = sum_r W_r exp(l_ps(q, r))，
-# l_ps(q, r) 是單位 (p, s) 的列在節點 (q, r) 的對數概似總和。成本是 N S Q^2，不是 N Q^(1+S)。
-# 單位 (p, s) 在節點 (q, r) 的事後權重是 (g_p, s_ps) 的聯合事後機率：
+# Two quadrature() variables: the general factor g (one per person) and the specific factor s (one per person
+# and group, N x S), both with constant normal priors.
+# Each row reads g[person] and s[person, group]. The units are the elements of s (person, group) and the nodes
+# are the two-dimensional grid (q, r) of (g, s), so the existing two-dimensional integration core (affine fast
+# path, set_node()) is used as it is. The marginal likelihood of person p is
+#   L_p = sum_q W_q prod_s L_ps(q), L_ps(q) = sum_r W_r exp(l_ps(q, r)),
+# where l_ps(q, r) is the sum of the log-likelihoods of the rows of unit (p, s) at node (q, r). The cost is
+# N S Q^2, not N Q^(1+S).
+# The posterior weight of unit (p, s) at node (q, r) is the joint posterior probability of (g_p, s_ps):
 #   w = exp(W_q + W_r + l_ps(q, r) + sum_{s' != s} log L_ps'(q) - log L_p)
-#     = exp(W_q + A_p(q) - log L_p) * exp(W_r + l_ps(q, r) - log L_ps(q))，A_p(q) = sum_s log L_ps(q)。
-# 每個單位的權重總和是 1，對 r 加總後和 s 無關（g 的事後分配對每組都一樣），CM 步照常用 weights[單位, 節點]
+#     = exp(W_q + A_p(q) - log L_p) * exp(W_r + l_ps(q, r) - log L_ps(q)), A_p(q) = sum_s log L_ps(q).
+# The weights of each unit sum to 1, and after summing over r they do not depend on s (the posterior
+# distribution of g is the same for every group), so the CM steps use weights[unit, node] as usual
 
-# 認出 bifactor 的形狀；不是的話回傳 NULL，交給一般的聯合積分
+# Recognises the shape of a bifactor; if it is not one, returns NULL and leaves it to the general joint
+# integration
 bifactor_shape <- function(cm, plan, latent) {
   n <- vapply(latent, \(v) plan[[v]]$n_elem, numeric(1))
   if (any(vapply(latent, \(v) !plan[[v]]$update %in% c("normal", "mh") || !is.null(plan[[v]]$unit) ||
@@ -22,7 +27,7 @@ bifactor_shape <- function(cm, plan, latent) {
   for (v in latent) {
     if (!constant_normal_prior(cm, plan[[v]])) return(NULL)
   }
-  # 每個讀到 s 的宣告也讀 g，同一列的 g 元素就是那個 s 元素的人
+  # Every declaration that reads s also reads g, and the g element in the same row is the person of that s element
   person <- rep(NA_integer_, plan[[spec]]$n_elem)
   kids_s <- plan[[spec]]$children
   kids_g <- plan[[gen]]$children
@@ -52,11 +57,11 @@ bifactor_setup <- function(cm, plan, bf, setup, n_nodes) {
   gh <- lapply(nn$n, gauss_hermite)
   Q <- lengths(lapply(gh, `[[`, "nodes"))
   n_units <- length(bf$person)
-  # 權重與節點陣列是 單位 × 節點數（兩個變數的節點數相乘）
+  # The arrays of weights and nodes are units x number of nodes (product of the node numbers of the two variables)
   ecm_memory_check(cm, n_units, prod(Q), 2, bf$decls)
   ag <- decl_args(cm, plan[[bf$gen]]$prior_decl, cm$values)
   as <- decl_args(cm, plan[[bf$spec]]$prior_decl, cm$values)
-  # 節點順序同 expand.grid(g, s)：節點 k = q + (r - 1) Q[1]
+  # The order of the nodes is that of expand.grid(g, s): node k = q + (r - 1) Q[1]
   grid_z <- as.matrix(expand.grid(gh[[1]]$nodes, gh[[2]]$nodes))
   nodes <- cbind(ag$mean[1] + ag$sd[1] * grid_z[, 1], as$mean[1] + as$sd[1] * grid_z[, 2])
   setup$joint <- TRUE
@@ -79,21 +84,22 @@ bifactor_setup <- function(cm, plan, bf, setup, n_nodes) {
   setup$cont_cols <- 1:2
   setup$prior_varies <- FALSE
   setup$node_array <- array(rep(nodes, each = n_units), c(n_units, nrow(nodes), 2))
-  setup$shared_grid <- TRUE  # C++ 核心只讀 節點 × 2 的格點
+  setup$shared_grid <- TRUE  # the C++ core reads only a grid of nodes x 2
   setup$log_prior_nodes <- NULL
   setup$bifactor <- list(Q = Q, logw = lapply(gh, \(g) log(g$weights)), person = bf$person, n_person = bf$n_person)
   setup$params <- setdiff(cm$est_vars, setup$latent)
   setup
 }
 
-# l：單位 × 節點的對數概似，節點是 g 的 Q[1] 個乘上 s 的 Q[2] 個。回傳邊際目標與單位 × 節點的權重
+# l: log-likelihood by units x nodes, where the nodes are the Q[1] of g times the Q[2] of s. Returns the
+# marginal objective and the weights by units x nodes
 bifactor_reduce <- function(setup, l, other, person_only = FALSE) {
   bf <- setup$bifactor
   Qg <- bf$Q[1]
   Qs <- bf$Q[2]
   n <- nrow(l)
   lse_cols <- row_logsumexp
-  # log L_ps(q)：對 r 做 logsumexp。l[, q + (r - 1) Qg]
+  # log L_ps(q): logsumexp over r. l[, q + (r - 1) Qg]
   L <- array(l, c(n, Qg, Qs))
   Lps <- matrix(0, n, Qg)
   for (q in seq_len(Qg)) Lps[, q] <- lse_cols(sweep(matrix(L[, q, ], n), 2, bf$logw[[2]], "+"))
@@ -103,11 +109,11 @@ bifactor_reduce <- function(setup, l, other, person_only = FALSE) {
   Lp <- lse_cols(sweep(A, 2, bf$logw[[1]], "+"))
   if (person_only) return(Lp)
   p <- bf$person
-  # 權重：exp(W_q + A_p(q) - log L_p) * exp(W_r + l(q, r) - log L_ps(q))
+  # Weights: exp(W_q + A_p(q) - log L_p) * exp(W_r + l(q, r) - log L_ps(q))
   outer_q <- exp(sweep(A[p, , drop = FALSE], 2, bf$logw[[1]], "+") - Lp[p])
   w <- array(0, c(n, Qg, Qs))
   for (r in seq_len(Qs)) w[, , r] <- outer_q * exp(L[, , r] + bf$logw[[2]][r] - Lps)
-  # 某個單位在所有節點都不可能（Lps = -Inf）：權重是 NaN，改成 0
+  # A unit that is impossible at all nodes (Lps = -Inf): its weights are NaN, set to 0
   w[is.nan(w)] <- 0
   list(value = sum(Lp) + other, weights = matrix(w, n, Qg * Qs))
 }

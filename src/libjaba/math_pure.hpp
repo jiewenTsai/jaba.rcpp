@@ -1,13 +1,16 @@
-// 純 C++ 的分配函數（不碰 R），給多緒的 worker 用。pnorm 是 R nmath/pnorm.c 的 Cody（1969）演算法，
-// qnorm 是 R nmath/qnorm.c 的 Wichura（1988）AS241，兩者都照 R 的對數尺度處理移植（R 與 libjaba 都是 GPL）。
-// 數值和 R 的 pnorm()、qnorm() 相同到捨入誤差（tests/testthat/test-pure.R）。
-// Rmath 本身在實務上可以多緒呼叫，但 R 不保證；這個後端讓 worker 完全不依賴它。
+// Distribution functions in plain C++ (they do not touch R), for the multithreaded workers. pnorm is the algorithm of
+// Cody (1969) in R's nmath/pnorm.c, and qnorm is AS241 of Wichura (1988) in R's nmath/qnorm.c; both are ported with R's
+// treatment of the log scale (R and libjaba are both GPL).
+// The values equal those of pnorm() and qnorm() in R up to rounding error (tests/testthat/test-pure.R).
+// In practice Rmath itself can be called from several threads, but R does not guarantee it; with this backend the workers
+// do not depend on it at all.
 //
 // pnorm.c: Copyright (C) 2000-2024 The R Core Team, Copyright (C) 2003 The R Foundation, Copyright (C) 1998 Ross Ihaka.
 // qnorm.c: Copyright (C) 2000--2023 The R Core Team, Copyright (C) 1998 Ross Ihaka,
 //          based on AS 241 (C) 1988 Royal Statistical Society.
-// R 的 Mathlib 是 GPL 第 2 版以上，這裡照第 3 版以上使用。libjaba 的改動（2026）：改成不呼叫 R 的
-// 標頭函數，平均數與標準差固定為 0 與 1。這個檔其餘的部分是 libjaba 的，Copyright (C) 2026 Jie-Wen Tsai。
+// R's Mathlib is under the GPL version 2 or later; it is used here under version 3 or later. Changes made by libjaba
+// (2026): the functions no longer call R's header functions, and the mean and the standard deviation are fixed at 0
+// and 1. The rest of this file belongs to libjaba, Copyright (C) 2026 Jie-Wen Tsai.
 #ifndef LIBJABA_MATH_PURE_HPP
 #define LIBJABA_MATH_PURE_HPP
 
@@ -24,7 +27,7 @@ constexpr double nan = std::numeric_limits<double>::quiet_NaN();
 constexpr double one_sqrt_2pi = 0.398942280401432677939946059934;
 constexpr double ln_sqrt_2pi = 0.918938533204672741780329736406;
 
-// 回傳下尾與上尾（log_p 時是對數）
+// Returns the lower and the upper tail (their logs when log_p)
 inline void pnorm_both(double x, double& cum, double& ccum, bool lower, bool upper, bool log_p) {
   static const double a[5] = {2.2352520354606839287, 161.02823106855587881, 1067.6894854603709582,
                               18154.981253343561249, 0.065682337918207449113};
@@ -170,7 +173,7 @@ inline double qnorm(double p, bool lower, bool log_p) {
           (((((((r * 2.04426310338993978564e-15 + 1.4215117583164458887e-7) * r + 1.8463183175100546818e-5) * r +
                7.868691311456132591e-4) * r + .0148753612908506148525) * r + .13692988092273580531) * r +
             .59983220655588793769) * r + 1.);
-    // 很遠的尾巴：在對數尺度上用牛頓法修正（R 4.3 起的作法相同精神），x 是小的那一尾
+    // Very far tail: correction by Newton's method on the log scale (the same idea as in R since 4.3); x is the smaller tail
     if (log_p || r > 22) {
       double x = -val;
       for (int it = 0; it < 4; ++it) {
@@ -196,7 +199,7 @@ inline double log1pexp(double x) {
 
 }  // namespace pure_detail
 
-// 純數學後端：沒有亂數（要亂數時配 StreamBackend<PureMath>）
+// Backend with the mathematical functions only: no random numbers (for those, combine it with StreamBackend<PureMath>)
 struct PureMath {
   static double pnorm(double x, bool lower, bool log_p) { return pure_detail::pnorm(x, lower, log_p); }
   static double qnorm(double p, bool lower, bool log_p) { return pure_detail::qnorm(p, lower, log_p); }

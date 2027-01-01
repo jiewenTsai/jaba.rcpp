@@ -1,4 +1,5 @@
-# 概似與梯度一次算完（.score_by、.affine_score）：和差分比，新舊兩條路的結果相同
+# Likelihood and gradient in one pass (.score_by, .affine_score): against differences; the old and the new path give the
+# same result
 
 `%|na|%` <- function(a, b) if (is.na(a)) b else unname(a)
 
@@ -92,7 +93,7 @@ test_that("the weighted node kernel gives the right gradient and Hessian for eve
   id <- seq_len(n)
   for (kind in 3:6) {
     K <- if (kind == 4) L + 1 else L
-    # u1、u2、u3 移動前三個切點（或截距），u4 是斜率
+    # u1, u2, u3 move the first three cutpoints (or intercepts), u4 is the slope
     parts <- function(u) {
       cut <- matrix(c(-1, 0.2, 1.1, 0.4)[seq_len(K)], n, K, byrow = TRUE)
       cut[, 1:3] <- cut[, 1:3] + rep(u[1:3], each = n)

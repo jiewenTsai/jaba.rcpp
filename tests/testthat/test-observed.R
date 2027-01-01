@@ -1,4 +1,5 @@
-# 觀測資料的定義域檢查（該錯就錯）與截斷常數在遠尾的精度
+# Checks of the domain of observed data (an error where there should be one) and the precision of truncation constants in
+# the far tails
 
 m_bern <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
@@ -41,6 +42,6 @@ test_that("truncation mass stays accurate far in either tail", {
     expect_true(is.finite(got))
     expect_equal(got, ref, tolerance = 1e-12)
   }
-  # 直接相減會在這裡變成 log(0) = -Inf
+  # Direct subtraction would give log(0) = -Inf here
   expect_equal(log(pnorm(41) - pnorm(40)), -Inf)
 })

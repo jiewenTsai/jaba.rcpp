@@ -1,4 +1,5 @@
-# cond_gibbs(collapse = TRUE)：能力在格點上消去，後驗相同的人合併，參數從邊際後驗抽
+# cond_gibbs(collapse = TRUE): ability is eliminated on a grid, persons with the same posterior are merged, and the
+# parameters are drawn from the marginal posterior
 
 test_that("the merged sampler returns parameters and person summaries", {
   d <- sim_poly(N = 300, J = 4, K = 3, type = "pcm")
@@ -7,12 +8,12 @@ test_that("the merged sampler returns parameters and person summaries", {
   g <- cond_gibbs(cm, n_iter = 60, n_burn = 60, collapse = TRUE)
   expect_equal(nrow(g$draws), 60)
   expect_false(any(grepl("^theta", colnames(g$draws))))
-  # 所有題目共用一個斜率：一類是一個總分
+  # All items share one slope: one class is one total score
   expect_equal(g$n_patterns, length(unique(rowSums(d$wide))))
   expect_length(g$eap, d$N)
   expect_true(all(g$psd > 0))
   expect_gt(g$accept, 0.2)
-  # 總分相同的人摘要相同，總分越高能力越高
+  # Persons with the same total score have the same summary, and the higher the total score, the higher the ability
   score <- rowSums(d$wide)
   expect_true(all(tapply(g$eap, score, \(x) diff(range(x))) == 0))
   expect_gt(stats::cor(g$eap, score), 0.95)
@@ -25,7 +26,7 @@ test_that("the curvature from Louis's identity equals the differenced gradient",
   for (case in list(list(model_2pl, sim_2pl(N = 300, J = 4, seed = 5)), list(model_pcm, sim_poly(N = 300, J = 4, K = 3, type = "pcm")))) {
     fit <- cond_ecm(cond_model(case[[1]], case[[2]]), prior = "map")
     setup <- fit$collapse$setup %||% fit$setup
-    # Louis 的公式是給不動的節點用的：停在擬合結束時的位置
+    # The formula of Louis is for nodes that do not move: they stay where they were at the end of the fit
     setup$adaptive <- FALSE
     setup$stack_cache <- new.env(parent = emptyenv())
     setup$stack_init <- fit$values
@@ -83,7 +84,7 @@ test_that("the gradient from the EM identity is the gradient of the marginal pos
     (m$lp(u + e)$value - m$lp(u - e)$value) / 2e-5
   }, numeric(1))
   expect_equal(m$grad(u), numeric_grad, tolerance = 1e-5)
-  # 眾數上梯度是 0，曲率是正定的
+  # At the mode the gradient is 0 and the curvature is positive definite
   lap <- marginal_laplace(m)
   expect_lt(max(abs(m$grad(lap$mode)) * sqrt(diag(lap$cov))), 1e-3)
   expect_true(all(eigen(lap$cov, symmetric = TRUE)$values > 0))
@@ -102,7 +103,8 @@ test_that("the merged sampler and the sampler with one theta per person agree", 
     B <- b$draws[, colnames(A)]
     z <- (colMeans(A) - colMeans(B)) / sqrt(apply(A, 2, batch_mcse)^2 + apply(B, 2, batch_mcse)^2)
     expect_lt(max(abs(z)), z_max)
-    # 比中間 90% 的寬度：斜率接近 0 的題目難度尾巴很長，5000 個抽樣的標準差差到三成也只是抽樣誤差
+    # Compares the width of the middle 90%: the difficulty of an item with a slope near 0 has a very long tail, and with 5000
+    # draws even a difference of thirty percent in the standard deviation is only sampling error
     width <- \(x) diff(stats::quantile(x, c(0.05, 0.95)))
     ratio <- apply(A, 2, width) / apply(B, 2, width)
     expect_gt(min(ratio), 0.8)
@@ -113,7 +115,7 @@ test_that("the merged sampler and the sampler with one theta per person agree", 
 })
 
 test_that("the proposal weights give the log marginal likelihood (against a direct integral)", {
-  # 一題兩類：斜率與一個步驟，兩個自由參數，可以直接在平面上積分
+  # One item with two categories: a slope and a step, two free parameters, so direct integration over the plane is possible
   d <- sim_poly(N = 300, J = 1, K = 2, type = "pcm")
   cm <- cond_model(model_pcm, d)
   set.seed(4)
@@ -132,7 +134,7 @@ test_that("the proposal weights give the log marginal likelihood (against a dire
   lw[!is.finite(lw)] <- -Inf
   direct <- max(lw) + log(sum(exp(lw - max(lw))) * (z[2] - z[1])^2) + sum(log(diag(lap$R)))
   expect_lt(abs(g$proposal$log_evidence - direct), max(4 * g$proposal$mcse, 0.02))
-  # n_weights = 0 不算，也不動抽樣值
+  # n_weights = 0 computes nothing and does not touch the draws
   set.seed(4)
   g0 <- cond_gibbs(cm, n_iter = 100, n_burn = 100, collapse = TRUE, n_weights = 0)
   expect_null(g0$proposal)
@@ -168,17 +170,17 @@ test_that("the marginal sampler mixes three moves and reports them", {
   expect_true(all(g$moves[c("independent", "random_walk", "augmentation")] > 0))
   expect_true(g$adapted)
   expect_false(anyNA(g$draws))
-  # 同一個種子結果相同
+  # The same seed gives the same result
   set.seed(1)
   again <- cond_gibbs(cm, collapse = TRUE, n_iter = 400, n_burn = 400, n_weights = 0)
   expect_identical(again$draws, g$draws)
-  # 掃描裡有 MH 區塊時回報它們的接受率
+  # When there are MH blocks in the sweep, their acceptance rates are reported
   cm2 <- cond_model(model_gpcm, sim_poly(N = 120, J = 4, K = 3, type = "gpcm"))
   set.seed(2)
   g2 <- cond_gibbs(cm2, collapse = TRUE, n_iter = 300, n_burn = 300, n_weights = 0)
   expect_gt(g2$moves[["augmentation"]], 0)
   expect_true(all(g2$accept_da > 0 & g2$accept_da < 1))
-  # 很短的預燒也跑得動（不換提議、不調比例）
+  # A very short burn-in also runs (the proposal is not changed and the proportions are not tuned)
   set.seed(3)
   short <- cond_gibbs(cm, collapse = TRUE, n_iter = 20, n_burn = 1, n_weights = 0)
   expect_false(short$adapted)
@@ -186,17 +188,17 @@ test_that("the marginal sampler mixes three moves and reports them", {
   set.seed(3)
   none <- cond_gibbs(cm, collapse = TRUE, n_iter = 20, n_burn = 0, n_weights = 0)
   expect_false(anyNA(none$draws))
-  # 不留抽樣值也不會錯
+  # Keeping no draws is not an error either
   empty <- cond_gibbs(cm, collapse = TRUE, n_iter = 0, n_burn = 10, n_weights = 0)
   expect_equal(nrow(empty$draws), 0)
   expect_null(empty$eap)
-  # 使用者的亂數設定不影響結果（掃描一律用平行亂數流）
+  # The user's settings for random numbers do not affect the result (the sweep always uses the parallel random streams)
   old <- options(jaba.rng = "r")
   set.seed(1)
   other <- cond_gibbs(cm, collapse = TRUE, n_iter = 400, n_burn = 400, n_weights = 0)
   options(old)
   expect_identical(other$draws, g$draws)
-  # 測試用的開關：0 與 0L 都是關掉掃描
+  # Switch for the tests: 0 and 0L both turn off the sweep
   for (off in list(0, 0L)) {
     old <- options(jaba.collapse_da = off)
     set.seed(1)
@@ -207,7 +209,7 @@ test_that("the marginal sampler mixes three moves and reports them", {
   }
 })
 
-# 起點與掃描，直接拿內部的零件出來測
+# Start and sweep, tested directly on the internal parts
 grid_parts <- function(cm) {
   old <- options(jaba.rng = "stream")
   on.exit(options(old))
@@ -219,21 +221,23 @@ grid_parts <- function(cm) {
 }
 
 test_that("a start at a saddle point is left, towards the mirror mode with the larger parameters", {
-  # NRM 的斜率從 0 出發：正負對稱，ECM 停在鞍點，那裡的負 Hessian 不是正定
+  # The NRM slopes start at 0: the sign is symmetric, ECM stops at the saddle point, and the negative Hessian there is not
+  # positive definite
   d <- sim_poly(N = 400, J = 3, K = 3, type = "gpcm")
   d$zero <- matrix(c(0, NA, NA), 3, 3, byrow = TRUE)
   cm <- cond_model(model_nrm, d)
   set.seed(1)
-  # 只有抽樣走得慢的警告（600 次抽樣太短），沒有起點的警告
+  # Only the warning that the chain mixes slowly (600 draws are too few), no warning about the start
   said <- capture_warnings(g <- cond_gibbs(cm, collapse = TRUE, n_iter = 600, n_burn = 600, n_weights = 0))
   expect_match(said, "collapse = TRUE move badly.*effective draws out of 600")
   expect_length(said, 1)
   expect_gt(g$accept, 0.1)
-  # 兩個鏡像的眾數一樣高，固定取斜率為正的那個：能力估計和總分同方向
+  # The two mirrored modes are equally high, and the one with positive slopes is always taken: the ability estimates go in
+  # the same direction as the total score
   slopes <- colMeans(g$draws)[sprintf("sl[%d,%d]", rep(1:3, 2), rep(2:3, each = 3))]
   expect_true(all(slopes > 0.3))
   expect_gt(cor(as.numeric(g$eap), as.numeric(tapply(d$y, d$person, sum))), 0.9)
-  # 起點可以自己給，可以只給一部分變數；fix() 固定的元素改不動
+  # The user can give the start, also for only some of the variables; elements fixed by fix() cannot be changed
   init <- cm$values
   init$sl[, -1] <- -matrix(c(0.7, 1.4), 3, 2, byrow = TRUE)
   init$sl[, 1] <- 1
@@ -246,7 +250,8 @@ test_that("a start at a saddle point is left, towards the mirror mode with the l
 })
 
 test_that("a parameter that the ECM fit puts on its bound is sampled, and slopes near 0 do not break the mode search", {
-  # 反向計分的一題：斜率的 ECM 值在下界 0，自由尺度是負無限大。它不能被當成固定的
+  # One reverse-scored item: the ECM value of its slope is at the lower bound 0, minus infinity on the free scale. It must
+  # not be taken as fixed
   d <- sim_2pl(N = 300, J = 6, seed = 3)
   d$y[d$item == 1] <- 1L - d$y[d$item == 1]
   cm <- cond_model(model_2pl, d)
@@ -257,7 +262,8 @@ test_that("a parameter that the ECM fit puts on its bound is sampled, and slopes
   expect_true(all(apply(g$draws, 2, sd) > 0))
   expect_gt(mean(g$draws[, "a[1]"]), 0.01)
   expect_lt(mean(g$draws[, "a[1]"]), 0.3)
-  # 三題是純雜訊：斜率很小，ECM 的點在自由尺度上梯度是 1、曲率接近 0，不加阻尼的牛頓步會飛出去
+  # Three items are pure noise: the slopes are very small, and at the ECM point the gradient is 1 and the curvature close to
+  # 0 on the free scale, so a Newton step without damping would fly away
   d <- sim_2pl(N = 400, J = 8, seed = 3)
   set.seed(3)
   for (j in 1:3) d$y[d$item == j] <- rbinom(400, 1, 0.5)
@@ -269,16 +275,18 @@ test_that("a parameter that the ECM fit puts on its bound is sampled, and slopes
 })
 
 test_that("slopes that a Metropolis block leaves at 1e-100 count as on the bound; odd curvatures do not break the search", {
-  # GRM 的斜率是 MH 區塊，反向題的斜率不會剛好是 0，會停在很小的數（自由尺度 -100 以下）
+  # The slopes of the GRM are an MH block. The slope of the reversed item does not become exactly 0 but stops at a very
+  # small number (below -100 on the free scale)
   d <- sim_poly(N = 250, J = 5, K = 4, type = "grm", seed = 22)
   d$y[d$item == 1] <- 5L - d$y[d$item == 1]
   parts <- grid_parts(cond_model(model_grm, d))
-  # ECM 的牛頓步有上限，停在 1e-21 左右：不一定小到要當成在界上，但一定要找得到眾數
+  # The Newton steps of ECM have an upper limit, so it stops at about 1e-21: not always small enough to count as at the
+  # bound, but the mode must be found
   expect_lte(parts$m$n_edge, 1)
   expect_true(parts$lap$converged)
   expect_lt(max(abs(parts$m$grad(parts$lap$mode)) * sqrt(diag(parts$lap$cov))), 0.1)
   expect_lt(max(sqrt(diag(parts$lap$cov))), 5)
-  # 只有一個參數、起點是鏡像的鞍點：負 Hessian 的特徵值全部不是正的
+  # Only one parameter, and the start is the saddle point of the mirror: no eigenvalue of the negative Hessian is positive
   one <- jaba.graph::jaba_model({
     s ~ normal(0, 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -290,7 +298,7 @@ test_that("slopes that a Metropolis block leaves at 1e-100 count as on the bound
   expect_gt(mean(g$draws), 0.5)
 })
 
-# Rasch，能力的標準差要估
+# Rasch with an estimated standard deviation of ability
 model_ri <- jaba.graph::jaba_model({
   sg ~ normal(0, 1, lower = 0)
   b ~ normal(0, 1.5, dim = J)
@@ -298,8 +306,9 @@ model_ri <- jaba.graph::jaba_model({
   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
 })
 test_that("a grid that depends on the parameters is placed again for every set of values", {
-  # 能力的標準差要估：每個人的格點放在他自己的條件眾數上。只在 ECM 的解上放一次的話，
-  # 標準差走遠了目標就是錯的。對照是標準化節點上的直接積分（節點是 sg * z，跟著 sg 走）
+  # The standard deviation of ability is estimated: the grid of each person is placed at that person's own conditional mode.
+  # If it were placed only once, at the ECM solution, the target would be wrong when the standard deviation moves far away.
+  # The reference is direct integration on standardized nodes (the nodes are sg * z and move with sg)
   set.seed(1)
   N <- 200
   J <- 5
@@ -325,14 +334,15 @@ test_that("a grid that depends on the parameters is placed again for every set o
     u[at$sg] <- log_sg
     parts$m$lp(u)$value - direct(log_sg, u[at$b])
   }, numeric(1))
-  # 只差一個常數（半常態先驗的常數）
+  # They differ only by a constant (the constant of the half-normal prior)
   expect_lt(diff(range(gap)), 0.01)
   set.seed(1)
   g <- cond_gibbs(cm, collapse = TRUE, n_iter = 300, n_burn = 300, n_weights = 0)
   expect_equal(g$moves[["augmentation"]], 0)
   expect_gt(g$moves[["slice"]], 0.05)
   expect_equal(dim(as.matrix(g$eap)), c(N, 1))
-  # 格點只看參數：走過別的點、算過梯度之後，同一點的值、權重、節點一模一樣
+  # The grid depends only on the parameters: after going through other points and computing gradients, the value,
+  # weights and nodes at the same point are exactly the same
   u <- parts$m$u0
   u[at$sg] <- -1
   first <- parts$m$lp(u)
@@ -341,14 +351,15 @@ test_that("a grid that depends on the parameters is placed again for every set o
   again <- parts$m$lp(u)
   expect_identical(again$value, first$value)
   expect_identical(again$setup$node_array, first$setup$node_array)
-  # 切片抽樣：留在同一條座標上，新位置的邊際後驗就是那一點算出來的
+  # Slice sampling: it stays on the same coordinate, and the marginal posterior at the new position is the one computed at
+  # that point
   set.seed(5)
   cur <- parts$m$lp(parts$m$u0)
   moved <- grid_slice(parts$m, parts$m$u0, cur, at$sg, rep(0.5, parts$m$p))
   expect_identical(moved$u[-at$sg], parts$m$u0[-at$sg])
   expect_false(moved$u[at$sg] == parts$m$u0[at$sg])
   expect_identical(moved$state$value, parts$m$lp(moved$u)$value)
-  # 格點太粗時 cond_check_grid() 看得出來
+  # cond_check_grid() shows when the grid is too coarse
   set.seed(1)
   coarse <- cond_gibbs(cm, collapse = TRUE, n_iter = 300, n_burn = 300, n_weights = 0, n_nodes = 3)
   expect_lt(cond_check_grid(coarse)$ess, cond_check_grid(g)$ess)
@@ -394,29 +405,32 @@ test_that("a hierarchical scale that the ECM fit sends to 0: restart from other 
     b <- rnorm(J, 0, sd_b)
     list(y = rbinom(N * J, 1, plogis(rnorm(N)[person] - b[item])), person = person, item = item, N = N, J = J)
   }
-  # b 從 0 出發，sg 的 CM 步一次就到 0：那是聯合密度的奇異點。從擾動過的起始值再跑會找到裡面的眾數
+  # When b starts at 0, one CM step takes sg to 0, a singular point of the joint density. Running again from perturbed
+  # starting values finds the interior mode
   cm <- cond_model(model_h, data_h(1))
   expect_warning(zero <- cond_ecm(cm, prior = "map", init = cm$values), "the SD of `b` went to 0", fixed = TRUE)
   expect_lt(zero$values$sg, 1e-8)
   expect_false(zero$converged)
-  # 預設的起始值從資料來（cond_start()），直接到裡面的眾數
+  # The default starting values come from the data (cond_start()) and lead directly to the interior mode
   expect_gt(cond_ecm(cm, prior = "map")$values$sg, 0.2)
   set.seed(1)
   expect_no_warning(g <- cond_gibbs(cm, collapse = TRUE, n_iter = 400, n_burn = 400, n_weights = 0))
   expect_gt(g$start$values$sg, 0.2)
   expect_gt(mean(g$draws[, "sg"]), 0.3)
-  # 題目的差異小的時候沒有裡面的眾數可以出發：停下來，不回傳困在 0 旁邊的鏈
+  # When the items differ little, there is no interior mode to start from: it stops, and does not return a chain that is
+  # stuck near 0
   set.seed(1)
   expect_error(cond_gibbs(cond_model(model_h, data_h(0.3)), collapse = TRUE, n_iter = 50, n_burn = 50), "collapse = FALSE")
 })
 
 test_that("the sweep starts its Metropolis steps from the normal approximation and reports acceptance after the burn-in", {
-  # 合併得多時掃描佔的比例很小，預燒期調不了幾次。步長從常態近似的條件標準差出發
+  # With much merging the sweep has only a small share, and the burn-in can tune only a few times. The step sizes start from
+  # the conditional standard deviations of the normal approximation
   cm <- cond_model(model_gpcm, sim_poly(N = 1500, J = 4, K = 3, type = "gpcm"))
   parts <- grid_parts(cm)
   csd <- 1 / sqrt(diag(solve(parts$lap$cov)))
   for (v in c("a", "d")) expect_equal(as.numeric(parts$da$state$step[[v]]), as.numeric(1.5 * csd[parts$m$index[[v]]]))
-  # 計數歸零
+  # The counters go back to zero
   old <- options(jaba.rng = "stream")
   state <- parts$da$state
   state$it <- 1
@@ -429,14 +443,15 @@ test_that("the sweep starts its Metropolis steps from the normal approximation a
   g <- cond_gibbs(cm, collapse = TRUE, n_iter = 1500, n_burn = 800, n_weights = 0)
   expect_lt(g$moves[["augmentation"]], 0.15)
   expect_true(all(g$accept_da > 0.25 & g$accept_da < 0.7))
-  # 預燒結束時計數歸零：預燒之後沒有再抽，接受率就是 0 次裡的 0 次
+  # The counters go back to zero at the end of the burn-in: with no draws after it, the acceptance rate is 0 out of 0
   set.seed(6)
   none <- cond_gibbs(cm, collapse = TRUE, n_iter = 0, n_burn = 400, n_weights = 0)
   expect_true(all(none$accept_da == 0))
 })
 
 test_that("the sweep draws the lasso scale variable again: what an earlier sweep left does not matter", {
-  # 兩個區塊互相牽動（theta - b - dl）。中間參數會被別的動作改掉，沿用上一次掃描的尺度變數目標就不對
+  # Two blocks that pull on each other (theta - b - dl). Other moves change the parameters in between, so the target
+  # would be wrong if the scale variables of the last sweep were used again
   model_conf <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     dl ~ double_exponential(0, s, dim = J)
@@ -466,7 +481,7 @@ test_that("the sweep draws the lasso scale variable again: what an earlier sweep
   expect_true(all(small$dl != parts$values$dl))
 })
 
-# 批次平均的有效樣本數
+# Effective sample size by batch means
 batch_ess <- function(x) {
   n <- length(x)
   if (stats::var(x) == 0) return(0)
@@ -477,7 +492,8 @@ batch_ess <- function(x) {
 }
 
 test_that("the three moves have the same target: the sampler agrees with the sweep-only and the no-sweep chains, tails included", {
-  # 這筆資料的後驗是漏斗形：斜率小的地方難度的範圍寬 2 到 3 倍。固定尺度的提議在尾巴走不動
+  # The posterior of these data has the shape of a funnel: where the slope is small, the range of the difficulty is 2 to 3
+  # times wider. Proposals with a fixed scale do not move in the tail
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"))
   d <- sim_2pl(N = 200, J = 5)
   cm <- cond_model(model_2pl, d)
@@ -487,7 +503,7 @@ test_that("the three moves have the same target: the sampler agrees with the swe
     set.seed(seed)
     cond_gibbs(cm, collapse = TRUE, n_iter = n_iter, n_burn = 3000, n_weights = 0)
   }
-  # 只做格點上的資料擴充：和邊際抽樣同一個目標分配，當參考
+  # Only data augmentation on the grid: the same target distribution as the marginal sampler, used as the reference
   ref <- run(1, 11, 40000)
   fit <- run(NULL, 1, 40000)
   off <- run(0, 2, 40000)
@@ -497,10 +513,11 @@ test_that("the three moves have the same target: the sampler agrees with the swe
   sd_ref <- apply(ref$draws, 2, sd)
   expect_lt(max(abs(log(apply(fit$draws, 2, sd) / sd_ref))), 0.1)
   expect_lt(max(abs(colMeans(fit$draws) - colMeans(ref$draws)) / sd_ref), 0.1)
-  # 沒有掃描的鏈目標相同，但在這筆資料上混合差，所以門檻放寬
+  # The chain without the sweep has the same target but mixes badly on these data, so the limits are wider
   expect_lt(max(abs(log(apply(off$draws, 2, sd) / sd_ref))), 0.35)
   expect_lt(max(abs(colMeans(off$draws) - colMeans(ref$draws)) / sd_ref), 0.2)
-  # 尾巴：參考鏈的 5% 與 95% 分位數以外的比例，以及這兩個指標的有效樣本數（Vehtari 等 2021 的 tail-ESS 的想法）
+  # Tails: the proportions outside the 5% and 95% quantiles of the reference chain, and the effective sample size of these
+  # two indicators (the idea of the tail-ESS of Vehtari et al. 2021)
   lo <- apply(ref$draws, 2, quantile, 0.05)
   hi <- apply(ref$draws, 2, quantile, 0.95)
   below <- sweep(fit$draws, 2, lo, "<")
@@ -509,10 +526,11 @@ test_that("the three moves have the same target: the sampler agrees with the swe
   expect_true(all(abs(colMeans(above) - 0.05) < 0.015))
   tail_ess <- pmin(apply(below, 2, batch_ess), apply(above, 2, batch_ess))
   expect_gt(min(tail_ess), 1000)
-  # 沒有資料擴充的鏈在尾巴的有效樣本數比較少
+  # The chain without data augmentation has a smaller effective sample size in the tails
   tail_off <- pmin(apply(sweep(off$draws, 2, lo, "<"), 2, batch_ess), apply(sweep(off$draws, 2, hi, ">"), 2, batch_ess))
   expect_gt(median(tail_ess), median(tail_off))
-  # 和抽連續能力的一般 Gibbs 也相符（目標差在格點誤差，21 個節點時很小）
+  # It also agrees with the ordinary Gibbs sampler that draws continuous abilities (the targets differ by the grid error,
+  # very small with 21 nodes)
   set.seed(13)
   gibbs <- cond_gibbs(cm, n_iter = 20000, n_burn = 2000)
   cn <- colnames(fit$draws)
@@ -529,7 +547,7 @@ test_that("a sampled scale of the quadrature variable: tail near 0 and eap agree
   item <- rep(1:J, each = N)
   d <- list(y = rbinom(N * J, 1, plogis(rnorm(N, 0, 0.3)[person] - seq(-1, 1, length.out = J)[item])), person = person, item = item, N = N, J = J)
   cm <- cond_model(model_ri, d)
-  # 參考：標準化節點（節點是 sg × z）的直接積分，上面跑隨機漫步
+  # Reference: direct integration on standardized nodes (the nodes are sg x z), with a random walk on top of it
   Y <- matrix(d$y, N, J)
   z <- seq(-7, 7, length.out = 141)
   w <- dnorm(z) / sum(dnorm(z))
@@ -560,7 +578,7 @@ test_that("a sampled scale of the quadrature variable: tail near 0 and eap agree
   sg <- g$draws[, "sg"]
   expect_lt(abs(mean(sg) - mean(ref)), 0.015)
   expect_lt(abs(mean(sg < 0.1) - mean(ref < 0.1)), 0.025)
-  # 沒有切片抽樣時這一格是 0.0006 到 0.0051（參考 0.009 到 0.010）
+  # Without slice sampling this cell is 0.0006 to 0.0051 (reference 0.009 to 0.010)
   expect_gt(mean(sg < 0.01), 0.006)
   expect_lt(mean(sg < 0.01), 0.016)
   set.seed(2)
@@ -570,7 +588,7 @@ test_that("a sampled scale of the quadrature variable: tail near 0 and eap agree
 })
 
 test_that("the slice step is exact on a known target (log of an exponential variable)", {
-  # u = log X，X 是 Exp(1)：密度的對數是 u - exp(u)，下尾是指數形的，P(u < c) = 1 - exp(-exp(c))
+  # u = log X with X ~ Exp(1): the log density is u - exp(u), and the lower tail is exponential, P(u < c) = 1 - exp(-exp(c))
   m <- list(lp = function(u) list(value = u[1] - exp(u[1])))
   set.seed(11)
   n <- 20000
@@ -590,7 +608,8 @@ test_that("the slice step is exact on a known target (log of an exponential vari
 })
 
 test_that("the Hamiltonian move keeps a known distribution, also with a wrong gradient", {
-  # 目標：相關的常態乘上一個歪的方向。梯度故意乘 0.9，接受率變低，分配不變
+  # Target: a correlated normal times a skewed direction. The gradient is multiplied by 0.9 on purpose: the acceptance rate
+  # gets lower, the distribution does not change
   S <- matrix(c(1, 0.8, 0.8, 1), 2)
   P <- solve(S)
   lp <- function(u) list(value = -drop(u %*% P %*% u) / 2 - exp(u[1] / 2))
@@ -611,7 +630,7 @@ test_that("the Hamiltonian move keeps a known distribution, also with a wrong gr
       x[i, ] <- u
     }
     expect_gt(hits / nrow(x), 0.6)
-    # 邊際 u1 的密度正比於 dnorm(u1) exp(-exp(u1 / 2))
+    # The marginal density of u1 is proportional to dnorm(u1) exp(-exp(u1 / 2))
     f <- \(t) stats::dnorm(t) * exp(-exp(t / 2))
     z <- stats::integrate(f, -10, 10, rel.tol = 1e-10)$value
     m1 <- stats::integrate(\(t) t * f(t), -10, 10, rel.tol = 1e-10)$value / z
@@ -620,7 +639,7 @@ test_that("the Hamiltonian move keeps a known distribution, also with a wrong gr
     expect_lt(abs(mean(x[, 2]) - 0.8 * m1), 0.04)
     expect_lt(abs(stats::var(x[, 1]) / v1 - 1), 0.05)
   }
-  # 梯度算不出來：不接受，不停下來
+  # The gradient cannot be computed: not accepted, and no stop
   bad <- list(p = 2, lp = lp, grad = \(u) stop("no"))
   expect_false(jaba.rcpp:::grid_hmc(bad, u, cur, chol(S), 0.7)$ok)
 })

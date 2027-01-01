@@ -1,4 +1,4 @@
-# 斜率沒有有限的極大點、擬合卻停在格點的起伏上（R/steep.R）
+# The slope has no finite maximum, but the fit stops on a ripple of the grid (R/steep.R)
 
 steep_2pl <- quote({
   a ~ lognormal(0, 0.5, dim = J)
@@ -20,7 +20,7 @@ steep_data <- function(seed) {
   list(y = rbinom(N * J, 1, plogis(a[item] * theta[person] - b[item])), person = person, item = item, N = N, J = J)
 }
 
-# 獨立的程式：很密的格點上的對數概似，斜率 k 固定、其他參數取最大
+# Separate program: log-likelihood on a very fine grid, with the slope k fixed and maximized over the other parameters
 steep_profile <- function(d, a, b, k, at) {
   g <- seq(-8, 8, length.out = 6001)
   Y <- matrix(d$y, d$N)
@@ -62,7 +62,7 @@ test_that("a slope that goes to infinity is reported when the fit stops on a rip
     p <- steep_profile(d, a, as.numeric(r$fit$values$b), k, a[k] * c(1, 3, 20))
     expect_true(all(diff(p) > 0))
     expect_match(r$w, sprintf("there is no maximum inside the range for a[%d]", k), fixed = TRUE, all = FALSE)
-    # 標準誤的表也說沒有
+    # The table of standard errors also says that there is none
     expect_true(is.na(suppressWarnings(cond_se(r$fit))$se$a[k]))
   }
 })
@@ -79,7 +79,7 @@ test_that("a steep slope with a finite maximum gives no such warning", {
     expect_lt(p[2], p[1] - 0.01)
     expect_false(any(grepl("no maximum inside the range", r$w)))
   }
-  # 先驗讓斜率有極大點
+  # The prior gives the slope a maximum
   d <- steep_data(13)
   r <- fit_quiet(cond_ecm(cond_model(m, d), prior = "map"))
   expect_false(any(grepl("no maximum inside the range", r$w)))
@@ -96,7 +96,7 @@ test_that("the check of steep slopes covers graded items and a slope written as 
   r <- fit_quiet(cond_ecm(cond_model(m, d), prior = "ml"))
   expect_match(r$w, "there is no maximum inside the range for la[2]", fixed = TRUE, all = FALSE)
 
-  # 第 1 題的類別由 theta 決定，沒有誤差
+  # The category of item 1 is determined by theta, without error
   set.seed(4)
   N <- 60
   J <- 4

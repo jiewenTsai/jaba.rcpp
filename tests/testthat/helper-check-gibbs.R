@@ -1,4 +1,5 @@
-# 檢查 Gibbs 的每一步：條件分布和完整的對數聯合密度比（cond_check_conditionals()、cond_check_mixing()）、Geweke 檢查
+# Checks of every Gibbs step: conditional distributions against the full log joint density (cond_check_conditionals(),
+# cond_check_mixing()), and the Geweke check
 
 #' Constant-difference check of the exact blocks
 #'
@@ -39,7 +40,8 @@
 #' @return A named vector of spreads, one per block and one per step for several blocks (about 1e-12 when correct).
 #' @noRd
 cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_points = 6) {
-  # 預設在擾動後且符合次序／固定限制的值上檢查，直接與全模型的（擴充）對數聯合密度比對，不重用 b$children
+  # By default the check is at perturbed values that respect the order and the fixed elements, directly against the
+  # (augmented) log joint density of the full model, without reusing b$children
   values <- values %||% sorted_jitter(cm)
   plan <- gibbs_plan(plan, "newton")
   aug <- augment(cm, plan, values)
@@ -90,7 +92,7 @@ cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_p
       max(abs(sum((qx - q0)[on]) - (lx - l0)), abs((qx - q0)[!on]), 0)
     }, numeric(1)))
   }
-  # 有精確抽樣的區塊，隨機漫步（mh = "rw"）的目標也查
+  # For blocks with an exact draw, the target of the random walk (mh = "rw") is checked too
   out <- vapply(checked, \(b) max(one(b), if (!is.null(b$exact)) mh_spread(cm, b, values, n_points)), numeric(1))
   for (g in plan_groups(plan)) {
     out[[g$name]] <- if (g$kind == "item") item_spread(cm, plan, g, values, n_points) else
@@ -99,7 +101,7 @@ cond_check_conditionals <- function(cm, plan = cond_plan(cm), values = NULL, n_p
   out
 }
 
-# Dirichlet：計畫的 Dirichlet 對數密度減掉全模型對數聯合密度為常數
+# Dirichlet: the Dirichlet log density of the plan minus the log joint density of the full model is constant
 dirichlet_spread <- function(cm, b, values, n_points) {
   a <- dirichlet_conditional(cm, b, values)
   diffs <- vapply(seq_len(n_points), \(i) {
@@ -116,7 +118,7 @@ dirichlet_spread <- function(cm, b, values, n_points) {
   diff(range(diffs))
 }
 
-# 聯合常態區塊：計畫的聯合常態減掉全模型擴充對數聯合密度為常數
+# Joint normal block: the joint normal of the plan minus the augmented log joint density of the full model is constant
 joint_normal_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   part <- normal_conditional(cm, b, values, aug)
   mean <- solve(part$Q, part$num)
@@ -132,7 +134,8 @@ joint_normal_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   diff(range(diffs))
 }
 
-# 聯合離散區塊：幾個人各換遍所有剖面，計畫的對數條件密度減掉整個模型的對數聯合密度要對每個剖面都相同
+# Joint discrete block: a few persons each go through all profiles; the conditional log density of the plan minus the log
+# joint density of the whole model must be the same for every profile
 discrete_joint_spread <- function(cm, b, values, n_check = 3) {
   lt <- joint_discrete_logtarget(cm, b, values)
   units <- unique(round(seq(1, b$n_units, length.out = min(n_check, b$n_units))))
@@ -147,7 +150,8 @@ discrete_joint_spread <- function(cm, b, values, n_check = 3) {
   }, numeric(1)))
 }
 
-# 多變量常態區塊：所有單位的計畫密度總和減掉全模型擴充對數聯合密度為常數
+# Multivariate normal block: the sum of the plan's densities over all units minus the augmented log joint density of the
+# full model is constant
 mvn_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   part <- mvn_conditional(cm, b, values, aug)
   diffs <- vapply(seq_len(n_points), \(p) {
@@ -165,13 +169,15 @@ mvn_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   diff(range(diffs))
 }
 
-# 共變數（精確度）矩陣區塊：計畫的（逆）Wishart 減掉全模型對數聯合密度為常數
+# Covariance (precision) matrix block: the (inverse) Wishart of the plan minus the log joint density of the full model is
+# constant
 mat_spread <- function(cm, b, values, n_points) {
   part <- mat_conditional(cm, b, values)
   diffs <- vapply(seq_len(n_points), \(p) {
     x <- stats::rWishart(1, b$dim + 3, diag(b$dim))[, , 1] / (b$dim + 3)
     values[[b$var]][] <- x
-    # 只有一部分自由的列：補上其他元素之後才是共軛的，所以對照補上之後的聯合密度
+    # Rows of which only a part is free: they are conjugate only after the other elements are filled in, so the comparison is
+    # with the joint density after filling in
     more <- vapply(names(part$fill), \(k) {
       r <- part$fill[[k]]
       P <- if (b$update == "invwishart") solve(x) else x
@@ -182,7 +188,8 @@ mat_spread <- function(cm, b, values, n_points) {
   diff(range(diffs))
 }
 
-# MH 與單位區塊（含非共軛 mvnormal 與 ordered）：部分單位移動時，區塊目標差等於全模型聯合密度差，未動單位為 0
+# MH and unit blocks (with non-conjugate mvnormal and ordered): when some units move, the difference in the block target
+# equals the difference in the joint density of the full model, and it is 0 for the units that did not move
 mh_spread <- function(cm, b, values, n_points) {
   eval_b <- if (is.null(b$unit)) \(v) block_logtarget(cm, b, v) else \(v) unit_logtarget(cm, b, v)
   f0 <- eval_b(values)
@@ -209,8 +216,10 @@ mh_spread <- function(cm, b, values, n_points) {
   }, numeric(1)))
 }
 
-# CML：條件概似和原模型的概似比。給定任何能力，log p(作答 | theta) - log p(總分 | theta) 都等於條件概似，
-# 總分的機率由每一列各類別的機率逐題疊加算出（不經過 delta 與初等對稱函數）。回傳兩者差值的全距
+# CML: the conditional likelihood against the likelihood ratio of the original model. Given any ability,
+# log p(responses | theta) - log p(total score | theta) equals the conditional likelihood. The probability of the total
+# score is built up item by item from the category probabilities of each row (without delta and the elementary symmetric
+# functions). Returns the range of the difference between the two
 cml_spread <- function(cm, b, values, n_points) {
   cml <- cm$cml
   k <- cml$decl
@@ -272,7 +281,7 @@ random_point_block <- function(cm, b, values, sd = 0.7) {
     lo[e] <- pmax(lo[e], bd$lower)
     hi[e] <- pmin(hi[e], bd$upper)
   }
-  # fix() 固定的元素留在原值
+  # Elements fixed by fix() stay at their value
   free <- rep_len(b$free %||% TRUE, length(x))
   vapply(seq_along(x), \(j) if (free[j]) random_point(x[j], c(lo[j], hi[j]), sd = sd) else as.numeric(x[j]), numeric(1))
 }
@@ -283,8 +292,9 @@ random_point <- function(x, s, sd = 0.7) {
   x + stats::rnorm(length(x), 0, sd)
 }
 
-# 全模型的擴充對數聯合密度：遍歷模型所有隨機宣告（不經過 b$children），只把擴充宣告換成擴充對數概似
-# cut：cond_plan(cut = ) 拿掉的宣告
+# Augmented log joint density of the full model: goes through all stochastic declarations of the model (without
+# b$children) and only replaces the augmented declarations by their augmented log-likelihood
+# cut: declarations removed by cond_plan(cut = )
 full_augmented_logjoint <- function(cm, values, aug, aug_decls, cut = NULL) {
   stoch <- setdiff(which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1))), cut)
   out <- order_total_penalty(cm, values)
@@ -400,7 +410,8 @@ cond_geweke <- function(cm, plan = cond_plan(cm), n_iter = 20000, n_forward = 20
   geweke_table(forward, chain, labels, part)
 }
 
-# 先驗與資料的抽樣。from 是另一個模型時，只拿有分配的變數，其他（資料、常數）留 cm 的
+# Draws from the prior and of the data. When from is another model, only the variables that have a distribution are taken;
+# the others (data, constants) stay those of cm
 geweke_simulator <- function(cm, from) {
   if (is.null(from)) return(\(values, what) simulate_values(cm, values, if (what == "data") cm$est_vars))
   if (!inherits(from, "jaba_cond")) stop("jaba: `simulate_from` must come from cond_model()", call. = FALSE)
@@ -424,7 +435,7 @@ geweke_table <- function(forward, chain, labels, part) {
     x <- chain[, j]
     if (stats::var(f) == 0 && stats::var(x) == 0) return(NULL)
     label <- labels[j]
-    # 尾巴太厚：平均與平方的變異數沒有意義，換尺度
+    # Tails too heavy: the variance of the mean and of the square has no meaning, so change the scale
     if (mean((f - mean(f))^4) > 30 * stats::var(f)^2) {
       up <- all(f > 0) && all(x > 0)
       f <- if (up) log(f) else asinh(f)
@@ -432,14 +443,15 @@ geweke_table <- function(forward, chain, labels, part) {
       label <- sprintf(if (up) "log %s" else "asinh %s", label)
     }
     one <- function(f, x, label) {
-      # 各段從先驗的新抽樣開始，互相獨立：段平均的變異就是標準誤，自由度照 Welch。z 是同樣 p 值的標準常態分位數
+      # Each segment starts from a new draw from the prior, so the segments are independent: the variation of the segment means
+      # is the standard error, with the degrees of freedom of Welch. z is the standard normal quantile with the same p value
       m <- tapply(x, part, mean)
       v <- c(stats::var(f) / length(f), stats::var(m) / length(m))
       t <- (mean(m) - mean(f)) / sqrt(sum(v))
       z <- -sign(t) * stats::qnorm(stats::pt(-abs(t), sum(v)^2 / (v[2]^2 / (length(m) - 1)), log.p = TRUE), log.p = TRUE)
       data.frame(check = label, forward = mean(f), chain = mean(m), ess = sum(tapply(x, part, chain_ess)), z = z)
     }
-    # 0/1 變數的平方和它自己相同
+    # The square of a 0/1 variable is the variable itself
     rbind(one(f, x, sprintf("E[%s]", label)), if (!all(f %in% 0:1)) one(f^2, x^2, sprintf("E[(%s)^2]", label)))
   })
   out <- do.call(rbind, rows)
@@ -466,7 +478,8 @@ discrete_spread <- function(cm, b, values, n_check = 3) {
   }, numeric(1)))
 }
 
-# lasso：給定 tau2（隨機），條件常態對上「全模型擴充聯合密度中 Laplace 先驗換成 N(mu, tau2)」
+# lasso: given tau2 (random), the conditional normal against "the augmented joint density of the full model with the
+# Laplace prior replaced by N(mu, tau2)"
 lasso_spread <- function(cm, b, plan, values, aug, aug_decls, n_points) {
   la <- laplace_args(cm, b, values)
   tau2 <- stats::runif(b$n_elem, 0.05, 2)
@@ -500,13 +513,14 @@ check_whole <- function(x, name, least) {
   as.integer(x)
 }
 
-# 資料裡有分配的變數（反應）
+# Variables in the data that have a distribution (responses)
 observed_targets <- function(cm) {
   target <- vapply(cm$ir$decls, \(d) if (d$type == "stoch") d$target else NA_character_, character(1))
   setdiff(unique(stats::na.omit(target)), cm$est_vars)
 }
 
-# 檢查：計畫的 (sd, w) 對數密度減掉整個模型的（擴充）對數聯合密度是常數。一個標準差一次，其他的固定
+# Check: the (sd, w) log density of the plan minus the (augmented) log joint density of the whole model is constant. One
+# standard deviation at a time, the others fixed
 curve_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   part <- curve_parts(cm, b, values, aug)
   prior <- curve_prior(cm, b, values)
@@ -557,7 +571,7 @@ coef_spread <- function(cm, b, values, aug, aug_decls, n_points) {
   diff(range(diffs))
 }
 
-# 給定輔助變數 u：half-t 先驗換成 IG(df / 2, df / u)
+# Given the auxiliary variable u: the half-t prior becomes IG(df / 2, df / u)
 scale_spread <- function(cm, b, values, n_points) {
   sd <- isTRUE(b$sd)
   x0 <- as.vector(values[[b$var]])
@@ -575,13 +589,14 @@ scale_spread <- function(cm, b, values, n_points) {
   diff(range(diffs))
 }
 
-# 條件分配的對數密度（cond_check_conditionals() 用）
+# Log density of the conditional distribution (for cond_check_conditionals())
 gamma_logq <- function(b, part, x) {
   if (b$update == "gamma") return(stats::dgamma(x, shape = part$shape, rate = part$rate, log = TRUE))
   stats::dgamma(1 / x, shape = part$shape, rate = part$rate, log = TRUE) - 2 * log(x)
 }
 
-# 對照整個模型的對數聯合密度：只動一部分題目，目標的變化（扣掉 Jacobian）要等於聯合密度的變化
+# Against the log joint density of the whole model: when only some items move, the change in the target (minus the
+# Jacobian) must equal the change in the joint density
 item_spread <- function(cm, plan, g, values, n_points = 6) {
   target <- item_target(cm, plan, g, values)
   a <- as.vector(values[[g$vars[1]]])
@@ -603,14 +618,14 @@ item_spread <- function(cm, plan, g, values, n_points = 6) {
   }, numeric(1)))
 }
 
-# 值是類別（列舉的或名目的）的未知數
+# Unknowns whose values are categories (enumerated or nominal)
 class_vars <- function(cm) {
   dist <- vapply(cm$ir$decls, \(d) if (identical(d$type, "stoch") && d$target %in% cm$est_vars) d$dist else "", "")
   target <- vapply(cm$ir$decls, `[[`, "", "target")
   unique(target[is_cat_dist(dist) | dist %in% c("dbern", "dbin")])
 }
 
-# 對照整個模型的擴充對數聯合密度：log p(x) + log p(z | x) 減掉它要是常數
+# Against the augmented log joint density of the whole model: log p(x) + log p(z | x) minus it must be constant
 group_draw_spread <- function(cm, plan, g, values, aug, aug_decls, n_points = 6) {
   s <- group_system(cm, plan, g, values, aug)
   z_free <- if (!is.null(g$out)) free_mask(cm, g$out, length(values[[g$out]]))
@@ -630,12 +645,13 @@ group_draw_spread <- function(cm, plan, g, values, aug, aug_decls, n_points = 6)
   diff(range(diffs))
 }
 
-# 平移的單位（縮放是比例，沒有單位）
+# Unit of a shift (a scaling is a ratio and has no unit)
 move_step <- function(move) if (move$type == "scale") 1 else move$sizes[[move$t]] %||% 1
 
 move_logtarget <- function(cm, plan, move, values, delta) move_target(cm, plan, move, values)(delta)
 
-# 一組的目標：只動一部分單位時，總和的變化等於完整對數聯合密度的變化，沒動的單位不變
+# Target of one group: when only some units move, the change in the sum equals the change in the full log joint density,
+# and the units that did not move do not change
 group_spread <- function(cm, g, values, n_points = 4) {
   u <- group_free(g, values)
   f0 <- group_logtarget(cm, g, values, u)
@@ -650,7 +666,8 @@ group_spread <- function(cm, g, values, n_points = 4) {
   }, numeric(1)))
 }
 
-# 群移動：沿軌道的目標減掉完整對數聯合密度（縮放先扣 Jacobian）是常數；並檢查二次式與縮放 Jacobian
+# Group move: the target along the orbit minus the full log joint density (for a scaling, the Jacobian is subtracted
+# first) is constant; the quadratic form and the Jacobian of the scaling are checked too
 move_spread <- function(cm, plan, move, values, n_points = 6) {
   step <- move_step(move)
   d <- step * c(0, stats::rnorm(n_points, 0, 0.1))
@@ -658,7 +675,7 @@ move_spread <- function(cm, plan, move, values, n_points = 6) {
     (if (move$type == "scale") move$n_scaled * x else 0) - full_logjoint(cm, apply_move(move, values, x)), numeric(1))
   err <- diff(range(diffs))
   if (move$type == "scale") {
-    # 檢查 n_scaled 等於自由元素對數體積的變化率
+    # Check that n_scaled equals the rate of change of the log volume of the free elements
     moved <- c(move$t, names(move$coef))
     vol <- function(vals) {
       sum(vapply(moved, \(v) {
@@ -701,7 +718,8 @@ cond_check_mixing <- function(cm, plan = cond_plan(cm), values = NULL) {
   out
 }
 
-# 起始值加擾動，再把有次序限制的變數排回來。sizes：擾動要放大幾倍（trial_sizes()）
+# Starting values plus a perturbation, with the variables that have an order restriction sorted again. sizes: how many
+# times larger the perturbation is made (trial_sizes())
 sorted_jitter <- function(cm, sizes = list()) {
   values <- jitter_values(cm, cm$values)
   for (v in names(sizes)) values[[v]][] <- as.vector(cm$values[[v]]) + sizes[[v]] * as.vector(values[[v]] - cm$values[[v]])
@@ -714,8 +732,8 @@ mat_logq <- function(b, part, x) {
   if (b$update == "invwishart") dinvwish_log(x, part$df, part$scale) else dwish_log(x, part$df, part$scale)
 }
 
-# 檢查的結果：一列一項檢查。欄自由，慣用 check、worst、limit、passed、detail。
-# attr(x, "passed") 是全部通過與否，預設看 passed 這一欄
+# Result of the checks: one row per check. The columns are free; usual are check, worst, limit, passed, detail.
+# attr(x, "passed") says whether all checks passed; by default it comes from the column passed
 as_cond_check <- function(x, passed = NULL, title = NULL, note = NULL) {
   x <- as_cond_table(x, title, note)
   class(x) <- c("jaba_cond_check", class(x))
@@ -728,13 +746,14 @@ fill_values <- function(cm, values) {
   values
 }
 
-# 照順序抽每個宣告，keep 裡的變數不抽
+# Draws each declaration in order; the variables in keep are not drawn
 simulate_values <- function(cm, values, keep = NULL) {
   for (k in cm$decl_order) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch" || d$target %in% keep) next
     values <- put_decl(cm, k, values, decl_simulate(cm, k, values))
-    # ordered()：獨立抽樣後沿 axis 排序，正好是限制在遞增集合上的先驗。fix()：固定元素放回原值
+    # ordered(): independent draws sorted along axis are exactly the prior restricted to the increasing set. fix(): fixed
+    # elements get their value back
     if (d$target %in% names(cm$ordered)) values[[d$target]] <- sort_along(values[[d$target]], cm$ordered[[d$target]]$axis)
     if (d$target %in% names(cm$fixed)) values <- enforce_fixed(cm, values)
   }

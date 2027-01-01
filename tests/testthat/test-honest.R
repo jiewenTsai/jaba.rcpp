@@ -1,4 +1,5 @@
-# 停在不是極大點的地方，或沒有有限的極大點：converged、警告與標準誤都要說出來
+# It stops where there is no maximum, or there is no finite maximum: converged, the warnings and the standard errors must
+# all say so
 
 last <- function(f) utils::tail(f$objective, 1)
 
@@ -13,7 +14,7 @@ test_that("a * (theta - b): random starts leave a = 0 (brute-force reference)", 
   cm <- cond_model(m, d[c("y", "person", "item", "N", "J")])
   Y <- matrix(d$y, d$N)
   gh <- ref_gh(61)
-  # 斜率與截距的寫法沒有 a = 0 的問題，從那裡找最大值
+  # The form with slopes and intercepts has no problem at a = 0, so the maximum is searched there
   ll <- function(p) {
     L <- vapply(gh$x, \(t) drop(Y %*% stats::plogis(p[1:6] * t + p[7:12], log.p = TRUE) +
       (1 - Y) %*% stats::plogis(-p[1:6] * t - p[7:12], log.p = TRUE)), numeric(d$N))
@@ -27,7 +28,7 @@ test_that("a * (theta - b): random starts leave a = 0 (brute-force reference)", 
     expect_true(f$converged)
     expect_equal(last(f), best, tolerance = 1e-6)
   }
-  # 只有難度在錯的一邊
+  # Only the difficulties are on the wrong side
   f <- cond_ecm(cm, prior = "ml", init = list(a = rep(1, 6), b = 2 * sign(colMeans(Y) - 0.5)))
   expect_equal(last(f), best, tolerance = 1e-6)
 })
@@ -38,7 +39,7 @@ test_that("max_iter reached: converged = FALSE and a warning", {
   expect_warning(f <- cond_ecm(cm, prior = "ml", max_iter = 3), "has not converged after")
   expect_false(f$converged)
   expect_no_warning(cond_ecm(cm, prior = "ml"))
-  # 鑑別度是負的題目：a >= 0 時沒有有限的極大點，警告要說出是哪一題
+  # An item with negative discrimination: with a >= 0 there is no finite maximum, and the warning must say which item it is
   set.seed(1)
   Y <- matrix(d$y, d$N)
   Y[, 6] <- rbinom(d$N, 1, stats::plogis(1 - 0.8 * (rowSums(Y[, 1:5]) - 2.5)))
@@ -95,7 +96,7 @@ test_that("an estimate at infinity gets no standard error", {
   f <- cond_ecm(cond_model(m, list(y = as.numeric(x > 0), x = x)), prior = "ml")
   expect_warning(s <- cond_se(f), "goes to infinity")
   expect_true(all(is.na(s$se_vector)))
-  # 有重疊時和 glm() 相同
+  # With overlap it equals glm()
   y <- c(0, 1, 0, 1, 0, 1)
   g <- summary(stats::glm(y ~ x, stats::binomial(), control = list(epsilon = 1e-14)))$coefficients
   expect_no_warning(s <- cond_se(cond_ecm(cond_model(m, list(y = y, x = x)), prior = "ml", tol = 1e-12)))
@@ -114,7 +115,8 @@ test_that("an item that jumps from 0 to 1 between two nodes gives a grid warning
     y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
   })
   cm <- cond_model(m, list(y = as.vector(Y), person = rep(1:N, 6), item = rep(1:6, each = N), N = N, J = 6))
-  # 沒有極大點：停在哪裡由捨入誤差決定，格點的差可能在 1 的任一邊，兩種說法都對
+  # There is no maximum: rounding error decides where it stops, and the grid difference can be on either side of 1, so both
+  # messages are right
   expect_warning(f <- cond_ecm(cm, prior = "ml"), "on a finer grid .*(so the grid is too coarse|estimates are wrong)")
   expect_gt(f$values$a[6], 50)
   w <- testthat::capture_warnings(s <- cond_se(f))

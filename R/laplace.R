@@ -1,21 +1,29 @@
-# cond_ecm()：把 |> laplace() 的向量積掉 ------------------------------------------------------
+# cond_ecm(): integrating out the vectors of |> laplace() ------------------------------------
 #
-# u 是所有標了 laplace() 的向量接起來（平滑曲線的權重），先驗是常態，資料列讀的是 Z u。
-# h(phi, u) 是原來的目標函數（積分變數已經加總掉）加上 u 的先驗，phi 是其他的參數。目標改成
-#   L(phi) = max_u h - log det(H) / 2 + K log(2 pi) / 2，H 是 h 在 u 的眾數 u_hat 的負 Hessian。
-# 和 w 一起求眾數的話，標準差會太小或變成 0；把 w 積掉就沒有這個問題。
+# u is all vectors marked with laplace() joined together (the weights of smooth curves); its prior is normal,
+# and the data rows read Z u. h(phi, u) is the original objective (integration variables already summed out)
+# plus the prior of u, and phi is the other parameters. The target becomes
+#   L(phi) = max_u h - log det(H) / 2 + K log(2 pi) / 2, H is the negative Hessian of h at the mode u_hat of u.
+# When the mode is taken jointly with u, the standard deviation is too small or becomes 0; integrating u out
+# removes this problem.
 #
-# u_hat 在 ecm_objective() 裡用牛頓法找。u 寫成 平均 + sd * v，標準差是 0 時也算得出來：
-#   L = l(u) - v'v / 2 - log det(I + S G S) / 2，S = diag(sd)，G 是 l 的負 Hessian。
-# l 的梯度與 G 用 Louis 的恆等式：積分變數的事後權重固定，每個人的分數 S_i = sum_r l'_r z_r，
-#   梯度 = sum_i E[S_i]，G = sum_r E[-l''_r] z_r z_r' - sum_i Var(S_i)。
-# 讀到 u 的列都是常態時，S_i 是積分變數的線性函數，只需要每個人的事後平均與共變數，不必走過節點。
+# u_hat is found with Newton's method in ecm_objective(). u is written as mean + sd * v, so that it can be
+# computed even when the standard deviation is 0:
+#   L = l(u) - v'v / 2 - log det(I + S G S) / 2, S = diag(sd), G is the negative Hessian of l.
+# The gradient of l and G use the identity of Louis: with the posterior weights of the integration variables
+# fixed, the score of each person is S_i = sum_r l'_r z_r,
+#   gradient = sum_i E[S_i], G = sum_r E[-l''_r] z_r z_r' - sum_i Var(S_i).
+# When all rows that read u are normal, S_i is a linear function of the integration variables, and only the
+# posterior mean and covariance of each person are needed, without going through the nodes.
 #
-# CM 步：給定 V = H^-1，每個常態宣告的殘差平方要加上 u 的不確定性
-#   x_r = g_r' V g_r，g_r = d E[殘差_r] / du = -z_r + C_r T_i，T_i = d E[積分變數_i] / du = Cov(積分變數_i, S_i)。
-# 殘差是 e0 + C_r t（t 是積分變數）。只讀積分變數的列 z_r = 0，但第二項還在。u 自己的先驗 x_k = V_kk。
-# 這只在讀到積分變數的列都是常態、u 也不進 logit 或 probit 列時足夠。其他的模型 H 也隨節點權重與 u_hat 改變，
-# 要補的項在 R/laplace_skew.R。標準誤與最後的檢查在 R/laplace_se.R。
+# CM step: given V = H^-1, the squared residual of each normal declaration gets the uncertainty of u added
+#   x_r = g_r' V g_r, g_r = d E[residual_r] / du = -z_r + C_r T_i,
+#   T_i = d E[integration variable_i] / du = Cov(integration variable_i, S_i).
+# The residual is e0 + C_r t (t is the integration variable). Rows that read only the integration variable have
+# z_r = 0, but the second term is still there. For the prior of u itself x_k = V_kk.
+# This is enough only when all rows that read the integration variables are normal and u does not enter logit or
+# probit rows. In other models H also changes with the node weights and u_hat, and the terms to be added are in
+# R/laplace_skew.R. The standard errors and the final checks are in R/laplace_se.R.
 
 laplace_text <- function(v) {
   sprintf(paste("jaba: ecm() can integrate `%s` with laplace() only when it has a normal prior and enters normal, logit or",
@@ -26,11 +34,12 @@ laplace_stop <- function(v, why = NULL) {
   stop(laplace_text(v), if (!is.null(why)) paste0(". Here ", why), ". Use gibbs()", call. = FALSE)
 }
 
-# ecm_setup() 的最後：u 離開參數，它的先驗離開目標函數（laplace_objective() 自己算）
+# The end of ecm_setup(): u leaves the parameters, and its prior leaves the objective (laplace_objective()
+# computes it itself)
 laplace_setup <- function(cm, plan, setup) {
   vars <- intersect(cm$est_vars, cm$latent$laplace)
   if (length(vars) == 0) return(setup)
-  # u[person]：索引就是一個 0、1 的矩陣，和 Z %*% u 一樣算
+  # u[person]: the index is just a matrix of 0 and 1, computed in the same way as Z %*% u
   plan[vars] <- keep_seed(lapply(plan[vars], \(b) if (is.null(b$curve)) plan_curve(cm, b) else b))
   laplace_check(cm, plan, setup, vars)
   blocks <- plan[vars]
@@ -54,7 +63,8 @@ laplace_setup <- function(cm, plan, setup) {
     now = new.env(parent = emptyenv()))
   setup$laplace$closed <- all(vapply(setup$laplace$on_latent, gauss, logical(1)))
   setup$laplace$skew <- !all(vapply(kids, gauss, logical(1)))
-  # 事後分配不是常態、或 u_hat 移動時節點權重跟著變：CM 步改用 laplace_tilt() 的權重
+  # The posterior is not normal, or the node weights change when u_hat moves: the CM steps use the weights of
+  # laplace_tilt() instead
   setup$laplace$tilt <- length(setup$laplace$on_latent) > 0 && (setup$laplace$skew || !all(vapply(setup$weighted_decls, gauss, logical(1))))
   setup$laplace$straight <- if (!setup$laplace$closed) {
     Filter(\(k) affine_in(cm$families[[k]]$eta, setup$latent), setup$laplace$on_latent)
@@ -86,20 +96,22 @@ laplace_check <- function(cm, plan, setup, vars) {
   }
 }
 
-# 殘差的斜率 C 會隨哪些參數改變（常態列的因素負荷），從式子看。這些參數的 CM 步要把 x_r 一起算進去
+# Which parameters change the slope C of the residuals (factor loadings of normal rows), judged from the
+# expressions. The CM steps of these parameters must include x_r
 laplace_slopes <- function(cm, setup, weighted) {
   latent <- setup$latent
   out <- character()
   for (k in weighted) {
     eta <- cm$families[[k]]$eta
-    # 反應取對數時，反應自己是積分變數就不是線性
+    # When the response is taken in logs and is itself an integration variable, it is not linear
     if (!affine_in(eta, latent) || (cm$families[[k]]$log_response && cm$ir$decls[[k]]$target %in% latent)) laplace_stop(setup$laplace$vars[1], sprintf("the mean of `%s` is not linear in the variable that is summed out", cm$ir$decls[[k]]$target))
     out <- union(out, intersect(setdiff(slope_reads(eta, latent), setup$laplace$vars), setup$params))
   }
   out
 }
 
-# 宣告 k 的殘差 = e0 + C t。t 是這一列的人的積分變數（列 × 維度的 C）。laplace_slopes() 確認過是線性
+# Residual of declaration k = e0 + C t. t holds the integration variables of the person of this row (C is rows ×
+# dimensions). laplace_slopes() has confirmed that it is linear
 laplace_residual <- function(cm, setup, k, values) {
   n <- affine_n_units(setup, values)
   D <- ncol(setup$nodes)
@@ -116,7 +128,8 @@ laplace_residual <- function(cm, setup, k, values) {
   list(e0 = e0, C = C)
 }
 
-# 列的線性預測式 = e0 + C t。是的話每個節點只要乘加，不必整個式子再算一次。只用在 setup$laplace$straight
+# Linear predictor of the rows = e0 + C t. If so, each node needs only multiplications and additions, not
+# another evaluation of the whole expression. Used only for setup$laplace$straight
 laplace_straight <- function(cm, setup, k, values) {
   n <- affine_n_units(setup, values)
   D <- ncol(setup$nodes)
@@ -127,7 +140,7 @@ laplace_straight <- function(cm, setup, k, values) {
   list(e0 = e0, C = C)
 }
 
-# 回傳函數 (放好節點 q 的 values, q) -> 線性預測式。X 是 node_values()
+# Returns a function (values with node q put in, q) -> linear predictor. X is node_values()
 laplace_eta <- function(cm, setup, k, values, X) {
   if (!k %in% setup$laplace$straight) return(\(vq, q) eval_decl(cm, k, cm$families[[k]]$eta, vq))
   line <- laplace_straight(cm, setup, k, values)
@@ -144,7 +157,7 @@ laplace_put <- function(lap, values, u) {
   values
 }
 
-# u 先驗的平均與標準差
+# Mean and standard deviation of the prior of u
 laplace_prior <- function(cm, lap, values) {
   mean <- sd <- numeric(lap$K)
   for (i in seq_along(lap$vars)) {
@@ -155,7 +168,8 @@ laplace_prior <- function(cm, lap, values) {
   list(mean = mean, sd = sd)
 }
 
-# 一列的對數密度在線性預測式上的一階導數與負的二階導數
+# First derivative and negative second derivative of the log density of a row with respect to the linear
+# predictor
 laplace_deriv <- function(cm, k, values, eta = eval_decl(cm, k, cm$families[[k]]$eta, values)) {
   fam <- cm$families[[k]]
   y <- decl_target(cm, k, values)
@@ -173,7 +187,7 @@ laplace_deriv <- function(cm, k, values, eta = eval_decl(cm, k, cm$families[[k]]
   list(d1 = s * r, d2 = pmin(pmax(r * (r + s * eta), 0), 1))
 }
 
-# 每列的量乘上 Z，依人加總：人 × K
+# The rows of X summed by person: persons × K
 by_unit <- function(X, unit, n) {
   if (nrow(X) == n && identical(as.integer(unit), seq_len(n))) return(X)
   s <- rowsum(X, unit)
@@ -183,7 +197,8 @@ by_unit <- function(X, unit, n) {
   out
 }
 
-# 給定 phi 就固定的部分：每個宣告的殘差、斜率、標準差，以及常態時的 B（S_i = b0 + B t）
+# The parts that are fixed given phi: residuals, slopes and standard deviations of each declaration, and B in
+# the normal case (S_i = b0 + B t)
 laplace_fixed <- function(cm, setup, values, u) {
   lap <- setup$laplace
   if (length(lap$weighted) == 0) return(NULL)
@@ -206,7 +221,8 @@ laplace_fixed <- function(cm, setup, values, u) {
   list(res = res, B = B)
 }
 
-# l（不含 u 的先驗）在 u 的梯度 g 與負 Hessian G，以及 T（每個維度一個 人 × K 的矩陣）
+# Gradient g and negative Hessian G of l (without the prior of u) at u, and T (one persons × K matrix per
+# dimension)
 laplace_info <- function(cm, setup, values, u, weights, fixed) {
   lap <- setup$laplace
   g <- numeric(lap$K)
@@ -224,7 +240,8 @@ laplace_info <- function(cm, setup, values, u, weights, fixed) {
   m <- matrix(vapply(seq_len(D), \(d) rowSums(weights * X[, , d]), numeric(n)), n)
   Tm <- rep(list(matrix(0, n, lap$K)), D)
   if (lap$closed) {
-    # 先減平均再平方：標準差比平均小很多時（0.005 與 3），E[X^2] - E[X]^2 只剩捨入誤差
+    # Subtract the mean first, then square: when the standard deviation is much smaller than the mean (0.005 and 3),
+    # only rounding error is left of E[X^2] - E[X]^2
     off <- lapply(seq_len(D), \(d) matrix(X[, , d], n) - m[, d])
     cov_t <- function(d, e) rowSums(weights * off[[d]] * off[[e]])
     if (length(lap$on_latent) > 0) {
@@ -267,7 +284,7 @@ laplace_info <- function(cm, setup, values, u, weights, fixed) {
   list(g = g, G = (G + t(G)) / 2, Tm = Tm)
 }
 
-# ecm_objective() 遇到 laplace() 時：L、節點權重、含 u_hat 的 values、每個常態宣告的 x
+# When ecm_objective() meets laplace(): L, the node weights, values with u_hat, and x of each normal declaration
 laplace_objective <- function(cm, setup, values) {
   lap <- setup$laplace
   inner <- setup
@@ -294,7 +311,7 @@ laplace_objective <- function(cm, setup, values) {
     step <- if (!is.null(R)) {
       backsolve(R, forwardsolve(t(R), g))
     } else {
-      # 不是眾數附近：曲率取絕對值，仍然往上走
+      # Not near the mode: take the absolute value of the curvature, and still go upwards
       e <- eigen(H, symmetric = TRUE)
       drop(e$vectors %*% (crossprod(e$vectors, g) / pmax(abs(e$values), 1e-8 * max(abs(e$values)))))
     }
@@ -323,7 +340,7 @@ laplace_objective <- function(cm, setup, values) {
 
 quad_rows <- function(G, V) rowSums((G %*% V) * G)
 
-# x_r，C 是殘差在積分變數上的斜率
+# x_r, where C is the slope of the residual on the integration variables
 laplace_rows <- function(setup, k, C, x) {
   unit <- latent_elem(setup, k)
   Z <- setup$laplace$Z[[as.character(k)]]
@@ -332,15 +349,17 @@ laplace_rows <- function(setup, k, C, x) {
   quad_rows(G, x$V)
 }
 
-# CM 步用的節點權重。x 是狀態裡的 x（laplace_objective() 的結果）
+# Node weights for the CM steps. x is the x in the state (result of laplace_objective())
 cm_weights <- function(state) state$x$tilt %||% state$weights
 
-# CM 步要用的 x：evaluate() 的結果跟著狀態走，每一輪開始時放進 setup$laplace$now
+# The x that the CM steps need: the result of evaluate() goes with the state and is put into setup$laplace$now
+# at the start of each round
 laplace_use <- function(setup, state) {
   if (!is.null(setup$laplace)) setup$laplace$now$x <- state$x
 }
 
-# 宣告 k 每一列的 x。負荷改變時斜率也變，要用目前的值重算
+# x of each row of declaration k. When the loadings change the slope changes too, so it must be computed again
+# with the current values
 laplace_x <- function(cm, setup, k, values) {
   lap <- setup$laplace
   now <- lap$now$x
@@ -355,7 +374,8 @@ laplace_x <- function(cm, setup, k, values) {
   x
 }
 
-# 期望目標裡區塊 b 的子宣告多出來的項：-x_r / (2 sd_r^2)，依元素（或單位）加總
+# The additional terms of the child declarations of block b in the expected target: -x_r / (2 sd_r^2), summed by
+# element (or unit)
 laplace_target <- function(cm, setup, b, values, rows, n) {
   out <- numeric(n)
   if (is.null(setup$laplace)) return(out)
@@ -367,17 +387,19 @@ laplace_target <- function(cm, setup, b, values, rows, n) {
   out
 }
 
-# 宣告 k 多出來的項，每列一個：-x_r / (2 sd_r^2) 與 laplace_linear_term()
+# The additional terms of declaration k, one per row: -x_r / (2 sd_r^2) and laplace_linear_term()
 laplace_extra <- function(cm, setup, k, values) {
   out <- list(laplace_linear_term(cm, setup, k, values))
   x <- laplace_x(cm, setup, k, values)
-  # 標準差是 0 時 x 也是 0
+  # When the standard deviation is 0, x is 0 too
   if (!is.null(x)) out <- c(list(ifelse(x == 0, 0, -0.5 * x / eval_decl(cm, k, cm$families[[k]]$scale, values)^2)), out)
   Filter(Negate(is.null), out)
 }
 
-# 多出來的項對宣告 k 的線性預測式的導數，每列一個（讀到積分變數時是第 q 個節點的部分）。
-# 多變量常態的係數一次解完整個向量，沒有逐元素的步驟：cm_mvnormal() 把它加在正規方程式的右邊
+# Derivative of the additional terms with respect to the linear predictor of declaration k, one per row (the
+# part of node q when an integration variable is read). The coefficients of a multivariate normal are solved as
+# a whole vector at once, without elementwise steps: cm_mvnormal() adds it to the right-hand side of the normal
+# equations
 laplace_row_slope <- function(cm, setup, k, values, q) {
   lap <- setup$laplace
   now <- lap$now$x
@@ -387,7 +409,9 @@ laplace_row_slope <- function(cm, setup, k, values, q) {
   now$weights[latent_elem(setup, k), q] * (-now$kappa[[key]][, q] * d$d2 - 0.5 * now$var[[key]] * laplace_third(cm, k, values))
 }
 
-# 封閉解沒有包含 x_r 與線性項的區塊改用牛頓步：斜率依賴的（常態列的因素負荷），以及和 u 一起進 logit 列或 u 的先驗的
+# Blocks whose closed-form solution does not include x_r and the linear term use Newton steps instead: those on
+# which the slope depends (factor loadings of normal rows), and those that enter logit rows or the prior of u
+# together with u
 laplace_blocks <- function(blocks, setup) {
   lap <- setup$laplace
   if (is.null(lap)) return(blocks)
@@ -399,7 +423,8 @@ laplace_blocks <- function(blocks, setup) {
   blocks
 }
 
-# 起始值：曲線的標準差從很小的值出發時 ECM 走得很慢，至少取典型大小（不超過預設起始值）的十分之一
+# Starting values: ECM moves slowly when the standard deviation of a curve starts from a very small value, so
+# take at least one tenth of the typical size (not more than the default starting value)
 laplace_start <- function(cm, plan, init) {
   sizes <- param_sizes(cm)$size
   for (v in cm$latent$laplace) {
@@ -410,7 +435,7 @@ laplace_start <- function(cm, plan, init) {
   enforce_fixed(cm, init)
 }
 
-# 沒有 laplace() 版本的功能
+# Features without a laplace() version
 no_laplace <- function(cm, what, instead = NULL) {
   no_variational(cm)
   if (length(cm$latent$laplace) == 0) return(invisible())
@@ -424,10 +449,12 @@ laplace_options <- function(cm, bounds) {
   if (length(v) > 0) stop(sprintf("jaba: `%s` is integrated out with laplace(), so it cannot have `bounds`", v[1]), call. = FALSE)
 }
 
-# ---- 標準差變成 0 -------------------------------------------------------------------
+# ---- The standard deviation goes to 0 -----------------------------------------------
 
-# 常態向量（兩個元素以上）的標準差掉到它的典型大小（R/scale.R）的百萬分之一以下。沒有標 laplace() 的話，聯合密度在那裡沒有上界。
-# joint：每列讀到整個向量、標準差要估、卻沒有標 laplace() 的向量
+# The standard deviation of a normal vector (two or more elements) has dropped below one millionth of its
+# typical size (R/scale.R). Without the mark laplace() the joint density has no upper bound there.
+# joint: vectors that every row reads as a whole and whose standard deviation is estimated, but that are not
+# marked with laplace()
 zero_sd_vectors <- function(cm, plan, setup, values) {
   out <- list(zero = character(), joint = character(), flat = character())
   if (!isTRUE(setup$use_prior) && is.null(setup$laplace)) return(out)
@@ -444,14 +471,14 @@ zero_sd_vectors <- function(cm, plan, setup, values) {
     if (!marked && !setup$use_prior) next
     if (!marked && !is.null(b$curve)) out$joint <- c(out$joint, v)
     now <- eval_decl(cm, k, fam$scale, values)
-    # fix() 只留一個自由元素時一列就夠
+    # One row is enough when fix() leaves only one free element
     if (sum(now < 1e-6 * stats::median(sizes[[v]])) < min(2, length(now))) next
     if (marked) out$flat <- union(out$flat, s) else out$zero <- c(out$zero, v)
   }
   out
 }
 
-# 標了 laplace() 就積得掉的向量
+# Vectors that can be integrated out once they are marked with laplace()
 can_laplace <- function(cm, b) {
   cm$latent$laplace <- b$var
   length(cm$latent$sum) == 0 && isTRUE(keep_seed(plan_curve(cm, b))$curve$constant)

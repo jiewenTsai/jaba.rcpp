@@ -1,4 +1,4 @@
-// 多變量常態（需要 Armadillo）：從精確度矩陣 Q 與向量 b 抽 N(Q^-1 b, Q^-1)
+// Multivariate normal (needs Armadillo): draws N(Q^-1 b, Q^-1) from the precision matrix Q and the vector b
 #ifndef LIBJABA_MVN_HPP
 #define LIBJABA_MVN_HPP
 

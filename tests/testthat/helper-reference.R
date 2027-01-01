@@ -1,6 +1,6 @@
-# 對照用的獨立計算：節點與概似都手寫，不經過套件
+# Independent computations for reference: nodes and likelihoods written by hand, without the package
 
-# 標準常態的 Gauss-Hermite 節點（Golub-Welsch）
+# Gauss-Hermite nodes for the standard normal (Golub-Welsch)
 ref_gh <- function(n) {
   J <- matrix(0, n, n)
   i <- seq_len(n - 1)

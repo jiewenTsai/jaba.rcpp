@@ -1,4 +1,5 @@
-# 式子的 C++ 求值（R/expr.R）：和 R 的求值一致，向量化會算錯的式子要改成逐列
+# Evaluation of expressions in C++ (R/expr.R): agrees with evaluation in R, and expressions that vectorization would get
+# wrong must be done row by row
 
 entries <- function(cm) unlist(lapply(ls(cm$prog), \(k) cm$prog[[k]]), recursive = FALSE)
 
@@ -37,7 +38,7 @@ test_that("Gibbs draws are the same with and without compiled expressions", {
 })
 
 test_that("matrix products and inprod() are taken row by row", {
-  # 以前整個矩陣加總成一個數，每一列拿到同一個（錯的）平均
+  # The whole matrix used to be summed into one number, and every row got the same (wrong) mean
   set.seed(2)
   N <- 9
   d <- list(X = matrix(rnorm(3 * N), N), y = rnorm(N), row = seq_len(N))
@@ -63,9 +64,9 @@ test_that("matrix products and inprod() are taken row by row", {
     v$b[] <- b
     k <- length(cm$ir$decls)
     expect_equal(decl_loglik(cm, k, v), ref)
-    # 融合迴圈也要走同一個逐列加總
+    # The fused loops must use the same row by row sum
     expect_equal(loglik_by(cm, k, v, rep_len(1:2, N), 2), as.vector(rowsum(ref, rep_len(1:2, N))))
-    # b 是整段一起抽的常態向量
+    # b is a normal vector drawn as a whole
     expect_lt(max(cond_check_conditionals(cm)), 1e-7)
   }
 })
@@ -88,7 +89,7 @@ test_that("a regression written as X %*% b samples the closed-form posterior", {
 })
 
 test_that("an expression that vectorizes wrongly falls back to row-by-row evaluation", {
-  # sort() 對整欄求值會把所有列混在一起
+  # sort() evaluated on the whole column would mix all rows
   cm <- cond_model(model_2pl, sim_2pl())
   k <- length(cm$ir$decls)
   expr <- quote(sort(c(a[item[i]], theta[person[i]]))[2])
@@ -99,7 +100,8 @@ test_that("an expression that vectorizes wrongly falls back to row-by-row evalua
   expect_equal(eval_decl(cm, k, expr, v), pmax(v$a[item], v$theta[person]))
   kinds <- vapply(cm$prog[[as.character(k)]], `[[`, "", "kind")
   expect_true("rows" %in% kinds)
-  # 好幾個引數的 max()、sum() 改寫成逐列的 pmax()、加法，不必逐列求值
+  # max() and sum() with several arguments are rewritten as row-wise pmax() and addition, with no need for evaluation row by
+  # row
   n_rows <- sum(kinds == "rows")
   expect_equal(eval_decl(cm, k, quote(max(a[item[i]], theta[person[i]])), v), pmax(v$a[item], v$theta[person]))
   expect_equal(eval_decl(cm, k, quote(sum(a[item[i]], theta[person[i]], 1)), v), v$a[item] + v$theta[person] + 1)

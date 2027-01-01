@@ -1,8 +1,8 @@
-// 多類別題目被選到那一類的對數機率（一列、一個 eta）。
-// type 0：部分給分（PCM／GPCM／TPPCM），log P(k) = sum_{h<k} disc_h (eta - cut_h) - logsumexp
-// type 1：累積 logit，type 2：累積 probit，P(k) = F(cut_k - eta) - F(cut_{k-1} - eta)
-// cut 與 disc 是長度 L 的陣列，元素間距 stride（column-major 矩陣的一列用 stride = 列數）；
-// disc_stride = 0 表示所有步驟共用 disc[0]。k 是類別 1..L+1，呼叫端先檢查
+// Log probability of the chosen category of a polytomous item (one row, one eta).
+// type 0: partial credit (PCM / GPCM / TPPCM), log P(k) = sum_{h<k} disc_h (eta - cut_h) - logsumexp
+// type 1: cumulative logit, type 2: cumulative probit, P(k) = F(cut_k - eta) - F(cut_{k-1} - eta)
+// cut and disc are arrays of length L with stride between the elements (for a row of a column-major matrix, stride =
+// number of rows); disc_stride = 0 means that all steps share disc[0]. k is the category 1..L+1, checked by the caller
 #ifndef LIBJABA_ORDINAL_HPP
 #define LIBJABA_ORDINAL_HPP
 
@@ -49,8 +49,9 @@ double ordinal_logp(int type, double eta, const double* cut, long stride, const 
   return diff >= 0.0 ? neg_inf : lb + log1mexp(diff);
 }
 
-// 累積模型（GRM）一列的對數機率與一、二階導數：P = F(b) - F(a)，b = cut_k - eta，a = cut_{k-1} - eta。
-// 最低一類沒有 a，最高一類沒有 b。所有分支皆消去 0/0 與 Inf - Inf。
+// Log probability and first and second derivatives of one row of a cumulative model (GRM): P = F(b) - F(a),
+// b = cut_k - eta, a = cut_{k-1} - eta.
+// The lowest category has no a, the highest no b. All branches remove 0/0 and Inf - Inf.
 struct CumTerms {
   double logp, sa, sb;
   double haa, hbb, hab;
@@ -121,7 +122,8 @@ inline CumTerms cum_terms(bool logit, bool has_a, bool has_b, double a, double b
   }
   o.logp = log_ndtr_diff<M>(a, b);
   if (!std::isfinite(o.logp)) {
-    // 兩個切點都在極遠同側尾端且 Phi(b) == Phi(a) 下溢：以區間近似保持有限且凹的導數，避免 NaN
+    // Both cutpoints are very far out in the same tail and Phi(b) == Phi(a) underflows: an interval approximation keeps the
+    // derivatives finite and concave, and avoids NaN
     if (a > 0.0) {
       const double d = probit_tail_delta(a);
       o.sa = -(a + d) - 1.0 / (b - a);

@@ -1,4 +1,4 @@
-# birtRcpp 的數值（helper-birt.R）：jaba 的模型與存下來的值說的是同一件事
+# Values of birtRcpp (helper-birt.R): the jaba models and the saved values say the same thing
 
 test_that("the built-in models reach the log-likelihood and the estimates of birtRcpp (ML)", {
   ref <- birt_ref("ecm")

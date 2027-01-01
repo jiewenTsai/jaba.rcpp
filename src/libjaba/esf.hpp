@@ -1,4 +1,4 @@
-// 初等對稱函數（elementary symmetric functions）與 Rasch 家族的條件概似、梯度與資訊矩陣
+// Elementary symmetric functions, and the conditional likelihood, gradient and information matrix of the Rasch family
 #ifndef LIBJABA_ESF_HPP
 #define LIBJABA_ESF_HPP
 
@@ -10,7 +10,8 @@
 
 namespace libjaba {
 
-// lg 是目前多項式係數的對數（長度 R），乘上一題的多項式 sum_{k=0}^{L} exp(le[k]) z^k
+// lg holds the logs of the current polynomial coefficients (length R); multiply by the polynomial of one item,
+// sum_{k=0}^{L} exp(le[k]) z^k
 inline void log_esf_mul(std::vector<double>& lg, const double* le, int L) {
   std::vector<double> nw(lg.size() + L, neg_inf);
   for (size_t r = 0; r < lg.size(); r++) {
@@ -20,15 +21,15 @@ inline void log_esf_mul(std::vector<double>& lg, const double* le, int L) {
   lg.swap(nw);
 }
 
-// 一組題目的 log gamma_r，r = 0..(題數 L)。le 是 J x (L + 1) 的列優先陣列，
-// le[i * (L + 1) + k] = -tau_ik（tau_i0 = 0）
+// log gamma_r of a set of items, r = 0..(number of items times L). le is a row-major J x (L + 1) array,
+// le[i * (L + 1) + k] = -tau_ik (tau_i0 = 0)
 inline std::vector<double> log_esf(const double* le, int L, const int* items, int n_items) {
   std::vector<double> lg(1, 0.0);
   for (int t = 0; t < n_items; t++) log_esf_mul(lg, le + items[t] * (L + 1), L);
   return lg;
 }
 
-// 步驟參數 delta（J x L，column-major）轉成 le，並回傳 -sum(delta * m)
+// Turns the step parameters delta (J x L, column-major) into le, and returns -sum(delta * m)
 inline double cml_prepare(const double* delta, const double* m, int J, int L, std::vector<double>& le) {
   le.assign(J * (L + 1), 0.0);
   double lin = 0;
@@ -43,8 +44,10 @@ inline double cml_prepare(const double* delta, const double* m, int J, int L, st
   return lin;
 }
 
-// 單一作答型態（一組題目 items 與各總分人數 n）的前向／反向多項式條件概似、分數與條件資訊矩陣（純 C++17 無 Rcpp 相依）。
-// 溢位或下溢（gam_r <= 1e-200 或非有限值）時設定 o.ok = false，呼叫端可退回對數尺度 log_esf。
+// Conditional likelihood, score and conditional information matrix of a single response pattern (a set of items and the
+// number of persons n at each total score), by forward and backward polynomials (plain C++17, no dependence on Rcpp).
+// On overflow or underflow (gam_r <= 1e-200 or a non-finite value) it sets o.ok = false, and the caller can go back to
+// log_esf on the log scale.
 struct EsfPattern {
   std::vector<int> items;
   std::vector<double> n;
@@ -53,8 +56,8 @@ struct EsfPattern {
 struct EsfPatternOut {
   double value = 0.0;
   bool ok = true;
-  std::vector<double> grad;  // 長度 n * L（題目優先：t * L + l）
-  std::vector<double> info;  // 長度 (n * L)^2（列優先）
+  std::vector<double> grad;  // length n * L (item first: t * L + l)
+  std::vector<double> info;  // length (n * L)^2 (row-major)
 };
 
 inline void esf_poly_mul(double* g, int len, int L, const double* ek, std::vector<double>& tmp) {

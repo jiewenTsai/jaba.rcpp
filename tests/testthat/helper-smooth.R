@@ -1,7 +1,7 @@
-# 平滑曲線的模型與資料（test-smooth-*.R 用）
+# Models and data of smooth curves (for test-smooth-*.R)
 smooth_wave <- function(age) 0.8 * sin((age - 6) / 12 * 1.5 * pi)
 
-# 曲線在反應上
+# Curve in the response
 smooth_m1 <- jaba.graph::jaba_model({
   level ~ normal(0, 5)
   slope ~ normal(0, 1)
@@ -12,7 +12,7 @@ smooth_m1 <- jaba.graph::jaba_model({
   y ~ normal(curve, sigma, observed = TRUE)
 })
 
-# 能力隨年齡的曲線，2PL
+# Curve of ability over age, 2PL
 smooth_m2 <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 2, dim = J)
@@ -45,7 +45,7 @@ smooth_data2 <- function(line = FALSE, N = 500, J = 10) {
   list(y = y, person = person, item = item, N = N, J = J, line = b$line, wiggle = b$wiggle, K = b$K, basis = b)
 }
 
-# A：每組一條曲線
+# A: one curve per group
 smooth_mA <- jaba.graph::jaba_model({
   level ~ normal(0, 5, dim = G)
   slope ~ normal(0, 1, dim = G)
@@ -63,7 +63,7 @@ smooth_dataA <- function(n = 400) {
   list(y = y, group = group, G = 2, line = b$line, wiggle = b$wiggle, K = b$K, curve_id = b$curve_id, basis = b)
 }
 
-# B：曲線在 logit 上，沒有潛在變數
+# B: curve on the logit, no latent variable
 smooth_mB <- jaba.graph::jaba_model({
   level ~ normal(0, 5)
   slope ~ normal(0, 2)
@@ -79,7 +79,7 @@ smooth_dataB <- function(n = 600) {
   list(y = y, line = b$line, wiggle = b$wiggle, K = b$K, basis = b)
 }
 
-# C：速度隨年齡的曲線（殘差的標準差要估），加上題目位置的曲線
+# C: curve of speed over age (the residual standard deviation is estimated), plus a curve over item position
 smooth_mC <- jaba.graph::jaba_model({
   xi ~ normal(4, 1, dim = J)
   sigma ~ half_normal(1)

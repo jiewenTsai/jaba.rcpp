@@ -1,6 +1,8 @@
-# 讀資料的索引與人的共變數：索引對到哪些變數的哪一維，共變數的長度對不對
+# Indices that read data and covariates of persons: which dimension of which variables an index belongs to, and
+# whether the length of a covariate is right
 
-# 哪些估計變數用索引 by 讀，在第幾軸：a[item] 是 list(a = 1)，L[item, dim] 是 list(L = 1)
+# Which estimated variables are read with the index by, and on which axis: a[item] gives list(a = 1),
+# L[item, dim] gives list(L = 1)
 index_axes <- function(cm, by) {
   out <- list()
   walk <- function(e) {
@@ -16,7 +18,7 @@ index_axes <- function(cm, by) {
   out
 }
 
-# 索引有幾個值：模型裡用同一個索引的參數有幾個，就是幾個
+# Number of values of an index: as many as there are parameters in the model that use the same index
 index_size <- function(cm, name, x) {
   axes <- index_axes(cm, name)
   if (length(axes) > 0) {
@@ -28,7 +30,8 @@ index_size <- function(cm, name, x) {
   as.integer(max(x))
 }
 
-# 沒有放在 x[...] 前面的名稱。loop：宣告展開後的列編號，y[i] 就是原來的 y
+# Names that do not stand in front of the brackets in x[...]. loop: the row number after the declaration is
+# expanded, y[i] is the original y
 bare_names <- function(e, loop = character()) {
   if (is.name(e)) return(as.character(e))
   if (!is.call(e)) return(NULL)
@@ -38,7 +41,8 @@ bare_names <- function(e, loop = character()) {
   unlist(lapply(as.list(e)[-1], bare_names, loop = loop))
 }
 
-# cond_model() 收到的共變數 z[person]：名稱是標籤、順序卻不同時停下來；比人數長時說一聲
+# Covariates z[person] received by cond_model(): stops when the names are the labels but in another order; gives
+# a message when the covariate is longer than the number of persons
 check_covariates <- function(cm) {
   data <- cm$source$data
   seen <- character()
@@ -66,7 +70,7 @@ check_covariates <- function(cm) {
     wrong_order(cm, data[[v]], v, names(axes)[1], axes[[1]])
   }
   walk(cm$source$model$expr)
-  # 沒有索引的 z：theta ~ normal(g * z, 1, dim = N)，一個元素一個值
+  # z without an index: theta ~ normal(g * z, 1, dim = N), one value per element
   for (d in cm$ir$decls) {
     if (!identical(d$type, "stoch") || !d$target %in% cm$est_vars || is.null(cm$labels[[d$target]])) next
     for (v in setdiff(intersect(unlist(lapply(jaba.graph::ir_dist_args(d), bare_names)), names(data)), seen)) {

@@ -1,4 +1,4 @@
-# 折點上的檢定、很小的隨機斜率、使用者函數裡的折點、乘上 0 的參數、平的一段
+# Checks at kinks, very small random slopes, kinks in the user's functions, parameters multiplied by 0, flat pieces
 
 quietly <- \(x) suppressMessages(suppressWarnings(x))
 caught <- function(expr) {
@@ -64,9 +64,11 @@ random_slope <- function(seed, n, sd) {
 }
 
 test_that("cond_se() is right for a small SD of a random slope", {
-  # 由邊際的多元常態密度算的：s 0.03675、s1 0.2741（種子 21）；s1 0.0761（種子 24）
+  # Computed from the marginal multivariate normal density: s 0.03675, s1 0.2741 (seed 21); s1 0.0761 (seed 24)
   fit <- random_slope(21, 5, 1)
-  # 目標在 s1 附近很平："hessian" 的差分只準到約 1%，"louis" 和差分對不上時會停。估計值差 1e-6 就可能換邊，每台電腦不同
+  # The objective is very flat near s1: the differences of "hessian" are accurate only to about 1%, and "louis" stops when
+  # it does not agree with the differences. A change of 1e-6 in the estimate can already switch sides, differently on each
+  # computer
   for (method in c("auto", "hessian", "louis")) {
     s <- tryCatch(caught(cond_se(fit, method)), error = identity)
     if (method == "louis" && inherits(s, "error")) {
@@ -78,7 +80,7 @@ test_that("cond_se() is right for a small SD of a random slope", {
     expect_equal(s$v$se_vector[["s"]], 0.03675, tolerance = 2e-3)
   }
   expect_equal(cond_se(random_slope(24, 5, 0.5))$se_vector[["s1"]], 0.07611, tolerance = 2e-3)
-  # 平坦到 0：訊息不能說往無限遠跑
+  # Flat down to 0: the message must not say that it runs off to infinity
   s <- caught(cond_se(random_slope(7, 10, 1)))
   expect_true(is.na(s$v$se_vector[["s1"]]))
   expect_match(s$w, "no standard error for s1: the objective is almost flat from the estimate down to 0", all = TRUE)
@@ -115,7 +117,7 @@ test_that("cond_se(): a bend inside a function that your function calls, or with
     expect_true(is.na(s$v$se$a))
     expect_false(anyNA(s$v$se_vector[c("k", "s")]))
   }
-  # 平滑的函數不受影響
+  # Smooth functions are not affected
   smooth <- bent_slope(quote(slope_of(a)), list(slope_of = function(x) x + 0.1 * x^2))
   expect_identical(smooth$w, character())
   expect_equal(smooth$v$se_vector, bent_slope(quote(a + 0.1 * a^2))$v$se_vector, tolerance = 1e-6)
@@ -176,7 +178,7 @@ test_that("counted_rows(): products, quotients, ifelse() and fixed elements", {
     expect_identical(r$w, character())
   }
   for (eta in expression(k + w * g * x, k + (zero + 1) * w * x, k + ifelse(g == 1, w, x), k + ifelse(g == 1, 0, w) * x)) expect_equal(df(eta)$df, 3)
-  # 固定在 0 的負荷後面的元素
+  # An element behind a loading fixed at 0
   fit <- caught(cond_ecm(cond_model(jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = 4) |> fix(fa)
     c0 ~ normal(1, 1, dim = 4)
@@ -197,16 +199,16 @@ test_that("a parameter on a flat piece: the message says so, and a higher point 
       y ~ normal(k + .(e) * x, 1, observed = TRUE)
     }))), list(x = x, y = y)), prior = prior))
   }
-  # 資料要正的斜率，這個式子最多到 0：a 留在離折點很遠的平的一段
+  # The data want a positive slope, but this expression reaches at most 0: a stays on the flat piece, far from the kink
   r <- fit(quote((pmin(a, -1.59) + 1.59)), "ml", y + 0.5 * x)
   expect_match(r$w, "a has no effect on the likelihood at the last value", all = TRUE)
   s <- caught(cond_se(r$v))
   expect_match(s$w, "no standard error for a: the objective does not change when the value moves", all = TRUE)
-  # MAP 也說。標準誤是先驗的標準差
+  # MAP says so too. The standard error is the standard deviation of the prior
   r <- fit(quote((pmin(a, -1.59) + 1.59)), "map", y + 0.5 * x)
   expect_match(r$w, "a has no effect on the likelihood at the last value", all = TRUE)
   expect_equal(as.numeric(cond_se(r$v)$se$a), 0.4, tolerance = 1e-4)
-  # 起始值在平的那一邊，極大點在另一邊
+  # The starting value is on the flat side, the maximum on the other
   for (prior in c("ml", "map")) {
     r <- fit(quote(pmax(a, 0.2)), prior, y + 1.2 * x)
     expect_identical(r$w, character())
@@ -230,12 +232,12 @@ test_that("a scale on the log scale that starts on the flat side of pmax() reach
 })
 
 test_that("cond_se(): a weak bend at the estimate", {
-  # 兩邊的斜率只差 0.07，曲率 180：以前給 0.056，而且隨 `h` 改變
+  # The slopes of the two sides differ by only 0.07, the curvature is 180: it used to give 0.056, which changed with `h`
   f <- \(t) -90 * t^2 - 0.035 * abs(t)
   expect_true(on_crease(f))
-  # 剛好在折點上到頂：兩邊的斜率都是 0，曲率只有一邊有
+  # The top is exactly at the kink: the slopes of both sides are 0, and only one side has curvature
   expect_true(on_crease(\(t) -90 * pmin(t, 0)^2))
   expect_false(on_crease(\(t) -90 * t^2 + 60 * t^3))
-  # 折點在 0.03 個標準誤以外：這裡的曲率沒有問題
+  # The kink is more than 0.03 standard errors away: the curvature here is fine
   expect_false(on_crease(\(t) -90 * t^2 - 2 * pmax(t - 0.004, 0)))
 })

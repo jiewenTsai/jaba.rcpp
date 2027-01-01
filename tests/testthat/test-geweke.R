@@ -1,4 +1,4 @@
-# 慢：每個模型約 10 到 30 秒。設 JABA_COND_LONG=true 才跑
+# Slow: about 10 to 30 seconds per model. Runs only with JABA_COND_LONG=true
 test_that("Geweke: PG, probit, gamma and MH-within-Gibbs samplers reproduce the prior", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
   set.seed(6)

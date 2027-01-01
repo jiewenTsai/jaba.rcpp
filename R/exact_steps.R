@@ -1,10 +1,15 @@
-# 給定輔助變數就有精確條件分配的區塊 -------------------------------------------------------
+# Blocks with an exact conditional distribution given auxiliary variables ------------------
 #
-# 這些區塊沒有直接的共軛分配，cond_plan() 記為 "mh"（ECM 照 "mh" 處理），另外記 b$exact：
-#   "normal"  潛在變數的先驗是 asymmetric_laplace()：給定指數混合變數 v，先驗是常態
-#   "coef"    一列讀到好幾個元素的常態先驗係數（X %*% beta）：給定擴充變數是多變量常態，每個單位一個向量
-#   "scale"   ALD 的尺度、half-t 先驗的標準差或變異數：給定 half-t 的輔助變數是逆 Gamma
-# cond_gibbs(mh = "newton")（預設）用精確抽樣；mh = "rw" 用隨機漫步。gibbs_plan() 決定用哪一個
+# These blocks have no direct conjugate distribution. cond_plan() records them as "mh" (ECM treats them as "mh")
+# and also records b$exact:
+#   "normal"  the prior of a latent variable is asymmetric_laplace(): given the exponential mixing variable v
+#             the prior is normal
+#   "coef"    coefficients with a normal prior where one row reads several elements (X %*% beta): given the
+#             augmentation variables it is a multivariate normal, one vector per unit
+#   "scale"   the scale of an ALD, or a standard deviation or variance with a half-t prior: given the auxiliary
+#             variable of the half-t it is an inverse Gamma
+# cond_gibbs(mh = "newton") (the default) uses exact sampling; mh = "rw" uses the random walk. gibbs_plan()
+# decides which one is used
 
 exact_update <- function(cm, v, b) {
   d <- cm$ir$decls[[b$prior_decl]]
@@ -22,7 +27,8 @@ exact_update <- function(cm, v, b) {
     return(list(exact = "normal"))
   }
   if (d$truncated || !d$dist %in% c("dinvgamma", "d_half_t_var", "d_half_t") || !all(types %in% c("gauss", "ald"))) return(NULL)
-  # half_t() 的參數是標準差：反應的標準差要和它成正比，ALD 的尺度不行
+  # The parameter of half_t() is a standard deviation: the standard deviation of the response must be proportional
+  # to it; the scale of an ALD is not allowed
   sd <- d$dist == "d_half_t"
   if (sd && any(types == "ald")) return(NULL)
   ok <- !any(vapply(b$children, \(ch) v %in% all.vars(cm$families[[ch$decl]]$tau), logical(1))) &&
@@ -30,10 +36,10 @@ exact_update <- function(cm, v, b) {
   if (ok) list(exact = "scale", sd = sd)
 }
 
-# ---- 抽樣器實際用的計畫 ---------------------------------------------------------------
+# ---- The plan that the sampler really uses ------------------------------------------
 
-# mh = "newton"：有精確抽樣的區塊改用它，加上自動找到的題目步驟。
-# mh = "rw"：只有 cut 要的合併步驟
+# mh = "newton": blocks with an exact draw use it, and the item steps that were found are added.
+# mh = "rw": only the joint steps that cut needs
 gibbs_plan <- function(plan, mh) {
   groups <- attr(plan, "groups")
   if (mh == "rw") groups <- Filter(\(g) !isTRUE(g$auto), groups)
@@ -46,15 +52,15 @@ gibbs_plan <- function(plan, mh) {
   plan
 }
 
-# 這次掃描的合併步驟：計畫要先經過 gibbs_plan()
+# Combined steps of this sweep: the plan must have gone through gibbs_plan() first
 plan_groups <- function(plan, own = plan) {
   if (!isTRUE(attr(plan, "resolved"))) return(list())
   Filter(\(g) all(c(g$vars, g$out) %in% names(own)), attr(plan, "groups"))
 }
 
-# ---- 先驗是 ALD 的常態區塊 ---------------------------------------------------------------
+# ---- Normal blocks with an ALD prior -----------------------------------------------------
 
-# 給定混合變數 v：x ~ N(mu + shift v, k2 sigma v)
+# Given the mixing variable v: x ~ N(mu + shift v, k2 sigma v)
 prior_ald_part <- function(cm, b, values, aug) {
   k <- b$prior_decl
   v <- aug[[as.character(k)]]
@@ -70,9 +76,9 @@ prior_ald_part <- function(cm, b, values, aug) {
 
 is_ald_prior <- function(cm, b) b$update == "normal" && cm$ir$decls[[b$prior_decl]]$dist == "dald"
 
-# ---- 係數向量 ------------------------------------------------------------------------
+# ---- Coefficient vectors --------------------------------------------------------------
 
-# 單位 × 位置的元素表。單位大小不同時沒有
+# Table of elements by units × positions. None when the units have different sizes
 coef_units <- function(b) {
   D <- max(b$pos)
   if (b$n_elem != D * b$n_unit || D > 200) return(NULL)
@@ -93,7 +99,7 @@ is_coef_affine <- function(cm, b, child) {
   !any(vapply(list(fam$scale, fam$size, fam$tau), reads_any, logical(1), vars = b$var)) && affine_in(fam$eta, b$var)
 }
 
-# 每個單位的精確度（D × D × 單位）與線性項（單位 × D）
+# Precision (D × D × units) and linear term (units × D) of each unit
 coef_conditional <- function(cm, b, values, aug) {
   b <- coef_units(b)
   p <- prior_normal_part(cm, b, values)
@@ -124,7 +130,7 @@ coef_draw <- function(cm, b, values, aug) {
   values
 }
 
-# 截斷常態先驗的界限，依元素排好
+# Limits of a truncated normal prior, in the order of the elements
 normal_limits <- function(cm, b, values) {
   k <- b$prior_decl
   lower <- rep(-Inf, b$n_elem)
@@ -138,7 +144,7 @@ normal_limits <- function(cm, b, values) {
   list(lower = lower, upper = upper)
 }
 
-# N(Q^-1 h, Q^-1) 抽一次，給定固定的元素（free 是 FALSE），限制在 [lower, upper]
+# One draw from N(Q^-1 h, Q^-1), given the fixed elements (free is FALSE), restricted to [lower, upper]
 draw_given <- function(Q, h, x, free, lower, upper) {
   if (!any(free)) return(x)
   Q <- matrix(Q, length(x))
@@ -147,8 +153,10 @@ draw_given <- function(Q, h, x, free, lower, upper) {
   x
 }
 
-# 截斷的多變量常態：先整個抽，最多 50 次，都落在外面時從現在的值 x 出發逐個元素抽一輪。
-# 「50 次都失敗」和 x 無關，所以兩種做法混在一起仍然保持不變分配
+# Truncated multivariate normal: first draw the whole vector, at most 50 times; when all fall outside, do one
+# round element by element, starting from the current value x.
+# Whether "all 50 tries fail" does not depend on x, so the mixture of the two methods still keeps the invariant
+# distribution
 draw_mvn_box <- function(Q, h, lower, upper, x) {
   R <- chol(Q)
   m <- backsolve(R, forwardsolve(t(R), h))
@@ -166,13 +174,14 @@ draw_mvn_box <- function(Q, h, lower, upper, x) {
   x
 }
 
-# ---- 尺度 ----------------------------------------------------------------------------
+# ---- Scales --------------------------------------------------------------------------
 
-# 變異數或 ALD 尺度 s 的概似部分 s^-shape exp(-rate / s)。
-# 常態列：shape 1/2、rate r^2 / (2 c)（變異數是 c s）。
-# ALD 列（尺度是 c s）：混合變數積分掉之後密度就是 (c s)^-1 exp(-rho(r) / (c s))，rho(r) = r (tau - I(r < 0))，
-# 所以 shape 1、rate rho(r) / c，不需要混合變數。給定混合變數的版本（shape 3/2）也共軛，但兩者互相拉住，
-# 鏈走得很慢。因此這一步要排在擴充變數之前
+# The likelihood part of a variance or ALD scale s, s^-shape exp(-rate / s).
+# Normal rows: shape 1/2, rate r^2 / (2 c) (the variance is c s).
+# ALD rows (the scale is c s): with the mixing variable integrated out the density is
+# (c s)^-1 exp(-rho(r) / (c s)), rho(r) = r (tau - I(r < 0)), so shape 1, rate rho(r) / c, and no mixing
+# variable is needed. The version given the mixing variable (shape 3/2) is also conjugate, but the two hold each
+# other back and the chain moves very slowly. This step must therefore come before the augmentation variables
 scale_part <- function(cm, b, values) {
   shape <- rate <- numeric(b$n_elem)
   for (ch in b$children) {
@@ -199,8 +208,8 @@ scale_part <- function(cm, b, values) {
   list(shape = shape, rate = rate)
 }
 
-# 先驗的部分。half-t：s | u ~ IG(df / 2, df / u)，u ~ IG(1 / 2, 1 / A^2)（Huang & Wand, 2013）。
-# u 每次從目前的 s 重抽，不必存
+# The part of the prior. half-t: s | u ~ IG(df / 2, df / u), u ~ IG(1 / 2, 1 / A^2) (Huang & Wand, 2013).
+# u is drawn again from the current s every time and need not be stored
 scale_prior <- function(cm, b, values, s) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
@@ -226,19 +235,21 @@ scale_draw <- function(cm, b, values) {
   enforce_fixed(cm, values)
 }
 
-# ---- 對照檢查（cond_check_conditionals()） -----------------------------------------------
-
-# ---- 尺度和它的潛在變數一起縮放 ----------------------------------------------------------
+# ---- Rescaling a scale together with its latent variable ---------------------------------
 #
-# z ~ N(mu, v) 或 ALD(mu, v, tau)，v 是 "scale" 區塊，或隨機漫步的標準差（half_normal() 之類的先驗）。給定 z 抽 v 時，v 一次只能走 1 / sqrt(z 的個數) 那麼遠；
-# 資料對 z 的資訊不多時（分位數的潛在迴歸）鏈走得很慢。這一步固定標準化的殘差：
-#   v -> v c（標準差、ALD 尺度）或 v c^2（變異數），z -> mu + (z - mu) c
-# z 的先驗密度乘上 Jacobian 不變，所以沿著 log c 的目標只剩 v 的先驗（加 Jacobian）與讀到 z 的列的概似。
-# 用切片抽樣。概似沒有擴充變數，所以放在用到擴充變數的步驟之後（Yu & Meng, 2011 的交錯策略）
+# z ~ N(mu, v) or ALD(mu, v, tau), where v is a "scale" block, or a standard deviation with a random walk
+# (priors such as half_normal()). When v is drawn given z, v can move only as far as 1 / sqrt(number of z) at a
+# time; when the data say little about z (latent regression for quantiles) the chain moves very slowly. This
+# step holds the standardised residuals fixed:
+#   v -> v c (standard deviation, ALD scale) or v c^2 (variance), z -> mu + (z - mu) c
+# The prior density of z times the Jacobian does not change, so the target along log c has only the prior of v
+# left (plus the Jacobian) and the likelihood of the rows that read z.
+# Uses slice sampling. The likelihood is without augmentation variables, so this step is placed after the steps
+# that use augmentation variables (the interweaving strategy of Yu & Meng, 2011)
 
 rescale_pairs <- function(cm, own) {
   out <- list()
-  # 隨機漫步的標準差：反應的標準差要和它成正比
+  # Standard deviation with a random walk: the standard deviation of the response must be proportional to it
   mh_sd <- \(b) b$update == "mh" && is.null(b$unit) && identical(as.numeric(b$support), c(0, Inf)) && length(b$children) == 1 &&
     b$children[[1]]$type == "gauss" && !isTRUE(b$children[[1]]$dynamic) && !is.null(b$children[[1]]$elem) &&
     isTRUE(tryCatch(is_scale_linear(cm, b$var, b$children[[1]], 1), error = function(e) FALSE))
@@ -257,8 +268,10 @@ rescale_pairs <- function(cm, own) {
   out
 }
 
-# 隨機漫步的標準差：資料對 z 的資訊多時（20 題的能力）不需要這一步，它要好幾次求值。燒入期看四次
-# 「概似的精確度 / 先驗的精確度」的中位數，最後三次都在 2 以上就不做，之後固定
+# Standard deviation with a random walk: when the data say much about z (ability from 20 items) this step is not
+# needed, and it takes several evaluations. During burn-in the median of "precision of the likelihood /
+# precision of the prior" is looked at four times; when the last three are all above 2 the step is not done, and
+# after that it is fixed
 rescale_learn <- function(cm, plan, state, it, n_burn) {
   if (is.null(state$moves) || n_burn < 40 || !it %in% ((1:4 * n_burn) %/% 4)) return(state)
   for (r in Filter(\(r) !r$always, state$rescale)) {

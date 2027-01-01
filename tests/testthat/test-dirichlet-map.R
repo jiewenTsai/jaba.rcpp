@@ -1,4 +1,5 @@
-# Dirichlet 先驗 alpha < 1 的眾數：內部的眾數可以，跑到邊上就要停並說明
+# Mode under a Dirichlet prior with alpha < 1: a mode in the interior is fine; one that runs to the edge must stop and
+# say so
 
 lca <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(al, K))

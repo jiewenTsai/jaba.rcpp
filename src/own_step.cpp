@@ -1,6 +1,7 @@
-// 使用者的步驟（R/own_step.R）從 C++ 呼叫 target() 時，亂數的狀態在 C++ 那邊，R 的 .Random.seed 是舊的。
-// Rcpp 函數進場時都會重讀 .Random.seed，所以 target() 一呼叫到編譯的概似，使用者接下來的亂數就會重複。
-// 算 target() 的期間不讓 Rcpp 讀寫亂數狀態
+// When a step of the user (R/own_step.R) calls target() from C++, the state of the random numbers is on the C++ side and
+// .Random.seed of R is old. Every Rcpp function reads .Random.seed again on entry, so as soon as target() calls a
+// compiled likelihood, the next random numbers of the user would repeat.
+// While target() is computed, Rcpp may not read or write the state of the random numbers
 #include <Rcpp.h>
 
 // [[Rcpp::export(name = ".hold_rng", rng = false)]]

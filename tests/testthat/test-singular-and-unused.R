@@ -1,4 +1,4 @@
-# 逐元素判斷概似讀不讀得到、奇異的共變數矩陣、在 0 的標準差
+# Deciding element by element whether the likelihood reads it, singular covariance matrices, standard deviations at 0
 
 quietly <- \(x) suppressMessages(suppressWarnings(x))
 caught <- function(expr) {
@@ -39,7 +39,7 @@ test_that("a Q-matrix with the loadings in one matrix: only the loadings that th
   for (m in models) {
     f <- ml(m, d)
     expect_identical(f$w, character())
-    # 7 個負荷與 6 個難度。加總全部 12 個負荷會是 18
+    # 7 loadings and 6 difficulties. Counting all 12 loadings would give 18
     expect_equal(attr(logLik(f$v), "df"), 13)
     expect_equal(AIC(f$v), 26 - 2 * as.numeric(logLik(f$v)))
     expect_equal(BIC(f$v), 13 * log(N) - 2 * as.numeric(logLik(f$v)))
@@ -77,7 +77,7 @@ test_that("a power of data in a predictor", {
     s ~ half_normal(2)
     y ~ normal(k + w^g, s, observed = TRUE)
   }), list(y = y, g = g))
-  # g = 0 時 w^0 = 1
+  # When g = 0, w^0 = 1
   expect_equal(c(f$v$values$k + 1, f$v$values$k + f$v$values$w), as.numeric(tapply(y, g, mean)), tolerance = 1e-4)
 })
 
@@ -97,7 +97,7 @@ test_that("random intercepts and slopes with a singular covariance matrix", {
   }), list(y = y, x = x, g = g, N = N, I2 = diag(2)))
   expect_match(f$w, "the covariance matrix Phi is singular at the estimate", all = TRUE)
   expect_true(f$v$converged)
-  # 邊際的多元常態密度，數值 Hessian：0.0841、0.0464
+  # Marginal multivariate normal density, numerical Hessian: 0.0841, 0.0464
   s <- caught(cond_se(f$v))
   expect_identical(s$w, character())
   expect_equal(unname(s$v$se_vector[c("mu[1]", "mu[2]")]), c(0.0841, 0.0464), tolerance = 2e-3)

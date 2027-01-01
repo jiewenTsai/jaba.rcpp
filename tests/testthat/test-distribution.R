@@ -1,4 +1,4 @@
-# jaba.graph::register_distribution()：引擎用登記的分配
+# jaba.graph::register_distribution(): the engines use the registered distributions
 
 register_test_dists <- function() {
   jaba.graph::register_distribution("t_gumbel", c("mu", "beta"),

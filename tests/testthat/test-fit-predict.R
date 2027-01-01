@@ -1,4 +1,4 @@
-# 和自己寫的積分比
+# Against integration written here
 set.seed(1)
 N <- 40
 J <- 4
@@ -62,7 +62,7 @@ test_that("predict() takes new rows of known persons, and stops for new persons"
   expect_error(predict(f, list(person = 999, item = 1)), "which is not in the fit", fixed = TRUE)
   expect_error(predict(f, list(person = 999, item = 1, y = 1)), "would ignore them", fixed = TRUE)
   expect_error(predict(f, list(person = 1)), "has no column `item`", fixed = TRUE)
-  # 信度：事後平均的變異數佔的比例
+  # Reliability: the proportion of the variance that is taken up by the variance of the posterior means
   s <- predict(f, type = "theta")
   expect_equal(unname(suppressMessages(jaba.graph::reliability(f))), var(s$mean) / (var(s$mean) + mean(s$sd^2)), tolerance = 1e-10)
   draws <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(m, pd), gibbs(draws = 1500, warmup = 300, chains = 2)))
@@ -105,7 +105,7 @@ test_that("a variable with several values per person has a reliability for each"
   one <- \(i) var(s$mean[i]) / (var(s$mean[i]) + mean(s$sd[i]^2))
   expect_equal(unname(r), c(one(1:N), one(N + 1:N)))
   expect_identical(names(r), c("theta[1]", "theta[2]"))
-  # 每個人的後驗：兩題常態，先驗 N(0, 1)
+  # Posterior of each person: two normal items, prior N(0, 1)
   y <- rowSums(matrix(d$t + f$values$b[d$item], N)[, 1:2])
   expect_equal(s$mean[1:N], y / .25 / (1 + 2 / .25), tolerance = 1e-6)
   expect_equal(s$sd[1:N], rep(sqrt(1 / 9), N), tolerance = 1e-6)

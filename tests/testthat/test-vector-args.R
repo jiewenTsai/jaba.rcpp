@@ -1,4 +1,5 @@
-# 向量引數裡的線性組合（X %*% g 有 K 個元素）：和手寫的密度比，不能把整段加總或循環
+# Linear combinations in vector arguments (X %*% g has K elements): compared with densities written by hand; the whole
+# vector must not be summed or recycled
 
 lse_test <- function(x) max(x) + log(sum(exp(x - max(x))))
 
@@ -64,7 +65,7 @@ test_that("a rating scale model with contrast steps has the hand-written density
   }, numeric(1)))
   prior <- sum(dnorm(v$tau, log = TRUE)) + sum(dnorm(v$b, 0, 2, log = TRUE)) + sum(dnorm(v$theta, log = TRUE))
   expect_equal(full_logjoint(cm, v), ll + prior, tolerance = 1e-10)
-  # 積分後的邊際概似：和手寫的求積比
+  # Marginal likelihood after integration: compared with quadrature written by hand
   e <- cond_ecm(cm, prior = "ml", n_nodes = 41)
   marg <- function(tau, b) {
     step <- drop(C %*% tau)

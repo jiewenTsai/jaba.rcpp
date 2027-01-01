@@ -1,4 +1,4 @@
-# collapse = TRUE 的模擬校準，與 Geweke 檢定的介面
+# Simulation-based calibration with collapse = TRUE, and the interface of the Geweke test
 
 model_mean <- jaba.graph::jaba_model({
   mu ~ normal(0, 1)
@@ -26,7 +26,7 @@ test_that("cond_geweke() reports p-values, and fails for a sampler with another 
   expect_named(r, c("check", "forward", "chain", "ess", "z", "p.value", "p.holm", "passed"))
   expect_true(attr(r, "passed"))
   expect_equal(r$p.value, 2 * stats::pnorm(-abs(r$z)))
-  # 逆 Gamma 的形狀寫錯
+  # The shape of the inverse Gamma is written wrong
   wrong <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     s2 ~ inv_gamma(3.5, 2)

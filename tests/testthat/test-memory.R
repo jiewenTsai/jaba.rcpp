@@ -1,4 +1,4 @@
-# 記憶體保護：ECM 求積的大陣列配置之前先估計
+# Memory guard: the large arrays of the ECM quadrature are estimated before they are allocated
 
 sim_cfa_bin_mem <- function(...) {
   d <- sim_cfa(...)
@@ -20,7 +20,7 @@ test_that("the estimate counts weights, the node array and the largest row-by-no
   k <- cond_plan(cm)$theta$children[[1]]$decl
   est <- ecm_memory_estimate(cm, n_units = 50, Q = 81, D = 2, decls = k)
   expect_equal(unname(est), 8 * c(50 * 81, 50 * 81 * 2, cm$ir$decls[[k]]$n_rows * 81))
-  # 整數溢位不會發生
+  # No integer overflow
   expect_equal(ecm_memory_estimate(cm, 1e6, 21^5, 5)[["weights"]], 8 * 1e6 * 21^5)
 })
 
@@ -29,7 +29,7 @@ test_that("a tiny limit stops cond_ecm() with a clear message", {
   on.exit(options(old))
   cm <- cond_model(model_mirt_q, sim_cfa_bin_mem(N = 50))
   expect_error(cond_ecm(cm, prior = "ml", max_iter = 2), "ECM quadrature would allocate about .* GB \\(largest array: the row-by-node log-likelihood, 300 rows x 81 nodes\\).*Use fewer `n_nodes`")
-  # 一維、聯合積分與 bifactor 的路徑也檢查
+  # The paths for one dimension, joint integration and bifactor are checked too
   expect_error(cond_ecm(cond_model(model_2pl, sim_2pl(N = 40)), max_iter = 2), "memory_limit_gb")
   expect_error(cond_ecm(cond_model(model_sem_q, sim_sem(N = 40)), max_iter = 2), "memory_limit_gb")
   m_bf <- jaba.graph::jaba_model({
@@ -45,7 +45,7 @@ test_that("a tiny limit stops cond_ecm() with a clear message", {
   d_bf <- list(y = rep(0:1, length.out = N * 6), person = rep(seq_len(N), 6), item = rep(1:6, each = N),
     grp = grp, N = N, J = 6, S = 2)
   expect_error(cond_ecm(cond_model(m_bf, d_bf), max_iter = 2), "largest array")
-  # Inf 關掉檢查
+  # Inf turns the check off
   options(jaba.memory_limit_gb = Inf)
   expect_no_error(cond_ecm(cm, prior = "ml", max_iter = 2))
   options(jaba.memory_limit_gb = "a")
@@ -56,7 +56,7 @@ test_that("an ordinary model passes the default check", {
   old <- options(jaba.memory_limit_gb = NULL)
   on.exit(options(old))
   cm <- cond_model(model_mirt_q, sim_cfa_bin_mem(N = 50))
-  # 只看記憶體：迭代 5 次的格點警告不管
+  # Only memory matters here: the grid warning after 5 iterations is ignored
   fit <- suppressWarnings(cond_ecm(cm, prior = "ml", max_iter = 5))
   expect_true(all(is.finite(fit$objective)))
 })
@@ -65,7 +65,7 @@ test_that("a model far above physical memory stops before any allocation", {
   skip_if(is.na(physical_memory_gb()))
   old <- options(jaba.memory_limit_gb = NULL)
   on.exit(options(old))
-  # 50 人、21^6 個節點的乘積格點：節點陣列遠超過實體記憶體
+  # 50 persons, a product grid of 21^6 nodes: the node array is far larger than the physical memory
   m <- jaba.graph::jaba_model({
     theta ~ multi_normal(zero, cov = I6, dim = N) |> quadrature()
     b ~ normal(0, 1.5, dim = J)

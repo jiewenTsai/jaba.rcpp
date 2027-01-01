@@ -1,4 +1,5 @@
-# 每人的分數、bread 與 sandwich 標準誤：和 birtRcpp 存下來的值、手算、glm 比
+# Scores of each person, bread and sandwich standard errors: against the saved values of birtRcpp, computation by
+# hand, glm
 
 birt_fit <- function(w, tol = 1e-10) {
   cm <- cond_model(birt_model(w), birt_data(w))
@@ -25,7 +26,7 @@ test_that("scores, bread and sandwich equal those of birtRcpp", {
     own <- cond_se(fit, method = "sandwich")
     expect_equal(own$method, "sandwich")
     expect_lt(max(abs(sqrt(diag(own$vcov_free)) / ref$sandwich_se[[w]] - 1)), 1e-3, label = w)
-    # birtRcpp 的觀察資訊標準誤，原尺度
+    # Standard errors of birtRcpp from the observed information, original scale
     r <- birt_ref("ecm")[[paste0(w, "_2pl_free")]]$estimates
     se <- cond_se(fit)$se
     expect_lt(max(abs(c(se$a, se$b) / r$se[seq_len(12)] - 1)), 0.005, label = w)
@@ -37,8 +38,9 @@ test_that("a score is the derivative of one person's log-likelihood", {
   fit <- cond_ecm(cond_model(model_2pl, d), prior = "ml", n_nodes = 61, tol = 1e-10)
   S <- estfun.jaba_cond_ecm(fit)
   expect_equal(colnames(S), names(coef(fit)))
-  # 手算：分數是事後平均的 (y - p) 乘上 d eta / d 參數，a 用 log
-  # 對照用很密的等距格點：a 到 3.75 時 61 個固定的 Gauss-Hermite 節點本身就差 3e-4
+  # By hand: the score is the posterior mean of (y - p) times d eta / d parameter, with log for a
+  # The reference uses a very dense equally spaced grid: with a up to 3.75, 61 fixed Gauss-Hermite nodes alone are off
+  # by 3e-4
   x <- seq(-12, 12, length.out = 5001)
   gh <- list(x = x, w = stats::dnorm(x))
   Y <- matrix(d$y, d$N, d$J)
@@ -92,7 +94,7 @@ test_that("scores refuse a posterior mode, a fit that did not converge and kinks
   cm <- cond_model(model_2pl, d)
   fit <- cond_ecm(cm)
   expect_error(estfun.jaba_cond_ecm(fit), "posterior mode.*fit\\(g, ecm\\(\"ml\", init = f\\)\\)")
-  # 訊息裡說的作法真的能跑
+  # What the message tells the user to do really works
   fit_ml <- cond_ecm(fit$cm, prior = "ml", init = fit$values)
   expect_equal(dim(estfun.jaba_cond_ecm(fit_ml)), c(60, 8))
   short <- suppressWarnings(cond_ecm(cm, prior = "ml", max_iter = 2))

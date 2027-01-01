@@ -1,4 +1,4 @@
-# 所有節點一次求值，和逐節點迴圈的結果相同；宣告層級的圖
+# Evaluating all nodes at once gives the same as a loop over the nodes; the graph at the level of declarations
 
 test_that("all-node evaluation equals the per-node loop (objective, weights, normal CM step)", {
   cases <- list(list(model_hodina, sim_hodina(N = 40)), list(model_dina, sim_dina(N = 40)),

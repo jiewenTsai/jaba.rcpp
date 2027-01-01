@@ -1,4 +1,5 @@
-# 支援表：表外的寫法在 cond_model() 停下來，訊息有使用者的變數名稱與替代的做法
+# Support table: forms that are not in the table stop in cond_model(), and the message has the user's variable name and
+# what to do instead
 
 expect_refused <- function(model, data, ...) {
   for (pattern in c(...)) expect_error(suppressMessages(cond_model(model, data)), pattern)
@@ -69,7 +70,7 @@ test_that("the table and the densities agree", {
   yes <- support_table$ir[support_table$observed == "yes" | support_table$unknown == "yes"]
   here <- c(names(dist_table), names(jaba.graph::registered_distributions()), "dcat", "ddirch", "dmnorm", mat_dists, ordinal_dists)
   expect_true(all(yes %in% here))
-  # 模型語言的每個分配都在表上
+  # Every distribution of the model language is in the table
   expect_equal(setdiff(names(getFromNamespace("dsl_dists", "jaba.graph")), s$name), character())
   expect_true(all(nzchar(s$note[s$gibbs_observed == "no" | s$gibbs_unknown == "no"])))
 })
@@ -77,7 +78,7 @@ test_that("the table and the densities agree", {
 test_that("the help page shows the table of the code", {
   rd <- test_path("../../man/graph_methods.Rd")
   skip_if_not(file.exists(rd), "man/ is not here")
-  # roxygen 把 `x` 寫成 \\code{x}
+  # roxygen writes `x` as \\code{x}
   plain <- function(x) trimws(gsub("\\\\code\\{([^}]*)\\}", "`\\1`", x))
   text <- plain(readLines(rd))
   for (what in c("distributions", "modifiers")) expect_equal(setdiff(plain(unlist(strsplit(support_rd(what), "\n"))), text), character())
@@ -92,7 +93,7 @@ test_that("cond_ecm() refuses what only cond_gibbs() can compute", {
   })
   cm <- cond_model(m, list(x = c(NA, 0.2, 1, -0.4), y = c(1, 0.4, 0.7, 0)))
   expect_error(check_engine(cm, "ecm"), "`x` has missing values.*gibbs")
-  # cond_ecm() 自己要呼叫 check_engine()（R/ecm.R 的一行）
+  # cond_ecm() itself must call check_engine() (one line in R/ecm.R)
   expect_error(cond_ecm(cm), "`x` has missing values.*gibbs")
 })
 

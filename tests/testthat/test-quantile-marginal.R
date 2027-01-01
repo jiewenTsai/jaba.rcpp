@@ -1,4 +1,4 @@
-# 分位數模型的邊際概似（R/quantile_marginal.R）
+# Marginal likelihood of quantile models (R/quantile_marginal.R)
 
 test_that("the marginal log-likelihood of the 20 quantile fits of birtRcpp", {
   ref <- birt_ref("quantile")
@@ -6,7 +6,7 @@ test_that("the marginal log-likelihood of the 20 quantile fits of birtRcpp", {
     p <- strsplit(n, "_")[[1]]
     cm <- cond_model(birt_model(p[1], p[2], p[3], as.numeric(p[4])), birt_data(p[1]))
     x <- cond_marginal_loglik(draws_of_values(cm, birt_values(ref[[n]], cm)))
-    # birtRcpp 對 cross 用 61 個 Gauss-Hermite 節點，折點使它在 q = 0.9 差到 0.17
+    # birtRcpp uses 61 Gauss-Hermite nodes for cross; the kink makes it off by up to 0.17 at q = 0.9
     limit <- if (p[1] == "latent") 1e-6 else if (p[4] == "0.9") 0.2 else 0.01
     expect_lt(abs(sum(x) - ref[[n]]$logLik), limit, label = n)
     expect_lt(attr(x, "error"), 1e-5)

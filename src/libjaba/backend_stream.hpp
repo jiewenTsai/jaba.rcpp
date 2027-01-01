@@ -1,7 +1,9 @@
-// 平行用的亂數後端：每個執行緒一個 xoshiro256++ 狀態（thread_local），呼叫端在每一批資料開始時
-// 以 (種子, 批次編號) 重設狀態。同一批永遠由同一個執行緒從頭抽到尾，所以結果只由種子與分批方式
-// 決定，和執行緒數無關。分配函數（pnorm、qnorm 等純數學函數）交給樣板參數 M（例如 RBackend），
-// 不用 M 的亂數。多緒時 M 用 PureMath（math_pure.hpp），worker 就完全不碰 R。
+// Random number backend for parallel use: one xoshiro256++ state per thread (thread_local). The caller resets the state
+// with (seed, chunk number) at the start of each chunk of data. A chunk is always drawn from start to end by the same
+// thread, so the result depends only on the seed and on how the chunks are made, not on the number of threads. The
+// distribution functions (pnorm, qnorm and other purely mathematical functions) are left to the template parameter M
+// (for example RBackend); the random numbers of M are not used. With several threads M is PureMath (math_pure.hpp), and
+// the workers do not touch R at all.
 #ifndef LIBJABA_BACKEND_STREAM_HPP
 #define LIBJABA_BACKEND_STREAM_HPP
 
@@ -34,7 +36,7 @@ struct Xoshiro256pp {
     s[3] = rotl(s[3], 45);
     return result;
   }
-  // (0, 1) 上的均勻分配，53 位元，不會是 0 或 1
+  // Uniform on (0, 1), 53 bits, never 0 or 1
   double unif() { return ((double) (next() >> 11) + 0.5) * 0x1.0p-53; }
 };
 
@@ -48,7 +50,7 @@ struct StreamBackend {
   static double unif() { return gen().unif(); }
   static double norm() { return M::qnorm(unif(), true, false); }
   static double exp() { return -std::log(unif()); }
-  // Gamma(shape, scale)：Marsaglia 與 Tsang（2000），shape < 1 時用 Gamma(shape + 1) U^(1 / shape)
+  // Gamma(shape, scale): Marsaglia and Tsang (2000); for shape < 1, Gamma(shape + 1) U^(1 / shape)
   static double gamma(double shape, double scale) {
     if (shape < 1) return gamma(shape + 1, scale) * std::pow(unif(), 1.0 / shape);
     const double d = shape - 1.0 / 3.0, c = 1.0 / std::sqrt(9.0 * d);

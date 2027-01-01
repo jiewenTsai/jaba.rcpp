@@ -1,10 +1,13 @@
-# 每次抽樣的邊際對數概似：log p(y_i | 參數)，積分變數（能力、速度）已經積分掉。
-# loo::loo() 與 loo::waic()（R/loo.R）用它，這樣潛在結構不同的模型才能比較（Merkle, Furr & Rabe-Hesketh, 2019）。
+# Marginal log-likelihood of each draw: log p(y_i | parameters), with the integrated variables (ability, speed)
+# already integrated out.
+# loo::loo() and loo::waic() (R/loo.R) use it, so that models with different latent structures can be compared
+# (Merkle, Furr & Rabe-Hesketh, 2019).
 #
-# 作法：第 i 次抽樣放回 cm$values，格點重新放在每個人自己的眾數上（從上一次抽樣的眾數出發），再用 ECM 的
-# 同一個積分 unit_loglik_at()。節點夠不夠由更密的格點檢查，不夠就加密。
+# Method: draw i is put back into cm$values, the grid is placed again on each person's own mode (starting from the
+# mode of the previous draw), and then the same integral as in ECM is used, unit_loglik_at(). A finer grid checks
+# whether there are enough nodes; if not, more are used.
 
-# cond_gibbs() 的結果
+# The result of cond_gibbs()
 check_draws <- function(x, what) {
   if (!inherits(x, "jaba_cond_gibbs")) {
     stop(sprintf("jaba: %s needs the draws of gibbs()%s", what,
@@ -14,7 +17,8 @@ check_draws <- function(x, what) {
   invisible(x)
 }
 
-# 要用的變數每個元素都抽了嗎（固定的不用）。沒抽到的會停在起始值上，數字是錯的
+# Was every element of the needed variables drawn (fixed ones are not needed)? One that was not drawn would stay at
+# its starting value, and the numbers would be wrong
 check_monitored <- function(cm, index, vars, extra = "") {
   lost <- Filter(\(v) length(setdiff(seq_along(cm$values[[v]]), c(index[[v]]$element, which(is.finite(cm$fixed[[v]]))))) > 0, vars)
   if (length(lost) == 0) return(invisible())
@@ -31,7 +35,7 @@ spaced_draws <- function(n, n_draws) {
 
 draw_mean <- function(fit) t(colMeans(fit$draws))
 
-# 每次抽樣（與事後平均）的邊際對數概似
+# Marginal log-likelihood of each draw (and of the posterior mean)
 marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   cm <- fit$cm
   if (!is.null(cm$cml)) stop("jaba: the marginal likelihood is not available for a model with conditional ML (cml = )", call. = FALSE)
@@ -44,7 +48,7 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   index <- draw_index(cm, colnames(fit$draws))
   mean_row <- draw_mean(fit)
   centre <- values_from_draw(cm, mean_row, 1, index)
-  # 格點的起點是事後平均，不是模型的起始值
+  # The grid starts from the posterior mean, not from the starting values of the model
   at <- cm
   at$values <- centre
   plan <- fit$plan %||% cond_plan(cm)
@@ -55,7 +59,7 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
     }
   }
   make <- function(n, adaptive = NULL) ecm_setup(at, plan, "ml", n, adaptive)
-  # 一維、先驗是常數的變數，格點也跟著每個人走
+  # For a one-dimensional variable with a constant prior the grid also follows each person
   setup <- make(n_nodes, if (moving_grid(cm, plan)) TRUE)
   if (isTRUE(setup$kinks)) {
     stop("jaba: the marginal likelihood is not available for this asymmetric_laplace() model: the kinks make the quadrature inaccurate. ",
@@ -70,7 +74,8 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
     s
   }
   others <- if (length(node_vars(setup)) > 0) setdiff(setup$other_decls, held_copies(cm))
-  # 一組參數值：每個單位的對數概似，連同這次的眾數（下一次抽樣從這裡找）
+  # One set of parameter values: the log-likelihood of each unit, together with the modes of this time (the next draw
+  # searches from here)
   one <- function(setup, values, from = NULL) {
     if (!is.null(from)) values <- set_joint(setup, values, from)
     s <- place_nodes(cm, setup, values)
@@ -93,7 +98,7 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
     d <- abs(one(setup, values, from)$loglik - one(finer, values, from)$loglik)
     if (all(is.finite(d))) max(d) else Inf
   }
-  # 使用者指定了節點數就照用，只檢查
+  # A number of nodes given by the user is used as it is, and only checked
   can_grow <- \(s) is.null(n_nodes) && max(s$n_nodes) < if (adaptive && length(s$cont_cols) == 1) 63 else most_nodes(length(s$cont_cols))
   setup <- prepare(n_nodes)
   error <- 0
@@ -130,15 +135,15 @@ marginal_draws <- function(fit, n_draws, n_nodes = NULL, tol = 1e-6) {
   list(loglik = out$loglik, draw = rows, n_nodes = setup$n_nodes, error = error)
 }
 
-# 適應式格點的中心（單位 × 維度）。標準化的節點對稱，所以是節點的平均
+# Centres of the adaptive grid (units × dimensions). The standardised nodes are symmetric, so it is the mean of the nodes
 node_centres <- function(setup) {
   X <- setup$node_array
-  # 一個一維變數時沒有第三維
+  # With a single one-dimensional variable there is no third dimension
   if (length(dim(X)) == 2) return(matrix(rowMeans(X)))
   matrix(vapply(seq_len(dim(X)[3]), \(j) rowMeans(X[, , j, drop = FALSE]), numeric(dim(X)[1])), dim(X)[1])
 }
 
-# 給定其他變數時正好是常態的變數，3 個節點已經精確，不加密
+# For variables that are exactly normal given the others, 3 nodes are already exact, so they get no more
 finer_grid <- function(setup, prepare) {
   n <- setup$n_nodes
   up <- !(isTRUE(setup$adaptive) & names(n) %in% setup$exact_vars)
@@ -155,7 +160,7 @@ marginal_names <- function(cm, setup, others, n) {
   c(as.character(unit_column(cm, v[1], n - length(extra))), extra)
 }
 
-# 每個人一個值、卻沒有標記的變數：它停在抽到的值上，沒有積分掉
+# Variables with one value per person that are not marked: they stay at the drawn value and are not integrated out
 note_not_integrated <- function(cm, setup) {
   v <- node_vars(setup)
   big <- Filter(\(w) length(cm$values[[w]]) > 1, setup$params)

@@ -1,27 +1,40 @@
-# 標準誤（ECM 解之後的資訊矩陣） --------------------------------------------------------
+# Standard errors (information matrix at the ECM solution) ------------------------------
 #
-# ECM 給的是點估計（ML 或 MAP）。標準誤用觀察資料目標函數（邊際對數概似，MAP 時加上先驗）
-# 在解上的負 Hessian 的反矩陣，和 mirt 的 SE.type = "Oakes"、TAM、lavaan 的觀察資訊相同。
-# Gibbs 不需要這個：事後標準差直接由抽樣得到。
+# ECM gives point estimates (ML or MAP). The standard errors use the inverse of the negative Hessian of the observed-data
+# objective (the marginal log-likelihood, plus the prior for MAP) at the solution, the same as SE.type = "Oakes" of mirt
+# and the observed information of TAM and lavaan.
+# Gibbs does not need this: the posterior standard deviations come directly from the draws.
 #
-# 作法：在 ECM 的無界尺度 u（正值取 log、Dirichlet 用 log 比、共變數矩陣用 log-Cholesky，
-# 同 ecm_pack()）上算 Hessian，節點固定，再用 delta 法轉回原尺度：
-#   Cov(x) = J (−H_u)^{-1} J'，J = dx/du。
-# 停在範圍上（u 是 ±Inf）或固定（fix()）的元素不估，標準誤是 NA。
-# Hessian 的三種算法（"auto" 依序試）：
-#   louis     Louis (1982) 的恆等式：期望完整資料的 Hessian 加上完整資料分數的事後變異
-#   gradient  EM 恆等式的梯度再做中央差分（bifactor、共變數矩陣、沒有積分變數）
-#   hessian   目標函數的二次差分，約 2p^2 次
-# 差分的步長依每個元素的曲率調整（curve_step()），所以標準誤和資料的單位無關。直接差分的對角
-# 也用來核對前兩種算法：差超過 1% 就換下一種。
-# "xpd" 是每個單位分數的外積（Mislevy 1984 的 cross-product），只要 2p 次目標函數，
-# 大模型較快，但只適用 ML 且是近似。"sandwich" 是 H^{-1} J H^{-1}，J 是外積（R/estfun.R）。
+# Method: compute the Hessian on the unbounded scale u of ECM (log for positive values, log ratios for the Dirichlet,
+# log-Cholesky for covariance matrices, as in ecm_pack()) with fixed nodes, then go back to the original scale by the
+# delta method:
+#   Cov(x) = J (−H_u)^{-1} J', J = dx/du.
+# Elements that stopped on a bound of their range (u is ±Inf) or are fixed (fix()) are not estimated; their standard
+# error is NA.
+# Three ways to compute the Hessian ("auto" tries them in order):
+#   louis     the identity of Louis (1982): the expected complete-data Hessian plus the posterior variance of the
+#             complete-data score
+#   gradient  central differences of the gradient from the EM identity (bifactor, covariance matrices, no integrated
+#             variable)
+#   hessian   second differences of the objective, about 2p^2 evaluations
+# The step of the differences is adjusted to the curvature of each element (curve_step()), so the standard errors do not
+# depend on the units of the data. The diagonal from direct differences is also used to check the first two ways: when it
+# differs by more than 1%, go on to the next.
+# "xpd" is the cross-product of the scores of the units (the cross-product of Mislevy 1984); it needs only 2p evaluations
+# of the objective and is faster for large models, but it applies only to ML and is an approximation. "sandwich" is
+# H^{-1} J H^{-1}, where J is the cross-product (R/estfun.R).
 
-# 回傳 list(se, vcov（原尺度）, vcov_free（無界尺度）, estimate, method（EM 梯度的差分記成 "gradient"）, n_eval, on_bend)。
-# 標準誤是 NA 的元素各有警告：估計跑到無限大的和跟它綁在一起的（a * (theta - b) 的 a 與 b）；正好在折點或平段上的（on_bend，
-# 其他元素把它當已知；平段在 map 時給先驗的標準誤）；幾乎是 0 的隨機效果標準差；資料和先驗都定不出來的。節點間距超過 2 個事後標準差、
-# 資料是 asymmetric_laplace() 或 double_exponential()、概似在積分變數上有折點時全部是 NA（折點的情形只有 "xpd" 有數字）。
-# h 是差分在無界尺度上的第一個步長，目標變化太小或太大時改成元素條件標準誤的 2% 左右。laplace() 的向量只有 "auto" 與 "hessian"。
+# Returns list(se, vcov (original scale), vcov_free (unbounded scale), estimate, method (differences of the EM
+# gradient are recorded as "gradient"), n_eval, on_bend).
+# Each element whose standard error is NA has a warning: an estimate that runs to infinity and those tied to it (a
+# and b in a * (theta - b)); one exactly on a kink or a flat piece (on_bend: the other elements treat it as known; on
+# a flat piece map gives the standard error of the prior); a random-effect standard deviation of almost 0; one that
+# neither data nor prior determine. All are NA when the nodes are more than 2 posterior standard deviations apart,
+# when the data are asymmetric_laplace() or double_exponential(), and when the likelihood has a kink in the
+# integration variable (with a kink only "xpd" gives numbers).
+# h is the first step of the differences on the unbounded scale; when the objective changes too little or too much it
+# becomes about 2% of the conditional standard error of the element. A vector with laplace() has only "auto" and
+# "hessian".
 # Louis, T. A. (1982). Finding the observed information matrix when using the EM algorithm. JRSS B, 44(2), 226-233
 cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich"), h = 1e-3) {
   method <- match.arg(method)
@@ -30,13 +43,14 @@ cond_se <- function(fit, method = c("auto", "louis", "hessian", "xpd", "sandwich
   if (!method %in% c("auto", "hessian")) {
     stop(sprintf("jaba: method = \"%s\" is not available with laplace(). Use \"auto\" or \"hessian\"", method), call. = FALSE)
   }
-  # smooth_curve()、summary() 與 vcov() 都要用，算一次就留著
+  # smooth_curve(), summary() and vcov() all need it, so compute it once and keep it
   laplace_keep(fit, list(fit$values, method, h), \() cond_se_impl(fit, method, h))
 }
 
 cond_se_impl <- function(fit, method, h) {
-  # 壓縮過的 fit 用組型算目標函數（值相同，快很多）。
-  # 依總分合併的類裡，每個人的分數向量不同（答對的題目不同），外積要逐人算
+  # For a collapsed fit the objective is computed from the patterns (same value, much faster).
+  # Within a class merged by total score each person has a different score vector (different items answered correctly), so
+  # the cross-product must be computed person by person
   collapse <- !(method == "xpd" && isTRUE(fit$collapse$setup$by_score))
   fr <- fit_frame(fit, collapse = collapse)
   cm <- fr$cm
@@ -44,9 +58,10 @@ cond_se_impl <- function(fit, method, h) {
   if (method == "xpd" && fit$prior != "ml") stop("jaba: method = \"xpd\" needs prior = \"ml\"", call. = FALSE)
   if (method %in% c("xpd", "sandwich")) check_unit_data(fit, sprintf("method = \"%s\"", method), held = TRUE)
   p <- fr$p
-  # 節點太疏時目標函數的曲率是格點造成的，不是資料的資訊
+  # When the nodes are too far apart, the curvature of the objective comes from the grid and is not information in the data
   coarse <- coarse_grid(fit)
-  # 折點對曲率的貢獻落在節點之間，差分看不到。min(theta - b, 1.5) 這種折點，"xpd" 只用分數，還可以
+  # The contribution of the kinks to the curvature falls between the nodes, where differences do not see it. With kinks such
+  # as min(theta - b, 1.5), "xpd" uses only the scores and is still acceptable
   kinks <- data_kinks(fit) || (method != "xpd" && fit_has_kinks(fit))
   if (coarse) {
     warning("jaba: the nodes are too far apart for standard errors (more than 2 posterior sds), so they are NA. ",
@@ -68,17 +83,20 @@ cond_se_impl <- function(fit, method, h) {
       class = "jaba_cond_se"), fit))
   }
   v0 <- fr$v0
-  # lasso 的元素剛好在 mu（軟門檻設成 0）：目標在那裡不可微，沒有標準誤，其他元素把它當成固定的
+  # An element of the lasso lies exactly at mu (set to 0 by soft thresholding): the objective is not differentiable
+  # there, it has no standard error, and the other elements take it as fixed
   kink <- rep(FALSE, p)
   for (b in Filter(\(b) b$update == "lasso" && fit$setup$use_prior, blocks)) {
     at_mu <- which(fit$values[[b$var]] == laplace_args(cm, b, fit$values)$mu)
     kink[stats::na.omit(fr$index[[b$var]][at_mu])] <- TRUE
   }
-  # "xpd" 要每個單位的值，有 laplace() 時順便拿那一點的梯度與 u，其他只要總和
+  # "xpd" needs the value of each unit; with laplace() the gradient and u at that point are taken along; the others need
+  # only the sum
   settled <- settled_curves(fit, fr, method, h, collapse, \(fr) if (method == "xpd") \(v) fr$unit_loglik(v, full = FALSE) else fr$point %||% fr$objective, kink)
   fr <- settled$fr
   curves <- settled$curves
-  # 估計值在參數的折點上（pmin(a, 1) 的 a 剛好是 1）：同樣沒有二階導數（R/crease.R）
+  # The estimate lies on a kink of the parameter (the a of pmin(a, 1) is exactly 1): no second derivative either
+  # (R/crease.R)
   creased <- frame_creases(fit, fr, curves)
   warn_crease(fr$names, creased)
   kink <- kink | nzchar(creased)
@@ -87,7 +105,7 @@ cond_se_impl <- function(fit, method, h) {
   if (method == "xpd") {
     scores <- vapply(curves$steps, \(s) (s$up - s$down) / (2 * s$step), numeric(curves$n))
     scores <- matrix(scores, ncol = p)
-    # 壓縮過：每列是一個組型，外積乘上人數
+    # Collapsed: each row is a pattern, and the cross-product is multiplied by the number of persons
     info <- if (is.null(fr$setup$freq)) crossprod(scores) else crossprod(scores, scores * unit_freq(fr$setup, nrow(scores)))
     used <- method
   } else if (method == "auto" && !is.null(curves$at$g)) {
@@ -99,24 +117,28 @@ cond_se_impl <- function(fit, method, h) {
     n_eval <- n_eval + H$n_eval
     used <- if (method == "sandwich") method else H$method
   }
-  # 擬合時就知道沒有極大點的元素（每個人都答錯的題目）：那裡的曲率不是資訊。
-  # 次序變數的間距縮到 0 不算：切點本身是有限的
+  # Elements already known at the fit to have no maximum (an item that everyone answers wrong): the curvature there is not
+  # information.
+  # A gap of an ordered variable that shrinks to 0 does not count: the cutpoints themselves are finite
   gaps <- rep(vapply(blocks, \(b) !is.null(b$ordered_tr), logical(1)), vapply(blocks, block_n_free, numeric(1)))[fr$free]
-  # 共變數矩陣是奇異的：往 0 走的那個對角當成已知的（擬合時已經說過），其他元素還有標準誤
+  # The covariance matrix is singular: the diagonal element that goes to 0 is taken as known (the fit already said so), and
+  # the other elements still have standard errors
   edge <- fr$names %in% fit$singular_cov
   curves <- leave_out(curves, edge)
   open <- curves$open
   away <- fr$names %in% fit$running_away & !gaps & !curves$flat & !open
-  # 和跑掉的元素綁在一起的（a * (theta - b) 的 a 與 b）也沒有標準誤：把跑掉的當成已知會太小
+  # Elements tied to those that ran away (a and b of a * (theta - b)) have no standard error either: taking the ones
+  # that ran away as known would make it too small
   if (any(away)) {
     s <- 1 / sqrt(abs(diag(info)))
     R <- abs(info * outer(s, s))[, away, drop = FALSE]
     open <- open | away | (!curves$flat & apply(R > 0.9 & is.finite(R), 1, any))
   }
-  # 標準差的另一種寫法（s1 * u1[g]）：差分量不到曲率，也是往 0 走
+  # Another way to write a standard deviation (s1 * u1[g]): the differences measure no curvature; it also goes to 0
   say <- open | (curves$flat & fr$names %in% fit$at_zero)
   if (any(say)) warn_infinite(fr$names[say], near_zero(fr, say))
-  # 目標函數完全不依賴的元素（例如被 mk = 1 遮掉的負荷）：資訊為 0，不可識別，標準誤 NA
+  # Elements on which the objective does not depend at all (for example loadings masked by mk = 1): the information is
+  # 0, not identified, standard error NA
   flat <- curves$flat | open | kink
   bad <- !flat
   bad[bad] <- apply(!is.finite(info[!flat, !flat, drop = FALSE]), 1, any)
@@ -144,7 +166,8 @@ cond_se_impl <- function(fit, method, h) {
     if (method == "sandwich" && !is.null(inv$V)) {
       scores <- unit_scores(fr$unit_loglik, v0, curves$size / 10)[, keep, drop = FALSE]
       n_eval <- n_eval + 2 * p + 1
-      # map 的分數加起來不是 0（和先驗的斜率相抵），外積要對平均算
+      # The scores of map do not add up to 0 (they cancel with the slope of the prior), so the cross-product is taken around the
+      # mean
       vcov_free[keep, keep] <- inv$V %*% crossprod(sweep(scores, 2, colMeans(scores))) %*% inv$V
     }
     if (any(free$tied)) {
@@ -155,23 +178,26 @@ cond_se_impl <- function(fit, method, h) {
     tied <- keep[free$tied]
     warn_not_identified(whole_names(fr$names, tied), fit$prior, all(fr$names[tied] %in% fit$running_together))
   }
-  # delta 法：原尺度的 Jacobian（只動 unpack，不算目標函數）
+  # Delta method: the Jacobian on the original scale (only unpack is run, the objective is not computed)
   x0 <- fr$x(v0)
   Jm <- unname(fr$jacobian(v0))
-  # 碰到資訊是 0 的座標的元素沒有標準誤，不能當成那個座標是已知的
-  # （共變數矩陣奇異時，往 0 走的對角平方後比元素本身小很多，就不算碰到）
+  # Elements that touch a coordinate with information 0 have no standard error; that coordinate must not be taken as known
+  # (when the covariance matrix is singular, the square of the diagonal element that goes to 0 is much smaller than the
+  # element itself, and this does not count as touching)
   touch <- abs(Jm) > ifelse(outer(rep(TRUE, length(x0)), edge), 0.01 * abs(x0), 0)
   lost <- rowSums(touch[, flat, drop = FALSE]) > 0
   V <- Jm[, !flat, drop = FALSE] %*% vcov_free[!flat, !flat, drop = FALSE] %*% t(Jm[, !flat, drop = FALSE])
   dimnames(V) <- list(nm, nm)
   se <- sqrt(ifelse(diag(V) < 0, NA_real_, diag(V)))
-  # 只因為往 0 走的那個對角而沒有標準誤的元素（幾乎是 0 的變異數）：說明原因
+  # Elements without a standard error only because of the diagonal element that goes to 0 (a variance of nearly 0): give the
+  # reason
   gone <- lost & rowSums(touch[, flat & !edge, drop = FALSE]) == 0
   if (any(gone)) {
     warning("jaba: no standard error for ", paste(nm[gone], collapse = ", "), ": the covariance matrix is singular at the estimate, and the ",
       "part of it that goes to 0 is a large part of this value", call. = FALSE)
   }
-  # 沒有估的元素（固定、在範圍上）在原尺度的 Jacobian 也是 0，標準誤設成 NA
+  # Elements that were not estimated (fixed, on a bound of the range) also have a Jacobian of 0 on the original scale; their
+  # standard error is set to NA
   se[lost | rowSums(abs(Jm)) == 0] <- NA
   names(se) <- nm
   V[is.na(se), ] <- NA
@@ -180,7 +206,7 @@ cond_se_impl <- function(fit, method, h) {
   out <- structure(list(se = shape_elements(fr$shown, fit$values, se), se_vector = se, vcov = V, vcov_free = vcov_free,
     estimate = stats::setNames(x0, nm), method = used, n_eval = n_eval, info_free = info, on_bend = fr$names[nzchar(creased)]), class = "jaba_cond_se")
   if (is.null(fr$point)) return(out)
-  # u 的共變數是 V 加上參數的不確定性帶來的部分
+  # The covariance of u is V plus the part that comes from the uncertainty of the parameters
   J <- laplace_slope(curves)[, !flat, drop = FALSE]
   spread <- J %*% vcov_free[!flat, !flat, drop = FALSE]
   cross <- Jm[, !flat, drop = FALSE] %*% t(spread)
@@ -188,7 +214,8 @@ cond_se_impl <- function(fit, method, h) {
   laplace_join(out, fit, cross, curves$at$V + spread %*% t(J))
 }
 
-# 目標函數在比較密的格點上變了一點：曲率可能差更多（ML 平坦的方向），在那個格點上再算一次標準誤來比
+# The objective changed a little on a finer grid: the curvature may differ more (in directions where the ML is flat), so
+# compute the standard errors once more on that grid and compare
 warn_grid_se <- function(fit, method, h, se) {
   n <- fit$grid_check$finer
   if (is.null(n) || is.null(fit$setup$grid_z)) return(invisible())
@@ -214,7 +241,7 @@ warn_grid_se <- function(fit, method, h, se) {
       collapse = ", "))))
 }
 
-# 接成一條向量的元素放回每個變數原來的形狀
+# Put the elements joined into one vector back into the original shape of each variable
 shape_elements <- function(blocks, values, x) {
   at <- 0
   out <- list()
@@ -227,12 +254,14 @@ shape_elements <- function(blocks, values, x) {
   out
 }
 
-# 資料（或潛在變數）的 asymmetric_laplace 有尖點。參數的先驗（lasso）只在 mu 有，另外處理
+# An asymmetric_laplace of the data (or of a latent variable) has kinks. The prior of a parameter (lasso) has one only at
+# mu and is handled separately
 data_kinks <- function(fit) {
   reads_ald(fit$cm, setdiff(fit$setup$active_decls, which(vapply(fit$cm$ir$decls, \(d) d$target %in% fit$setup$params, logical(1)))))
 }
 
-# 訊息裡用使用者在資料的宣告寫的名稱：double_exponential() 和 asymmetric_laplace() 是同一個密度
+# Messages use the name that the user wrote in the declaration of the data: double_exponential() and asymmetric_laplace()
+# are the same density
 ald_name <- function(fit) {
   target <- vapply(Filter(\(k) reads_ald(fit$cm, k), fit$setup$active_decls), \(k) fit$cm$ir$decls[[k]]$target, character(1))
   own <- Filter(\(s) is.call(s) && identical(s[[1]], as.name("~")) && any(setdiff(target, fit$setup$params) %in% all.vars(s[[2]])),
@@ -240,13 +269,15 @@ ald_name <- function(fit) {
   if (any(vapply(own, \(s) "asymmetric_laplace" %in% all.names(s), logical(1))) || length(own) == 0) "asymmetric_laplace()" else "double_exponential()"
 }
 
-# 再加上積分變數上的折點：min(theta - b, 1.5)、max()、abs()
+# Plus the kinks in an integrated variable: min(theta - b, 1.5), max(), abs()
 fit_has_kinks <- function(fit) isTRUE(fit$setup$kinks) || data_kinks(fit)
 
 coarse_grid <- function(fit) isTRUE(fit$grid_check$collapsed) || any(!(fit$grid_check$spacing %||% 0 <= 2))
 
-# 每個自由座標在 v0 附近的步長與曲率（curve_step()）。eval_at(v) 回傳目標函數，或每個單位的值。skip 的座標不算。
-# 步長從 h 個參數自己的單位（fr$unit）開始找，回傳的都在 v 的尺度上
+# The step and the curvature of each free coordinate near v0 (curve_step()). eval_at(v) returns the objective, or the
+# value of each unit. Coordinates in skip are not computed.
+# The search for the step starts at h times the own unit of the parameter (fr$unit); everything returned is on the scale
+# of v
 frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE, fr$p)) {
   p <- fr$p
   v0 <- fr$v0
@@ -268,13 +299,14 @@ frame_curves <- function(fr, h = 1e-3, eval_at = fr$objective, skip = rep(FALSE,
     s
   })
   curv <- vapply(steps, `[[`, numeric(1), "curv")
-  # 沒有單位的元素（對數、logit 尺度）之間可以直接比：曲率不到最大的一億分之一當成 0
+  # Elements without a unit (log and logit scales) can be compared directly: a curvature below one hundred-millionth of the
+  # largest is taken as 0
   flat <- vapply(steps, `[[`, logical(1), "flat") | (!linear & abs(curv) <= 1e-8 * max(0, abs(curv[!linear]), na.rm = TRUE))
   list(at = if (is.list(at0)) at0, steps = steps, size = vapply(steps, `[[`, numeric(1), "step"), curv = curv, flat = flat,
     open = vapply(steps, `[[`, logical(1), "open"), n = length(at0), n_eval = n_eval)
 }
 
-# 停在折點上的座標（out）當成已知的，不看它的差分
+# Coordinates that stopped on a kink (out) are taken as known; their differences are not looked at
 leave_out <- function(curves, out) {
   curves$curv[out] <- 0
   curves$flat[out] <- TRUE
@@ -282,15 +314,19 @@ leave_out <- function(curves, out) {
   curves
 }
 
-# Hessian 的對角和直接差分的曲率差不到 1%
+# The diagonal of the Hessian differs by less than 1% from the curvature by direct differences
 hessian_agrees <- function(H, curves) {
   use <- which(!curves$flat & !curves$open)
   all(is.finite(H[use, use])) && all(abs(diag(H)[use] + curves$curv[use]) <= 0.01 * abs(curves$curv[use]))
 }
 
-# 目標函數的差分（frame_curves()）和放節點的方式合得來的 fr。給定其他積分變數後是常態的變數只有 3 個節點
-# （R/latent_exact.R）：積分在放節點的地方是精確的，Louis 的公式也是，節點不動、參數走遠一點就不是了。
-# 標準差很小的隨機斜率，對數尺度上的標準誤很大，步長一定遠：差分和 Louis 不合時，節點跟著參數重放再差分一次
+# An fr for which the differences of the objective (frame_curves()) agree with the way the nodes are placed. Variables
+# that are normal given the other integrated variables have only 3 nodes (R/latent_exact.R): the integral is exact
+# where the nodes were placed, and so is the formula of Louis, but no longer when the nodes stay and the parameters
+# move further.
+# For a random slope with a very small standard deviation, the standard error on the log scale is very large and the step
+# is necessarily long: when the differences do not agree with Louis, place the nodes again as the parameters move and take
+# the differences once more
 settled_curves <- function(fit, fr, method, h = 1e-3, collapse = TRUE, eval_of = \(fr) fr$objective, skip = rep(FALSE, fr$p)) {
   curves <- frame_curves(fr, h, eval_of(fr), skip = skip)
   louis <- NULL
@@ -306,8 +342,9 @@ settled_curves <- function(fit, fr, method, h = 1e-3, collapse = TRUE, eval_of =
   list(fr = fr, curves = curves, louis = louis)
 }
 
-# 目標函數在 v0 的 Hessian。auto：Louis、梯度的差分、目標函數的二次差分，用第一個和直接差分的對角合的。
-# 平的與跑到無窮遠的座標（curves$flat、curves$open）不看
+# The Hessian of the objective at v0. auto: Louis, differences of the gradient, second differences of the objective; uses
+# the first one that agrees with the diagonal from direct differences.
+# Coordinates that are flat or ran to infinity (curves$flat, curves$open) are not looked at
 frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr), louis = NULL) {
   p <- fr$p
   use <- which(!curves$flat & !curves$open)
@@ -340,13 +377,19 @@ frame_hessian <- function(fr, method = "auto", curves = frame_curves(fr), louis 
   list(hessian = H, method = "hessian", n_eval = 2 * length(use) * max(length(use) - 1, 0))
 }
 
-# 參數怎麼一起動，目標函數都不變的方向（Rasch 模型裡能力的平均與所有難度一起加上 c，完全共線的共變數）。
-# 每一種方法都用同一個判斷，才不會一種給 NA、另一種給很大的數：
-# 1. 候選的方向是 information()（method = "auto" 的資訊，先化成對角是 1）特徵值小的那幾個。
-# 2. 節點跟著參數重放，沿這些方向再差分一次梯度（whiten()）。曲率只剩捨入誤差的就是平的。
-# 3. ML 時，真的平的方向上每個人的概似都不變；可以識別的方向上，每個人分數的平方和差不多等於曲率。
-#    曲率大於 0、每個人的分數卻都是 0，那個曲率是格點造成的（沒有轉軸的二因素模型）。
-# 回傳 tied（在平的方向裡的元素）與 rest（其餘方向的正交基底，座標是「條件標準誤」的倍數；沒有平的方向時是 NULL）
+# The directions in which parameters can move together without changing the objective (adding c to the mean of ability and
+# to all difficulties in the Rasch model, perfectly collinear covariates).
+# Every method uses the same test, so that one does not give NA and another a very large number:
+# 1. The candidate directions are those with small eigenvalues of information() (the information of method = "auto", first
+#    scaled to diagonal 1).
+# 2. Place the nodes again as the parameters move and take the differences of the gradient once more along these
+#    directions (whiten()). Those whose curvature is only rounding error are flat.
+# 3. For ML, in a truly flat direction the likelihood of no person changes; in an identified direction the sum of squares
+#    of the persons' scores is about equal to the curvature.
+#    When the curvature is above 0 but the scores of all persons are 0, that curvature comes from the grid (a two-factor
+#    model without rotation).
+# Returns tied (the elements in the flat directions) and rest (an orthogonal basis of the remaining directions, with
+# coordinates in multiples of the "conditional standard error"; NULL when there is no flat direction)
 free_directions <- function(fit, fr, info, keep, grad, information = NULL) {
   p <- ncol(info)
   out <- list(tied = logical(p), rest = NULL, n_eval = 0)
@@ -364,7 +407,7 @@ free_directions <- function(fit, fr, info, keep, grad, information = NULL) {
     if (all(is.finite(A)) && all(diag(A) > 0)) e <- split(A)
   }
   near <- which(e$ev$values < limit)
-  # 很負的特徵值：不是極大點，不是平的
+  # A very negative eigenvalue: not a maximum, not flat
   near <- near[e$ev$values[near] > -1e-3]
   if (length(near) == 0) return(out)
   basis <- sweep(e$s * e$ev$vectors, 2, sqrt(pmax(abs(e$ev$values), 1e-12)), "/")
@@ -391,27 +434,30 @@ free_directions <- function(fit, fr, info, keep, grad, information = NULL) {
   out
 }
 
-# 每個人的對數概似沿幾個方向的斜率，外積加總。人數不夠多（不到參數的五倍）或資料不分人時是 NULL
+# The slopes of each person's log-likelihood along several directions, summed as cross-products. NULL when there are not
+# enough persons (fewer than five times the parameters) or the data are not divided by person
 direction_scores <- function(fit, fr, keep, B, h = 0.01) {
   if (!is.null(fit$setup$laplace) || inherits(tryCatch(check_unit_data(fit, "", held = TRUE), error = identity), "error")) return(NULL)
-  # 依總分合併的類只有平均，要逐人算
+  # Classes merged by total score have only the mean, so compute person by person
   if (!is.null(fr$setup$freq) && isTRUE(fr$setup$by_score)) fr <- fit_frame(fit, collapse = FALSE)
   at <- \(d) fr$unit_moving(replace(fr$v0, keep, fr$v0[keep] + d))
   S <- tryCatch(apply(B, 2, \(d) {
-    # 對數尺度上一步最多 0.05，走太遠就不是斜率了
+    # A step of at most 0.05 on the log scale; further away it is no longer a slope
     t <- min(h, 0.05 / max(abs(d / fr$unit[keep])))
     (at(t * d) - at(-t * d)) / (2 * t)
   }), error = function(e) NULL)
   if (is.null(S) || !all(is.finite(S))) return(NULL)
-  # fix(as_data = TRUE) 的固定值排在最後，各算一個單位
+  # The fixed values of fix(as_data = TRUE) come last, each counting as one unit
   freq <- unit_freq(fr$setup, nrow(S)) %||% rep(1, nrow(S))
   if (sum(freq) < 5 * fr$p) return(NULL)
   crossprod(S, S * freq)
 }
 
-# 資訊矩陣的反矩陣。先把對角化成 1。沒有中心化的共變數（年份、離 0 很遠的 x）讓截距與斜率的相關很接近 1，
-# 差分的誤差就會蓋過最小的特徵值：沿特徵方向再差分一次梯度，那些方向上的曲率才準（whiten()）。
-# rest：只看這幾個方向，其餘的是平的（free_directions()）
+# Inverse of the information matrix. First scale the diagonal to 1. Covariates that are not centred (years, an x far
+# from 0) bring the correlation of intercept and slope very close to 1, and the error of the differences then hides
+# the smallest eigenvalue: take the differences of the gradient once more along the eigenvectors, which makes the
+# curvature in those directions accurate (whiten()).
+# rest: look only at these directions, the others are flat (free_directions())
 invert_info <- function(info, grad = NULL, rest = NULL) {
   s <- 1 / sqrt(abs(diag(info)))
   W <- rest %||% diag(length(s))
@@ -428,7 +474,7 @@ invert_info <- function(info, grad = NULL, rest = NULL) {
   list(V = if (!is.null(V)) (W %*% V %*% t(W)) * outer(s, s), positive = low > 0)
 }
 
-# 一個變數的每個元素都在裡面時只寫變數的名稱
+# When every element of a variable is included, give only the name of the variable
 whole_names <- function(names, at) {
   v <- coordinate_vars(names)
   all_in <- vapply(split(seq_along(names) %in% at, v), all, logical(1))
@@ -449,7 +495,7 @@ warn_not_identified <- function(who, prior, together = FALSE) {
     if (identical(prior, "ml")) "use prior = \"map\"" else "give it a prior that is not flat")
 }
 
-# how 是 frame_creases() 的結果
+# how is the result of frame_creases()
 warn_crease <- function(names, how, what = "no standard error for ", rest = paste0("The other standard errors take it as known. ",
                         "Use the posterior standard deviations of gibbs()")) {
   some <- \(x) paste(c(utils::head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
@@ -464,7 +510,8 @@ warn_crease <- function(names, how, what = "no standard error for ", rest = past
   }
 }
 
-# 沒有標準誤的正參數（標準差）裡，往 0 走時目標函數幾乎不變的
+# Among the positive parameters (standard deviations) without a standard error, those for which the objective hardly
+# changes on the way to 0
 near_zero <- function(fr, open) {
   positive <- as.logical(unlist(lapply(fr$blocks, \(b) rep_len(identical(as.numeric(b$support), c(0, Inf)), block_n_free(b)))))[fr$free]
   value <- \(v) tryCatch(suppressWarnings(ecm_objective(fr$cm, place_nodes(fr$cm, fr$setup, fr$at(v)), fr$at(v))$value), error = function(e) NA_real_)
@@ -490,10 +537,13 @@ warn_infinite <- function(who, zero = logical(length(who))) {
     "(complete separation, or an item that everyone passes). Use prior = \"map\"", call. = FALSE)
 }
 
-# 一個元素的差分步長：讓目標函數的二階差分落在 4e-4 上下，也就是走 0.02 個（條件）標準誤。先試 t，不合適才換。
-# 對數與 logit 尺度（linear = FALSE）沒有單位，最多走 0.05；原尺度的元素可以一直放大。
-# flat：怎麼走都不變。open：換過步長之後，走兩倍遠時二階差分不是四倍。有限的估計值在 0.02 個標準誤以內
-# 一定是拋物線，所以這是估計值跑到無窮遠（完全分離），那裡的曲率不能當成資訊
+# The step for the differences of one element: the second difference of the objective should be around 4e-4, that is,
+# a step of 0.02 (conditional) standard errors. Try t first and change it only when it is not suitable.
+# The log and logit scales (linear = FALSE) have no unit, and the step is at most 0.05; for elements on the original scale
+# it can keep growing.
+# flat: no step changes anything. open: after the step was changed, the second difference at twice the distance is not
+# four times as large. Within 0.02 standard errors of a finite estimate the curve is always a parabola, so this means
+# that the estimate ran to infinity (complete separation), and the curvature there must not be taken as information
 curve_step <- function(pair, f0, total, t, linear, size) {
   aim <- 4e-4
   noise <- 1e3 * .Machine$double.eps * (1 + abs(f0))
@@ -524,7 +574,8 @@ curve_step <- function(pair, f0, total, t, linear, size) {
   out(p, t, open = TRUE)
 }
 
-# 無界尺度上的元素是不是原尺度（有單位）：沒有範圍的元素、次序變數的第一個、共變數矩陣 Cholesky 因子的非對角
+# Whether an element on the unbounded scale is on the original scale (has a unit): elements without a range, the first one
+# of an ordered variable, the off-diagonal of the Cholesky factor of a covariance matrix
 free_is_linear <- function(b) {
   n <- block_n_free(b)
   if (!is.null(b$ordered_tr)) {
@@ -540,10 +591,10 @@ free_is_linear <- function(b) {
   rep_len(sup_open(b$support), n)
 }
 
-# 每個單位的對數邊際概似（積分變數的每個單位一個值），給 xpd 用
+# The log marginal likelihood of each unit (one value per unit of the integrated variable), for xpd
 unit_log_marginal <- function(cm, setup, values) {
   joint <- node_loglik(cm, setup, values)
-  # bifactor：同一個人的各組在 g 上不獨立，分數要以人為單位
+  # bifactor: the groups of the same person are not independent over g, so the scores must be per person
   if (!is.null(setup$bifactor)) return(bifactor_reduce(setup, joint, 0, person_only = TRUE))
   if (isTRUE(setup$prior_varies)) joint <- joint + latent_log_prior(cm, setup, values)
   if (is.matrix(setup$log_prior_nodes)) {

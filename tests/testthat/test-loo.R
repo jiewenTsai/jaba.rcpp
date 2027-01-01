@@ -1,4 +1,4 @@
-# loo 套件的 loo() 與 waic()，以及每人的條件對數概似
+# loo() and waic() of the loo package, and the conditional log-likelihood of each person
 
 irt_draws <- function() as_draws(cond_model(birt_model("irt"), birt_data("irt")), birt_ref("gibbs")$marginal$irt$draws)
 

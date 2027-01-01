@@ -1,6 +1,6 @@
-# 多變量常態區塊與共變數矩陣的共軛區塊
+# Multivariate normal blocks and conjugate blocks for covariance matrices
 
-# bernoulli 模型要 0／1 的資料（cond_model() 會檢查觀測資料的定義域）
+# The bernoulli model needs 0/1 data (cond_model() checks the domain of the observed data)
 sim_cfa_bin <- function(...) {
   d <- sim_cfa(...)
   d$y <- as.numeric(d$y > 0)
@@ -12,7 +12,7 @@ test_that("CFA, Wishart and cross-loading models plan mvnormal and (inverse) Wis
   expect_equal(up(model_cfa, sim_cfa()),
     c(lam = "normal", nu = "normal", psi = "invgamma", Phi = "invwishart", eta = "mvnormal"))
   expect_equal(up(model_wish, sim_cfa_bin(N = 40)), c(b = "normal", P = "wishart", theta = "mvnormal"))
-  # 交叉負荷：一列讀同一個人的兩個維度
+  # Cross-loading: one row reads two dimensions of the same person
   m <- jaba.graph::jaba_model({
     a1 ~ normal(1, 0.5, dim = J)
     a2 ~ normal(0, 0.5, dim = J)
@@ -23,7 +23,8 @@ test_that("CFA, Wishart and cross-loading models plan mvnormal and (inverse) Wis
 })
 
 test_that("a multi_normal variable read non-linearly becomes a per-unit MH block", {
-  # 0.2.0 起不報錯（多維 GRM 需要）：非共軛的 multi_normal 在 Gibbs 裡逐單位做 MH
+  # No error since 0.2.0 (the multidimensional GRM needs this): a multi_normal that is not conjugate gets MH unit by unit in
+  # Gibbs
   m <- jaba.graph::jaba_model({
     theta ~ multi_normal(zero, cov = I2, dim = N)
     y ~ bernoulli(logit = theta[person, 1] * theta[person, 2], observed = TRUE)
@@ -114,11 +115,11 @@ test_that("ECM finds the joint posterior mode of a CFA (MAP, no quadrature) mono
   expect_true(all(eigen(matrix(fit$values$Phi, 2))$values > 0))
 })
 
-# 慢，設 JABA_COND_LONG=true 才跑
+# Slow, runs only with JABA_COND_LONG=true
 test_that("Geweke: mvnormal, inverse Wishart and Wishart samplers reproduce the prior", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
-  # 二次動差的 z 檢定要四階動差存在：逆 Wishart 要 df > p + 7，逆 Gamma 要 shape > 4。
-  # Wishart 精確度的反矩陣是逆 Wishart，也一樣
+  # The z test of second moments needs fourth moments to exist: inverse Wishart needs df > p + 7, inverse Gamma needs
+  # shape > 4. The inverse of a Wishart precision is inverse Wishart, so the same holds
   cfa <- jaba.graph::jaba_model({
     lam ~ normal(1, 1, dim = J)
     nu ~ normal(0, 1, dim = J)
@@ -133,7 +134,7 @@ test_that("Geweke: mvnormal, inverse Wishart and Wishart samplers reproduce the 
     theta ~ multi_normal(zero, prec = P, dim = N)
     y ~ bernoulli(logit = theta[person, fac[item]] - b[item], observed = TRUE)
   })
-  # sim_cfa() 會重設種子，所以先建模型再設種子
+  # sim_cfa() resets the seed, so build the models first and then set the seed
   cms <- list(cond_model(cfa, sim_cfa(N = 4, J = 4)), cond_model(wish, sim_cfa_bin(N = 4, J = 4)))
   set.seed(10)
   for (cm in cms) {

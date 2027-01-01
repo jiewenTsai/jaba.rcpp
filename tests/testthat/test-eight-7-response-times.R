@@ -1,5 +1,7 @@
-# 第 7 類：作答加反應時間（van der Linden 的階層模型）。給定能力，速度用閉式積掉，只剩能力的一維積分。
-# 標準誤、多個起點、兩種 Gibbs 對手寫後驗、Geweke、壞資料要說
+# Type 7: responses with response times (the hierarchical model of van der Linden). Given ability, speed is integrated out
+# in closed form, which leaves a one-dimensional integral over ability.
+# Standard errors, several starts, two Gibbs samplers against a posterior written by hand, Geweke, and a report for
+# bad data
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 rt_eight <- jaba.graph::jaba_model({
@@ -15,7 +17,7 @@ rt_eight <- jaba.graph::jaba_model({
   lt ~ normal(lam[item] - zeta[person], s[item], observed = TRUE)
 })
 
-# 參數順序：a、d、lam、s、cc、sz
+# Order of the parameters: a, d, lam, s, cc, sz
 rt_case <- function(N, J, seed) {
   set.seed(seed)
   i <- seq_len(J)
@@ -29,7 +31,7 @@ rt_case <- function(N, J, seed) {
     if (any(c(a, s, sz) <= 0) || max(abs(x)) > 1e3) return(-Inf)
     E <- outer(a, g$x) + d
     L <- Y %*% plogis(E, log.p = TRUE) + (1 - Y) %*% plogis(-E, log.p = TRUE)
-    # 時間減去平均後是 e + zeta，共變數是 diag(s^2) + sz^2
+    # The times minus their means are e + zeta, with covariance diag(s^2) + sz^2
     e <- sweep(LT, 2, x[2 * J + i])
     w <- 1 / s^2
     A <- drop(e^2 %*% w)
@@ -66,7 +68,7 @@ test_that("responses with response times: both Gibbs samplers have the hand-writ
   set.seed(1)
   plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = setdiff(k$cm$est_vars, c("theta", "zeta")))
   expect_eight_posterior(plain$draws, ref, "plain")
-  # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+  # The merged sampler is slow, runs only with JABA_COND_LONG=true
   if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
     merged <- cond_gibbs(k$cm, n_iter = 1000, n_burn = 300, collapse = TRUE, n_weights = 0)
     expect_eight_posterior(merged$draws, ref, "collapse = TRUE")
@@ -81,7 +83,7 @@ test_that("Geweke: responses with response times reproduce the prior", {
 })
 
 test_that("an item with the same time for everyone has no maximum, and this is reported", {
-  # 殘差的標準差可以到 0，概似沒有上限
+  # The residual standard deviation can go to 0, and the likelihood has no upper limit
   k <- rt_case(N = 80, J = 4, seed = 44)
   LT <- k$LT
   LT[, 2] <- 1

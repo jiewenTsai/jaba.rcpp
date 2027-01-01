@@ -1,5 +1,5 @@
-// ECM 所有節點一次算的固定形狀算術（R/nodes.R 用）。
-// 輸入都是「列 × 節點」的矩陣（column-major），融合成一個迴圈，不產生暫存矩陣。
+// Arithmetic of fixed shape over all ECM nodes at once (used by R/nodes.R).
+// All inputs are "rows x nodes" matrices (column-major), fused into one loop without temporary matrices.
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
 // [[Rcpp::depends(RcppParallel)]]
@@ -9,12 +9,12 @@
 #include "libjaba/backend_r.hpp"
 
 using B = libjaba::RBackend;
-// 多緒 worker 裡只用純 C++ 的分配函數（libjaba/math_pure.hpp），不呼叫 R 的 Rmath
+// Multithreaded workers use only the plain C++ distribution functions (libjaba/math_pure.hpp) and do not call Rmath of R
 using PM = libjaba::PureMath;
 
-// logit 子宣告對常態區塊的期望貢獻，逐列加總所有節點：
-// eta = c0 + c1 x，omega = PG 平均 size tanh(eta / 2) / (2 eta)，
-// prec_row = sum_q W omega c1^2，num_row = sum_q W c1 ((y - size / 2) - omega c0)
+// Expected contribution of a logit child declaration to a normal block, for each row summed over all nodes:
+// eta = c0 + c1 x, omega = PG mean size tanh(eta / 2) / (2 eta),
+// prec_row = sum_q W omega c1^2, num_row = sum_q W c1 ((y - size / 2) - omega c0)
 // [[Rcpp::export(.pg_normal_nodes)]]
 Rcpp::List pg_normal_nodes(const arma::mat& c0, const arma::mat& c1, const arma::vec& x,
                            const arma::mat& W, const arma::mat& y, const arma::mat& size) {
@@ -27,7 +27,8 @@ Rcpp::List pg_normal_nodes(const arma::mat& c0, const arma::mat& c1, const arma:
   for (arma::uword q = 0; q < Q; ++q) {
     for (arma::uword i = 0; i < n; ++i) {
       const double a = c0(i, q), b = c1(i, q), w = W(i, q), s = size(i, q);
-      // 事後權重極小的節點（每人權重和為 1）跳過，影響低於浮點精度
+      // Nodes with a very small posterior weight (the weights of a person sum to 1) are skipped; the effect is below floating
+      // point precision
       if (std::fabs(w) < 1e-14 || b == 0.0) continue;
       const double eta = a + b * x(i);
       const double omega = libjaba::pg_mean(eta, s);
@@ -38,7 +39,7 @@ Rcpp::List pg_normal_nodes(const arma::mat& c0, const arma::mat& c1, const arma:
   return Rcpp::List::create(Rcpp::Named("prec") = prec, Rcpp::Named("num") = num);
 }
 
-// logit 概似 lchoose(size, x) + x eta - size softplus(eta)，逐元素
+// Logit likelihood lchoose(size, x) + x eta - size softplus(eta), elementwise
 // [[Rcpp::export(.logit_loglik_nodes)]]
 arma::mat logit_loglik_nodes(const arma::mat& x, const arma::mat& eta, const arma::mat& size) {
   if (x.n_rows != eta.n_rows || x.n_cols != eta.n_cols || size.n_rows != eta.n_rows || size.n_cols != eta.n_cols) {
@@ -54,10 +55,11 @@ arma::mat logit_loglik_nodes(const arma::mat& x, const arma::mat& eta, const arm
   return out;
 }
 
-// 多類別題目被選到那一類的對數機率，每列 r、每個節點 q（eta 是 n × Q，cut、disc 是 n × L）。
-// type 0：部分給分（PCM／GPCM／TPPCM），log P(k) = sum_{h<k} disc_h (eta - cut_h) - logsumexp
-// type 1：累積 logit，type 2：累積 probit，P(k) = F(cut_k - eta) - F(cut_{k-1} - eta)
-// x 是類別 1..L+1，不合法時給 -Inf
+// Log probability of the chosen category of a polytomous item, each row r and each node q (eta is n x Q, cut and disc are
+// n x L).
+// type 0: partial credit (PCM / GPCM / TPPCM), log P(k) = sum_{h<k} disc_h (eta - cut_h) - logsumexp
+// type 1: cumulative logit, type 2: cumulative probit, P(k) = F(cut_k - eta) - F(cut_{k-1} - eta)
+// x is the category 1..L+1; an invalid one gives -Inf
 // [[Rcpp::export(".ordinal_loglik_nodes")]]
 arma::mat ordinal_loglik_nodes(int type, const arma::mat& eta, const arma::mat& cut, const arma::mat& disc,
                                const arma::vec& x) {
@@ -83,10 +85,11 @@ arma::mat ordinal_loglik_nodes(int type, const arma::mat& eta, const arma::mat& 
   return out;
 }
 
-// 條件概似（Rasch 家族）：log CL = -sum(delta * m) - sum_g sum_r n_gr log gamma_gr。
-// delta 是 J x L 的步驟參數，m[i, l] 是第 i 題得分 >= l 的人數。gamma_g 是第 g 個作答型態
-// （一組題目）的初等對稱函數：每題的多項式 sum_k exp(-tau_ik) z^k 相乘，tau_ik = delta_i1 + ... + delta_ik。
-// 在對數尺度做卷積，避免溢位
+// Conditional likelihood (Rasch family): log CL = -sum(delta * m) - sum_g sum_r n_gr log gamma_gr.
+// delta holds the step parameters, J x L; m[i, l] is the number of persons with a score >= l on item i. gamma_g is the
+// elementary symmetric function of response pattern g (a set of items): the product of the item polynomials
+// sum_k exp(-tau_ik) z^k, tau_ik = delta_i1 + ... + delta_ik.
+// The convolution is done on the log scale to avoid overflow
 // [[Rcpp::export(.cml_loglik)]]
 double cml_loglik(Rcpp::NumericMatrix delta, Rcpp::NumericMatrix m, Rcpp::List patterns, Rcpp::List counts) {
   const int J = delta.nrow(), L = delta.ncol();
@@ -101,28 +104,31 @@ double cml_loglik(Rcpp::NumericMatrix delta, Rcpp::NumericMatrix m, Rcpp::List p
   return out;
 }
 
-// ---- 仿射積分變數的融合核心 ---------------------------------------------------------
+// ---- Fused core for affine integrated variables ------------------------------------------
 //
-// 線性預測式對積分變數是仿射的：eta(r, q) = g0[r] + sum_d G(r, d) T(u_r, q, d)，
-// u_r 是第 r 列讀的單位（1 起算，NA 表示不讀），T 是「單位 × 節點 × 維度」的節點值。
-// g0、G 在 R 以列為單位求值（求值 1 + D 次，不必展開節點），這裡逐列逐節點算概似，
-// 不產生「列 × 節點」的暫存矩陣。
+// The linear predictor is affine in the integrated variables: eta(r, q) = g0[r] + sum_d G(r, d) T(u_r, q, d),
+// where u_r is the unit that row r reads (counted from 1, NA means that it reads none) and T holds the node values,
+// "units x nodes x dimensions".
+// R evaluates g0 and G by row (1 + D evaluations, no expansion over the nodes); here the likelihood is computed row by
+// row and node by node, without a temporary "rows x nodes" matrix.
 
 static inline double affine_eta(const arma::vec& g0, const arma::mat& G, const arma::cube& T,
                                 arma::uword r, arma::uword u, arma::uword q) {
   double e = g0[r];
-  const arma::uword ut = T.n_rows == 1 ? 0 : u;  // 共用格點：T 只有一列
+  const arma::uword ut = T.n_rows == 1 ? 0 : u;  // shared grid: T has only one row
   for (arma::uword d = 0; d < G.n_cols; ++d) e += G(r, d) * T(ut, q, d);
   return e;
 }
 
-// kind 0：logit 二項（a1 = size）；1：probit 二元；2：常態（a1 = 標準差，a2 = 每列加上的常數，
-// 對數常態時是 −log y）；3：次序與部分給分（otype、cut、disc 同 .ordinal_loglik_nodes）；
-// 4：名目 logit（D = 1，cut 是 z 的常數項、disc 是 z 對積分變數的斜率，都是 n × K）。
-// W 有列時回傳每列 sum_q W(u, q) ll(r, q)（n_rows × 1），否則回傳每個單位的對數概似（n_units × Q）。
+// kind 0: logit binomial (a1 = size); 1: binary probit; 2: normal (a1 = standard deviation, a2 = constant added to each
+// row, −log y for the lognormal); 3: ordinal and partial credit (otype, cut, disc as in .ordinal_loglik_nodes);
+// 4: nominal logit (D = 1, cut is the constant term of z and disc its slope in the integrated variable, both n x K).
+// When W has rows, it returns sum_q W(u, q) ll(r, q) for each row (n_rows x 1), otherwise the log-likelihood of each unit
+// (n_units x Q).
 //
-// 多緒（RcppParallel）：加權模式依列分給執行緒，單位模式依節點（欄）分，每個執行緒只寫自己的
-// 列或欄，加總順序和單緒相同，所以結果和執行緒數無關（逐位相同）。執行緒裡只用純數學函數，不碰 R 物件。
+// Multithreading (RcppParallel): the weighted mode splits the rows among the threads, the unit mode the nodes (columns).
+// Each thread writes only its own rows or columns and sums in the same order as a single thread, so the result does not
+// depend on the number of threads (bitwise identical). The threads use only mathematical functions and touch no R object.
 struct AffineLL : public RcppParallel::Worker {
   int kind, otype;
   const arma::vec &y, &g0, &a1, &a2;
@@ -130,13 +136,13 @@ struct AffineLL : public RcppParallel::Worker {
   const int* unit;
   const arma::cube& T;
   arma::mat& out;
-  // 每列先算好的常數
+  // Constants of each row, computed in advance
   std::vector<double> lc, sd, add;
   std::vector<int> k;
   std::vector<char> bad;
   arma::uword n, Q, L;
   bool weighted, disc_full, disc_row;
-  const double* freq;  // 每列的次數（合併過的列），沒有時是 nullptr
+  const double* freq;  // frequency of each row (merged rows), nullptr when there is none
 
   AffineLL(int kind_, const arma::vec& y_, const arma::vec& g0_, const arma::mat& G_, const int* unit_,
            const arma::cube& T_, const arma::vec& a1_, const arma::vec& a2_, int otype_, const arma::mat& cut_,
@@ -223,7 +229,7 @@ arma::mat affine_loglik(int kind, const arma::vec& y, const arma::vec& g0, const
                         const Rcpp::IntegerVector& unit, const arma::cube& T, const arma::vec& a1,
                         const arma::vec& a2, int otype, const arma::mat& cut, const arma::mat& disc,
                         const arma::mat& W, int n_units_in, const Rcpp::NumericVector& freq) {
-  // T 只有一列時是所有單位共用的格點，單位數由 n_units_in 給
+  // When T has only one row it is a grid shared by all units, and n_units_in gives the number of units
   if (T.n_rows == 1 && n_units_in < 0) Rcpp::stop("affine_loglik: invalid n_units_in");
   const arma::uword n = y.n_elem, Q = T.n_cols, n_units = T.n_rows == 1 ? (arma::uword) n_units_in : T.n_rows;
   if ((arma::uword) unit.size() != n || g0.n_elem != n || G.n_rows != n || G.n_cols != T.n_slices) {
@@ -245,9 +251,11 @@ arma::mat affine_loglik(int kind, const arma::vec& y, const arma::vec& g0, const
   return out;
 }
 
-// 常態區塊一個子宣告的期望貢獻（每列 prec、num，對所有節點加總）。線性預測式對區塊變數 x
-// 與積分變數雙線性：c0 = A + sum_d C_d t_d，c1 = B + sum_d D_d t_d，eta = c0 + c1 x。
-// kind 0：logit（a1 = size，PG 平均），1：probit（截斷常態平均），2：常態（y 已是反應尺度，a1 = 標準差）
+// Expected contribution of one child declaration to a normal block (prec and num of each row, summed over all nodes). The
+// linear predictor is bilinear in the block variable x and the integrated variables:
+// c0 = A + sum_d C_d t_d, c1 = B + sum_d D_d t_d, eta = c0 + c1 x.
+// kind 0: logit (a1 = size, PG mean), 1: probit (mean of the truncated normal), 2: normal (y is already on the response
+// scale, a1 = standard deviation)
 struct AffineNormalPart : public RcppParallel::Worker {
   int kind;
   const arma::vec &A, &Bc, &x, &y, &a1;
@@ -297,7 +305,7 @@ struct AffineNormalPart : public RcppParallel::Worker {
   }
 };
 
-// 常態區塊一個子宣告的期望貢獻（多緒，依列分）
+// Expected contribution of one child declaration to a normal block (multithreaded, split by row)
 // [[Rcpp::export(.affine_normal_part)]]
 Rcpp::List affine_normal_part(int kind, const arma::vec& A, const arma::vec& Bc, const arma::mat& C,
                               const arma::mat& Dc, const arma::vec& x, const Rcpp::IntegerVector& unit,
@@ -320,7 +328,8 @@ Rcpp::List affine_normal_part(int kind, const arma::vec& A, const arma::vec& Bc,
   return Rcpp::List::create(Rcpp::Named("prec") = prec, Rcpp::Named("num") = num);
 }
 
-// 依群組加總（群組 1..n，NA 略過），逐列依序累加，和 rowsum(reorder = FALSE) 的加總順序相同
+// Sums by group (groups 1..n, NA skipped), added row by row in order, the same order of summation as
+// rowsum(reorder = FALSE)
 // [[Rcpp::export(.sum_by)]]
 Rcpp::NumericVector sum_by_cpp(const Rcpp::NumericVector& x, const Rcpp::IntegerVector& group, int n) {
   Rcpp::NumericVector out(n);
@@ -335,15 +344,17 @@ Rcpp::NumericVector sum_by_cpp(const Rcpp::NumericVector& x, const Rcpp::Integer
   return out;
 }
 
-// ---- 類別概似的期望值、梯度與 Hessian 一次算完（ECM 的牛頓 CM 步）--------------------------
+// ---- Expected value, gradient and Hessian of the categorical likelihood in one pass (Newton CM step of ECM) ------
 //
-// 每列的類別預測對積分變數是一次式：z_k(q) = A_k + sum_d B_kd t(u, q, d)。
-//   部分給分：A_k = D_k g0 - sum_{h<=k} disc_h cut_h，B_kd = D_k G_d，D_k = sum_{h<=k} disc_h
-//   名目 logit：A_k = cut_k，B_k1 = disc_k
-// 方向 j 把每組的第 j 個參數加上 h，A、B 的差除以 h 就是 dz_k 的係數，不必再算指數。
-//   f_r = sum_q W log p_y，g_rj = sum_q W (dz_yj - m_j)，
-//   H_rij = sum_q W (sum_k p_k dz_ki dz_kj - m_i m_j)，m_j = sum_k p_k dz_kj
-// z 對參數是一次式時 H 就是負的二階導數，否則是 Fisher 資訊（少掉平均為零的一項），仍是正定的方向
+// The category predictors of each row are linear in the integrated variables: z_k(q) = A_k + sum_d B_kd t(u, q, d).
+//   partial credit: A_k = D_k g0 - sum_{h<=k} disc_h cut_h, B_kd = D_k G_d, D_k = sum_{h<=k} disc_h
+//   nominal logit: A_k = cut_k, B_k1 = disc_k
+// Direction j adds h to parameter j of every group; the differences in A and B divided by h are the coefficients of dz_k,
+// with no exp to compute again.
+//   f_r = sum_q W log p_y, g_rj = sum_q W (dz_yj - m_j),
+//   H_rij = sum_q W (sum_k p_k dz_ki dz_kj - m_i m_j), m_j = sum_k p_k dz_kj
+// When z is linear in the parameters, H is the negative second derivative; otherwise it is the Fisher information
+// (without one term of mean zero), still a positive definite direction
 struct CatCoef {
   arma::mat A;   // n × K
   arma::cube B;  // n × K × D
@@ -386,7 +397,7 @@ struct AffineScore : public RcppParallel::Worker {
   const arma::mat& W;
   const bool hess;
   const arma::uword n, Q, K, D, J;
-  double* out;  // (1 + J + J(J+1)/2) × n，同一列的量相鄰
+  double* out;  // (1 + J + J(J+1)/2) x n, the quantities of one row are adjacent
   AffineScore(const CatCoef& c_, const std::vector<CatCoef>& dc_, const double* y_, const int* unit_, const arma::cube& T_,
               const arma::mat& W_, bool hess_, double* out_)
       : c(c_), dc(dc_), y(y_), unit(unit_), T(T_), W(W_), hess(hess_), n(c_.A.n_rows), Q(T_.n_cols), K(c_.A.n_cols),
@@ -447,8 +458,9 @@ struct AffineScore : public RcppParallel::Worker {
   }
 };
 
-// 累積模型的版本：每列的上下切點減 eta 對積分變數是一次式，
-//   b(q) = b0 - sum_d G_d t_d，a(q) = a0 - sum_d G_d t_d，方向 j 的導數也是一次式
+// Version for the cumulative models: the upper and lower cutpoints of each row minus eta are linear in the integrated
+// variables,
+//   b(q) = b0 - sum_d G_d t_d, a(q) = a0 - sum_d G_d t_d, and the derivative in direction j is linear as well
 struct CumScore : public RcppParallel::Worker {
   const bool logit;
   const arma::vec& g0;
@@ -503,7 +515,8 @@ struct CumScore : public RcppParallel::Worker {
   }
 };
 
-// 回傳 n_group × (1 + J + J(J+1)/2)：期望對數概似、梯度、負 Hessian 的下三角（依列排）
+// Returns n_group x (1 + J + J(J+1)/2): expected log-likelihood, gradient, lower triangle of the negative Hessian (row by
+// row)
 // [[Rcpp::export(.affine_score)]]
 Rcpp::NumericMatrix affine_score(int kind, const arma::vec& y, const Rcpp::List& base, const Rcpp::List& moved, double h,
                                  const Rcpp::IntegerVector& unit, const arma::cube& T, const arma::mat& W, bool hess,

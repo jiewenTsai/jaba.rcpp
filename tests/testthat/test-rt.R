@@ -1,5 +1,6 @@
-# 反應時間、testlet、條件相依、設限、MNLFA、rank-1 TPPCM：盤點 birt、birtRcpp、tppcm 後補的模型。
-# ECM 的參考值：birtRcpp 的結果（helper-birt.R），或測試裡另外寫的梯形積分（引擎 B）
+# Response times, testlets, conditional dependence, censoring, MNLFA, rank-1 TPPCM: models added after going through birt,
+# birtRcpp and tppcm. Reference values of ECM: results of birtRcpp (helper-birt.R), or a trapezoidal integral written
+# separately in the test (Engine B)
 
 sim_joint <- function(N = 200, J = 6, seed = 101) {
   set.seed(seed)
@@ -19,7 +20,7 @@ sim_joint <- function(N = 200, J = 6, seed = 101) {
 pick <- function(d, ...) d[c("N", "J", "person", "item", ...)]
 last <- function(fit) utils::tail(fit$objective, 1)
 
-# 每人的對數概似 f(節點) 對標準常態積分：等距格點
+# Integrates the log-likelihood of each person, f(node), over a standard normal: equally spaced grid
 log_int <- function(f, z = seq(-8, 8, length.out = 401)) {
   L <- vapply(z, \(q) f(q) + dnorm(q, log = TRUE), numeric(length(f(0))))
   m <- apply(L, 1, max)
@@ -123,7 +124,7 @@ test_that("the testlet model matches direct integration and samples its variance
     sum(dnorm(v$sd_t, log = TRUE) + log(2))
   expect_close(last(fit), ref + prior, 1e-3)
 
-  # 變異數寫法：gam 的標準差依 testlet（具名軸）
+  # Written with variances: the standard deviation of gam depends on the testlet (named axes)
   mg <- jaba.graph::jaba_model({
     a ~ normal(1, 1, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)

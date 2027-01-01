@@ -1,4 +1,5 @@
-# Gibbs 的後驗和 birtRcpp 相同（fixtures/birt_gibbs.rds）。全部約三分鐘：設 JABA_COND_LONG=true 才跑
+# The Gibbs posterior equals that of birtRcpp (fixtures/birt_gibbs.rds). About three minutes in all: runs only with
+# JABA_COND_LONG=true
 
 test_that("the posteriors of all model families are those of birtRcpp", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
@@ -18,7 +19,7 @@ test_that("the posteriors of all model families are those of birtRcpp", {
     r <- r[ok, ]
     z <- (s$mean - r$mean) / sqrt(s$sd^2 / s$ess + r$sd^2 / r$ess)
     expect_lt(max(abs(z)), 4, label = sprintf("largest |z| of %s (%s)", n, s$par[which.max(abs(z))]))
-    # 標準差的比，只看抽樣夠多的元素
+    # Ratio of the standard deviations, only for elements with enough draws
     many <- s$ess > 400 & r$ess > 400
     ratio <- (s$sd / r$sd)[many]
     expect_true(all(ratio > 0.85 & ratio < 1.15), label = sprintf("sd ratios of %s between .85 and 1.15", n))

@@ -1,4 +1,4 @@
-# 每個元素自己的界，和參數的單位、標準誤、Gibbs 的精確抽樣一起用
+# Bounds of each element, used together with the units of the parameters, standard errors and the exact draws of Gibbs
 
 test_that("open and bounded elements of one variable agree with optim in any unit", {
   set.seed(1)
@@ -11,7 +11,7 @@ test_that("open and bounded elements of one variable agree with optim in any uni
     s ~ half_flat()
     y ~ normal(b[1] + b[2] * x2 + b[3] * x3, s, observed = TRUE)
   })
-  # b[2] 停在 0.5，b[3] 停在 0；b[1] 沒有範圍
+  # b[2] stops at 0.5, b[3] stops at 0; b[1] has no range
   f <- \(p) sum(stats::dnorm(y0, p[1] + 0.5 * x2, exp(p[2]), log = TRUE)) + stats::dnorm(p[1], 0, 100, log = TRUE)
   o <- stats::optim(c(2, 0), f, method = "BFGS", control = list(fnscale = -1, reltol = 1e-14))
   for (u in c(1, 1e6, 1e-6)) {
@@ -20,7 +20,7 @@ test_that("open and bounded elements of one variable agree with optim in any uni
     expect_true(fit$converged)
     expect_equal(as.vector(fit$values$b) / u, c(o$par[1], 0.5, 0), tolerance = 1e-5)
     expect_equal(fit$values$s / u, exp(o$par[2]), tolerance = 1e-5)
-    # 沒有範圍的元素不會停在範圍的邊上
+    # An element without a range does not stop at the edge of a range
     expect_false(any(c("b[1]", "s") %in% c(fit$at_limits, fit$running_away)))
   }
 })
@@ -50,7 +50,7 @@ test_that("exact Gibbs draws are not planned behind max() or min()", {
     s ~ half_t(3, 1)
     y ~ normal(X %*% beta, s, observed = TRUE)
   }))), c("coef", "scale"))
-  # 在起始值附近看不出 30 與 0.01 的轉折
+  # The turns at 30 and 0.01 cannot be seen near the starting values
   expect_equal(unname(how(jaba.graph::jaba_model({
     beta ~ normal(0, 5, dim = 2)
     s ~ half_t(3, 1)

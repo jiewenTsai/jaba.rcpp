@@ -1,4 +1,5 @@
-# bifactor 的維度縮減：一般因素 g 與特定因素 s[人, 組]，每人 N S Q^2 而不是 Q^(1 + S)
+# Dimension reduction for the bifactor model: general factor g and specific factors s[person, group], S Q^2 in place of
+# Q^(1 + S) nodes per person
 
 model_bifactor <- jaba.graph::jaba_model({
   ag ~ normal(1, 1, dim = J, lower = 0)
@@ -37,7 +38,7 @@ test_that("bifactor marginal log-likelihood equals brute-force (1 + S)-dimension
   v$as <- stats::runif(dd$J, 0.3, 1.5)
   v$b <- stats::rnorm(dd$J)
   o <- jaba.rcpp:::ecm_objective(cm, setup, v)
-  # 引擎 B：每人在 9^3 的乘積格點上直接積分
+  # Engine B: direct integration for each person on a product grid of 9^3
   gh <- jaba.rcpp:::gauss_hermite(9)
   G <- as.matrix(expand.grid(gh$nodes, gh$nodes, gh$nodes))
   W <- apply(as.matrix(expand.grid(gh$weights, gh$weights, gh$weights)), 1, prod)
@@ -50,7 +51,7 @@ test_that("bifactor marginal log-likelihood equals brute-force (1 + S)-dimension
   }
   expect_equal(o$value, ll, tolerance = 1e-10)
   expect_equal(rowSums(o$weights), rep(1, nrow(o$weights)), tolerance = 1e-12)
-  # 對 r 加總後，同一個人每組的 g 事後分配相同
+  # Summed over r, the posterior distribution of g is the same in every group of one person
   wg <- apply(array(o$weights, c(nrow(o$weights), 9, 9)), c(1, 2), sum)
   p_of <- setup$bifactor$person
   expect_equal(wg[p_of == 1, ][1, ], wg[p_of == 1, ][2, ], tolerance = 1e-12)
@@ -76,7 +77,7 @@ test_that("bifactor refuses adaptive quadrature; xpd scores are per person", {
   dd <- sim_bifactor(N = 60, S = 2, per = 3)
   cm <- cond_model(model_bifactor, dd)
   expect_error(cond_ecm(cm, prior = "ml", n_nodes = 7, adaptive = TRUE), "bifactor")
-  # 7 個節點太疏，有警告；這裡只比兩種算法
+  # 7 nodes are too sparse, so there is a warning; here only the two ways of computing are compared
   expect_warning(expect_warning(fit <- cond_ecm(cm, prior = "ml", n_nodes = 7, tol = 1e-8), "too far apart"), "finer grid")
   setup <- fit$setup
   setup$stack_cache <- new.env(parent = emptyenv())

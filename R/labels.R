@@ -1,10 +1,13 @@
-# 元素的名稱：b[3]，有標籤的模型是 b[item03]。coef()、summary()、抽樣值與訊息都用這裡的名稱。
+# Names of the elements: b[3], or b[item03] in a model with labels. coef(), summary(), the draws and the
+# messages all use the names from here.
 #
-# 標籤來自資料裡的 factor 或文字索引，或 cond_model(coords = )，存在 cm$labels：
-# 每個變數一個 list，一軸一個（沒有標籤的軸是 NULL）。
-# 矩陣寫 L[3,2]，有標籤時 L[item03,2]：沒有標籤的軸用編號。和其他引擎相同（jaba.graph::graph_name_elements()）。
+# The labels come from a factor or a character index in the data, or from cond_model(coords = ), and are stored
+# in cm$labels: one list per variable, one entry per axis (NULL for an axis without labels).
+# A matrix is written L[3,2], with labels L[item03,2]: an axis without labels uses numbers. The same as in the
+# other engines (jaba.graph::graph_name_elements()).
 
-# n 是元素個數。cm 省略時、或 n 不是那個變數的長度時，用編號
+# n is the number of elements. Numbers are used when cm is left out, or when n is not the length of that
+# variable
 elem_names <- function(v, n, cm = NULL) {
   if (n == 1) return(v)
   plain <- sprintf("%s[%d]", v, seq_len(n))
@@ -20,12 +23,13 @@ elem_names <- function(v, n, cm = NULL) {
 
 element_names <- function(var, x, cm = NULL) elem_names(var, length(x), cm)
 
-# 區塊的名稱：cond_plan() 把名稱存在 b$labels。n 不是元素個數時（log 比之類的座標）用編號
+# Names of a block: cond_plan() stores the names in b$labels. Numbers are used when n is not the number of
+# elements (coordinates such as log ratios)
 block_names <- function(b, n = b$n_elem) {
   if (length(b$labels) == n) b$labels else elem_names(b$var, n)
 }
 
-# 人的編號，有標籤時是標籤
+# The numbers of the persons, or their labels when there are any
 unit_column <- function(cm, v, n) {
   labels <- cm$labels[[v]]
   if (length(labels) >= 1 && length(labels[[1]]) == n) as.character(labels[[1]]) else seq_len(n)

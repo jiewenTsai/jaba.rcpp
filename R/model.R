@@ -1,18 +1,25 @@
-# 從 jaba.graph 的 IR 建立 jaba 的模型物件 ------------------------------------------
+# Build the jaba model object from the IR of jaba.graph ------------------------------
 
-# 把 jaba_model() 的藍圖和資料轉成 IR，替每個隨機宣告記下概似怎麼依賴線性預測式（族）；cond_plan() 讀這個物件決定更新方式。
-# 規劃之前先檢查（R/support.R）：引擎不會算的分配與修飾詞、缺失或超出範圍的索引在這裡停；反應是 NA 的列拿掉並說明。
-# cml：要條件掉的人變數（Rasch 族：一個觀察的 partial_credit()（沒有 disc）或 bernoulli(logit = ) 以斜率 1 讀它）。它和它的超參數不估；
-# 條件概似只定出題目參數的差，所以要用 fix() 固定一個。coords 是各維度的標籤，沒給時用 jaba_data() 帶來的。
-# fix() 固定的值預設不是先驗裡未知數的資料（as_data = TRUE 才是：進 ml 與 map 的目標和 logLik()，nobs() 不算）。multi_normal() 的一列
-# 只固定一部分時，自由元素用這些元素自己的邊際常態，不是給定固定元素的條件分配
+# Turns the blueprint of jaba_model() and the data into the IR, and notes for every stochastic declaration how its
+# likelihood depends on the linear predictor (the family); cond_plan() reads this object to choose the updates.
+# Checks come before the plan (R/support.R): distributions and modifiers that the engines cannot compute and indices
+# that are missing or out of range stop here; rows whose response is NA are dropped, with a message.
+# cml: the person variable that is conditioned out (Rasch family: one observed partial_credit() (without disc) or
+# bernoulli(logit = ) reads it with slope 1). It and its hyperparameters are not estimated; the conditional
+# likelihood gives only the differences of the item parameters, so one of them must be fixed with fix(). coords has
+# the labels of the dimensions; those of jaba_data() are used when it is not given.
+# By default the values of fix() are not data for the unknowns of the prior (as_data = TRUE makes them data: they
+# enter the objective of ml and map and logLik(), but nobs() does not count them). When only a part of a row of
+# multi_normal() is fixed, the free elements get their own marginal normal, not the conditional distribution given
+# the fixed ones
 cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL, coords = NULL) {
-  # jaba_data() 的標籤跟著資料走
+  # The labels of jaba_data() go along with the data
   keep_seed(cond_model_impl(model, data, inits, strict, cml, coords %||% attr(data, "coords")))
 }
 
 cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
-  # 規劃之前：引擎不會算的寫法、缺失值、超出範圍的索引都在這裡處理（R/support.R）
+  # Before planning: forms that the engine cannot compute, missing values and indices out of range are all handled here
+  # (R/support.R)
   filled <- fill_missing(model, data)
   check_support(model, filled)
   translated <- translate_held(model, filled, coords, strict)
@@ -36,33 +43,35 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
     variational = marked_variables(model, c("variational", "vi")),
     rules = translated$rules %||% list(),
     fun_env = cond_fun_env(),
-    # 標籤：coef() 與抽樣值的名稱（R/labels.R）
+    # Labels: the names in coef() and of the draws (R/labels.R)
     labels = translated$labels,
-    # 收到的模型與資料
+    # The model and data as received
     source = list(model = model, data = data, inits = inits, strict = strict, cml = cml, coords = coords)
   )
   cm$input_env <- list2env(ir$inputs, parent = cm$fun_env)
   cm$decl_order <- decl_topo_order(ir)
   cm$families <- lapply(ir$decls, decl_family)
   cm$elem_of_row <- lapply(seq_along(ir$decls), \(k) decl_elems(ir, k))
-  # 每個宣告的索引欄（eval_decl() 每次都要，先轉好，避免每次呼叫 as.data.frame()）
+  # The index columns of each declaration (eval_decl() needs them every time; converted beforehand, so that
+  # as.data.frame() is not called each time)
   cm$grid_cols <- lapply(ir$decls, \(d) as.list(as.data.frame(d$grid)))
   cm$row_elems <- lapply(seq_along(ir$decls), \(k) decl_row_elems(ir, k))
   cm$def_elems <- lapply(seq_along(ir$decls), \(k) decl_def_elems(ir, k))
   cm$est_vars <- est_vars
-  # 固定的元素（R/held.R）：fixed 是部分固定的變數（NA 是自由的），constants 是整個固定的，
-  # held_data 是 fix(as_data = TRUE) 的那份觀測值的名稱
+  # Fixed elements (R/held.R): fixed holds the partly fixed variables (NA is free), constants the wholly fixed ones, and
+  # held_data the names of the observed values of fix(as_data = TRUE)
   cm$held <- translated$held
   cm$fixed <- translated$fixed
   cm$constants <- translated$whole
   cm$held_data <- translated$held_data
-  # 部分缺失的共變數：觀測到的元素固定在資料上，缺的元素由 Gibbs 抽
+  # Partly missing covariates: the observed elements are fixed at the data, the missing elements are drawn by Gibbs
   cm$fixed[missing$partial] <- lapply(ir_data[missing$partial], as.numeric)
   cm$dropped <- missing$dropped
   cm$partial <- missing$partial
   ord_raw <- translated$ordered[intersect(names(translated$ordered), cm$est_vars)]
   cm$ordered <- ord_raw
-  # 每個未知數的支撐與無界尺度，和畫圖用的小表（IR 之後會瘦身，要先算好）
+  # The support and the unbounded scale of each unknown, and the small table for drawing the graph (the IR is slimmed
+  # later, so they must be computed first)
   cm$transforms <- lapply(stats::setNames(nm = est_vars), \(v) {
     jaba.graph::ir_var_transform(ir, v, fix = cm$fixed[[v]], ordered = ord_raw[[v]], est_vars = est_vars)
   })
@@ -73,16 +82,16 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   cm$values <- start_ordered(cm, cm$values, inits)
   cm$values <- enforce_fixed(cm, cm$values)
   check_start(cm, cm$values, names(inits))
-  # 整數的反應先轉成 double，C++ 核心就不必每次轉
+  # Convert integer responses to double first, so that the C++ core need not do it every time
   for (v in setdiff(vapply(ir$decls, `[[`, character(1), "target"), cm$est_vars)) {
     if (is.integer(cm$values[[v]])) storage.mode(cm$values[[v]]) <- "double"
   }
   cm$elem_same <- vapply(seq_along(ir$decls), \(k) {
     identical(as.integer(cm$elem_of_row[[k]]), seq_along(cm$values[[ir$decls[[k]]$target]]))
   }, logical(1))
-  # 編譯過的式子（R/expr.R）
+  # Compiled expressions (R/expr.R)
   cm$prog <- new.env(parent = emptyenv())
-  # 和參數值無關、算一次就好的結果（R/collapse.R 的分類）
+  # Results that do not depend on the parameter values and need computing only once (the patterns of R/collapse.R)
   cm$memo <- new.env(parent = emptyenv())
   cm$values <- enforce_fixed(cm, cm$values)
   cm$switches <- sw$switches
@@ -100,10 +109,14 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   structure(cm, class = "jaba_cond")
 }
 
-# 建好模型之後只留規劃與估計要用的部分，大資料時省下大半的記憶體：
-# - 列與列的邊、每個參考的逐列索引（refs）、定義表、觀測遮罩：只有建圖時要用
-# - values、inputs：已經在 cm$values 與 cm$input_env 裡，整數反應轉成 double 之後會多存一份
-# - reads：每個要估的變數一張表（列、元素，去掉重複），不必每列再存變數名稱
+# After the model is built, keep only what planning and estimation need; with large data this saves more than half of
+# the memory:
+# - the row-to-row edges, the row-wise index of each reference (refs), the definition table and the observation mask are
+#   needed only to build the graph
+# - values, inputs: already in cm$values and cm$input_env; after integer responses are converted to double there would be
+#   one more copy
+# - reads: one table per variable to be estimated (row, element, duplicates removed), so the variable name need not be
+#   stored again in every row
 slim_ir <- function(ir, est_vars) {
   reads <- split(seq_along(ir$reads$row), factor(ir$reads$var, est_vars))
   ir$reads <- lapply(reads, \(i) {
@@ -120,19 +133,18 @@ slim_ir <- function(ir, est_vars) {
   ir
 }
 
-# 讀到變數 v 的列與元素（data.frame：row 是全域的列號，elem 是 v 的元素）
+# The rows that read variable v and the elements of v they read (data.frame: row is the global row number, elem is the
+# element of v)
 var_reads <- function(cm, v) cm$ir$reads[[v]]
 
-# 多類別的宣告有幾類。起始值上算不出來時是 NA
+# The number of categories of a declaration with several categories. NA when it cannot be computed at the starting values
 n_categories <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   tryCatch(if (is_cat_dist(d$dist)) ncol(cat_prob_matrix(cm, k, cm$values)) else ncol(ordinal_args(cm, k, cm$values)$cut) + 1,
     error = function(e) NA_real_)
 }
 
-# 觀測資料的定義域檢查：該錯就錯，不讓超出範圍的資料靜默變成 -Inf 或被當成別的值
-# （例如 bernoulli 的 y = 2、poisson 的負數或小數、觀測值是 NA）
-# asymmetric_laplace(mu, sigma, q)：q 是資料時要在 0 與 1 之間
+# asymmetric_laplace(mu, sigma, q): when q is data it must lie between 0 and 1
 check_quantiles <- function(cm) {
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
@@ -147,7 +159,8 @@ check_quantiles <- function(cm) {
   }
 }
 
-# 一列的作答可以落在哪裡：分配的範圍，加上 lower =、upper =。界限含未知數時是 NULL
+# Where the response of a row can lie: the range of the distribution plus lower = and upper =. NULL when a bound contains
+# an unknown
 answer_range <- function(cm, k, dist, rows) {
   d <- cm$ir$decls[[k]]
   d$dist <- dist
@@ -156,6 +169,8 @@ answer_range <- function(cm, k, dist, rows) {
   lapply(decl_range(cm, k, cm$values), \(v) rep_len(v, d$n_rows)[rows])
 }
 
+# Domain check of the observed data: what is wrong is an error; data out of range must not silently become -Inf or be
+# taken as another value (for example y = 2 for bernoulli, negative or fractional numbers for poisson, an observed NA)
 check_observed <- function(cm) {
   int_dists <- c("dbern", "dbin", "dpois", "dnegbin", "dzipois", "dcat", "dcatlogit", ordinal_dists)
   for (k in seq_along(cm$ir$decls)) {
@@ -171,7 +186,7 @@ check_observed <- function(cm) {
       stop(sprintf("jaba: observed %s has %s (first at element %d: %s)", d$target, what,
         e[rows][i[1]], format(x[i[1]])), call. = FALSE)
     }
-    # factor 會變成 1、2、...：0/1 的反應變成 1/2，次數變成第幾個水準
+    # A factor becomes 1, 2, ...: 0/1 responses become 1/2, and counts become the number of the level
     if (is.factor(cm$source$data[[d$target]]) && !d$dist %in% c("dcat", "dcatlogit", ordinal_dists)) {
       lv <- levels(cm$source$data[[d$target]])
       numbers <- !anyNA(suppressWarnings(as.numeric(lv)))
@@ -202,7 +217,7 @@ check_observed <- function(cm) {
     }
     low <- which(x < lo)
     if (length(low) > 0) bad(sprintf("values below %g", rep_len(lo, length(x))[low[1]]), low)
-    # 密度在 0 是 0 的分配，0 也不行
+    # For distributions whose density at 0 is 0, the value 0 is not allowed either
     if (dist %in% c("dlnorm", "dinvgamma", "dweib", "dpc_prec") && any(x <= 0)) bad("values not above 0", which(x <= 0))
     high <- which(x > hi)
     if (length(high) > 0) bad(sprintf("values above %g", rep_len(hi, length(x))[high[1]]), high)
@@ -210,22 +225,22 @@ check_observed <- function(cm) {
   invisible(TRUE)
 }
 
-# 宣告 k 的每一列定義左邊變數的哪個元素
+# Which element of the left-hand variable each row of declaration k defines
 decl_elems <- function(ir, k) {
   d <- ir$decls[[k]]
   rows <- jaba.graph::ir_decl_rows(ir, k)
   match(rows, ir$def[[d$target]])
 }
 
-# 宣告 k 定義的所有元素（依列序）。一般宣告每列一個元素，等於 decl_elems()；
-# 向量值的宣告（w[1:K] ~ ddirch(...)）一列定義好幾個元素
+# All elements defined by declaration k (in row order). Ordinary declarations have one element per row, so this equals
+# decl_elems(); in a vector-valued declaration (w[1:K] ~ ddirch(...)) one row defines several elements
 decl_def_elems <- function(ir, k) {
   d <- ir$decls[[k]]
   if (d$type == "stoch" && d$dist %in% vec_dists) return(unlist(decl_row_elems(ir, k)))
   match(jaba.graph::ir_decl_rows(ir, k), ir$def[[d$target]])
 }
 
-# 向量值宣告每一列定義的元素（一列一個向量）。其他宣告回傳 NULL
+# The elements defined by each row of a vector-valued declaration (one vector per row). NULL for other declarations
 decl_row_elems <- function(ir, k) {
   d <- ir$decls[[k]]
   if (d$type != "stoch" || !d$dist %in% vec_dists) return(NULL)
@@ -234,7 +249,8 @@ decl_row_elems <- function(ir, k) {
   lapply(rows, \(r) which(def == r))
 }
 
-# 要估計的變數：由隨機宣告定義、沒有觀測到的變數。partial：部分元素缺失、要抽的共變數
+# The variables to be estimated: defined by a stochastic declaration and not observed. partial: covariates with some
+# elements missing, to be drawn
 estimated_vars <- function(ir, partial = character()) {
   stoch <- Filter(\(d) d$type == "stoch", ir$decls)
   targets <- unique(vapply(stoch, `[[`, character(1), "target"))
@@ -242,7 +258,7 @@ estimated_vars <- function(ir, partial = character()) {
   targets[!observed | targets %in% partial]
 }
 
-# 宣告層級的拓撲順序：一個宣告排在它讀到的變數的定義宣告之後
+# Topological order of the declarations: a declaration comes after the declarations that define the variables it reads
 decl_topo_order <- function(ir) {
   n <- length(ir$decls)
   target <- vapply(ir$decls, `[[`, character(1), "target")
@@ -262,15 +278,16 @@ decl_topo_order <- function(ir) {
   out
 }
 
-# ---- 整欄求值 ----------------------------------------------------------------
+# ---- Evaluation of whole columns ---------------------------------------------
 
-# 宣告 k 的一個式子在所有列上的值（索引欄一次帶入，向量化）
+# The values of an expression of declaration k on all rows (the index columns are put in at once, vectorised)
 eval_decl <- function(cm, k, expr, values) {
   out <- eval_decl_short(cm, k, expr, values)
   if (length(out) == 1) rep(out, cm$ir$decls[[k]]$n_rows) else out
 }
 
-# 同 eval_decl()，但各列相同時只給一個數（sqrt(s2)），接著的運算靠 R 的循環規則
+# Like eval_decl(), but gives only one number when all rows are the same (sqrt(s2)); later operations rely on the
+# recycling rule of R
 eval_decl_short <- function(cm, k, expr, values) {
   d <- cm$ir$decls[[k]]
   out <- as.numeric(eval_rows(cm, k, expr, values, vector_eval(cm, k, expr)))
@@ -281,17 +298,19 @@ eval_decl_short <- function(cm, k, expr, values) {
   out
 }
 
-# 多維索引 x[i, j] 在向量化求值時要逐列配對：改寫成 x[cbind(i, j)]。
-# 有切片（不含迴圈變數的範圍，例如 alpha[person[i], 1:3]）時改寫成 .jc_slice()，
-# 每一列取整段，得到「列數 × 切片長度」的矩陣。sum()、prod() 這類化簡函數的引數含切片時，
-# 改成逐列化簡（DINA 的 prod(alpha[person[i], ]^Q[item[i], ])）。
-# 向量的切片 g[1:L] 和逐列的量相乘時，R 會沿著列循環，每列配到錯的元素。所以式子裡有迴圈變數時
-# 改寫成 .jc_rows()：每一列都是整段 g[1:L]（row 是迴圈變數，用來取列數）
+# In vectorised evaluation a multi-dimensional index x[i, j] must be paired row by row: rewritten as x[cbind(i, j)].
+# With a slice (a range without loop variables, such as alpha[person[i], 1:3]) it is rewritten as .jc_slice(), which
+# takes the whole stretch for each row and gives a matrix of "number of rows × slice length". When the argument of a
+# reducing function such as sum() or prod() contains a slice, it is reduced row by row (in the DINA,
+# prod(alpha[person[i], ]^Q[item[i], ])).
+# When a slice of a vector, g[1:L], is multiplied by a quantity that changes by row, R recycles along the rows and each
+# row gets the wrong element. So when the expression contains a loop variable it is rewritten as .jc_rows(): each row is
+# the whole stretch g[1:L] (row is a loop variable, used to get the number of rows)
 matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))) {
   if (!is.call(e)) return(e)
-  # inprod(a, b)（X %*% b 也翻成它）是 sum(a * b)，要逐列加總
+  # inprod(a, b) (X %*% b is translated to it too) is sum(a * b) and must be summed row by row
   if (identical(e[[1]], as.name("inprod")) && length(e) == 3) e <- call("sum", call("*", e[[2]], e[[3]]))
-  # c(a, b, d)：每列一個向量，各項是一欄（或好幾欄）
+  # c(a, b, d): one vector per row, each term is one column (or several columns)
   if (length(row) > 0 && identical(e[[1]], as.name("c"))) {
     return(as.call(c(as.name(".jc_cbind"), as.name(row[1]), lapply(unname(as.list(e)[-1]), matrix_index, idx = idx, row = row))))
   }
@@ -303,7 +322,8 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
     if (!any(vapply(args, \(a) identical(a, quote(expr = )), logical(1)))) {
       args <- lapply(args, matrix_index, idx = idx, row = row)
       slice <- vapply(args, \(a) is_slice_arg(a, idx), logical(1))
-      # 沒有一個索引隨列變（X[2, 1:3]）而式子裡有逐列的量：每一列都取同一段
+      # No index changes with the row (X[2, 1:3]), but the expression has quantities that change by row: every row takes the
+      # same stretch
       if (any(slice) && !all(slice) && length(row) > 0 && !any(unlist(lapply(args, all.vars)) %in% idx)) {
         i <- which(!slice)[1]
         args[[i]] <- call("rep_len", args[[i]], call("length", as.name(row[1])))
@@ -316,14 +336,15 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
     if (!identical(e[[i]], quote(expr = ))) e[[i]] <- matrix_index(e[[i]], idx, row)
   }
   fn <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
-  # 條件不隨列變（資料的開關 flag == 1、參數 k > 0.7）：ifelse() 的長度跟著條件，只會給第一列的值。每一列重複一次條件
+  # The condition does not change with the row (a data switch flag == 1, a parameter k > 0.7): the length of ifelse()
+  # follows the condition, so it would give only the value of the first row. Repeat the condition once per row
   if (length(row) > 0 && fn == "ifelse" && length(e) == 4 && !any(all.vars(e[[2]]) %in% idx)) {
     e[[2]] <- call(".jc_each", e[[2]], as.name(row[1]))
   }
   if (fn %in% c("sum", "prod", "max", "min", "mean") && length(e) == 2 && has_slice(e[[2]])) {
     return(row_reduce(e[[1]], e[[2]], row))
   }
-  # 好幾個引數（max(theta[person] - b[item], 0)）：每一列各自化簡，不是整欄變成一個數
+  # Several arguments (max(theta[person] - b[item], 0)): each row is reduced by itself, not the whole column to one number
   if (length(row) > 0 && fn %in% names(row_combine) && length(e) > 2 && is.null(names(e))) {
     args <- lapply(as.list(e)[-1], \(a) if (has_slice(a)) row_reduce(e[[1]], a, row) else a)
     if (fn %in% c("max", "min")) return(as.call(c(as.name(row_combine[[fn]]), args)))
@@ -332,7 +353,7 @@ matrix_index <- function(e, idx = character(), row = intersect(idx, all.vars(e))
   e
 }
 
-# 逐列化簡。row 是迴圈變數，式子裡沒有的時候不給
+# Reduce row by row. row is a loop variable and is not given when the expression has none
 row_reduce <- function(f, x, row) as.call(c(as.name(".jc_rowreduce"), f, x, if (length(row) > 0) as.name(row[1])))
 
 row_combine <- c(max = "pmax", min = "pmin", sum = "+", prod = "*")
@@ -347,7 +368,7 @@ has_slice <- function(e) {
   any(vapply(as.list(e)[-1], has_slice, logical(1)))
 }
 
-# 求值環境：jaba.graph 的函數，加上切片與逐列化簡
+# Evaluation environment: the functions of jaba.graph, plus slices and row-wise reduction
 cond_fun_env <- function() {
   env <- new.env(parent = jaba.graph::ir_fun_env())
   env$.jc_each <- function(x, row) if (length(x) == 1) rep_len(x, length(row)) else x
@@ -371,8 +392,10 @@ cond_fun_env <- function() {
     dim(out) <- c(n, L)
     out
   }
-  # 逐列化簡的結果是它讀到的變數的純函數：以這些變數的值為鍵快取（identical 比對，不會錯）。
-  # DINA 的 mastery 只隨屬性剖面變，ECM 的節點與 affine_coef 的重複求值大多會命中
+  # The result of a row-wise reduction is a pure function of the variables it reads: cached with the values of these
+  # variables as the key (compared with identical, so it cannot be wrong).
+  # mastery in the DINA changes only with the attribute profile, so most repeated evaluations at the ECM nodes and in
+  # affine_coef hit the cache
   cache <- new.env(parent = emptyenv())
   env$.jc_rowreduce <- function(f, x, row = NULL) {
     expr <- substitute(x)
@@ -386,7 +409,7 @@ cond_fun_env <- function() {
     }
     x <- eval(expr, where)
     out <- if (!is.matrix(x)) {
-      # 每列一個數：ifelse() 一列只有一個條件時，R 只取切片的第一個元素
+      # One number per row: when ifelse() has only one condition per row, R takes only the first element of the slice
       if (length(x) > 1 && length(x) == length(row)) x else f(x)
     } else if (identical(f, sum)) {
       rowSums(x)
@@ -401,13 +424,13 @@ cond_fun_env <- function() {
   env
 }
 
-# 宣告 k 的分配引數，每個引數一個向量
+# The distribution arguments of declaration k, one vector per argument
 decl_args <- function(cm, k, values) {
   args <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])
   lapply(args, \(e) eval_decl(cm, k, e, values))
 }
 
-# 截斷界（沒有截斷時是 -Inf、Inf）
+# Truncation bounds (-Inf and Inf without truncation)
 decl_bounds <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   rhs <- as.list(d$rhs)
@@ -416,22 +439,22 @@ decl_bounds <- function(cm, k, values) {
   list(lower = rep_len(lower, d$n_rows), upper = rep_len(upper, d$n_rows))
 }
 
-# 宣告 k 左邊變數在各列的值
+# The values of the left-hand variable of declaration k on its rows
 decl_target <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   x <- values[[d$target]]
-  # 多數宣告的第 i 列就是第 i 個元素，不必再取一次
+  # In most declarations row i is element i, so there is no need to index again
   if (isTRUE(cm$elem_same[k])) return(if (is.null(attributes(x))) x else as.vector(x))
   x[cm$elem_of_row[[k]]]
 }
 
-# ---- 族：概似怎麼透過線性預測式依賴參數 ------------------------------------------
+# ---- Families: how the likelihood depends on the parameters through the linear predictor ----
 
-# logit：dbern／dbin 且 prob = ilogit(eta)，用 Pólya–Gamma 擴充
-# probit：dbern 且 prob = phi(eta)，用 Albert–Chib 擴充
-# gauss：dnorm(mean = eta, sd = s)，或 dlnorm（反應取 log）
-# prob：dbern／dbin 沒有連結函數，prob 直接是機率
-# general：其餘，只能用 MH
+# logit: dbern / dbin with prob = ilogit(eta), uses Pólya–Gamma augmentation
+# probit: dbern with prob = phi(eta), uses Albert–Chib augmentation
+# gauss: dnorm(mean = eta, sd = s), or dlnorm (log of the response)
+# prob: dbern / dbin without a link function, prob is the probability itself
+# general: the rest, only MH can be used
 decl_family <- function(d) {
   args <- jaba.graph::ir_dist_args(d)
   link_of <- function(e) {
@@ -444,7 +467,7 @@ decl_family <- function(d) {
   if (d$dist %in% c("dbern", "dbin") && !d$truncated) {
     link <- link_of(args$prob)
     size <- if (d$dist == "dbin") args$size else 1
-    # 沒有連結函數：prob 直接是機率（Beta 共軛的候選）
+    # No link function: prob is the probability itself (a candidate for Beta conjugacy)
     if (is.null(link)) return(list(type = "prob", prob = args$prob, size = size))
     if (link$link == "probit" && d$dist == "dbin") return(list(type = "general"))
     return(list(type = link$link, eta = link$eta, size = size))
@@ -455,16 +478,18 @@ decl_family <- function(d) {
   if (d$dist == "dlnorm" && !d$truncated) {
     return(list(type = "gauss", eta = args$meanlog, scale = args$sdlog, log_response = TRUE))
   }
-  # 非對稱 Laplace：Gibbs 用常態的混合（Kozumi & Kobayashi, 2011），所以平均是仿射時區塊可以共軛
+  # Asymmetric Laplace: Gibbs uses a mixture of normals (Kozumi & Kobayashi, 2011), so a block can be conjugate when the
+  # mean is affine
   if (d$dist == "dald" && !d$truncated) {
     return(list(type = "ald", eta = args$mu, scale = args$sigma, tau = args$tau))
   }
   list(type = "general")
 }
 
-# ---- 對數密度與抽樣（向量化）----------------------------------------------------
+# ---- Log densities and draws (vectorised) ---------------------------------------
 
-# |u|。with_soft_kinks() 裡面改成 sqrt(u^2 + w^2)：尖點磨圓，可以走牛頓步（見 kink_climb()）
+# |u|. Inside with_soft_kinks() it becomes sqrt(u^2 + w^2): the kink is rounded and Newton steps are possible (see
+# kink_climb())
 kink_env <- new.env(parent = emptyenv())
 kink_env$width <- 0
 soft_abs <- function(u) if (kink_env$width > 0) sqrt(u * u + kink_env$width^2) else abs(u)
@@ -497,8 +522,8 @@ dist_table <- list(
     support = c(0, Inf),
     center = \(a) a$shape * a$scale
   ),
-  # 逆 Gamma：IR 的 dinvgamma(shape, rate)，密度裡的尺度是 1 / rate（同 jaba 的 vec_dist），
-  # 也就是 1 / x ~ Gamma(shape, rate = 1 / rate)。中心用眾數，shape <= 1 時平均不存在
+  # Inverse gamma: dinvgamma(shape, rate) of the IR; the scale in the density is 1 / rate (as in dist_spec of jaba.graph), that
+  # is, 1 / x ~ Gamma(shape, rate = 1 / rate). The centre is the mode; the mean does not exist when shape <= 1
   dinvgamma = list(
     logd = \(x, a) {
       xp <- ifelse(x > 0, x, 1)
@@ -513,9 +538,9 @@ dist_table <- list(
     support = c(0, Inf),
     center = \(a) (1 / a$rate) / (a$shape + 1)
   ),
-  # 非對稱 Laplace（IR 的 dald(mu, sigma, tau)，同 jaba.graph 的 Stan 程式）：
-  # log tau (1 - tau) / sigma - rho_tau(u)，u = (x - mu) / sigma，rho_tau(u) = (|u| + (2 tau - 1) u) / 2。
-  # tau = 0.5 是 Laplace(mu, 2 sigma)，double_exponential() 就是這個
+  # Asymmetric Laplace (dald(mu, sigma, tau) of the IR, same as the Stan code of jaba.graph):
+  # log tau (1 - tau) / sigma - rho_tau(u), u = (x - mu) / sigma, rho_tau(u) = (|u| + (2 tau - 1) u) / 2.
+  # tau = 0.5 is Laplace(mu, 2 sigma), and this is what double_exponential() is
   dald = list(
     logd = \(x, a) {
       u <- (x - a$mu) / a$sigma
@@ -583,13 +608,13 @@ dist_table <- list(
     rand = \(n, a) stats::rpois(n, a$lambda),
     support = c(0, Inf)
   ),
-  # 負二項（IR 的 prob = phi / (phi + mu)、size = phi）
+  # Negative binomial (prob = phi / (phi + mu) and size = phi in the IR)
   dnegbin = list(
     logd = \(x, a) stats::dnbinom(x, size = a$size, prob = a$prob, log = TRUE),
     rand = \(n, a) stats::rnbinom(n, size = a$size, prob = a$prob),
     support = c(0, Inf)
   ),
-  # 零膨脹 Poisson：機率 zi 是結構零
+  # Zero-inflated Poisson: a structural zero with probability zi
   dzipois = list(
     logd = \(x, a) {
       pois <- log1p(-a$zi) + stats::dpois(x, a$lambda, log = TRUE)
@@ -599,7 +624,7 @@ dist_table <- list(
     support = c(0, Inf)
   ),
   dweib = list(
-    # stats::dweibull(log = TRUE) 在形狀很大時是 -Inf + Inf，直接在 log 尺度上算
+    # stats::dweibull(log = TRUE) is -Inf + Inf when the shape is very large, so compute directly on the log scale
     logd = \(x, a) {
       z <- a$shape * (log(ifelse(x > 0, x, 1)) - log(a$scale))
       ifelse(x > 0, log(a$shape) - log(ifelse(x > 0, x, 1)) + z - exp(z), stats::dweibull(x, a$shape, a$scale, log = TRUE))
@@ -609,7 +634,7 @@ dist_table <- list(
     support = c(0, Inf),
     center = \(a) a$scale * log(2)^(1 / a$shape)
   ),
-  # sinh-arcsinh（Jones & Pewsey 2009）
+  # sinh-arcsinh (Jones & Pewsey 2009)
   dshash = list(
     logd = \(x, a) {
       z <- (x - a$mu) / a$sigma
@@ -621,7 +646,7 @@ dist_table <- list(
     support = c(-Inf, Inf),
     center = \(a) a$mu + a$sigma * sinh(a$nu / a$tau)
   ),
-  # PC 先驗（Simpson et al. 2017）：P(sd > u) = alpha。dpc_prec 是精準度 1 / sd^2 的密度
+  # PC prior (Simpson et al. 2017): P(sd > u) = alpha. dpc_prec is the density of the precision 1 / sd^2
   dpc_sd = list(
     logd = \(x, a) stats::dexp(x, -log(a$alpha) / a$u, log = TRUE),
     cdf_log = \(x, a, lower) stats::pexp(x, -log(a$alpha) / a$u, lower.tail = lower, log.p = TRUE),
@@ -652,12 +677,15 @@ dist_table <- list(
   )
 )
 
-# 寫成一般式子的機率（不是 logit = 或 probit =）在數值上會正好到 0 或 1，例如 1 - exp(-exp(eta))。
-# 那時對數概似是 -Inf，數值微分得到 NaN，ECM 的牛頓步與 MH 的提議就停在原地。
-# 把 [0, 1] 內的機率收進 [eps, 1 - eps]（eps 是 2.2e-16，同 GDINA、mirt 的做法）；超出 [0, 1] 的照舊是錯誤
+# A probability written as a general expression (not logit = or probit =) can be numerically exactly 0 or 1, for example
+# 1 - exp(-exp(eta)).
+# The log-likelihood is then -Inf, numerical derivatives give NaN, and the Newton steps of ECM and the proposals of MH
+# stay where they are.
+# Probabilities within [0, 1] are brought into [eps, 1 - eps] (eps is 2.2e-16, as GDINA and mirt do); those outside
+# [0, 1] are still errors
 clamp_prob <- function(p) {
   eps <- .Machine$double.eps
-  # 幾乎每次都不必收：先用最小與最大值判斷（有 NA 時走下面）
+  # Almost never needed: first decide by the minimum and maximum (with NA, go on below)
   if (length(p) > 0L && !anyNA(p) && min(p) >= eps && max(p) <= 1 - eps) return(p)
   low <- !is.na(p) & p >= 0 & p < eps
   high <- !is.na(p) & p <= 1 & p > 1 - eps
@@ -672,8 +700,10 @@ dist_entry <- function(dist) {
   entry
 }
 
-# 宣告 k 每一列的對數密度。logit／probit 族從 eta 直接算，數值上比 prob 穩定。
-# 截斷宣告扣掉截斷區間的機率（參數可能是估計的量，所以這一項不能省）
+# The log density of each row of declaration k. The logit / probit families are computed directly from eta, which is
+# numerically more stable than from prob.
+# For a truncated declaration the probability of the truncation interval is subtracted (the parameters may be estimated,
+# so this term cannot be left out)
 decl_loglik <- function(cm, k, values) {
   vec <- vec_decl_loglik(cm, k, values)
   if (!is.null(vec)) return(vec)
@@ -701,7 +731,7 @@ decl_loglik <- function(cm, k, values) {
   out
 }
 
-# 宣告 k 的各列從分配抽樣（截斷時用反函數或拒絕法）
+# Draws the rows of declaration k from the distribution (with truncation, by the inverse function or by rejection)
 decl_simulate <- function(cm, k, values) {
   vec <- vec_decl_simulate(cm, k, values)
   if (!is.null(vec)) return(vec)
@@ -710,7 +740,7 @@ decl_simulate <- function(cm, k, values) {
   decl_draw(cm, k, values)
 }
 
-# 各列獨立抽樣，不看 ordered()
+# Draws each row independently, without looking at ordered()
 decl_draw <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   args <- decl_args(cm, k, values)
@@ -732,20 +762,21 @@ decl_draw <- function(cm, k, values) {
   out
 }
 
-# 寫回變數：宣告 k 各列的值放進左邊變數
+# Writes back to the variable: the values of the rows of declaration k go into the left-hand variable
 put_decl <- function(cm, k, values, x) {
   target <- cm$ir$decls[[k]]$target
   values[[target]][cm$def_elems[[k]]] <- x
   values
 }
 
-# 起始值：依宣告順序，用先驗的中心（截斷時推進截斷區間內），沒有中心時從先驗抽一次
+# Starting values: in the order of the declarations, use the centre of the prior (moved into the truncation interval when
+# truncated); without a centre, draw once from the prior
 initial_values <- function(cm, values, inits) {
   for (k in cm$decl_order) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch" || !d$target %in% cm$est_vars) next
     if (!is.null(inits[[d$target]])) next
-    # Dirichlet 從先驗平均開始，類別變數從先驗抽一次
+    # Dirichlet starts from the prior mean, class variables are drawn once from the prior
     if (d$dist == "ddirch") {
       a <- ddirch_alpha(cm, k, values)
       for (e in ddirch_rows(cm, k)) values[[d$target]][e] <- a[e] / sum(a[e])
@@ -762,7 +793,7 @@ initial_values <- function(cm, values, inits) {
     args <- decl_args(cm, k, values)
     entry <- dist_entry(d$dist)
     x <- if (is.null(entry$center)) decl_simulate(cm, k, values) else rep_len(entry$center(args), d$n_rows)
-    # 離散變數的 0、1、K 就在範圍的兩端，不移動
+    # The 0, 1 and K of discrete variables lie at the ends of the range and are not moved
     if (is_discrete_var(cm, d$target)) {
       values <- put_decl(cm, k, values, x)
       next
@@ -776,8 +807,9 @@ initial_values <- function(cm, values, inits) {
   values
 }
 
-# 各列可能的值的範圍：分配本來的範圍、uniform() 的兩端、lower / upper 的交集。
-# 界是已知數而範圍是空的就停下來
+# The range of possible values of each row: the intersection of the distribution's own range, the two ends of uniform()
+# and lower / upper.
+# Stop when the bounds are known numbers and the range is empty
 decl_range <- function(cm, k, values, args = decl_args(cm, k, values)) {
   d <- cm$ir$decls[[k]]
   s <- dist_entry(d$dist)$support
@@ -804,7 +836,8 @@ decl_range <- function(cm, k, values, args = decl_args(cm, k, values)) {
   list(lo = lo, hi = hi)
 }
 
-# 使用者給的起始值要在每個元素自己的範圍內（在界上可以；fix() 固定的元素不看）
+# Starting values given by the user must lie within the range of each element (on the bound is allowed; elements fixed by
+# fix() are not looked at)
 check_start <- function(cm, values, vars = cm$est_vars, what = "starting value") {
   for (v in intersect(vars, cm$est_vars)) {
     k <- defining_decl(cm, v)[1]
@@ -825,9 +858,10 @@ check_start <- function(cm, values, vars = cm$est_vars, what = "starting value")
 }
 
 
-# ---- 確定性宣告代入 ------------------------------------------------------------------
+# ---- Substitution of deterministic declarations --------------------------------------
 
-# 逐元素的函數：引數換成一段時，結果就是逐個元素算再接起來
+# Elementwise functions: when an argument becomes a stretch, the result is that of each element computed by itself and
+# joined together
 elementwise_funs <- c("+", "-", "*", "/", "^", "pow", "(", "[", ":", "exp", "log", "sqrt", "abs", "log1p", "expm1",
   "ilogit", "expit", "logit", "phi", "iprobit", "probit", "ifelse", "==", "!=", "<", ">", "<=", ">=", "&", "|", "!",
   "sin", "cos", "tan", "tanh", "atan", "floor", "round", "step", "lgamma", "gamma", "digamma", "plogis", "qlogis",
@@ -840,11 +874,14 @@ call_heads <- function(e) {
   })))
 }
 
-# 把 `for (i ...) for (j ...) x[i, j] <- rhs` 這類確定性宣告從程式碼拿掉，代入後面讀它的式子：
-# x[e1, e2] 換成 rhs（i、j 換成 e1、e2）。之後規劃器只看到隨機宣告，例如 DINA 的
-# mastery <- prod(alpha[person, ]^Q[item, ]) 代入 y 之後，y 的一列直接讀同一個人的好幾個屬性
-# 讀一段（lw[1:3]）時，逐元素的式子可以整段代入。式子裡有加總之類的函數（X %*% g 的
-# inprod(X[k, ], g)）就不行：整段代入會把 K 個元素加成一個數。這時逐個元素代入，用 c() 接起來
+# Removes deterministic declarations such as `for (i ...) for (j ...) x[i, j] <- rhs` from the code and substitutes them
+# into the later expressions that read them: x[e1, e2] becomes rhs (with i, j replaced by e1, e2). The planner then sees
+# only stochastic declarations; for example, after
+# mastery <- prod(alpha[person, ]^Q[item, ]) of the DINA is substituted into y, one row of y directly reads several
+# attributes of the same person
+# When a stretch is read (lw[1:3]), an elementwise expression can be substituted for the whole stretch. An expression
+# with a function such as a sum (the inprod(X[k, ], g) of X %*% g) cannot: substituting the whole stretch would add the K
+# elements into one number. Then it is substituted element by element and joined with c()
 inline_determ <- function(code, data = list()) {
   stmts <- as.list(code)[-1]
   defs <- list()
@@ -945,12 +982,12 @@ inline_determ <- function(code, data = list()) {
 }
 
 
-# ---- 依類別切換的連結函數 -------------------------------------------------------------
+# ---- Link functions that switch by class ----------------------------------------------
 
-# 伯努利或二項的 prob = m * ilogit(a) + (1 - m) * ilogit(b)，m 只由離散變數與資料構成時
-# 改寫成 ilogit(m * a + (1 - m) * b)。m 是 0 或 1 時兩者完全相等（DINA、DINO、混合 Rasch），
-# 改寫後 a、b 在給定類別下是 logit 仿射，常態區塊可以用 Pólya–Gamma 共軛。
-# m 是不是真的只取 0 或 1，check_switches() 在編譯後用數值檢查
+# prob = m * ilogit(a) + (1 - m) * ilogit(b) of a Bernoulli or binomial, where m consists only of discrete variables and
+# data, is rewritten as ilogit(m * a + (1 - m) * b). When m is 0 or 1 the two are exactly equal (DINA, DINO, mixture
+# Rasch); after rewriting, a and b are logit-affine given the class, and normal blocks can use Pólya–Gamma conjugacy.
+# Whether m really takes only 0 or 1 is checked numerically by check_switches() after compilation
 switch_links <- function(code, data_names) {
   stmts <- as.list(code)[-1]
   discrete <- character()
@@ -971,7 +1008,7 @@ switch_links <- function(code, data_names) {
     e <- strip(e)
     if (is.call(e) && as.character(e[[1]]) %in% c("ilogit", "expit", "phi", "iprobit")) as.character(e[[1]]) else NULL
   }
-  # 一項 w * L(x)：回傳 list(w, link, x)
+  # One term w * L(x): returns list(w, link, x)
   term <- function(e) {
     e <- strip(e)
     if (!is.call(e) || !identical(e[[1]], as.name("*"))) return(NULL)
@@ -1011,7 +1048,8 @@ switch_links <- function(code, data_names) {
       return(st)
     }
     if (length(setdiff(all.vars(w), c(data_names, discrete, loops))) > 0) return(st)
-    # 切換權重至少要讀到一個離散變數或 0/1 資料變數（常數權重 0.3 * ilogit(a) + (1 - 0.3) * ilogit(b) 不改寫）
+    # The switching weight must read at least one discrete variable or 0/1 data variable (constant weights, as in
+    # 0.3 * ilogit(a) + (1 - 0.3) * ilogit(b), are not rewritten)
     if (length(intersect(all.vars(w), c(data_names, discrete))) == 0) return(st)
     dist$prob <- call(t1$link, call("+", call("*", w, a), call("*", call("-", 1, w), b)))
     st[[3]] <- dist
@@ -1023,7 +1061,8 @@ switch_links <- function(code, data_names) {
   list(code = as.call(c(as.name("{"), out)), switches = switches)
 }
 
-# 切換權重 m 在起始值與幾組隨機的離散值下都要是 0 或 1，否則改寫不成立
+# The switching weight m must be 0 or 1 at the starting values and at a few sets of random discrete values; otherwise the
+# rewriting does not hold
 check_switches <- function(cm) {
   if (length(cm$switches) == 0) return(invisible())
   disc <- Filter(\(k) cm$ir$decls[[k]]$type == "stoch" && cm$ir$decls[[k]]$dist %in% c("dbern", "dcat", "dcatlogit"),
@@ -1054,13 +1093,14 @@ check_switches <- function(cm) {
 }
 
 
-# 求值環境：參數值放在子環境，資料放在建模時建好的父環境（不必每次複製資料）
+# Evaluation environment: the parameter values go into a child environment, the data into the parent environment made when
+# the model was built (so the data need not be copied each time)
 eval_env <- function(cm, values) {
   list2env(values, parent = cm$input_env)
 }
 
 
-# ---- 宣告層級的圖 ------------------------------------------------------------------
+# ---- The graph of the declarations -------------------------------------------------
 
 #' @export
 print.jaba_cond <- function(x, ...) {
@@ -1075,10 +1115,11 @@ print.jaba_cond <- function(x, ...) {
   invisible(x)
 }
 
-# ---- fix() 與 ordered() ----------------------------------------------------------------
+# ---- fix() and ordered() ---------------------------------------------------------------
 
-# fix()：部分固定的變數的值在 cm$fixed（NA 是自由的，見 R/held.R）。固定元素一直保持原值，
-# MH 不提議、CM 步不動，精確抽樣之後放回去（只允許元素彼此條件獨立的區塊）
+# fix(): the values of partly fixed variables are in cm$fixed (NA is free, see R/held.R). Fixed elements always keep their
+# original value: MH does not propose them, the CM steps do not move them, and after an exact draw they are put back
+# (allowed only for blocks whose elements are conditionally independent of each other)
 enforce_fixed <- function(cm, values) {
   for (v in names(cm$fixed)) {
     fx <- cm$fixed[[v]]
@@ -1088,9 +1129,11 @@ enforce_fixed <- function(cm, values) {
   values
 }
 
-# ordered() 的密度是各元素的先驗乘上「遞增」這個條件，沒有除以遞增的機率。同一段的元素先驗相同時，
-# 這個機率是 1 / K!，和超參數無關；先驗不同時它隨超參數變，超參數的後驗就和正規化的寫法不同。
-# ordered_exchangeable()：同一段的元素先驗相同
+# The density of ordered() is the prior of each element times the condition "increasing"; it is not divided by the
+# probability of being increasing. When the elements of the same stretch have the same prior, this probability is 1 / K!
+# and does not depend on the hyperparameters; when the priors differ it changes with the hyperparameters, and their
+# posterior then differs from that of the normalised form.
+# ordered_exchangeable(): the elements of the same stretch have the same prior
 ordered_exchangeable <- function(cm, k, values = distinct_hypers(cm, k)) {
   d <- cm$ir$decls[[k]]
   slice <- cm$ordered[[d$target]]$slice
@@ -1103,7 +1146,8 @@ ordered_exchangeable <- function(cm, k, values = distinct_hypers(cm, k)) {
   }, logical(1)))
 }
 
-# 先驗讀到的超參數換成一般的值（起始值常是 0，mu * x[i] 看不出差別）
+# Replace the hyperparameters read by the prior with generic values (starting values are often 0, and mu * x[i] would
+# show no difference)
 distinct_hypers <- function(cm, k) {
   values <- cm$values
   d <- cm$ir$decls[[k]]
@@ -1152,7 +1196,7 @@ free_mask <- function(cm, v, n) {
   is.na(as.vector(fx))
 }
 
-# ordered()：沿 axis 嚴格遞增。支援 1D 向量、有界（正值）先驗與 fix() 錨點
+# ordered(): strictly increasing along axis. Supports 1D vectors, bounded (positive) priors and fix() anchors
 start_ordered <- function(cm, values, inits) {
   for (v in names(cm$ordered)) {
     if (!is.null(inits[[v]])) next
@@ -1197,7 +1241,7 @@ start_ordered <- function(cm, values, inits) {
       }
       x[idx] <- base_grid
     }
-    # 每個元素的界不同：遞增的下界與上界之間取遞增的點
+    # The bounds differ between elements: take increasing points between the increasing lower and upper bounds
     box <- elem_support(cm, k)
     if (is.matrix(box)) {
       for (idx in slices) {
@@ -1219,7 +1263,7 @@ start_ordered <- function(cm, values, inits) {
   values
 }
 
-# 每個單位是否違反 ordered()：違反的單位目標為 -Inf
+# Whether each unit violates ordered(): the target of a unit that does is -Inf
 order_penalty <- function(cm, b, x) {
   ord <- cm$ordered[[b$var]]
   out <- numeric(b$n_unit %||% b$n_elem)
@@ -1233,7 +1277,8 @@ order_penalty <- function(cm, b, x) {
   out
 }
 
-# ordered() 沿 axis 相鄰的元素對（lo < hi）與每個元素屬於哪一段，只算一次
+# The pairs of elements of ordered() that are adjacent along axis (lo < hi) and the stretch each element belongs to,
+# computed only once
 order_pairs <- function(x, ord) {
   dims <- dim(x) %||% length(x)
   axis <- ord$axis %||% length(dims)
@@ -1245,8 +1290,9 @@ order_pairs <- function(x, ord) {
   utils::modifyList(as.list(ord), list(lo = lo, hi = lo + step, slice = slice))
 }
 
-# log(F(upper) - F(lower))，在兩尾都不會下溢：區間在中位數以上時改用上尾 1 - F 相減
-# 分配表裡有 cdf_log（R 的 lower.tail／log.p）的用它；只有 cdf 的直接相減。[["cdf"]]：$cdf 會部分比對到 cdf_log
+# log(F(upper) - F(lower)) without underflow in either tail: for an interval above the median the upper tails 1 - F are
+# subtracted instead. Uses cdf_log of the table of distributions when there is one (lower.tail / log.p of R); with
+# cdf only, the plain difference. [["cdf"]]: $cdf would partially match cdf_log
 log_trunc_mass <- function(entry, b, args) {
   if (is.null(entry$cdf_log)) {
     if (is.null(entry[["cdf"]])) stop("jaba: truncation (lower / upper) is not supported for custom distributions without a CDF", call. = FALSE)
@@ -1256,12 +1302,12 @@ log_trunc_mass <- function(entry, b, args) {
   ll <- entry$cdf_log(b$lower, args, TRUE)
   uu <- entry$cdf_log(b$lower, args, FALSE)
   ul <- entry$cdf_log(b$upper, args, FALSE)
-  # 下尾：log(F(u) - F(l)) = lu + log1mexp(lu - ll)；上尾：log(S(l) - S(u)) = uu + log1mexp(uu - ul)
+  # Lower tail: log(F(u) - F(l)) = lu + log1mexp(ll - lu); upper tail: log(S(l) - S(u)) = uu + log1mexp(ul - uu)
   log1mexp <- function(a) ifelse(a > -0.693, log(-expm1(a)), log1p(-exp(a)))
   low <- lu + log1mexp(ll - lu)
   up <- uu + log1mexp(ul - uu)
   ifelse(lu < uu, low, up)
 }
 
-# 每一列的 log-sum-exp（整列皆為 -Inf 時回傳 -Inf 而非 NaN）
+# log-sum-exp of each row (when the whole row is -Inf, returns -Inf and not NaN)
 row_logsumexp <- function(M) .node_posterior(dbl(M), FALSE)$log_marginal

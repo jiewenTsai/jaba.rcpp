@@ -1,6 +1,7 @@
-// 題目聯合步驟（R/item_step.R）用的加總：每題的對數概似、分數與 Fisher 資訊。
-// 線性預測式 eta = e0 + a t + d s，a、d 依 elem 取。link 0 是 logit（y 是成功次數，size 是次數），
-// 1 是 probit。結果是 J × 6：f、dF/da、dF/dd、G_aa、G_ad、G_dd。沒有讀到題目的列（elem 是 NA）略過
+// Sums for the joint item step (R/item_step.R): log-likelihood, score and Fisher information of each item.
+// Linear predictor eta = e0 + a t + d s, with a and d taken by elem. link 0 is logit (y is the number of successes, size
+// the number of trials), 1 is probit. The result is J x 6: f, dF/da, dF/dd, G_aa, G_ad, G_dd. Rows that read no item
+// (elem is NA) are skipped
 #include <Rcpp.h>
 #include <cmath>
 

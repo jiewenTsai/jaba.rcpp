@@ -1,6 +1,6 @@
-// 區塊抽樣：每個函數從一個全條件分配抽一整塊，逐元素獨立。
-// 全部用 R 的亂數，所以 set.seed() 可以重現。
-// 抽樣器本身在 libjaba（header-only，LinkingTo），這裡只是逐元素的迴圈。
+// Block draws: each function draws a whole block from one full conditional, independently for each element.
+// All random numbers are those of R, so set.seed() makes the draws reproducible.
+// The samplers themselves are in libjaba (header-only, LinkingTo); here are only the elementwise loops.
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <climits>
 #include <RcppArmadillo.h>
@@ -9,7 +9,7 @@
 
 using B = libjaba::RBackend;
 
-// N(num / prec, 1 / prec)，逐元素
+// N(num / prec, 1 / prec), elementwise
 // [[Rcpp::export(.draw_gauss)]]
 arma::vec draw_gauss(const arma::vec& prec, const arma::vec& num) {
   if (prec.n_elem != num.n_elem) Rcpp::stop("prec and num must have the same length");
@@ -20,7 +20,7 @@ arma::vec draw_gauss(const arma::vec& prec, const arma::vec& num) {
   return x;
 }
 
-// N(num / prec, 1 / prec) 截斷在 (lower, upper)，逐元素
+// N(num / prec, 1 / prec) truncated to (lower, upper), elementwise
 // [[Rcpp::export(.draw_tgauss)]]
 arma::vec draw_tgauss(const arma::vec& prec, const arma::vec& num,
                       const arma::vec& lower, const arma::vec& upper) {
@@ -34,7 +34,7 @@ arma::vec draw_tgauss(const arma::vec& prec, const arma::vec& num,
   return x;
 }
 
-// PG(n, z)：n 是非負整數時，等於 n 個 PG(1, z) 的和
+// PG(n, z): for a non-negative integer n it is the sum of n PG(1, z)
 // [[Rcpp::export(.draw_pg)]]
 arma::vec draw_pg(const arma::vec& n, const arma::vec& z) {
   if (n.n_elem != 1 && n.n_elem != z.n_elem) Rcpp::stop("draw_pg: n and z must have compatible lengths");
@@ -48,7 +48,8 @@ arma::vec draw_pg(const arma::vec& n, const arma::vec& z) {
   return w;
 }
 
-// Albert 與 Chib（1993）的潛在常態反應：z ~ N(eta, 1)，y = 1 時截在 (0, Inf)，y = 0 時截在 (-Inf, 0)
+// Latent normal response of Albert and Chib (1993): z ~ N(eta, 1), truncated to (0, Inf) when y = 1 and to (-Inf, 0)
+// when y = 0
 // [[Rcpp::export(.draw_probit_z)]]
 arma::vec draw_probit_z(const arma::vec& y, const arma::vec& eta) {
   if (y.n_elem != eta.n_elem) Rcpp::stop("draw_probit_z: y and eta must have the same length");
@@ -64,17 +65,18 @@ arma::vec draw_probit_z(const arma::vec& y, const arma::vec& eta) {
   return z;
 }
 
-// ---- 平行抽樣（批次亂數流）------------------------------------------------------------
-// 列分成固定大小的批（4096 列），第 c 批用 (種子, c) 的 xoshiro256++ 亂數流，由某一個執行緒從頭
-// 抽到尾。結果只由種子決定，和執行緒數無關；和 R 亂數的 .draw_pg() 抽到的值不同。
+// ---- Parallel draws (one random stream per chunk) -------------------------------------
+// The rows are split into chunks of fixed size (4096 rows). Chunk c uses the xoshiro256++ stream of (seed, c), and one
+// thread draws it from start to end. The result depends only on the seed, not on the number of threads; the values
+// differ from those of .draw_pg(), which uses the random numbers of R.
 #include <RcppParallel.h>
 #include "libjaba/backend_stream.hpp"
-using SB = libjaba::StreamBackend<libjaba::PureMath>;  // worker 不碰 R
+using SB = libjaba::StreamBackend<libjaba::PureMath>;  // the workers do not touch R
 
 static const std::size_t stream_chunk = 4096;
 
 struct StreamAug : public RcppParallel::Worker {
-  int what;  // 0：PG(size, eta)；1：probit 截斷常態
+  int what;  // 0: PG(size, eta); 1: probit truncated normal
   const arma::vec &a, &eta;
   std::uint64_t seed;
   arma::vec& out;
@@ -124,7 +126,7 @@ arma::vec draw_aug_stream(int what, const arma::vec& a, const arma::vec& eta, do
   return out;
 }
 
-// 逆高斯(mean, shape)，逐元素（貝氏 lasso 的 1 / tau2）
+// Inverse Gaussian(mean, shape), elementwise (1 / tau2 of the Bayesian lasso)
 // [[Rcpp::export(.draw_invgauss)]]
 arma::vec draw_invgauss(const arma::vec& mean, const arma::vec& shape) {
   if (mean.n_elem != shape.n_elem) Rcpp::stop("draw_invgauss: mean and shape must have the same length");

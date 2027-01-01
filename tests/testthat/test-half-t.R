@@ -1,17 +1,17 @@
-# half_t() 與 half_t_var()：載入 jaba 就有
+# half_t() and half_t_var(): available as soon as jaba is loaded
 t_logd <- \(x, df, scale) jaba.graph::registered_distributions()$d_half_t$logd(x, list(df = df, scale = scale))
 t_var_logd <- \(x, df, scale) jaba.graph::registered_distributions()$d_half_t_var$logd(x, list(df = df, scale = scale))
 
 test_that("the densities are those of |t| and of its square", {
   x <- c(0.1, 0.7, 2.5)
-  # t(3)：p(t) = 6 sqrt(3) / (pi (3 + t^2)^2)
+  # t(3): p(t) = 6 sqrt(3) / (pi (3 + t^2)^2)
   t3 <- \(t) 6 * sqrt(3) / (pi * (3 + t^2)^2)
   expect_equal(exp(t_logd(x, 3, 1)), 2 * t3(x))
   expect_equal(exp(t_logd(x, 3, 2)), 2 * t3(x / 2) / 2)
   expect_equal(exp(t_var_logd(x^2, 3, 2)), 2 * t3(x / 2) / 2 / (2 * x))
   expect_equal(t_logd(-1, 3, 1), -Inf)
   expect_equal(t_var_logd(-1, 3, 1), -Inf)
-  # 積分是 1：以 sqrt(v) 換元
+  # The integral is 1: with the substitution sqrt(v)
   expect_equal(stats::integrate(\(s) exp(t_var_logd(s^2, 3, 1.5)) * 2 * s, 0, Inf)$value, 1, tolerance = 1e-6)
   expect_equal(stats::integrate(\(s) exp(t_logd(s, 4, 1.5)), 0, Inf)$value, 1, tolerance = 1e-6)
 })
@@ -27,7 +27,7 @@ test_that("a model can use them, on the SD or on the variance, with the same pos
     v ~ half_t_var(3, 1)
     y ~ normal(0, sqrt(v), observed = TRUE)
   })
-  # 眾數：手寫的目標函數
+  # Mode: objective written by hand
   mode_sd <- stats::optimize(\(s) sum(dnorm(y, 0, s, log = TRUE)) + t_logd(s, 3, 1), c(0.5, 3), maximum = TRUE, tol = 1e-9)$maximum
   mode_var <- stats::optimize(\(v) sum(dnorm(y, 0, sqrt(v), log = TRUE)) + t_var_logd(v, 3, 1), c(0.2, 9), maximum = TRUE, tol = 1e-9)$maximum
   expect_equal(unname(coef(cond_ecm(cond_model(m_sd, list(y = y))))), mode_sd, tolerance = 1e-5)
@@ -52,6 +52,6 @@ test_that("simulation draws a half-t", {
   cm <- cond_model(m, list(y = 0))
   set.seed(6)
   s <- sqrt(replicate(4000, simulate_values(cm, cm$values)$v))
-  # 中位數是 2 * qt(.75, 5)
+  # The median is 2 * qt(.75, 5)
   expect_equal(stats::median(s), 2 * stats::qt(0.75, 5), tolerance = 0.06)
 })

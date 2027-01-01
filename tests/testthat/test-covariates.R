@@ -1,4 +1,4 @@
-# 人的共變數：名稱的順序與長度（R/covariates.R）
+# Person covariates: order of the names, and lengths (R/covariates.R)
 
 test_that("the names and the length of a covariate are checked", {
   set.seed(1)

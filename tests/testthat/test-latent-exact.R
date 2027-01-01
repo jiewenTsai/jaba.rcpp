@@ -1,6 +1,8 @@
-# 給定其他潛在變數後是常態的潛在變數（速度）用 3 個節點就是精確的積分；格點預設跟著每個人走
+# For a latent variable that is normal given the other latent variables (speed), 3 nodes already give the exact integral;
+# by default the grid follows each person
 
-# 題目參數的標準誤在 birtRcpp 的名稱；其餘的參數兩邊寫法相同的才比
+# Names of the standard errors of the item parameters in birtRcpp; of the other parameters, only those written in the same
+# way on both sides are compared
 birt_se <- function(ref, w, type, speed) {
   e <- ref$estimates
   kind <- sub("\\[.*", "", e$parameter)
@@ -41,7 +43,7 @@ test_that("3 nodes for the speed equal 21, in the log-likelihood and the standar
     few <- cond_ecm(cm, prior = "ml", n_nodes = c(theta = 21, zeta = 3), tol = 1e-10)
     ref <- fit_frame(few)
     many <- few
-    # 同一組估計值，只換速度的節點數
+    # The same estimates, only with another number of nodes for speed
     setup <- ecm_setup(cm, cond_plan(cm), "ml", c(theta = 21, zeta = 21))
     setup$adaptive <- TRUE
     setup <- place_nodes(cm, setup, few$values)
@@ -63,7 +65,7 @@ test_that("the speed is found to be exact, last in the grid, and can be switched
   expect_length(off$setup$exact_vars, 0)
   expect_output(print(off), "zeta 15")
   expect_equal(utils::tail(off$objective, 1), utils::tail(fit$objective, 1), tolerance = 1e-6)
-  # 速度進到答題的 logit 裡就不是常態了
+  # When speed enters the logit of the responses, it is no longer normal
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     lam ~ normal(3, 2, dim = J)
@@ -116,7 +118,8 @@ test_that("the default number of nodes", {
 })
 
 test_that("answers that are nearly a step function fall back to the fixed grid", {
-  # ML 的斜率往無限遠跑，事後不像常態：適應式的 15 點差了 100 以上
+  # The ML slope runs off to infinity and the posterior does not look normal: the 15 adaptive points were off by more
+  # than 100
   cm <- cond_model(model_2pl, sim_2pl(N = 80, J = 5, seed = 3))
   fit <- cond_ecm(cm, prior = "ml")
   fixed <- cond_ecm(cm, prior = "ml", adaptive = FALSE)
@@ -136,7 +139,7 @@ test_that("cond_check_grid() of a fit says how far a finer grid moves the estima
   bad <- cond_check_grid(fit, n_nodes = 121)
   expect_equal(bad$gap, bad$loglik_fine - bad$loglik_coarse)
   expect_named(bad$shift, names(coef(fit)))
-  # 預測的移動和真的用細格點重跑相同（標準誤的單位）
+  # The predicted shift equals that of a real run on a fine grid (in units of standard errors)
   fine <- cond_ecm(cm, n_nodes = 121, adaptive = FALSE)
   u <- \(f) c(log(f$values$a), f$values$b)
   se <- cond_se(fine)
@@ -150,7 +153,7 @@ test_that("warnings have classes: not converged, a boundary, a coarse grid", {
   cm <- cond_model(birt_model("null"), birt_data("null"))
   expect_warning(f <- cond_ecm(cm, max_iter = 3), "larger `max_iter`", class = "jaba_not_converged")
   expect_false(f$converged)
-  # 全對的題目：ML 的難度是負無限大
+  # An item that everybody got right: the ML difficulty is minus infinity
   rasch <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -160,7 +163,7 @@ test_that("warnings have classes: not converged, a boundary, a coarse grid", {
   d$y[d$item == 2] <- 1
   expect_warning(cond_ecm(cond_model(rasch, d), prior = "ml"), "b\\[2\\]", class = "jaba_boundary")
   expect_no_warning(cond_ecm(cond_model(rasch, d)))
-  # 宣告的範圍擋住了斜率
+  # The declared range stops the slope
   m <- jaba.graph::jaba_model({
     a ~ uniform(0.8, 1.2, dim = J)
     b ~ normal(0, 1.5, dim = J)
@@ -177,7 +180,7 @@ test_that("intercepts and residual variances start from the data", {
   s <- cond_start(cm)
   expect_equal(s$lam, as.vector(tapply(d$lt, d$item, mean)), tolerance = 0.01)
   expect_equal(s$a, cm$values$a)
-  # 資料離 0 很遠也一樣，格點不必一路跟著走
+  # The same for data far from 0: the grid need not follow all the way
   d$lt <- d$lt + 500
   m <- birt_model("null")
   far <- cond_ecm(cond_model(m, d), prior = "ml")

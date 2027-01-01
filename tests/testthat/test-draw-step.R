@@ -1,9 +1,9 @@
-# gibbs(draw_step = )：使用者自己的抽樣步驟（R 與 Rcpp）
+# gibbs(draw_step = ): the user's own draw steps (R and Rcpp)
 
 fit <- jaba.graph::fit
 graph <- function(model, data) jaba.graph::jaba_graph(model, data)
 
-# 隨機漫步。log = TRUE 走對數尺度（正的變數），加 Jacobian
+# Random walk. log = TRUE moves on the log scale (positive variables) and adds the Jacobian
 walk <- function(size, log = FALSE) {
   force(size)
   if (log) return(\(x, target, values) {
@@ -16,7 +16,7 @@ walk <- function(size, log = FALSE) {
   }
 }
 
-# 跑到最慢的參數有 400 個有效樣本為止
+# Runs until the slowest parameter has an effective sample size of 400
 enough <- function(g, vars, ..., draws = 2000, max_rounds = 12) {
   f <- fit(g, gibbs(draws = draws, warmup = 500, chains = 2, ...))
   for (i in seq_len(max_rounds)) {
@@ -27,7 +27,8 @@ enough <- function(g, vars, ..., draws = 2000, max_rounds = 12) {
   stop("fewer than 400 effective draws")
 }
 
-# 平均差幾個 Monte Carlo 標準誤，標準差差幾個（標準差的標準誤約 sd / sqrt(2 ess)）
+# By how many Monte Carlo standard errors the means differ, and by how many the standard deviations (the standard error of
+# a standard deviation is about sd / sqrt(2 ess))
 expect_same_posterior <- function(a, b) {
   se <- \(k) sqrt(a$sd^2 / a$ess / k + b$sd^2 / b$ess / k)
   expect_lt(max(abs(a$mean - b$mean) / se(1)), 4)
@@ -77,7 +78,7 @@ graded_model <- jaba.graph::jaba_model({
   theta ~ normal(0, 1, dim = N)
   y ~ ordered_logistic(theta[person], cc[item, ]) |> manifest()
 })
-# 一題的切點一起提議、一起接受：target() 每題一個值
+# The cutpoints of an item are proposed together and accepted together: target() gives one value per item
 row_walk <- function(x, target, values) {
   new <- x + rnorm(length(x), 0, 0.22)
   take <- log(runif(nrow(x))) < target(new) - target(x)
@@ -109,7 +110,7 @@ NumericMatrix thresholds(NumericMatrix x, Function target, List values) {
   NumericVector e = rnorm(J * K, 0, 0.22);
   NumericMatrix proposal(J, K);
   for (int i = 0; i < J * K; i++) proposal[i] = x[i] + e[i];
-  // 先抽均勻亂數再叫 target() 也可以，這裡照 R 版的順序
+  // drawing the uniform number before the call of target() works too; this is the order of the R version
   NumericVector u = runif(J), then = target(proposal), now = target(x);
   for (int j = 0; j < J; j++) if (std::log(u[j]) < then[j] - now[j]) x(j, _) = proposal(j, _);
   return x;
@@ -129,7 +130,7 @@ test_that("a correct step of the user gives the posterior of the built-in sample
   set.seed(1)
   own <- enough(two_pl, c("a", "b"), draw_step = list(a = walk(0.4, log = TRUE)))
   expect_same_posterior(own, enough(two_pl, c("a", "b")))
-  # 純量、有範圍的純量、向量，全部換掉
+  # A scalar, a scalar with a range and a vector, all replaced
   vars <- c("mu", "tau", "s", "m")
   own <- enough(groups, vars, draws = 1500, draw_step = list(mu = walk(0.6), tau = walk(0.5, log = TRUE), s = walk(0.2, log = TRUE), m = walk(0.8)))
   expect_same_posterior(own, enough(groups, vars, draws = 1000))
@@ -172,7 +173,8 @@ test_that("target(), x and values are what the help page says", {
   expect_identical(dim(seen$x), c(4L, 3L))
   expect_type(seen$values$item, "double")
   expect_null(dim(seen$values$theta))
-  # 一題一個值：改第 2 題，只有第 2 題的值變，差是整個模型的對數密度的差
+  # One value per item: when item 2 is changed, only the value of item 2 changes, and the difference is that of the log
+  # density of the whole model
   new <- seen$x
   new[2, ] <- new[2, ] + c(-0.1, 0.05, 0.2)
   d <- seen$target(new) - seen$target(seen$x)
@@ -206,7 +208,7 @@ test_that("the built-in draw is replaced, and the chains go on with the step", {
   cm <- cond_model(two_pl$model, two_pl$data)
   plan <- plan_draw_step(cm, cond_plan(cm), list(b = walk(0.3)))
   s <- sweep_steps(cm, plan)
-  # b 只在使用者的步驟裡：沒有自己的常態抽樣，也沒有和 a 一起的題目步驟
+  # b is only in the user's step: no normal draw of its own, and no item step together with a
   expect_identical(s$update[grepl("\\bb\\b", s$variables)], "own")
   expect_lt(which(s$update == "own"), which(s$update == "augment"))
   expect_output(print(plan), "own")

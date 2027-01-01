@@ -1,4 +1,5 @@
-# fit(圖, ecm()) 和 fit(圖, gibbs())：把圖轉成 cond_model()，再交給現有的演算法
+# fit(graph, ecm()) and fit(graph, gibbs()): turn the graph into cond_model(), then hand it to the existing
+# algorithms
 
 #' Methods for `fit()`: `ecm()` and `gibbs()`
 #'
@@ -206,7 +207,8 @@ gibbs <- function(draws = 2000, warmup = 1000, chains = 4, init = NULL, integral
   )
 }
 
-# control 只收現有函數的引數，而且不能重複設定已經有名稱的那幾個
+# control accepts only arguments of the existing functions, and must not set again those that already have a
+# name
 check_control <- function(control, f, name, taken) {
   if (!is.list(control) || (length(control) > 0L && is.null(names(control)))) stop(sprintf("%s: `control` must be a list with names", name), call. = FALSE)
   ok <- setdiff(names(formals(f)), taken)
@@ -224,7 +226,7 @@ fit_graph.jaba_method_ecm <- function(method, g) in_new_words({
   fit
 })
 
-# 沒寫積分方法，而 cond_ecm() 用了所有人同一組節點：說出來和原因
+# No integration method was written and cond_ecm() used the same nodes for all persons: say so, with the reason
 say_grid <- function(fit, g) {
   out <- jaba.graph::graph_with(g, "integrate_out")
   whole <- vapply(out, is_discrete_var, NA, cm = fit$cm)
@@ -234,7 +236,8 @@ say_grid <- function(fit, g) {
   message(sprintf("ecm() uses one grid for everybody, %s: integral = grid().", why))
 }
 
-# cond_ecm() 和 cond_gibbs() 的訊息用的是它們自己的引數名稱，換成 fit() 的寫法。照順序換
+# The messages of cond_ecm() and cond_gibbs() use their own argument names; they are changed to the wording of
+# fit(). Replaced in this order
 new_words <- c(
   "n_nodes = c\\((\\w+) = (\\d+)\\)" = "integral = list(\\1 = grid(\\2))",
   "adaptive = TRUE" = "integral = quadrature()",
@@ -258,7 +261,7 @@ in_new_words <- function(run) {
     cond
   }
   changed <- \(cond) !identical(say(cond)$message, cond$message)
-  # 類別（jaba_not_converged 等）要留著
+  # The classes (jaba_not_converged and others) must be kept
   tryCatch(withCallingHandlers(run,
     warning = \(w) if (changed(w)) {
       warning(say(w))
@@ -272,7 +275,7 @@ in_new_words <- function(run) {
 
 fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   cm <- graph_cond_model(g, method$integral)
-  # 積掉的連續變數留在外面，只抽剩下的
+  # Continuous variables that are integrated out stay outside, only the remaining ones are drawn
   collapse <- !all(vapply(jaba.graph::graph_with(g, "integrate_out"), is_discrete_var, NA, cm = cm))
   a <- method$args
   if (inherits(a$init, "jaba_cond_gibbs")) {
@@ -293,7 +296,7 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
   if (isTRUE(a$align)) align_fit(fit, g) else fit
 })
 
-# 各鏈的抽樣翻到同一邊；continue_draws() 接上新的抽樣之後再做一次
+# Flips the draws of all chains to the same side; done once more after continue_draws() has appended new draws
 align_fit <- function(fit, g) {
   if (length(fit$draws) == 0L) return(fit)
   aligned <- jaba.graph::align_draws(g, fit$draws, chains = fit$chain %||% 1L)
@@ -303,7 +306,8 @@ align_fit <- function(fit, g) {
   fit
 }
 
-# 每人自己的節點（quadrature）或所有人同一組（grid）。jaba 一次擬合只能選一種
+# Own nodes for each person (quadrature) or the same set for all persons (grid). In jaba one fit can use only
+# one kind
 ecm_nodes <- function(how) {
   if (length(how) == 0L) return(list())
   type <- vapply(how, `[[`, "", "name")
@@ -314,16 +318,16 @@ ecm_nodes <- function(how) {
 }
 
 graph_cond_model <- function(g, integral) {
-  # 節點數用引數給，模型的標記只寫種類
+  # The numbers of nodes are given by an argument, the marks of the model hold only the kind
   plain <- lapply(jaba.graph::graph_integrals(g, integral), \(x) if (x$name == "laplace") jaba.graph::laplace() else jaba.graph::quadrature())
   model <- jaba.graph::graph_marked_model(g, if (length(plain) > 0L) plain)
   cml <- jaba.graph::graph_with(g, "condition_out")
-  # 拿掉幾列已經由 fit() 印過
+  # How many rows were removed has already been printed by fit()
   withCallingHandlers(cond_model(model, g$data, coords = g$coords, cml = if (length(cml) > 0L) cml),
     message = \(m) if (grepl("rows are left out", conditionMessage(m), fixed = TRUE)) invokeRestart("muffleMessage"))
 }
 
-# ecm(init = )：一組起始值，或一次擬合的最大值
+# ecm(init = ): a set of starting values, or the maximum of a fit
 graph_init <- function(cm, start) {
   if (inherits(start, "jaba_cond_ecm")) start <- start$values
   if (!is.list(start) || is.null(names(start))) stop("`init` must be a list with names, such as list(b = 0), or a fit", call. = FALSE)
@@ -337,12 +341,13 @@ graph_init <- function(cm, start) {
   out
 }
 
-# simulate() 用的值：最大值是同一組，抽樣是隨機的 n 次
+# Values used by simulate(): for a maximum always the same set, for draws n random ones
 fit_values.jaba_cond_ecm <- function(f, n = 1) rep(list(f$values), n)
 
 fit_values.jaba_cond_gibbs <- function(f, n = 1) lapply(sample.int(nrow(f$draws), n, replace = n > nrow(f$draws)), draw_reader(f))
 
-# 第 i 次抽樣的所有變數。沒有記下來的變數不給，不能用起始值代替
+# All variables of draw i. Variables that were not recorded are not given; the starting values must not be used
+# in their place
 draw_reader <- function(f) {
   index <- draw_index(f$cm, colnames(f$draws))
   start <- enforce_fixed(f$cm, f$cm$values)
@@ -353,7 +358,8 @@ draw_reader <- function(f) {
   }
 }
 
-# predict() 用的值：每個積分節點是一組，權重是每個人在那個節點的後驗機率
+# Values used by predict(): one set per integration node, the weight is the posterior probability of each person
+# at that node
 fit_worlds.jaba_cond_ecm <- function(f) {
   s <- f$setup
   if (!is.null(s$laplace) || length(f$cm$latent$laplace) > 0L) {
@@ -364,7 +370,7 @@ fit_worlds.jaba_cond_ecm <- function(f) {
   weight <- if (is.null(f$posterior)) f$weights else unname(f$posterior)
   eta <- node_values(s, if (is.null(s$freq)) nrow(weight) else max(s$pattern))
   parts <- s$parts %||% list(list(var = s$latent, cols = seq_len(dim(eta)[3L])))
-  # 作答完全相同的人合成一列，拆回來
+  # Persons with exactly the same responses were merged into one row; split them again
   row <- s$pattern %||% seq_len(nrow(weight))
   if (nrow(weight) != length(row)) weight <- weight[row, , drop = FALSE]
   for (p in parts) if (length(f$values[[p$var]]) != nrow(weight) * length(p$cols)) {
@@ -379,37 +385,40 @@ fit_worlds.jaba_cond_ecm <- function(f) {
   })
 }
 
-# 先積掉再抽樣（collapse）時，每個人的平均和標準差已經算好，沒有抽樣
+# When variables are integrated out before sampling (collapse), the mean and standard deviation of each person
+# are already computed and there are no draws
 fit_scores.jaba_cond_gibbs <- function(f, v, method = "mean") {
   if (method != "mean" || is.null(f$eap) || !v %in% f$cm$latent$quadrature || v %in% names(draw_reader(f)(1L))) return(NULL)
   if (length(f$cm$latent$quadrature) != 1L || length(f$eap) != length(f$cm$values[[v]])) return(NULL)
   data.frame(mean = as.vector(f$eap), sd = as.vector(f$psd))
 }
 
-# predict(method = "wle")：最大值之後的個人分數，事後平均由 fit_worlds() 算
+# predict(method = "wle"): person scores after the maximum; the posterior mean is computed by fit_worlds()
 fit_scores.jaba_cond_ecm <- function(f, v, method = "mean") if (method != "mean") person_scores(f, method)
 
 fit_worlds.jaba_cond_gibbs <- function(f) {
-  # 每一次抽樣都要順著圖算一次，所以平均取 1000 次
+  # Every draw needs one computation through the graph, so the mean uses 1000 draws
   keep <- unique(round(seq(1, nrow(f$draws), length.out = min(1000, nrow(f$draws)))))
   one <- draw_reader(f)
   list(n = length(keep), values = \(i) one(keep[i]), weight = NULL)
 }
 
-# 引擎實際做了什麼，給 plot() 寫在每個變數旁邊
+# What the engine really did, for plot() to write next to each variable
 merged_units <- function(f, n) if (is.null(f$n_patterns)) "" else sprintf("; %d units merged into %d patterns", n, f$n_patterns)
 
 #' @exportS3Method jaba.graph::fit_layers
 fit_layers.jaba_cond_gibbs <- function(f) {
   if (is.null(f$moves)) {
-    # 真的走的步驟在 gibbs_plan() 之後的 update：可以精確抽的，使用者也可能要求用隨機漫步
+    # The step that is really taken is the update after gibbs_plan(): for one that can be sampled exactly the user
+    # may still ask for the random walk
     how <- vapply(gibbs_plan(f$plan, f$resume$settings$mh %||% "newton"), function(b) {
       if (!is.null(b$own)) return("drawn: your own step")
       if (b$update %in% c("mh", "cml") || isFALSE(b$conjugate)) return("drawn: Metropolis-Hastings")
       paste0("drawn: exact, ", gsub("_", " ", b$update))
     }, "")
   } else {
-    # 能力先加總掉，其他參數一起抽，最後才抽能力。這時不走上面逐個變數的步驟
+    # Ability is summed out first, the other parameters are drawn together, and ability is drawn last. The variable
+    # by variable steps above are then not used
     how <- stats::setNames(rep("drawn: Metropolis-Hastings, all together", length(f$plan)), names(f$plan))
     out <- setdiff(names(f$plan), f$grid$params)
     how[out] <- sprintf("summed out on %d nodes, then drawn%s", sum(f$n_nodes), merged_units(f, f$plan[[out[1L]]]$n_elem))

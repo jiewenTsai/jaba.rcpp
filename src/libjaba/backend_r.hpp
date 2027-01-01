@@ -1,6 +1,6 @@
-// libjaba 的 R 後端：亂數與常態分配函數都交給 R（Rmath），所以 set.seed() 可以重現，
-// 數值和 R 的 pnorm()、qnorm() 完全相同。核心標頭不含任何 R 或 Rcpp 的東西，
-// 其他語言（Python、純 C++）只要另寫一個有同樣靜態函數的後端。
+// R backend of libjaba: random numbers and normal distribution functions are left to R (Rmath), so set.seed() makes them
+// reproducible and the values are exactly those of pnorm() and qnorm() in R. The core headers contain nothing of R or
+// Rcpp; another language (Python, plain C++) only has to write a backend with the same static functions.
 #ifndef LIBJABA_BACKEND_R_HPP
 #define LIBJABA_BACKEND_R_HPP
 

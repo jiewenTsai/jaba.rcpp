@@ -1,4 +1,4 @@
-# CML 起始值（cond_start）與位置的參數擴展（location_relax）
+# CML starting values (cond_start) and parameter expansion of the location (location_relax)
 
 group_data <- function(spread = 2, N = 600, J = 12L) sim_linked(N, J, spread)
 sim_linked <- function(N, J, spread, G = 5L, seed = 5) {
@@ -32,7 +32,7 @@ test_that("linked groups far apart converge to TAM's solution from default start
   expect_equal(fit$values$mu[3], 0)
   start <- cond_start(cm)
   expect_lt(max(abs(start$d - fit$values$d)), 0.3)
-  # TAM 從這個解出發，要停在同一點
+  # Starting from this solution, TAM must stop at the same point
   mu1 <- fit$values$mu[1]
   ref <- TAM::tam.mml(s$wide, irtmodel = "PCM", group = s$g, verbose = FALSE,
     xsi.inits = cbind(1:24, as.vector(t(fit$values$d - mu1))), beta.inits = cbind(1:5, 1, fit$values$mu - mu1),
@@ -71,11 +71,11 @@ test_that("the location expansion does not change the ML solution (2PL groups)",
 
 test_that("other models start their intercepts from the data and keep the rest", {
   cm <- cond_model(model_2pl, sim_2pl(N = 60, J = 4))
-  # 只有難度從資料開始，斜率與能力不動
+  # Only the difficulties start from the data; slopes and abilities do not move
   s <- cond_start(cm)
   expect_identical(s[c("a", "theta")], cm$values[c("a", "theta")])
   expect_gt(stats::cor(s$b, -tapply(cm$data$y %||% cm$input_env$y, cm$input_env$item, mean)), 0.9)
-  # 沒有積分變數的模型完全不動
+  # A model without integrated variables does not change at all
   flat <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     y ~ normal(mu, 1, observed = TRUE)

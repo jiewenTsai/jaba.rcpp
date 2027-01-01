@@ -1,10 +1,10 @@
-# init 可以是另一個引擎的擬合；各引擎的結果用同一套函數讀
+# init can be a fit of another engine; the results of all engines are read with the same functions
 
 test_that("every engine starts from a fit of another engine", {
   cm <- cond_model(model_2pl, sim_2pl(N = 120, J = 4, seed = 2))
   fit <- cond_ecm(cm, tol = 1e-9)
   near <- c("a", "b")
-  # 從解出發，馬上收斂到同一點
+  # Starting from the solution, it converges at once to the same point
   again <- cond_ecm(cm, init = fit, tol = 1e-9)
   expect_lt(again$iterations, fit$iterations)
   expect_equal(coef(again), coef(fit), tolerance = 1e-4)
@@ -29,7 +29,7 @@ test_that("a speed variance that runs to 0 under half_t_var() is a clear warning
   expect_equal(fit$unbounded, "zeta")
   expect_length(said, 1)
   expect_match(said, "zeta goes to 0.*`v` ~ inv_gamma\\(2, 1\\).*gibbs\\(\\)|zeta goes to 0.*v ~ inv_gamma\\(2, 1\\).*gibbs\\(\\)")
-  # 沒有先驗時 0 是正常的邊界；換先驗就有眾數
+  # Without a prior, 0 is an ordinary boundary; with another prior there is a mode
   fit <- cond_ecm(cond_model(with_line(m, quote(v ~ inv_gamma(2, 0.1))), d))
   expect_true(fit$converged)
   expect_gt(fit$values$v, 0.01)

@@ -1,6 +1,7 @@
-// 宣告的式子逐列求值（R/expr.R 編譯，這裡執行）。
-// 程式是後序的（運算碼, 引數）序列。葉節點是「變數加上每列讀的元素編號」，編號只由資料決定，
-// 編譯時算好；常數節點是編譯時就算好的向量。每次處理 512 列，運算順序和 R 的運算樹相同。
+// Row by row evaluation of the expressions in the declarations (compiled by R/expr.R, run here).
+// A program is a postfix sequence of (opcode, argument). A leaf is "a variable plus the element number that each row
+// reads"; the numbers depend only on the data and are computed at compile time. A constant node is a vector already
+// computed at compile time. 512 rows are processed at a time; the order of operations is that of the R expression tree.
 // [[Rcpp::depends(RcppArmadillo, RcppParallel)]]
 #include <RcppArmadillo.h>
 #include <RcppParallel.h>
@@ -16,21 +17,21 @@ enum Op { LEAF = 0, VALUES = 1, SUB = 2, ADD = 3, MINUS = 4, MUL = 5, DIV = 6, P
 
 const std::size_t BLOCK = 512;
 
-struct Source {            // 一個葉或常數：idx 是 nullptr 時直接讀 x
+struct Source {            // a leaf or a constant: when idx is nullptr, x is read directly
   const double* x;
   const int* idx;
-  std::size_t rows, cols;  // 1 或 n，1 或 L
+  std::size_t rows, cols;  // 1 or n, 1 or L
 };
 
 struct Prog {
   std::vector<int> op, arg;
   std::vector<Source> leaf, cons;
-  std::vector<std::vector<double>> sub_val;  // 逐列化簡的結果。用編號取，不留指標：Prog 會被複製
-  std::vector<Rcpp::NumericVector> hold;  // 整數變數轉成 double 後的保存
+  std::vector<std::vector<double>> sub_val;  // results of the row-wise reductions. Taken by number, no pointers kept: Prog gets copied
+  std::vector<Rcpp::NumericVector> hold;  // keeps integer variables after conversion to double
   std::size_t depth = 1;
 };
 
-// R 的 x ^ y：y = 2 時是 x * x，其餘照 R_pow() 對有限值的規則
+// x ^ y of R: x * x when y = 2, otherwise the rules of R_pow() for finite values
 inline double r_pow(double x, double y) {
   if (y == 2.0) return x * x;
   if (x == 1.0 || y == 0.0) return 1.0;
@@ -51,9 +52,9 @@ inline void fetch(const Source& s, std::size_t n, std::size_t l, std::size_t fro
   }
 }
 
-// 第 l 欄的第 from 到 from + m 列
+// Rows from to from + m of column l
 void run_block(const Prog& p, std::size_t n, std::size_t l, std::size_t from, std::size_t m, double* stack, double* out) {
-  std::size_t sp = 0;  // 堆疊元素個數（避免 stack - BLOCK 的指標越界 UB）
+  std::size_t sp = 0;  // number of elements on the stack (avoids the out-of-bounds pointer stack - BLOCK, which is UB)
   for (std::size_t c = 0; c < p.op.size(); ++c) {
     const int a = p.arg[c];
     switch (p.op[c]) {
@@ -85,7 +86,7 @@ struct Runner : public RcppParallel::Worker {
   std::size_t n, L;
   double* out;
   Runner(const Prog& p_, std::size_t n_, std::size_t L_, double* out_) : p(p_), n(n_), L(L_), out(out_) {}
-  void operator()(std::size_t begin, std::size_t end) {  // 以列的區段為單位
+  void operator()(std::size_t begin, std::size_t end) {  // in units of row segments
     std::vector<double> stack(BLOCK * (p.depth + 1));
     for (std::size_t b = begin; b < end; ++b) {
       const std::size_t from = b * BLOCK, m = std::min(BLOCK, n - from);
@@ -97,7 +98,7 @@ struct Runner : public RcppParallel::Worker {
 void run(const Prog& p, std::size_t n, std::size_t L, double* out) {
   const std::size_t blocks = (n + BLOCK - 1) / BLOCK;
   Runner w(p, n, L, out);
-  // 小的式子開執行緒不划算
+  // For a small expression, starting threads does not pay
   if (n * L * p.op.size() < 60000) w(0, blocks);
   else RcppParallel::parallelFor(0, blocks, w, 8);
 }
@@ -124,7 +125,7 @@ Prog load(const Rcpp::List& prog, const Rcpp::List& values, std::size_t n) {
     p.cons.push_back({x.begin(), nullptr, (std::size_t) Rcpp::as<int>(f["rows"]), (std::size_t) Rcpp::as<int>(f["cols"])});
   }
   p.sub_val.resize(subs.size());
-  for (R_xlen_t j = 0; j < subs.size(); ++j) {  // 逐列化簡：sum 或 prod
+  for (R_xlen_t j = 0; j < subs.size(); ++j) {  // row-wise reduction: sum or prod
     const Rcpp::List f = subs[j];
     const Rcpp::List inner = f["prog"];
     const std::size_t L = Rcpp::as<int>(inner["L"]);
@@ -155,7 +156,7 @@ Rcpp::NumericVector expr_eval(const Rcpp::List& prog, const Rcpp::List& values, 
   return out;
 }
 
-// 名目題目被選到那一類的對數機率：z 是 n × K，log P(k) = z_k - logsumexp(z)
+// Log probability of the chosen category of a nominal item: z is n x K, log P(k) = z_k - logsumexp(z)
 struct CatLL : public RcppParallel::Worker {
   const RcppParallel::RMatrix<double> z;
   const RcppParallel::RVector<double> x;
@@ -188,7 +189,8 @@ Rcpp::NumericVector cat_loglik(const Rcpp::NumericMatrix& z, const Rcpp::Numeric
   return out;
 }
 
-// 次序與部分給分題目被選到那一類的對數機率，每列一個（.ordinal_loglik_nodes 的單節點、多緒版）
+// Log probability of the chosen category of ordinal and partial credit items, one per row (the single-node,
+// multithreaded version of .ordinal_loglik_nodes)
 struct OrdinalLL : public RcppParallel::Worker {
   const int type;
   const arma::vec &eta, &x;
@@ -222,9 +224,11 @@ Rcpp::NumericVector ordinal_loglik(int type, const arma::vec& eta, const arma::m
   return out;
 }
 
-// ---- 融合的迴圈：求值、每列的量、逐組加總 ---------------------------------------------
-// 每列的中間結果放在主執行緒保留的暫存區（不用每次配置，也不回到 R）。
-// 執行緒只算自己的列，加總依列的順序單緒做，所以結果和執行緒數無關
+// ---- Fused loops: evaluation, the quantity of each row, sums by group --------------------
+// The intermediate results of each row go to scratch space kept by the main thread (no allocation each time, and no
+// return to R).
+// A thread only computes its own rows, and the sums are done on a single thread in the order of the rows, so the result
+// does not depend on the number of threads
 
 static double* scratch(int which, std::size_t n) {
   static std::vector<double> buf[2];
@@ -232,7 +236,7 @@ static double* scratch(int which, std::size_t n) {
   return buf[which].data();
 }
 
-// 一個引數：編譯過的程式，或現成的值（1 或 n 列，1 或 L 欄）
+// One argument: a compiled program, or ready values (1 or n rows, 1 or L columns)
 struct Arg {
   bool compiled = false;
   Prog prog;
@@ -266,8 +270,8 @@ static void run_rows(std::size_t n, RcppParallel::Worker& w) {
   else RcppParallel::parallelFor(0, blocks, w, 2);
 }
 
-// 每列的對數機率。kind 0：logit 二項（args：eta、size），1：probit，2：常態（eta、sd），
-// 3：次序與部分給分（eta、cut、disc），4：名目 logit（z）
+// Log probability of each row. kind 0: logit binomial (args: eta, size), 1: probit, 2: normal (eta, sd),
+// 3: ordinal and partial credit (eta, cut, disc), 4: nominal logit (z)
 struct RowLL : public RcppParallel::Worker {
   const int kind, otype;
   const std::vector<Arg>& a;
@@ -313,7 +317,7 @@ struct RowLL : public RcppParallel::Worker {
   }
 };
 
-// 對數機率依 group 加總（NA 的列略過）
+// Log probabilities summed by group (rows with NA are skipped)
 // [[Rcpp::export(.loglik_by)]]
 Rcpp::NumericVector loglik_by(int kind, int otype, const Rcpp::List& args, const Rcpp::List& values,
                               const Rcpp::NumericVector& y, const Rcpp::IntegerVector& group, int n_group) {
@@ -336,9 +340,9 @@ Rcpp::NumericVector loglik_by(int kind, int otype, const Rcpp::List& args, const
   return out;
 }
 
-// 常態區塊一個子宣告的精確度與線性項，逐元素加總。線性預測式是 c0 + c1 x：
-// eta0、eta1 是同一個式子在 x = 0 與 x = 1 時的值，c0 = eta0，c1 = eta1 - eta0。
-// kind 0：logit（a1 = size，aug = PG 變數），1：probit（aug = 潛在反應），2：常態（a1 = 變異數）
+// Precision and linear term that one child declaration gives to a normal block, summed elementwise. The linear predictor
+// is c0 + c1 x: eta0 and eta1 are the values of the same expression at x = 0 and x = 1, c0 = eta0, c1 = eta1 - eta0.
+// kind 0: logit (a1 = size, aug = PG variable), 1: probit (aug = latent response), 2: normal (a1 = variance)
 struct NormalRows : public RcppParallel::Worker {
   const int kind;
   const std::size_t n;
@@ -401,14 +405,16 @@ Rcpp::List normal_part(int kind, const Rcpp::List& eta0, const Rcpp::List& eta1,
   return Rcpp::List::create(Rcpp::Named("prec") = prec, Rcpp::Named("num") = num);
 }
 
-// 類別概似與梯度一次算完（Newton 提議的 MH 用）。類別 k 的線性預測 z_k 由引數組成：
-// 部分給分是 sum_{h<=k} disc_h (eta - cut_h)，名目 logit 就是 z。第 j 個方向把每組的第 j 個參數
-// 加上 h，只重算讀到它的引數，dz_k = (z_k' - z_k) / h。z 對參數是一次式時這個差分沒有截斷誤差。
-// 每列的分數是 sum_k (1[y = k] - p_k) dz_k，指數與對數每列只算一次，和方向數無關
+// Likelihood and gradient of a categorical response in one pass (for MH with a Newton proposal). The linear predictor z_k
+// of category k is built from the arguments: sum_{h<=k} disc_h (eta - cut_h) for partial credit, and z itself for the
+// nominal logit. Direction j adds h to parameter j of every group and computes again only the arguments that read it,
+// dz_k = (z_k' - z_k) / h. When z is linear in the parameter, this difference has no truncation error.
+// The score of a row is sum_k (1[y = k] - p_k) dz_k; exp and log are computed once per row, whatever the number of
+// directions
 struct RowScore : public RcppParallel::Worker {
   const int kind;
   const std::vector<Arg>& a;
-  const std::vector<std::vector<int>>& at;  // at[j][i]：方向 j 的第 i 個引數在 moved 的位置，-1 表示沒變
+  const std::vector<std::vector<int>>& at;  // at[j][i]: position in moved of argument i for direction j, -1 means unchanged
   const std::vector<Arg>& moved;
   const double* y;
   const std::size_t n, J, K;
@@ -474,7 +480,7 @@ struct RowScore : public RcppParallel::Worker {
   }
 };
 
-// 累積模型（kind 5：logit，6：probit）：每列只用到上下兩個切點。引數是 eta、cut
+// Cumulative models (kind 5: logit, 6: probit): each row uses only the cutpoints above and below. Arguments: eta, cut
 struct RowCum : public RcppParallel::Worker {
   const bool logit;
   const std::vector<Arg>& a;
@@ -531,7 +537,7 @@ struct RowCum : public RcppParallel::Worker {
   }
 };
 
-// 回傳 n_group × (1 + J)：對數概似與各方向的導數，依 group 加總
+// Returns n_group x (1 + J): the log-likelihood and the derivative in each direction, summed by group
 // [[Rcpp::export(.score_by)]]
 Rcpp::NumericMatrix score_by(int kind, const Rcpp::List& args, const Rcpp::List& values, const Rcpp::List& moved_args,
                              const Rcpp::List& moved_values, double h, const Rcpp::NumericVector& y,

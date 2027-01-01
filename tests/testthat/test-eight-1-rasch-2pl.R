@@ -1,4 +1,5 @@
-# 第 1 類：Rasch 與 2PL。估計、對數概似和標準誤對手寫的積分，多個起點，斜率往無限大時要說
+# Type 1: Rasch and 2PL. Estimates, log-likelihood and standard errors against integration written by hand, several
+# starts, and a report when a slope goes to infinity
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 rasch_sd <- jaba.graph::jaba_model({
@@ -49,8 +50,9 @@ test_that("Rasch with a free SD and 2PL: maximum, standard errors, and six start
 })
 
 test_that("2PL: a slope that goes to infinity gives a warning", {
-  # 60 人 4 題。固定反應函數的位置，斜率越大概似越高，沒有有限的最大值。
-  # 第 4062 組停在 a[4] = 90，第 4068 組停在 a[2] = 22，標準誤是 12.7
+  # 60 persons, 4 items. With the location of the response function fixed, the likelihood grows with the slope, and there is
+  # no finite maximum.
+  # Data set 4062 stopped at a[4] = 90, and data set 4068 at a[2] = 22 with a standard error of 12.7
   for (k in list(c(4062, 4), c(4068, 2))) {
     j <- k[2]
     Y <- sim_eight_1(60, 4, k[1])
@@ -62,7 +64,7 @@ test_that("2PL: a slope that goes to infinity gives a warning", {
     expect_true(all(diff(up) > 1e-3))
     expect_gt(v$a[j], 20)
     expect_true(any(grepl("infinity|finer grid|too coarse", r$warnings)), label = sprintf("seed %d: ecm() warns", k[1]))
-    # 有限的標準誤也是錯的
+    # A finite standard error is wrong too
     s <- eight_run(cond_se(r$value))
     expect_true(is.na(s$value$se$a[j]), label = sprintf("seed %d: no standard error for the slope", k[1]))
   }

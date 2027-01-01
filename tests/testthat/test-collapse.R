@@ -1,6 +1,7 @@
-# 反應組型壓縮：壓縮與不壓縮的 ECM 要得到同一個解，以人為單位的輸出展開回每個人
+# Collapse of response patterns: ECM with and without it must give the same solution, and output by person is expanded
+# back to every person
 
-# 兩個 fit 的比較：目標函數（相對）、參數、eap、psd、節點權重
+# Comparison of two fits: objective (relative), parameters, eap, psd, node weights
 expect_same_fit <- function(a, b, tol_par = 1e-6) {
   oa <- utils::tail(a$objective, 1)
   ob <- utils::tail(b$objective, 1)
@@ -27,7 +28,7 @@ test_that("collapsing the 2PL gives the uncollapsed fit, one row per person", {
   expect_true(r$b$converged)
   expect_same_fit(r$a, r$b)
   expect_equal(nrow(r$b$weights), d$N)
-  # 同一個組型的人 eap 完全相同
+  # Persons with the same pattern have exactly the same eap
   pat <- apply(matrix(d$y, d$N, d$J), 1, paste, collapse = "")
   expect_true(all(tapply(r$b$eap, pat, \(x) diff(range(x))) == 0))
 })
@@ -35,7 +36,7 @@ test_that("collapsing the 2PL gives the uncollapsed fit, one row per person", {
 test_that("collapsing PCM and GRM gives the uncollapsed fit", {
   d <- sim_poly(N = 400, J = 4, K = 3, type = "pcm")
   r <- fit_both(cond_model(model_pcm, d), prior = "ml", tol = 1e-11)
-  # 所有題目共用一個要估的斜率：只看總分（0 到 8）
+  # All items share one estimated slope: only the total score matters (0 to 8)
   expect_true(r$b$collapse$setup$by_score)
   expect_equal(r$b$n_patterns, length(unique(rowSums(d$wide))))
   expect_same_fit(r$a, r$b)
@@ -62,7 +63,7 @@ test_that("a person covariate and missing responses enter the pattern", {
   d$person <- d$person[keep]
   d$item <- d$item[keep]
   d$log_t <- NULL
-  # 兩組：組別要進到組型裡，否則兩組的人會被合併
+  # Two groups: the group must be part of the pattern, otherwise persons of the two groups would be merged
   d$x <- rep(c(0, 1), length.out = d$N)
   r <- fit_both(cond_model(model_2pl_group, d), prior = "map", tol = 1e-11)
   key <- vapply(seq_len(d$N), \(i) {
@@ -74,7 +75,7 @@ test_that("a person covariate and missing responses enter the pattern", {
 })
 
 test_that("models outside the scope run without collapsing (same path, same result)", {
-  # 連續的個人共變數：每個人都不同，沒有可以合併的人
+  # Continuous person covariate: every person is different, and there is nobody to merge
   d <- sim_2pl(N = 150, J = 5, seed = 2)
   d$log_t <- NULL
   d$x <- stats::rnorm(d$N)
@@ -84,14 +85,14 @@ test_that("models outside the scope run without collapsing (same path, same resu
   expect_null(r$b$collapse)
   expect_identical(r$a$objective, r$b$objective)
   expect_identical(r$a$values, r$b$values)
-  # 二維的積分（multi_normal() |> quadrature()）不在範圍內
+  # Two-dimensional integration (multi_normal() |> quadrature()) is out of scope
   d2 <- sim_cfa(N = 120, J = 6)
   d2$y <- as.numeric(d2$y > 0)
   cm2 <- cond_model(model_mirt_q, d2)
   r2 <- fit_both(cm2, prior = "map", tol = 1e-8, max_iter = 200)
   expect_null(r2$b$n_patterns)
   expect_identical(r2$a$objective, r2$b$objective)
-  # 反應時間（連續反應）讓每個人都不同
+  # Response times (a continuous response) make every person different
   r3 <- fit_both(cond_model(model_prec_q, sim_2pl(N = 100, J = 4, seed = 5)), prior = "ml", tol = 1e-8)
   expect_null(r3$b$n_patterns)
   expect_identical(r3$a$objective, r3$b$objective)
@@ -125,12 +126,12 @@ model_wave <- jaba.graph::jaba_model({
   y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
 })
 
-# 兩波、題目不全、每個人的能力先驗依波次而定
+# Two waves, incomplete items, and a prior of each person's ability that depends on the wave
 sim_wave <- function(N = 500, J = 5) {
   d <- sim_poly(N = N, J = J, K = 3, type = "pcm", seed = 4)
   set.seed(8)
   g <- rep(1:2, length.out = N)
-  # 三種題本
+  # Three booklets
   book <- list(1:J, 1:(J - 1), 2:J)[sample(3, N, TRUE)]
   keep <- mapply(\(i, j) j %in% book[[i]], d$person, d$item)
   list(y = d$y[keep], person = d$person[keep], item = d$item[keep], g = g, N = N, J = J, L = 2L, G = 2L, fixmu = c(0, NA))
@@ -147,14 +148,14 @@ test_that("with fixed slopes, persons with the same items, prior and total score
   r <- fit_both(cm, prior = "ml", tol = 1e-11)
   expect_true(r$b$collapse$setup$by_score)
   expect_equal(r$b$n_patterns, wave_key(d))
-  # 子宣告的列也合併，次數加起來是原來的列數
+  # The rows of the child declaration are merged too; the frequencies add up to the original number of rows
   s <- r$b$collapse$setup
   k <- s$latent_decls
   f <- s$row_freq[[as.character(k)]]
   expect_lt(length(f), length(d$y) / 3)
   expect_close(sum(f * s$freq[s$latent_children[[1]]$elem]), length(d$y), 1e-8)
   expect_same_fit(r$a, r$b)
-  # 回傳的 setup 以人為單位：在完整的資料上算出同一個目標函數
+  # The returned setup is by person: on the complete data it gives the same objective
   expect_close(ecm_objective(r$b$cm, r$b$setup, r$b$values)$value, utils::tail(r$b$objective, 1), 1e-6)
   r <- fit_both(cm, prior = "map", tol = 1e-11)
   expect_same_fit(r$a, r$b)
@@ -172,7 +173,7 @@ test_that("score vectors differ inside a class, so xpd standard errors go person
 })
 
 test_that("free item slopes, and covariates in the prior, keep separate persons apart", {
-  # 每題一個斜率：總分不是充分統計量，只合併完全相同的作答
+  # One slope per item: the total score is not a sufficient statistic, and only identical responses are merged
   m <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J, lower = 0)
     mu ~ normal(0, 10)
@@ -188,7 +189,7 @@ test_that("free item slopes, and covariates in the prior, keep separate persons 
   expect_equal(r$b$n_patterns, length(unique(key)))
   expect_false(r$b$collapse$setup$by_score)
   expect_same_fit(r$a, r$b)
-  # 先驗平均含連續共變數：沒有兩個人相同
+  # The prior mean contains a continuous covariate: no two persons are the same
   d$g <- stats::rnorm(d$N)
   f <- cond_ecm(cond_model(m, d), prior = "map")
   expect_null(f$n_patterns)

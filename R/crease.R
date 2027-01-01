@@ -1,19 +1,24 @@
-# 估計值剛好在參數的折點上 ----------------------------------------------------------------
+# Estimates exactly at a kink of the parameter ----------------------------------------------
 #
-# pmin(a, 1)、abs(b)、pmax(q[item], k) 這種式子，極大點常常就在折點上：概似要 a 變大，先驗把 a 拉回剛好 1。那裡左右兩邊
-# 的斜率不同，沒有二階導數，差分得到的「曲率」是斜率的差除以步長，只跟步長有關。所以標準誤是 NA（cond_se()），
-# 也不能說它還在往無限遠跑（ecm_downhill()）。
-# 只看式子裡在可能轉折的函數裡面的參數（may_bend()），其他模型不多花時間。
+# With expressions such as pmin(a, 1), abs(b), pmax(q[item], k) the maximum is often exactly at the kink: the
+# likelihood wants a larger a, and the prior pulls a back to exactly 1. There the slopes on the left and on the
+# right differ, there is no second derivative, and the "curvature" from differences is the difference of the
+# slopes divided by the step length, so it depends only on the step length. The standard error is therefore NA
+# (cond_se()), and it must not be said that the estimate is still running to infinity (ecm_downhill()).
+# Looks only at parameters inside functions that may bend (may_bend()); other models take no extra time.
 
-# 出現在可能轉折的函數裡面的參數
+# Parameters that appear inside functions that may bend
 bend_params <- function(cm, params, test = may_bend) {
   exprs <- unlist(lapply(seq_along(cm$ir$decls), \(k) if (identical(cm$ir$decls[[k]]$type, "stoch")) decl_exprs(cm, k)), recursive = FALSE)
   Filter(\(v) any(vapply(exprs, \(e) test(e, v), logical(1))), params)
 }
 
-# f 是一個座標的目標函數（0 是估計值，t 用那個座標的單位）。估計值在折點上時是 TRUE。
-# 二階差分在平滑的地方和步長的平方成正比，在折點上和步長成正比：步長縮成三分之一，前者剩 1/9，後者剩 1/3。
-# ECM 停的地方可以離折點一點點，比最小的步長還遠，差分就看不到：那時斜率還很大，先在附近找到最高的點再看（climb）
+# f is the objective in one coordinate (0 is the estimate, t is in the unit of that coordinate). TRUE when the
+# estimate is at a kink.
+# The second difference is proportional to the square of the step length where the function is smooth, and to
+# the step length at a kink: when the step is cut to a third, the former leaves 1/9 and the latter 1/3.
+# ECM may stop a little away from the kink, farther than the smallest step length, and then the differences do
+# not see it: the slope is still large there, so first find the highest point nearby and then look (climb)
 on_crease <- function(f, linear = TRUE, climb = TRUE) {
   value <- \(t) tryCatch(suppressWarnings(f(t)), error = function(e) NA_real_)
   look <- function(at) {
@@ -21,7 +26,7 @@ on_crease <- function(f, linear = TRUE, climb = TRUE) {
     second <- \(t) c(value(at - t), value(at + t))
     drop <- \(y) abs(2 * f0 - sum(y))
     noise <- 1e4 * .Machine$double.eps * (1 + abs(f0))
-    # 目標函數兩邊合起來低 0.1 上下的步長，大約是 0.3 個標準誤
+    # Step length at which the two sides of the objective together are about 0.1 lower, roughly 0.3 standard errors
     t <- 0.1
     lo <- 0
     hi <- Inf
@@ -41,10 +46,13 @@ on_crease <- function(f, linear = TRUE, climb = TRUE) {
     if (!all(is.finite(d))) return(list(bent = FALSE, gain = 0, width = t))
     small <- pairs[[4]]
     slope <- (small[2] - small[1]) / (2 * steps[4])
-    # 弱的折點（兩邊斜率只差一點）在最小的那一步上才剛看得到，再小一步更明顯。折點在旁邊時，再小一步就回到 1/9
+    # A weak kink (the slopes of the two sides differ only a little) only just shows at the smallest step, and is
+    # clearer one step smaller. When the kink is beside the point, one step smaller goes back to 1/9
     weak <- d[4] > 100 * noise && d[4] > 0.12 * d[3] && isTRUE(drop(second(steps[4] / 3)) > 0.12 * d[4])
-    # 剛好在 pmin(a, 1) 的 1 到頂：兩邊的斜率都是 0，一邊有曲率、另一邊是平的。二階差分在每個步長都是兩邊的平均，
-    # 看不出來，要看兩邊的差。平滑的函數，這個差去掉斜率後和步長的三次方成正比，這裡小到看不見
+    # The top is exactly at the 1 of pmin(a, 1): the slopes of both sides are 0, one side has curvature and the
+    # other is flat. At every step length the second difference is the mean of the two sides and shows nothing; the
+    # difference between the two sides has to be looked at. For a smooth function this difference, without the
+    # slope, is proportional to the cube of the step length, too small to be seen here
     odd <- vapply(pairs, \(y) y[2] - y[1], numeric(1))
     uneven <- d[4] > 100 * noise && abs(odd[3] - 3 * odd[4]) > 0.3 * 6 * d[4]
     list(bent = any(d[3:4] > 0.15 * d[2:3] & d[2:3] > noise) || weak || uneven, gain = if (d[4] > noise) slope^2 / (2 * d[4] / steps[4]^2) else 0, width = t)
@@ -57,17 +65,20 @@ on_crease <- function(f, linear = TRUE, climb = TRUE) {
   look(top)$bent
 }
 
-# 自由座標裡停在折點上的。at：只看這些座標
+# Which free coordinates have stopped at a kink. at: look only at these coordinates
 crease_coords <- function(objective, v0, unit, linear, at) {
   out <- logical(length(v0))
   for (i in at) out[i] <- on_crease(\(t) objective(replace(v0, i, v0[i] + t * unit[i])), linear[i])
   out
 }
 
-# 每個座標是 "bend"（估計值在折點上，或近到差分的步長裡面有折點）、"flat"（在平的一段上，對目標函數沒有作用）或 ""。
-# curves 是 frame_curves() 的結果。大多數的座標離折點很遠：走 0.3 個標準誤的曲率和差分的曲率（0.02 個標準誤）一樣，
-# 斜率也是 0，中間就沒有折點，只多算兩次。不一樣的才仔細找（on_crease()）。
-# at_top = FALSE：值不在極大點上（檢定的虛無值），斜率不是 0，只看那一點
+# Each coordinate is "bend" (the estimate is at a kink, or so close that there is a kink within the step length
+# of the differences), "flat" (on a flat stretch, without effect on the objective) or "".
+# curves is the result of frame_curves(). Most coordinates are far from a kink: the curvature from a move of 0.3
+# standard errors is the same as the curvature of the differences (0.02 standard errors), and the slope is 0, so
+# there is no kink in between; this costs only two more evaluations. Only those that differ are searched closely
+# (on_crease()). at_top = FALSE: the value is not at the maximum (the null value of a test), the slope is not 0,
+# look only at that point
 frame_creases <- function(fit, fr, curves, at_top = TRUE) {
   out <- character(fr$p)
   if (fit_has_kinks(fit)) return(out)
@@ -75,7 +86,8 @@ frame_creases <- function(fit, fr, curves, at_top = TRUE) {
   maybe <- bend_params(fr$cm, fr$setup$params)
   at <- which(vars %in% maybe)
   if (length(at) == 0) return(out)
-  # 名稱就看得出有轉折的（pmin()）。曲率不像拋物線時，這些算在折點上，其他的可能真的往無限遠跑
+  # Those whose function name already shows a bend (pmin()). When the curvature is not like a parabola, these
+  # count as being at a kink; the others may really be running to infinity
   known <- vars %in% bend_params(fr$cm, maybe, bends)
   linear <- unlist(lapply(fr$blocks, free_is_linear))[fr$free]
   objective <- if (is.null(fr$point)) fr$objective else \(v) fr$point(v)$value
@@ -105,7 +117,9 @@ frame_creases <- function(fit, fr, curves, at_top = TRUE) {
   out
 }
 
-# 變數 v 的哪些元素動一動（0.01），概似的式子沒有一列會變，回傳名稱。只算式子，很快。積分變數可能剛好是 0，換成別的數
+# Which elements of variable v can be moved a little (0.01) without changing any row of the likelihood
+# expressions; returns their names. Only evaluates expressions, so it is fast. The integration variable may
+# happen to be 0, so other numbers are put in
 flat_elements <- function(fit, v) {
   cm <- fit$cm
   b <- fit$plan[[v]]
@@ -136,8 +150,9 @@ flat_elements <- function(fit, v) {
   if (any(flat)) block_names(b, n)[flat] else character()
 }
 
-# 目標函數除了元素自己的先驗以外，在目前的值附近怎麼走都不變：pmax(s, 0.6) 的 s 比 0.6 小很多。
-# rest(var, u) 是拿掉 var 自己的先驗的目標函數
+# Apart from the prior of the element itself, the objective does not change for any move near the current value:
+# pmax(s, 0.6) with s much smaller than 0.6.
+# rest(var, u) is the objective without the prior of var itself
 no_effect_here <- function(rest, u, vars, at) {
   Filter(\(i) {
     f <- tryCatch(vapply(c(0, -0.01, 0.01), \(t) rest(vars[i], replace(u, i, u[i] + t)), numeric(1)), error = function(e) NA_real_)

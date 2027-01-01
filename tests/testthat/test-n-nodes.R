@@ -1,4 +1,4 @@
-# n_nodes 的寫法，以及給定其他潛在變數後是常態的那一個只用 3 個節點
+# Ways to write n_nodes, and only 3 nodes for the variable that is normal given the other latent variables
 
 speed_model <- jaba.graph::jaba_model({
   b ~ normal(0, 1, dim = J)
@@ -20,7 +20,7 @@ speed_data <- function(N = 80, J = 4) {
   list(y = rbinom(N * J, 1, plogis(th[person] - c(-1, 0, 0.5, 1)[item])), lt = rnorm(N * J, 3 - z[person], 0.5),
     person = person, item = item, N = N, J = J)
 }
-# 速度先用封閉式積分掉（給定能力是多變量常態），能力用 61 點
+# Speed is first integrated out in closed form (given ability it is multivariate normal), ability uses 61 points
 speed_loglik <- function(d, p) {
   gh <- ref_gh(61)
   Y <- matrix(d$y, d$N)

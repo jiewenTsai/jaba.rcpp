@@ -492,45 +492,132 @@ Fit these models again.
 
 # jaba 0.3.0
 
-下面的 `cond_code()`、`cond_messages()`、`cond_rules()` 現在放在 jaba.code 套件，用法相同。
+`cond_code()`, `cond_messages()` and `cond_rules()` below are now in the package jaba.code; they are used in the
+same way.
 
-- **寫出可以跑的程式**：`cond_code(cm, "gibbs")` 或 `cond_code(cm, "ecm")` 把一個模型的 Gibbs 抽樣器或 ECM 寫成純 R 的程式（含 Metropolis 區塊），可以讀、可以改、可以直接跑。`file =` 存成檔案。
-- **訊息圖**：`cond_messages(cm)` 給出模型的訊息圖，Gibbs 與 ECM 的程式都從同一組訊息寫出來。圖可以改：`set_message()`、`add_message()`、`drop_message()` 改訊息，`change_node()`、`add_node()` 改節點。改過的圖交給 `cond_code(g)`、`cond_gibbs(g)`、`cond_ecm(g)`。
-- **用規則定義演算法**：`cond_rules(g, "gibbs" | "em" | "ecm" | "marginal")` 把演算法寫成圖上每個節點一條規則（抽、取眾數、加總掉）。`set_rule()` 改一個節點的規則，`set_order()` 改順序，`cond_fit(r)` 執行。沒改過的圖配內建規則就交給引擎跑。
-- **邊際抽樣的 Gibbs 重寫**：`cond_gibbs(collapse = TRUE)` 每輪從三種動作挑一種：整組的獨立提議（常態近似混 t 分配）、隨機漫步、格點上的資料擴充掃描。掃描讓鏈走得進漏斗形的尾巴（斜率接近 0 的題目的難度）。結果多了 `moves`、`accept_rw`、`accept_da`、`proposal`，可以給 `init`。`cond_check_grid()` 檢查格點夠不夠細。
-  - 格點跟著參數走的模型（能力的標準差或共變異數要估、多個積分變數）：每算一次邊際概似就依那組參數重放格點。這類模型不做掃描，改用沿單一參數的切片抽樣補尾巴。每輪比不用 `collapse` 慢 10 到 30 倍。
-  - 起點不在眾數時會自己處理：鞍點（NRM）沿往上彎的方向離開，鏡像的眾數取斜率為正的那邊；ECM 把參數放在界上時照樣抽。
-  - 階層先驗套在參數區塊上（`b ~ normal(0, sg)`）、尺度被 ECM 送到 0 時會報錯，請改用 `collapse = FALSE`。
-- **ECM 離開鞍點**：`cond_ecm(saddle = TRUE)`（預設）。對稱的起點（NRM 的斜率、高階 DINA 的高階斜率從 0 出發）會讓 ECM 停在鞍點卻回報收斂。現在停下來後檢查曲率，是鞍點就走出去再跑，`left_saddle` 記離開幾次。適應式格點、bifactor、參數在界上時不檢查。
+- **Writes programs that run**: `cond_code(cm, "gibbs")` or `cond_code(cm, "ecm")` writes the Gibbs sampler or
+  the ECM of a model as a program in plain R (including Metropolis blocks) that can be read, changed and run
+  directly. `file =` saves it to a file.
+- **Message graph**: `cond_messages(cm)` gives the message graph of the model; the programs for Gibbs and ECM
+  are both written from the same set of messages. The graph can be changed: `set_message()`, `add_message()` and
+  `drop_message()` change messages, `change_node()` and `add_node()` change nodes. Give the changed graph to
+  `cond_code(g)`, `cond_gibbs(g)` or `cond_ecm(g)`.
+- **Algorithms defined by rules**: `cond_rules(g, "gibbs" | "em" | "ecm" | "marginal")` writes the algorithm as
+  one rule for each node of the graph (draw, take the mode, sum out). `set_rule()` changes the rule of a node,
+  `set_order()` changes the order, `cond_fit(r)` runs it. An unchanged graph with the built-in rules is run by
+  the engine.
+- **Gibbs by marginal sampling rewritten**: `cond_gibbs(collapse = TRUE)` picks one of three moves in each
+  iteration: an independent proposal for the whole group (a normal approximation mixed with a t distribution), a
+  random walk, or a data augmentation sweep on the grid. The sweep lets the chain get into funnel-shaped tails
+  (the difficulty of an item whose slope is near 0). The result has the new elements `moves`, `accept_rw`,
+  `accept_da` and `proposal`, and `init` can be given. `cond_check_grid()` checks whether the grid is fine
+  enough.
+  - Models whose grid moves with the parameters (the standard deviation or the covariance of ability is
+    estimated, several integrated variables): each time the marginal likelihood is computed, the grid is placed
+    again for those parameters. These models do no sweep; slice sampling along single parameters covers the
+    tails instead. Each iteration is 10 to 30 times slower than without `collapse`.
+  - A start that is not at the mode is handled automatically: a saddle point (NRM) is left along the direction
+    that curves upward, and of mirror-image modes the one with positive slopes is taken; when ECM puts a
+    parameter on a bound, it is still drawn.
+  - A hierarchical prior on a parameter block (`b ~ normal(0, sg)`) whose scale ECM sends to 0 gives an error;
+    use `collapse = FALSE` instead.
+- **ECM leaves saddle points**: `cond_ecm(saddle = TRUE)` (default). Symmetric starting points (the slopes of
+  the NRM or the higher-order slopes of the higher-order DINA starting from 0) make ECM stop at a saddle point
+  and still report convergence. Now the curvature is checked after it stops; at a saddle point it steps away and
+  runs again, and `left_saddle` records how many times it left. There is no check with an adaptive grid, with a
+  bifactor model, or when a parameter is on a bound.
 
 # jaba 0.2.0
 
-- **自訂分配**：`cond_distribution("gumbel", c("mu", "beta"), logd = function(x, mu, beta) ...)` 登記之後，模型裡可以寫 `y ~ gumbel(m[g], s, observed = TRUE)` 或 `b ~ gumbel(0, 1, dim = J)`。只收每列一個數、引數都是純量的分配。套件不知道它的形式，所以相關的參數在 Gibbs 用 MH，在 ECM 用數值牛頓法。
-- **邊際抽樣的 Gibbs**：`cond_gibbs(collapse = TRUE)`。能力用和 ECM 相同的格點消去，後驗相同的人合併成一類，參數直接從邊際後驗抽（collapsed Gibbs）。抽的是 `cond_ecm(prior = "map")` 求眾數的那個後驗。先跑 ECM，再算眾數的曲率，之後每次從常態近似一次提議全部參數（MH），只算一次邊際概似，成本看類數，不看人數。每個人的能力回傳事後平均與標準差（`eap`、`psd`）。需要一個 `quadrature()` 變數，參數區塊的元素要彼此獨立。預設關閉。
-- **步驟、ctx 與回呼**：`cond_setup()`、`set_step()`、`add_step()`、`cond_fit()`、`cond_callback()`，仿 luz（見上面）。Gibbs 的一次掃描與 ECM 的一輪改成一串有名字的步驟，內建的抽樣與估計結果不變。
-- **修正**：ECM 遇到某些節點上機率在數值上是 0 或 1 的式子（例如把互補 log-log 連結寫成 `1 - exp(-exp(eta))`），權重 0 乘上 −Inf 變成 NaN，CM 步不動卻回報收斂。現在這些節點不計入；期望值算不出來時會警告。
-- **仿射快速路徑**：線性預測式對積分變數是仿射時，E 步與 CM 步在 C++ 裡展開節點（`R/affine.R`、`src/nodes.cpp`），多類別模型快 3 到 4 倍，二元與常態模型快 2 到 3 倍。
-- **多緒**：`cond_threads(n)`。ECM 的核心用 RcppParallel，結果和執行緒數無關。`cond_gibbs(rng = "stream")` 讓 PG 與 probit 擴充變數平行抽，每 4096 列一條 xoshiro256++ 亂數流，種子由 `set.seed()` 決定。
-- **概似與梯度一次算完**：PCM、GPCM、TPPCM、NRM 與 GRM（logit、probit）的 Newton 提議（Gibbs）與牛頓 CM 步（ECM），值、梯度、Hessian 走過資料一次就算好（`.score_by`、`.affine_score`），不用逐方向差分。二元與常態模型照舊。
-- **多群組的多類別模型**：`theta ~ normal(mu[g], sqrt(s2[g])) |> quadrature()` 現在也能配 `partial_credit()`。適應式格點在事後分配移動太遠時會自動更換。沒給 `init` 時，`cond_ecm()` 用 `cond_start()` 從條件概似得到起始難度。
-- **位置的參數擴展**：能力先驗的平均用 `fix()` 固定一個元素時（參照組），ML 先放開它收斂，再平移回來，概似不變。少了這一步，EM 沿整體平移的方向每步只走一點點。
-- **多群組的 Gibbs 移動**：整體平移會帶著各群的平均走。和其他群連結弱的群，連同主要由它們作答的題目一起移動，方向在燒入期由作答資訊算出。
-- **標準誤**：`cond_se(fit)`，ECM 的 ML 或 MAP 用觀察資訊（數值 Hessian）加 delta 法。`method = "xpd"` 是分數外積。不可識別的元素給 NA。Gibbs 用事後標準差，不需要這個。
-- **貝氏 lasso**：`b ~ double_exponential(0, s)`（要 jaba.graph 0.4.2）。ECM 是軟門檻，Gibbs 是 Park 與 Casella 的尺度混合。
-- **尖峰與厚板**：`gam ~ bernoulli(pi)` 與 `lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))` 是 SSVS。`gam` 加 `|> enumerate()` 是 EMVS，要從好的起始值（例如 ML）開始，不然會停在全部是尖峰的局部極大。
-- **bifactor**：一般因素 `g ~ normal(0, 1, dim = N) |> quadrature()` 加特定因素 `s ~ normal(0, 1, dim = c(N, S)) |> quadrature()` 自動做維度縮減，每人的成本是 S Q^2。
-- **Stroud 7**：`cond_ecm(n_nodes = "stroud7")` 給 3 到 6 維的 multi_normal，3 維 27 點。不做適應時偏粗，不是預設。
-- **多維 GRM**：multi_normal 的非共軛子宣告（次序反應）在 Gibbs 改用逐單位 MH。
-- **探索式 CDM**：二元、加法主效果的 SSVS 版（見 `tests/testthat/test-ecdm.R`）。
-- **廣義 EM**：沒有封閉解的 CM 步（次序與名義題目的參數）預設只走一步牛頓（`cond_ecm(cm_steps = 1)`）。PCM、GPCM、GRM、TPPCM 快 7 到 13 倍，收斂到同一個解。
-- **觀測資料檢查**：`cond_model()` 擋下超出定義域的觀測值（bernoulli 的 2、poisson 的負數或小數、NA）。截斷常數在兩尾不再下溢。
-- **記憶體保護**：ECM 建格點前估計主要陣列大小，超過實體記憶體一半就報錯。`options(jaba.memory_limit_gb = )` 可改，`Inf` 關掉。
-- **Gibbs 的 MH 提議**：`cond_gibbs(mh = "newton")`（預設）把共用單位的區塊（一題的 `a` 與 `cc`）合成一組，用燒入期學到的曲率一次提議整組。每 5 次掃描有一次改用隨機漫步。`mh = "rw"` 回到逐元素隨機漫步。
-- **群移動**：`cond_gibbs(moves = TRUE)`（預設）自動找出讓概似不變的平移、縮放與剪切（`theta + d` 配切點 `+ a d`，`theta * k` 配 `a / k`，`zeta + d theta` 配 `rho - d`），沿著軌道用切片抽樣。`cond_check_mixing()` 用完整的對數聯合密度檢查這兩種步驟。GRM、PCM、GPCM、NRM、TPPCM 的 ESS／秒明顯提高。共軛的 2PL 只提高一點（每秒 55 → 64）。
-- **式子的 C++ 求值**（`R/expr.R`、`src/expr.cpp`）：宣告的式子第一次用到時編譯，索引只算一次，之後求值、算概似、加總在一個多緒的 C++ 迴圈做完。每個式子先抽幾列和逐列求值比對，不一致就改走逐列求值。經過類別變數的索引與不認得的函數照舊走 R。Gibbs（N = 1000，J = 8，3000 次掃描，4 執行緒）：GRM 37.8 → 10.0 秒，TPPCM 48.7 → 13.0，NRM 222.8 → 10.4，2PL（J = 10）12.2 → 4.9。
-- **亂數**：`cond_gibbs(rng = "stream")` 成為預設，PG 與 probit 擴充變數多緒抽，結果和執行緒數無關。`rng = "r"` 用 R 的亂數，單緒。
-- **修正**：`X %*% b` 與 `inprod()` 以前把所有列加總成一個數，平均是錯的。
-- **聯合 CM 步**：同一題的斜率與截距走一步聯合牛頓。NRM 的 ML 從 5.9 秒降到 1.1 秒（N = 1000，J = 8），和 TPPCM 同速。
-- **非對稱 Laplace**：`asymmetric_laplace()` 的概似在 Gibbs 用常態混合（Kozumi 與 Kobayashi，2011），平均的區塊是共軛的。ECM 會警告：密度有折點，積分不準。
-- **測過的 RT 與其他模型**（`tests/testthat/test-rt.R`）：聯合 RT-IRT（null、latreg、cross）、testlet、條件相依、右設限、MNLFA、rank-1 TPPCM、LNIRT。右設限寫成 `one ~ bernoulli(probit = (mu - lim) / s)`，rank-1 寫成 `disc = al[item] * g[1:L]`。
-- **多變量常態抽樣**：`mvn_draw` 改用 libjaba 的 `rmvn_prec`，一次呼叫抽所有單位，抽樣和舊版相同，CFA 的 Gibbs 快 4.6 倍。
+- **User-defined distributions**: after
+  `cond_distribution("gumbel", c("mu", "beta"), logd = function(x, mu, beta) ...)` registers it, a model can
+  have `y ~ gumbel(m[g], s, observed = TRUE)` or `b ~ gumbel(0, 1, dim = J)`. Only distributions with one number
+  per row and scalar arguments are accepted. The package does not know its form, so the parameters involved use
+  MH in Gibbs and a numerical Newton method in ECM.
+- **Gibbs by marginal sampling**: `cond_gibbs(collapse = TRUE)`. Ability is eliminated with the same grid as in
+  ECM, persons with the same posterior are merged into one class, and the parameters are drawn directly from the
+  marginal posterior (collapsed Gibbs). It draws from the posterior whose mode `cond_ecm(prior = "map")` finds.
+  It first runs ECM, then computes the curvature at the mode, and after that each step proposes all parameters
+  at once from the normal approximation (MH) and computes the marginal likelihood only once, so the cost depends
+  on the number of classes, not on the number of persons. The ability of each person is returned as posterior
+  mean and standard deviation (`eap`, `psd`). It needs one `quadrature()` variable, and the elements of a
+  parameter block must be independent of each other. Off by default.
+- **Steps, ctx and callbacks**: `cond_setup()`, `set_step()`, `add_step()`, `cond_fit()`, `cond_callback()`,
+  modelled on luz (see above). One sweep of Gibbs and one iteration of ECM are now a series of named steps; the
+  built-in draws and estimates do not change.
+- **Fix**: for expressions whose probability is numerically 0 or 1 at some nodes (for example the complementary
+  log-log link written as `1 - exp(-exp(eta))`), the weight 0 times −Inf became NaN in ECM, and the CM step did
+  not move but convergence was reported. Now these nodes are not counted; there is a warning when the expected
+  value cannot be computed.
+- **Affine fast path**: when the linear predictor is affine in the integrated variables, the E step and the CM
+  step expand the nodes in C++ (`R/affine.R`, `src/nodes.cpp`); models with several categories are 3 to 4 times
+  faster, binary and normal models 2 to 3 times.
+- **Threads**: `cond_threads(n)`. The core of ECM uses RcppParallel, and the result does not depend on the
+  number of threads. `cond_gibbs(rng = "stream")` draws the PG and probit augmentation variables in parallel,
+  with one xoshiro256++ random number stream for every 4096 rows; the seed is determined by `set.seed()`.
+- **Likelihood and gradient computed together**: for the Newton proposals (Gibbs) and the Newton CM steps (ECM)
+  of PCM, GPCM, TPPCM, NRM and GRM (logit, probit), one pass through the data gives the value, the gradient and
+  the Hessian (`.score_by`, `.affine_score`), without differences direction by direction. Binary and normal
+  models are as before.
+- **Models with several categories and several groups**: `theta ~ normal(mu[g], sqrt(s2[g])) |> quadrature()`
+  now also works with `partial_credit()`. The adaptive grid is replaced automatically when the posterior
+  distributions move too far. Without `init`, `cond_ecm()` uses `cond_start()` to get starting difficulties from
+  the conditional likelihood.
+- **Parameter expansion of the location**: when one element of the mean in the ability prior is fixed with
+  `fix()` (the reference group), ML first frees it to converge and then shifts back; the likelihood does not
+  change. Without this step, EM moves only a tiny bit per step along the direction of the overall shift.
+- **Gibbs moves for several groups**: the overall shift takes the group means along. A group that is weakly
+  linked to the other groups moves together with the items answered mainly by it; the direction is computed from
+  the response information during burn-in.
+- **Standard errors**: `cond_se(fit)` uses the observed information (numerical Hessian) plus the delta method
+  for the ML or MAP of ECM. `method = "xpd"` is the outer product of the scores. Elements that are not
+  identified get NA. Gibbs uses the posterior standard deviation and does not need this.
+- **Bayesian lasso**: `b ~ double_exponential(0, s)` (needs jaba.graph 0.4.2). ECM is a soft threshold, Gibbs is
+  the scale mixture of Park and Casella.
+- **Spike-and-slab**: `gam ~ bernoulli(pi)` with `lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))` is SSVS.
+  `gam` with `|> enumerate()` is EMVS; it must start from good starting values (for example ML), otherwise it
+  stops at the local maximum where everything is spike.
+- **bifactor**: a general factor `g ~ normal(0, 1, dim = N) |> quadrature()` plus specific factors
+  `s ~ normal(0, 1, dim = c(N, S)) |> quadrature()` get dimension reduction automatically; the cost per person
+  is S Q^2.
+- **Stroud 7**: `cond_ecm(n_nodes = "stroud7")` for multi_normal with 3 to 6 dimensions, 27 points in 3
+  dimensions. It is rather rough without adaptation, and it is not the default.
+- **Multidimensional GRM**: a multi_normal with child declarations that are not conjugate (ordinal responses)
+  now uses MH unit by unit in Gibbs.
+- **Exploratory CDM**: the SSVS version with binary data and additive main effects (see
+  `tests/testthat/test-ecdm.R`).
+- **Generalized EM**: CM steps without a closed form (parameters of ordinal and nominal items) take only one
+  Newton step by default (`cond_ecm(cm_steps = 1)`). PCM, GPCM, GRM and TPPCM are 7 to 13 times faster and
+  converge to the same solution.
+- **Checks of observed data**: `cond_model()` refuses observed values outside the domain (2 for bernoulli,
+  negative numbers or fractions for poisson, NA). Truncation constants no longer underflow in the two tails.
+- **Memory guard**: before ECM builds the grid, the size of the main arrays is estimated, and more than half of
+  the physical memory gives an error. `options(jaba.memory_limit_gb = )` changes this, `Inf` turns it off.
+- **MH proposals in Gibbs**: `cond_gibbs(mh = "newton")` (default) combines blocks that share a unit (`a` and
+  `cc` of one item) into a group and proposes the whole group at once with the curvature learned during burn-in.
+  One in every 5 sweeps uses a random walk instead. `mh = "rw"` goes back to the random walk element by element.
+- **Group moves**: `cond_gibbs(moves = TRUE)` (default) automatically finds the shifts, scalings and shears that
+  leave the likelihood unchanged (`theta + d` with cutpoints `+ a d`, `theta * k` with `a / k`, `zeta + d theta`
+  with `rho - d`) and uses slice sampling along the orbit. `cond_check_mixing()` checks both kinds of steps with
+  the full log joint density. ESS per second is clearly higher for GRM, PCM, GPCM, NRM and TPPCM. For the
+  conjugate 2PL it is only a little higher (55 → 64 per second).
+- **Evaluation of expressions in C++** (`R/expr.R`, `src/expr.cpp`): the expressions of a declaration are
+  compiled the first time they are used, the indices are computed only once, and after that evaluation,
+  likelihood and sums are done in one C++ loop with threads. For each expression a few rows are first compared
+  with evaluation row by row; when they do not agree, it is evaluated row by row. Indices that go through a
+  class variable and unknown functions are still evaluated in R. Gibbs (N = 1000, J = 8, 3000 sweeps, 4
+  threads): GRM 37.8 → 10.0 seconds, TPPCM 48.7 → 13.0, NRM 222.8 → 10.4, 2PL (J = 10) 12.2 → 4.9.
+- **Random numbers**: `cond_gibbs(rng = "stream")` is now the default; the PG and probit augmentation variables
+  are drawn with several threads, and the result does not depend on the number of threads. `rng = "r"` uses the
+  random numbers of R with a single thread.
+- **Fix**: `X %*% b` and `inprod()` used to sum all rows into one number, so the mean was wrong.
+- **Joint CM step**: the slopes and intercepts of one item take one joint Newton step. The ML of the NRM goes
+  from 5.9 seconds down to 1.1 seconds (N = 1000, J = 8), as fast as the TPPCM.
+- **Asymmetric Laplace**: the likelihood of `asymmetric_laplace()` uses a normal mixture in Gibbs (Kozumi and
+  Kobayashi, 2011), and the block of the mean is conjugate. ECM gives a warning: the density has a kink, so the
+  integral is not accurate.
+- **RT and other models that were tested** (`tests/testthat/test-rt.R`): joint RT-IRT (null, latreg, cross),
+  testlet, conditional dependence, right censoring, MNLFA, rank-1 TPPCM, LNIRT. Right censoring is written as
+  `one ~ bernoulli(probit = (mu - lim) / s)`, rank-1 as `disc = al[item] * g[1:L]`.
+- **Multivariate normal draws**: `mvn_draw` now uses `rmvn_prec` of libjaba and draws all units in one call; the
+  draws are the same as in the old version, and Gibbs for the CFA is 4.6 times faster.

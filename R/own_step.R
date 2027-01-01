@@ -1,7 +1,9 @@
-# 使用者自己的步驟：ecm(m_step = ) 與 gibbs(draw_step = )，R 函數或 Rcpp 編譯的函數 ---------------------
+# The user's own steps: ecm(m_step = ) and gibbs(draw_step = ), R functions or functions compiled by Rcpp ----------------
 
-# 交給使用者的值是新的一份：C++ 的 NumericVector 不複製，在原地改 x 會改到引擎手上的值。
-# 一律是 double；一維的沒有 dim，二維以上（門檻矩陣）留著 dim，沒有名稱
+# The values given to the user are a new copy: NumericVector of C++ does not copy, so changing x in place would change the
+# values held by the engine.
+# Always double; one-dimensional ones have no dim, those with two or more dimensions (threshold matrices) keep dim; no
+# names
 own_copy <- function(x) {
   if (!is.numeric(x)) return(x)
   out <- as.vector(x) + 0
@@ -9,20 +11,21 @@ own_copy <- function(x) {
   out
 }
 
-# target(x)：每個元素（共用單位的區塊是每個單位）的對數密度，其他的值不動。fix() 的元素一直是原值，
-# 所以整個單位一起提議、一起接受時也對。density(values) 是引擎的目標
+# target(x): the log density of each element (of each unit in blocks that share units), with the other values unchanged.
+# The elements of fix() always keep their original value, so this is also right when a whole unit is proposed together
+# and accepted together. density(values) is the target of the engine
 own_target <- function(cm, b, values, density) {
   function(x) {
     if (length(x) != b$n_elem) stop(sprintf("target() of `%s` needs %d values, not %d", b$var, b$n_elem, length(x)), call. = FALSE)
     values[[b$var]][] <- as.numeric(x)
-    # 從 C++ 呼叫時，使用者的亂數狀態不能動（src/own_step.cpp）
+    # When called from C++, the state of the user's random numbers must not move (src/own_step.cpp)
     .hold_rng(TRUE)
     on.exit(.hold_rng(FALSE))
     as.vector(density(enforce_fixed(cm, values)))
   }
 }
 
-# 抽樣用的 target：不在支撐裡、或算不出來的是 -Inf
+# The target for drawing: -Inf when outside the support or when it cannot be computed
 draw_target <- function(cm, b, values) {
   own_target(cm, b, values, \(values) {
     out <- suppressWarnings(block_target(cm, b, values))
@@ -39,8 +42,9 @@ check_own_list <- function(steps, call, arg) {
   if (length(twice) > 0) stop(sprintf("%s: `%s` has two functions for `%s`", call, arg, twice[1]), call. = FALSE)
 }
 
-# 把使用者的抽樣步驟放進計畫：區塊當成沒有封閉解的（"mh"），b$own 是使用者的函數，含有它的合併步驟拿掉。
-# 能不能用只看計畫
+# Puts the user's draw steps into the plan: the block is treated as one without a closed form ("mh"), b$own is the user's
+# function, and merged steps that contain it are removed.
+# Whether it can be used is decided from the plan alone
 plan_draw_step <- function(cm, plan, draw_step, collapse = FALSE) {
   if (length(draw_step) == 0) return(plan)
   check_own_list(draw_step, "gibbs()", "draw_step")
@@ -63,8 +67,9 @@ plan_draw_step <- function(cm, plan, draw_step, collapse = FALSE) {
   plan
 }
 
-# 使用者的抽樣步驟。f(x, target, values) 回傳新的值。引擎檢查個數、有限、在支撐裡，密度是 0 的值不收。
-# accepted / tries 記有動的次數，一次也沒動時 check_moved() 會停
+# The user's draw step. f(x, target, values) returns the new values. The engine checks that the count is right, that they
+# are finite and inside the support; values with density 0 are not accepted.
+# accepted / tries count how often it moved; when it never moved, check_moved() stops
 own_draw <- function(cm, b, state) {
   v <- b$var
   now <- state$values[[v]]
@@ -82,7 +87,7 @@ own_draw <- function(cm, b, state) {
   if (!any(bad)) {
     unit <- b$unit %||% seq_len(b$n_elem)
     bad <- free & !is.finite(target(x))[unit]
-    # 起點的密度可以是 0：還沒離開的不算錯
+    # The density at the starting point may be 0: not having left it yet is not an error
     if (any(bad)) bad <- bad & is.finite(target(now))[unit]
   }
   if (any(bad)) {

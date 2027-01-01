@@ -1,17 +1,20 @@
-# 個人分數：題目參數固定在 ECM 的解，對每個人的積分變數（一維）求點估計
+# Person scores: with the item parameters fixed at the ECM solution, a point estimate of the (one-dimensional) integrated
+# variable of each person
 #
-# - wle：Warm (1989) 的加權概似估計，解 S(θ) + J(θ) / (2 I(θ)) = 0
-# - jeffreys：Jeffreys 先驗的 MAP，最大化 log L(θ) + ½ log I(θ)，即 S + I′ / (2 I) = 0。
-#   兩者差 Σ_k p_k l′_k l″_k / (2I)。θ 是指數族的典型參數時（Rasch、PCM、GPCM、2PL logit、NRM）
-#   這一項是 0（Firth 1993）。logit 累積模型（GRM）數值上也是 0（三個 θ 都在 1e-8 內），
-#   probit 不是。kits 的「WLE」是這一種
-# - map：先驗（模型裡的常態先驗）的後驗眾數
+# - wle: the weighted likelihood estimate of Warm (1989), solves S(θ) + J(θ) / (2 I(θ)) = 0
+# - jeffreys: the MAP with the Jeffreys prior, maximises log L(θ) + ½ log I(θ), that is, S + I′ / (2 I) = 0.
+#   The two differ by Σ_k p_k l′_k l″_k / (2I). When θ is the canonical parameter of an exponential family (Rasch, PCM,
+#   GPCM, 2PL logit, NRM) this term is 0 (Firth 1993). In the cumulative logit model (GRM) it is numerically 0 too (within
+#   1e-8 at three values of θ), in the probit model it is not. The "WLE" of the kits is this one
+# - map: the posterior mode with the prior (the normal prior in the model)
 #
-# I(θ) = Σ_k p_k l′_k²，I′(θ) = Σ_k p_k l′_k (l′_k² + 2 l″_k)，J(θ) = Σ_k p_k l′_k (l″_k + l′_k²)，
-# l_k 是類別 k 的對數機率。離散反應列舉每個類別；常態反應的 l″ 是常數，只貢獻 S 與 I。
+# I(θ) = Σ_k p_k l′_k², I′(θ) = Σ_k p_k l′_k (l′_k² + 2 l″_k), J(θ) = Σ_k p_k l′_k (l″_k + l′_k²),
+# l_k is the log probability of category k. Discrete responses enumerate every category; for normal responses l″ is
+# constant, and they contribute only to S and I.
 
-# 標準誤是 1 / sqrt(I)（map 是 1 / sqrt(I + 先驗的精確度)），和 TAM::tam.wle() 相同，mirt::fscores() 的不同。
-# range：找解的區間。tol：區間比它短就停
+# The standard error is 1 / sqrt(I) (for map 1 / sqrt(I + precision of the prior)), the same as TAM::tam.wle() and
+# different from mirt::fscores().
+# range: the interval in which the solution is searched. tol: stop when the interval is shorter than this
 person_scores <- function(fit, method = c("wle", "jeffreys", "map"), range = c(-7, 7), tol = 1e-9) {
   method <- match.arg(method)
   setup <- fit$setup
@@ -36,7 +39,8 @@ person_scores <- function(fit, method = c("wle", "jeffreys", "map"), range = c(-
   hi <- rep(range[2], n)
   g_lo <- g(lo)
   g_hi <- g(hi)
-  # 估計式在區間內不變號時（例如極端分數的 MLE），取 g 指向的端點
+  # When the estimating equation does not change sign within the interval (for example the MLE of an extreme score), take
+  # the end that g points to
   bracket <- !is.na(g_lo) & !is.na(g_hi) & g_lo > 0 & g_hi < 0
   mid <- (lo + hi) / 2
   while (max(hi - lo) > tol) {
@@ -56,7 +60,7 @@ person_scores <- function(fit, method = c("wle", "jeffreys", "map"), range = c(-
   data.frame(estimate = theta, se = 1 / sqrt(info))
 }
 
-# 每個人在 θ = t 的 S、I、I′、J（向量，長度 n）
+# S, I, I′ and J of each person at θ = t (vectors of length n)
 score_parts <- function(cm, setup, values, v, t, n, h = 1e-4) {
   S <- I <- I1 <- J <- numeric(n)
   for (ch in setup$latent_children) {
@@ -71,7 +75,7 @@ score_parts <- function(cm, setup, values, v, t, n, h = 1e-4) {
     Lp <- at(t + h)
     Lm <- at(t - h)
     if (is.null(L0$logp)) {
-      # 常態反應：l″ 是常數，只貢獻 S 與 I
+      # Normal responses: l″ is constant, they contribute only to S and I
       d1 <- (Lp$obs - Lm$obs) / (2 * h)
       d2 <- (Lp$obs - 2 * L0$obs + Lm$obs) / h^2
       S <- S + sum_by(d1[rows], e, n)
@@ -94,7 +98,8 @@ score_parts <- function(cm, setup, values, v, t, n, h = 1e-4) {
   list(S = S, I = I, I1 = I1, J = J)
 }
 
-# 宣告 k 每一列所有類別的對數機率（n × K）與觀測到的類別位置。常態反應回傳觀測值的對數密度
+# The log probabilities of all categories in each row of declaration k (n × K) and the position of the observed category.
+# For normal responses returns the log density of the observed value
 category_logp <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   x <- decl_target(cm, k, values)

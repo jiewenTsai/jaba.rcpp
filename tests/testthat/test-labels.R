@@ -1,4 +1,4 @@
-# 標籤（cm$labels）、留下來的模型與資料（cm$source）、Gibbs 結果裡的 cm
+# Labels (cm$labels), the model and data that are kept (cm$source), cm in the Gibbs result
 
 items <- c("item01", "item02", "item03")
 
@@ -31,7 +31,7 @@ test_that("a factor index gives the names of the elements in every method", {
   expect_equal(summary(g)$par[1:4], full)
   gc <- cond_gibbs(cm, n_iter = 10, n_burn = 10, collapse = TRUE)
   expect_equal(colnames(gc$draws), full)
-  # 值的順序與沒有標籤的模型相同，名稱是編號
+  # The order of the values is that of the model without labels, and the names are numbers
   d <- label_data()
   d$item <- as.integer(d$item)
   plain <- cond_ecm(cond_model(model_label, d))
@@ -54,10 +54,10 @@ test_that("coords names the dimensions, for vectors and matrices", {
 test_that("elem_names() without labels numbers the elements", {
   expect_equal(elem_names("s", 1), "s")
   expect_equal(elem_names("a", 3), c("a[1]", "a[2]", "a[3]"))
-  # 一軸有標籤、另一軸沒有：沒有的那一軸用編號
+  # One axis has labels and the other does not: the one without uses numbers
   cm <- list(labels = list(L = list(c("x", "y"), NULL)), values = list(L = matrix(0, 2, 2)))
   expect_equal(elem_names("L", 4, cm), c("L[x,1]", "L[y,1]", "L[x,2]", "L[y,2]"))
-  # 長度對不上時不用標籤
+  # No labels when the length does not match
   expect_equal(elem_names("L", 3, cm), c("L[1]", "L[2]", "L[3]"))
 })
 

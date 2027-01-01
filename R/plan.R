@@ -1,13 +1,18 @@
-# 規劃器：決定每個區塊怎麼更新 --------------------------------------------------
+# The planner: decides how each block is updated -------------------------------
 
-# 每個要估的變數是一個區塊，更新方式（b$update）只看式子決定：
-#   normal  先驗是常態（可以截斷），讀它的宣告都是 logit、probit 或常態，區塊在線性預測式裡是仿射、不進尺度
-#   gamma   先驗是沒有截斷的 gamma，子宣告是常態或對數常態，平均不含區塊，精確度 1 / sd^2 = c * x；invgamma 是變異數 sd^2 = c * x
-#   mh      其餘，逐元素的隨機漫步。給定輔助變數才有閉式的區塊另外記在 b$exact（R/exact_steps.R），ECM 把它們當 mh
-# 合併步驟放在 attr(, "groups")：自動找到的（題目步驟、高度相關的係數，auto = TRUE）和 cut 要的。有 cut 的計畫沒有目標函數，ECM 不收
+# Every estimated variable is a block. How it is updated (b$update) depends only on the expressions:
+#   normal  the prior is normal (truncation is allowed), every declaration that reads it is logit, probit or normal,
+#           and the block is affine in the linear predictor and does not enter a scale
+#   gamma   the prior is an untruncated gamma, the children are normal or lognormal, the mean does not contain the
+#           block, and the precision is 1 / sd^2 = c * x; for invgamma the variance is sd^2 = c * x
+#   mh      the rest, an elementwise random walk. A block with a closed form only given auxiliary variables is also
+#           noted in b$exact (R/exact_steps.R); ECM treats it as mh
+# Joint steps are in attr(, "groups"): those found automatically (item steps, strongly correlated coefficients, auto
+# = TRUE) and those that cut needs. A plan with cut has no objective, so ECM does not accept it
 cond_plan <- function(cm, cut = NULL) keep_seed(cond_plan_impl(cm, cut))
 
-# 規劃器的數值檢查用到亂數（擾動值），keep_seed() 讓使用者的 .Random.seed 不受影響
+# The numerical checks of the planner use random numbers (perturbed values); keep_seed() leaves the .Random.seed of the
+# user unaffected
 cond_plan_impl <- function(cm, cut = NULL) {
   cut <- check_cut(cm, cut)
   blocks <- lapply(cm$est_vars, \(v) plan_block_cut(cm, v, cut[[v]]))
@@ -31,7 +36,7 @@ cond_plan_impl <- function(cm, cut = NULL) {
     if (length(cut) > 0) stop("jaba: `cut` is not available with conditional likelihood (cml)", call. = FALSE)
     blocks <- plan_cml(cm, blocks)
   }
-  # 有 cut 時向量不和標準差一起抽
+  # With cut a vector is not drawn together with its standard deviation
   for (v in names(blocks)) {
     if (identical(blocks[[v]]$update, "curve") && length(cut) > 0) blocks[[v]]$update <- "mh"
     more <- if (is.null(cm$cml)) exact_update(cm, v, blocks[[v]])
@@ -45,7 +50,7 @@ cond_plan_impl <- function(cm, cut = NULL) {
   out
 }
 
-# cut = list(theta = "lt")：名稱要對，而且 theta 真的有被 lt 讀到
+# cut = list(theta = "lt"): the names must be right, and theta must really be read by lt
 check_cut <- function(cm, cut) {
   if (length(cut) == 0) return(NULL)
   if (!is.list(cut) || is.null(names(cut)) || !all(vapply(cut, is.character, logical(1)))) {
@@ -74,7 +79,7 @@ check_block_names <- function(names, choices, arg) {
     paste(choices, collapse = ", ")), call. = FALSE)
 }
 
-# 拿掉 cut 的宣告之後再規劃：讀到 v 的列裡沒有它們
+# Plan after removing the declarations that are cut: they are not among the rows that read v
 plan_block_cut <- function(cm, v, cut) {
   if (is.null(cut)) return(plan_block(cm, v))
   k <- which(vapply(cm$ir$decls, \(d) d$target %in% cut && d$target != v, logical(1)))
@@ -85,16 +90,17 @@ plan_block_cut <- function(cm, v, cut) {
   b
 }
 
-# cut 之後的抽樣不是來自同一個聯合分配，給定 theta 的那些參數要跟得上 theta 每一次的新值，結果才是
-# cut 分配（Plummer, 2015）。逐一抽時係數會偏向舊的 theta，所以把 cut 的宣告裡的常態區塊合成一步，
-# 元素最多的那個（每人一個）積分掉。做不到時發出警告
+# The draws after a cut do not come from one joint distribution. The result is the cut distribution (Plummer, 2015) only
+# when the parameters given theta keep up with every new value of theta. Drawn one by one, the coefficients lean towards
+# the old theta, so the normal blocks in the declarations that are cut are merged into one step, and the one with the most
+# elements (one per person) is integrated out. Warns when this is not possible
 cut_groups <- function(cm, blocks, groups) {
   used <- unlist(lapply(Filter(\(g) g$kind == "normal", groups), \(g) c(g$vars, g$out)))
   cut <- unique(unlist(lapply(blocks, `[[`, "cut")))
   out <- list()
   for (k in cut) {
     member <- Filter(\(b) is.null(b$cut) && k %in% c(b$prior_decl, vapply(b$children, `[[`, integer(1), "decl")), blocks)
-    # 尺度不必一起抽
+    # The scales need not be drawn together
     member <- Filter(\(b) (b$exact %||% b$update) %in% c("normal", "coef", "mh", "mvnormal", "lasso"), member)
     if (length(member) < 2 || any(names(member) %in% used)) next
     member <- member[order(vapply(member, `[[`, numeric(1), "n_elem"))]
@@ -113,13 +119,13 @@ cut_groups <- function(cm, blocks, groups) {
   out
 }
 
-# 自動找到的合併步驟：題目步驟，再來是其餘區塊裡高度相關的係數
+# Joint steps that are found automatically: item steps, then strongly correlated coefficients among the other blocks
 auto_groups <- function(cm, blocks) {
   items <- find_item_groups(cm, blocks)
   c(items, find_line_groups(cm, blocks[setdiff(names(blocks), unlist(lapply(items, `[[`, "vars")))]))
 }
 
-# CML：題目參數合成一個 "cml" 區塊，theta 與它的超參數不更新
+# CML: the item parameters are merged into one "cml" block; theta and its hyperparameters are not updated
 plan_cml <- function(cm, blocks) {
   cml <- cm$cml
   vars <- cml$item_vars
@@ -138,14 +144,15 @@ plan_block <- function(cm, v) {
     stop(sprintf("jaba: `%s` must be defined by exactly one declaration", v), call. = FALSE)
   }
   prior <- ir$decls[[prior_decl]]
-  # 先驗只有自由元素的列，區塊的長度照變數
+  # The prior has rows only for the free elements; the length of the block follows the variable
   n_elem <- length(cm$values[[v]])
   if (prior$dist == "dmnorm") return(plan_mvn_block(cm, v, prior_decl))
   if (prior$dist %in% mat_dists) return(plan_mat_block(cm, v, prior_decl))
-  # 向量值與離散的先驗先處理：Dirichlet 的子宣告每列讀整個向量，不走 child_maps() 的檢查
+  # Vector-valued and discrete priors are handled first: each row of a child declaration of a Dirichlet reads the whole
+  # vector and does not go through the checks of child_maps()
   if (prior$dist == "ddirch") {
     rows <- ddirch_rows(cm, prior_decl)
-    # 固定的機率向量沒有先驗列，但資料可以讀
+    # Fixed probability vectors have no prior row, but the data can read them
     all_rows <- if (is.null(cm$fixed[[v]])) rows else asplit(matrix(seq_len(n_elem), ncol = row_length(cm$fixed[[v]])), 1)
     return(list(var = v, prior_decl = prior_decl, n_elem = n_elem, rows = rows,
       children = dirichlet_children(cm, v, lapply(all_rows, as.vector)), update = "dirichlet", support = c(0, 1)))
@@ -153,7 +160,8 @@ plan_block <- function(cm, v) {
   if ((is_cat_dist(prior$dist) || prior$dist == "dbern") && reads_several_in_row(cm, v, prior_decl)) {
     return(plan_discrete_joint(cm, v, prior_decl))
   }
-  # multi_normal() 的平均讀到 v（成長曲線的平均、潛在迴歸的係數）：這些宣告另外處理，常態區塊改成聯合抽樣
+  # The mean of a multi_normal() reads v (the means of a growth curve, the coefficients of a latent regression): these
+  # declarations are handled separately, and the normal block is drawn jointly instead
   mvn_kids <- mvn_mean_children(cm, v)
   children <- child_maps(cm, v, skip = vapply(mvn_kids, `[[`, integer(1), "decl"))
   if (length(mvn_kids) > 0) {
@@ -189,8 +197,10 @@ plan_block <- function(cm, v) {
   }
   gamma_ok <- scale_ok("dgamma", -2)
   invgamma_ok <- scale_ok("dinvgamma", 2)
-  # Laplace 先驗（double_exponential()，也就是 tau = 0.5 的 dald）加上可以化成常態的子宣告：貝氏 lasso。
-  # Gibbs 用常態的尺度混合（每個元素一個 tau2，1 / tau2 是逆高斯），ECM 用軟門檻的精確 CM 步
+  # A Laplace prior (double_exponential(), that is, dald with tau = 0.5) with child declarations that can be turned into
+  # normals: the Bayesian lasso.
+  # Gibbs uses a scale mixture of normals (one tau2 per element, 1 / tau2 is inverse Gaussian), ECM an exact CM step with
+  # soft thresholding
   lasso_ok <- !is_ord && prior$dist == "dald" && !prior$truncated && is_laplace_prior(cm, prior_decl) &&
     all(child_types %in% c("logit", "probit", "gauss")) &&
     all(vapply(children, \(ch) is_affine(cm, v, ch), logical(1)))
@@ -208,21 +218,23 @@ plan_block <- function(cm, v) {
   )
 }
 
-# 先驗容許這個變數有多大
+# How large the prior allows this variable to be
 prior_reach <- function(cm, k) {
   a <- tryCatch(decl_args(cm, k, cm$values), error = function(e) NULL)
   s <- max(1, unlist(a[c("sd", "sigma")]))
   if (is.finite(s)) s else 1
 }
 
-# 仿射係數用 eta(t) - eta(0) 求。變數的單位很大（1e16，係數 1e-8）時 t = 1 的差被 eta 的捨入誤差蓋掉，
-# 所以 t 跟著變數的大小走。平常的單位是 1；2 的次方，除回去沒有捨入
+# The affine coefficient is computed as eta(t) - eta(0). When the unit of the variable is very large (1e16, coefficient
+# 1e-8), the difference at t = 1 is lost in the rounding error of eta,
+# so t follows the size of the variable. It is 1 for ordinary units; a power of 2, so dividing back has no rounding
 affine_step <- function(b, values) {
   m <- max(b$reach, abs(values[[b$var]]), 1)
   if (is.finite(m) && m > 1e4) 2^ceiling(log2(m)) else 1
 }
 
-# 式子裡出現的所有函數名稱（用來判斷是否含使用者自訂 R 函數而需退回數值檢查）
+# The names of all functions in an expression (used to decide whether it contains user-defined R functions, so that a
+# fallback to numerical checks is needed)
 expr_call_heads <- function(e) {
   if (!is.call(e)) return(character())
   hd <- if (is.name(e[[1L]])) as.character(e[[1L]]) else ""
@@ -236,14 +248,15 @@ std_ast_funs <- c(
   "phi", "Phi", "iprobit", "pnorm", "probit", "qnorm", "icloglog", "pmax", "pmin"
 )
 
-# 檢查式子讀到的估計變數中是否有任何「尚有自由元素未固定」的變數
+# Checks whether any estimated variable read by the expressions still has free elements that are not fixed
 expr_reads_free_est <- function(cm, exprs) {
   vs <- intersect(unique(unlist(lapply(exprs, all.vars))), cm$est_vars)
   if (length(vs) == 0L) return(FALSE)
   any(vapply(vs, \(w) any(free_mask(cm, w, length(cm$values[[w]]))), logical(1)))
 }
 
-# dald 的 tau 恆為 0.5，而且 mu、sigma 不讀未固定的估計變數（目前的 lasso 只收常數的先驗）
+# tau of the dald is always 0.5, and mu and sigma read no estimated variable that is not fixed (the present lasso accepts
+# only constant priors)
 is_laplace_prior <- function(cm, k) {
   da <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])
   if (expr_reads_free_est(cm, da)) return(FALSE)
@@ -251,18 +264,21 @@ is_laplace_prior <- function(cm, k) {
   all(a$tau == 0.5)
 }
 
-# 精確度與變異數區塊：子宣告是常態，平均不依賴 v，而且 sd^power = c * v[elem]（c 不依賴 v）。
-# power = -2：精確度（gamma 先驗）。power = 2：變異數（inv_gamma 先驗）。只看式子
+# Precision and variance blocks: the child declaration is normal, its mean does not depend on v, and
+# sd^power = c * v[elem] (c does not depend on v).
+# power = -2: precision (gamma prior). power = 2: variance (inv_gamma prior). Only the expressions are looked at
 is_scale_linear <- function(cm, v, child, power) {
   fam <- cm$families[[child$decl]]
   if (v %in% all.vars(fam$eta) || !one_element(cm, v, child)) return(FALSE)
-  # power = 1（標準差、ALD 的尺度）：ir_scale_trait() 只認得變異數與精確度，看式子是不是 v 的一次式
+  # power = 1 (standard deviation, scale of the ALD): ir_scale_trait() knows only variances and precisions, so check whether
+  # the expression is of first degree in v
   if (power == 1) return(affine_in(fam$scale, v) && zero_with(fam$scale, v))
   st <- jaba.graph::ir_scale_trait(fam$scale, v)
   st$ok && identical(st$kind, if (power == -2) "precision" else "variance")
 }
 
-# v 設成 1 時每列的 1 / sd^2（只取讀到 v 的列）。精確度區塊這是 c，變異數區塊這是 1 / c
+# 1 / sd^2 of each row when v is set to 1 (only the rows that read v). This is c for a precision block and 1 / c for a
+# variance block
 precision_coef <- function(cm, v, child, values) {
   fam <- cm$families[[child$decl]]
   values[[v]][] <- 1
@@ -270,7 +286,7 @@ precision_coef <- function(cm, v, child, values) {
   1 / (if (length(s) == 1L) s else pick(s, used_rows(child$elem)))^2
 }
 
-# 讀到 v 的宣告，以及每一列讀的是 v 的哪個元素
+# The declarations that read v, and which element of v each row reads
 child_maps <- function(cm, v, skip = integer()) {
   ir <- cm$ir
   reads <- var_reads(cm, v)
@@ -282,10 +298,11 @@ child_maps <- function(cm, v, skip = integer()) {
       stop(sprintf("jaba: the prior of `%s` reads `%s` itself; this is not supported", v, v), call. = FALSE)
     }
     if (anyDuplicated(sub$row)) {
-      # 索引裡有類別變數（p[item, cls[person]]）：每列讀的元素依目前的類別而定
+      # A class variable inside the index (p[item, cls[person]]): the element read by each row depends on the current class
       elem <- index_elem(cm, k, v, cm$values)
       if (is.null(elem)) {
-        # 一列讀好幾個元素（部分給分的步驟 d[item, 1:L]）：記下每列讀的元素，區塊改成以「單位」更新
+        # One row reads several elements (the steps d[item, 1:L] of partial credit): record the elements read by each row, and
+        # update the block by "unit" instead
         return(list(decl = k, target = d$target, var = v, elem = rep(NA_integer_, d$n_rows),
           type = cm$families[[k]]$type, multi = TRUE, row = sub$row - ir$gid0[k], row_elem = sub$elem))
       }
@@ -298,7 +315,8 @@ child_maps <- function(cm, v, skip = integer()) {
   out
 }
 
-# 先驗的支撐（MH 轉換用），已經和 lower、upper、uniform() 的已知界取交集。讀到未知數的界不算
+# The support of the prior (for the MH transformation), already intersected with the known bounds of lower, upper and
+# uniform(). Bounds that read an unknown do not count
 block_support <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "ddirch") return(c(0, 1))
@@ -307,23 +325,27 @@ block_support <- function(cm, k) {
   cm$transforms[[d$target]]$support
 }
 
-# 線性預測式在 v 上是不是仿射，而且尺度（sd、size）不依賴 v。只看式子
+# Whether the linear predictor is affine in v and the scale (sd, size) does not depend on v. Only the expressions are
+# looked at
 is_affine <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
   scales_free <- !any(vapply(list(fam$scale, fam$size, fam$tau), reads_any, logical(1), vars = v))
   scales_free && affine_in(fam$eta, v) && one_element(cm, v, child)
 }
 
-# 每一列只讀 v 的一個元素。固定的索引看讀取表（child_maps() 把讀好幾個的標成 multi）。
-# 索引會隨類別改變時，式子裡每一處的索引都要寫得一樣：v[z[i]] - v[w[i]] 在 z、w 剛好相同時看不出來
+# Each row reads only one element of v. For fixed indices look at the read table (child_maps() marks those that read
+# several as multi).
+# When an index changes with a class, the index must be written the same way everywhere in the expression:
+# v[z[i]] - v[w[i]] would go unnoticed when z and w happen to be equal
 one_element <- function(cm, v, child) {
   if (isTRUE(child$multi)) return(FALSE)
   !isTRUE(child$dynamic) || length(unique(index_calls(cm$ir$decls[[child$decl]]$rhs, v))) == 1L
 }
 
-# 其他估計變數加一點擾動（嚴格留在支撐與 ordered() 錐內，且不漏掉零初值的單側有界變數）
+# Perturb the other estimated variables a little (strictly inside the support and the cone of ordered(), and without
+# missing variables with a one-sided bound that start at 0)
 jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3, spread = list()) {
-  # 截斷界的式子直接求值：檢查它的 expr_entry() 會回頭呼叫這裡
+  # Evaluate the expressions of the truncation bounds directly: the expr_entry() that checks them would call back here
   cm$prog <- NULL
   for (w in cm$est_vars) {
     x <- values[[w]]
@@ -337,7 +359,8 @@ jitter_values <- function(cm, values, include_discrete = FALSE, sd = 0.3, spread
       next
     }
     if (d$dist == "ddirch" && length(cm$row_elems[[k]]) > 1) {
-      # 每題的機率向量起始值相同，不擾動就看不出讀錯題
+      # The probability vectors of all items have the same starting values; without a perturbation, reading the wrong item would
+      # not show
       for (e in cm$row_elems[[k]]) {
         u <- x[e] * exp(stats::rnorm(length(e), 0, 0.3))
         values[[w]][e] <- u / sum(u)
@@ -399,9 +422,10 @@ group_line <- function(g) {
 }
 
 
-# 一列讀到區塊好幾個元素時：同一列讀到的元素連成一個單位（例如一題的所有步驟）。
-# 區塊用 MH（Gibbs）或逐座標牛頓（ECM）更新，每次只動每個單位的第 h 個元素，
-# 目標函數是單位的總和（先驗加上讀到這個單位的列）
+# When one row reads several elements of the block: the elements read by the same row are linked into one unit (for
+# example all steps of an item).
+# The block is updated by MH (Gibbs) or coordinate-wise Newton (ECM), each time moving only the h-th element of each unit;
+# the objective is the total of the unit (the prior plus the rows that read this unit)
 plan_unit_block <- function(cm, v, prior_decl, children) {
   n <- length(cm$values[[v]])
   parent <- seq_len(n)
@@ -411,7 +435,8 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
   }
   for (ch in children) {
     if (!isTRUE(ch$multi)) next
-    # 每列的第一個元素和同列的其他元素連在一起。同一組元素會在很多列重複出現，只看不同的配對
+    # Link the first element of each row with the other elements of the same row. The same set of elements is repeated in many
+    # rows, so only distinct pairs are looked at
     first <- ch$row_elem[match(ch$row, ch$row)]
     new <- which(!duplicated(first * (n + 1) + ch$row_elem) & first != ch$row_elem)
     for (i in new) {
@@ -420,7 +445,8 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
       if (s != r) parent[s] <- r
     }
   }
-  # ordered() 耦合的相鄰元素也合併進同一個單位，避免同時提議後逐元素接受跳出排序錐或破壞細緻平衡
+  # Adjacent elements coupled by ordered() are merged into the same unit too, so that proposing them at the same time and
+  # accepting them element by element cannot leave the ordered cone or break detailed balance
   ord <- cm$ordered[[v]]
   if (!is.null(ord)) {
     for (i in seq_along(ord$lo)) {
@@ -441,7 +467,7 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
       if (max(unit) > 1) {
         stop(sprintf("jaba: `%s` has multiple coupled units and is read through a discrete index", v), call. = FALSE)
       }
-      # 只有一個單位：不管讀到哪個元素，每一列都屬於它（ECM 的期望目標用這張表加總）
+      # Only one unit: whichever element is read, every row belongs to it (the expected objective of ECM sums with this table)
       ch$unit_row <- rep(1L, length(ch$elem))
     } else {
       ch$unit_row <- unit[ch$elem]
@@ -463,7 +489,7 @@ plan_unit_block <- function(cm, v, prior_decl, children) {
     support = sup, ordered_tr = ord_tr, unit = unit, n_unit = max(unit), pos = pos)
 }
 
-# 單位區塊每個單位的對數條件密度（不含擴充變數）
+# The log conditional density of each unit of a unit block (without augmentation variables)
 unit_logtarget <- function(cm, b, values) {
   out <- order_penalty(cm, b, values[[b$var]])
   out <- out + sum_by(decl_loglik(cm, b$prior_decl, values), b$unit[cm$elem_of_row[[b$prior_decl]]], b$n_unit)

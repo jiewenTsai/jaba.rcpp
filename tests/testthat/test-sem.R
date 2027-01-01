@@ -1,4 +1,4 @@
-# 成長曲線（multi_normal 的平均要估）與 SEM（潛在迴歸）
+# Growth curves (the mean of multi_normal is estimated) and SEM (latent regression)
 
 test_that("growth curve and latent regression models plan exact blocks", {
   up <- \(m, d) vapply(cond_plan(cond_model(m, d)), `[[`, "", "update")
@@ -60,10 +60,12 @@ test_that("Gibbs recovers the growth means and the SEM path near lavaan's ML", {
   expect_lt(abs(mean(g$draws[, "beta"]) - beta_ml), 0.08)
 })
 
-# 慢，設 JABA_COND_LONG=true 才跑。
-# 先驗用單位尺度：集中參數化在模糊先驗（例如 mu ~ normal(0, 10)）與 N = 4 下混合很慢，
-# 鏈在 4 萬次內走不到先驗的尾巴，Geweke 會誤報（直接重複抽 mu 的條件分配是對的）。
-# 二次動差的 z 檢定要四階動差存在：逆 Wishart 要 df > p + 7，逆 Gamma 要 shape > 4
+# Slow, runs only with JABA_COND_LONG=true.
+# The priors have unit scale: with vague priors (for example mu ~ normal(0, 10)) and N = 4 the centered parameterization
+# mixes very slowly, the chain does not reach the tails of the prior within 40,000 draws, and Geweke gives a false alarm
+# (drawing the conditional distribution of mu directly again and again is right).
+# The z test of second moments needs fourth moments to exist: inverse Wishart needs df > p + 7, inverse Gamma needs
+# shape > 4
 test_that("Geweke: growth curve (joint mean block) and SEM samplers reproduce the prior", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
   growth <- jaba.graph::jaba_model({
@@ -85,7 +87,7 @@ test_that("Geweke: growth curve (joint mean block) and SEM samplers reproduce th
     y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * lam[item]) *
       (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item]), observed = TRUE)
   })
-  # sim_*() 會重設種子，所以先建模型再設種子
+  # sim_*() resets the seed, so build the models first and then set the seed
   cms <- list(cond_model(growth, sim_growth(N = 4, Tn = 3)), cond_model(sem, sim_sem(N = 4)))
   set.seed(13)
   for (cm in cms) {

@@ -1,5 +1,7 @@
-# 第 6 類：學校或評分者的隨機效果。常態列對閉式的邊際概似，二元列對手寫的積分。
-# 標準誤、多個起點、Gibbs 對手寫後驗、Geweke、標準差是 0 時要說
+# Type 6: random effects of schools or raters. Normal rows against the closed-form marginal likelihood, binary rows
+# against integration written by hand.
+# Standard errors, several starts, Gibbs against a posterior written by hand, Geweke, and a report when a standard
+# deviation is 0
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 school_models <- list(
@@ -22,7 +24,8 @@ school_models <- list(
   })
 )
 
-# K 個學校，每校 n 人，x 是學生的、z 是學校的預測變數。參數順序：m、b、w、t、s
+# K schools with n persons each; x is a predictor of the students, z of the schools. Order of the parameters: m, b, w,
+# t, s
 school_case <- function(type, K, n, t, seed) {
   set.seed(seed)
   k <- rep(seq_len(K), each = n)
@@ -64,7 +67,7 @@ test_that("schools, normal and logit rows: maximum, standard errors, and six sta
 })
 
 test_that("schools: an SD whose best value is 0 is reported, and the other estimates are those without schools", {
-  # 真值 0。找學校平均的變異比抽樣誤差小的資料
+  # The true value is 0. Looks for data where the school means vary less than sampling error
   for (type in names(school_models)) {
     k <- school_case(type, K = 10, n = 8, t = 0, seed = 33)
     at0 <- eight_climb(\(u) k$f(replace(c(u[1:3], 0, if (type == "normal") exp(u[4])), 4, 0)), numeric(if (type == "normal") 4 else 3))
@@ -84,7 +87,7 @@ test_that("schools: both Gibbs samplers have the hand-written posterior", {
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = k$names)
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+    # The merged sampler is slow, runs only with JABA_COND_LONG=true
     if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
       merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
       expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
@@ -92,7 +95,7 @@ test_that("schools: both Gibbs samplers have the hand-written posterior", {
   }
 })
 
-# 每個人由兩位評分者評分，人與評分者交叉
+# Each person is scored by two raters; persons and raters are crossed
 rated <- jaba.graph::jaba_model({
   b ~ normal(0, 1, dim = J)
   sr ~ lognormal(-0.5, 0.5)
@@ -124,7 +127,8 @@ test_that("crossed raters with laplace(): six starts reach one maximum", {
 
 test_that("crossed raters: the Gibbs sampler has the posterior of a sum over the raters' effects", {
   skip_on_cran()
-  # 三位評分者：效果的三維積分用格點直接加總，人的積分也是。b 固定成已知，只剩 sr 一個參數
+  # Three raters: the three-dimensional integral over the effects is a direct sum over a grid, and so is the integral over
+  # the persons. b is fixed as known, which leaves the single parameter sr
   d <- rated_data(N = 50, J = 2, R = 3, seed = 35)
   d$b0 <- c(-0.8, 0.8)
   m <- jaba.graph::jaba_model({
@@ -136,7 +140,7 @@ test_that("crossed raters: the Gibbs sampler has the posterior of a sum over the
   g <- eight_rule(0.4, 6)
   grid <- seq(-3.6, 3.6, by = 0.3)
   R <- as.matrix(expand.grid(grid, grid, grid))
-  # 每個人只碰到兩位評分者，所以先算每一對評分者的表
+  # Each person meets only two raters, so a table is computed first for every pair of raters
   ll <- 0
   for (i in seq_len(d$N)) {
     rows <- which(d$person == i)

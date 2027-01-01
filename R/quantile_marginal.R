@@ -1,9 +1,12 @@
-# 分位數模型（asymmetric_laplace()）的邊際對數概似。速度有封閉解，能力用等距的節點：
-#   cross 型：lt ~ asymmetric_laplace(... - zeta, s, q)，zeta 是常態：分段的常態面積（src/ald_integral.cpp）
-#   latent 型：zeta ~ asymmetric_laplace(m, s, q)，lt 是常態：兩段的封閉式
-# 折點都在 zeta 上，積分掉之後對能力只剩高階導數不連續。梯形法的誤差是間距的四次方，Gauss-Hermite 收斂慢得多。
+# The marginal log-likelihood of quantile models (asymmetric_laplace()). Speed has a closed form, ability uses equally
+# spaced nodes:
+#   type cross: lt ~ asymmetric_laplace(... - zeta, s, q), zeta is normal: piecewise normal areas (src/ald_integral.cpp)
+#   type latent: zeta ~ asymmetric_laplace(m, s, q), lt is normal: closed form in two pieces
+# All kinks are in zeta; once it is integrated out, only discontinuities in higher derivatives remain for ability. The
+# error of the trapezoidal rule is of the fourth power of the spacing; Gauss-Hermite converges much more slowly.
 
-# 模型合不合這個形狀。不用這條路時回傳 NULL；有 ALD 卻不合時停下來說原因
+# Whether the model has this form. Returns NULL when this route is not used; when there is an ALD but the form does not
+# fit, stops and gives the reason
 quantile_frame <- function(cm) {
   dist <- vapply(cm$ir$decls, \(d) if (identical(d$type, "stoch")) d$dist else "", "")
   target <- vapply(cm$ir$decls, `[[`, "", "target")
@@ -19,7 +22,8 @@ quantile_frame <- function(cm) {
   }
   if (length(latent) > 2) fail("it has more than two integrated variables")
   if (length(cm$latent$sum) > 0) fail("it has classes")
-  # 折點全部要在同一個變數上，而且它在資料裡只出現在 ALD 的列（先驗自己是 ALD 時只看先驗）
+  # All kinks must be in the same variable, and in the data it may appear only in the ALD rows (when its prior itself is an
+  # ALD, only the prior is looked at)
   data_decls <- user_data_decls(cm)
   z <- intersect(latent, target[ald])
   if (length(z) == 0) {
@@ -43,7 +47,7 @@ quantile_frame <- function(cm) {
     }
     if (target[k] %in% setdiff(cm$est_vars, c(z, other))) fail(sprintf("the prior of `%s` depends on an integrated variable", target[k]))
   }
-  # zeta[i] 的先驗只能讀同一個人的 theta[i]
+  # The prior of zeta[i] may read only theta[i] of the same person
   if (length(other) == 1) {
     r <- var_reads(cm, other)
     own <- which(cm$ir$row_decl == prior)
@@ -61,7 +65,7 @@ quantile_frame <- function(cm) {
     cm = cm, fail = fail)
 }
 
-# 每列屬於哪個人。兩個積分變數的元素要是同一個人
+# Which person each row belongs to. The elements of the two integrated variables must be of the same person
 quantile_units <- function(fr, k) {
   cm <- fr$cm
   rows <- which(cm$ir$row_decl == k)
@@ -79,20 +83,21 @@ quantile_units <- function(fr, k) {
   as.integer(unit)
 }
 
-# 先驗正負 8 個標準差之間的等距節點
+# Equally spaced nodes between plus and minus 8 standard deviations of the prior
 even_nodes <- function(Q) {
   x <- seq(-8, 8, length.out = Q)
   w <- stats::dnorm(x)
   list(nodes = x, weights = w / sum(w))
 }
 
-# 一組參數值的每個人的對數概似。grid：能力的節點（標準常態）
+# The log-likelihood of each person at one set of parameter values. grid: the nodes of ability (standard normal)
 quantile_loglik <- function(fr, values, grid) {
   cm <- fr$cm
   n <- fr$n
   z <- fr$z
   th <- fr$theta
-  # 式子 e 在 theta = 0、1、z = 0、1 的值：截距與兩個係數。不是直線時停下來
+  # The values of expression e at theta = 0, 1 and z = 0, 1: the intercept and two coefficients. Stops when it is not a
+  # straight line
   linear <- function(k, e, vars) {
     at <- function(tv, zv) {
       if (length(th) == 1) values[[th]][] <- tv
@@ -111,7 +116,7 @@ quantile_loglik <- function(fr, values, grid) {
     if (any(all.vars(e) %in% c(th, z))) fr$fail(sprintf("the scale of `%s` depends on an integrated variable", cm$ir$decls[[k]]$target))
     rep_len(as.numeric(eval_decl(cm, k, e, values)), cm$ir$decls[[k]]$n_rows)
   }
-  # 能力的節點（人 × 節點）與權重
+  # The nodes of ability (persons × nodes) and the weights
   if (length(th) == 1) {
     p <- defining_decl(cm, th)
     a <- jaba.graph::ir_dist_args(cm$ir$decls[[p]])
@@ -134,7 +139,7 @@ quantile_loglik <- function(fr, values, grid) {
       L[, q] <- L[, q] + sum_by(decl_loglik(cm, k, values), unit, n)
     }
   }
-  # 速度的先驗平均（人 × 節點）
+  # The prior mean of speed (persons × nodes)
   fam <- if (fr$type == "latent") cm$families[[fr$prior]] else {
     a <- jaba.graph::ir_dist_args(cm$ir$decls[[fr$prior]])
     list(eta = a$mean, scale = a$sd)
@@ -158,7 +163,7 @@ quantile_loglik <- function(fr, values, grid) {
   cz <- unlist(lapply(parts, `[[`, "cz"))
   s <- unlist(lapply(parts, `[[`, "scale"))
   if (fr$type == "latent") {
-    # 常態的列合起來是 N(z; S1 / A, 1 / A)，再和 ALD 先驗做摺積
+    # The normal rows combine into N(z; S1 / A, 1 / A), which is then convolved with the ALD prior
     A <- sum_by(cz^2 / s^2, unit, n)
     S1 <- sum_by_nodes(R * cz / s^2, unit, n)
     S2 <- sum_by_nodes(R^2 / s^2, unit, n)
@@ -170,7 +175,7 @@ quantile_loglik <- function(fr, values, grid) {
   } else {
     q <- unlist(lapply(parts, `[[`, "q"))
     cst <- log(q * (1 - q) / s)
-    # 殘差是 r - cz z = (r - cz m) - cz w。係數變成正的 1：負的殘差配 1 - q
+    # The residual is r - cz z = (r - cz m) - cz w. Turn the coefficient into positive 1: a negated residual goes with 1 - q
     B <- R - cz * M[unit, , drop = FALSE]
     flat <- cz == 0
     if (any(flat)) fr$fail(sprintf("the coefficient of `%s` is 0 in some rows", z))

@@ -1,6 +1,6 @@
-# 個人分數：Warm WLE、Jeffreys MAP、MAP
+# Person scores: Warm WLE, Jeffreys MAP, MAP
 
-# 只要 setup：跑一次迭代，再把題目參數換成外部套件的估計值
+# Only the setup is needed: run one iteration, then replace the item parameters by the estimates of an external package
 shell_fit <- function(m, d) cond_ecm(cond_model(m, d), prior = "ml", max_iter = 1)
 
 test_that("PCM WLE and its SE equal TAM::tam.wle(), and equal the Jeffreys MAP", {
@@ -8,7 +8,7 @@ test_that("PCM WLE and its SE equal TAM::tam.wle(), and equal the Jeffreys MAP",
   d <- sim_poly(N = 300, type = "pcm")
   tam <- TAM::tam.mml(d$wide, verbose = FALSE)
   f <- shell_fit(model_pcm, d)
-  # TAM：θ ~ N(0, σ²)，相鄰類別 logit θ - δ。本模型 s (θ' - d)，θ = s θ'
+  # TAM: θ ~ N(0, σ²), adjacent-category logit θ - δ. This model: s (θ' - d), θ = s θ'
   s <- sqrt(tam$variance[1])
   ax <- as.matrix(tam$item[, grep("AXsi_.Cat", names(tam$item))])
   f$values$s <- s
@@ -32,7 +32,7 @@ test_that("GRM and GPCM WLE and MAP equal mirt::fscores()", {
     if (w == "grm") f$values$cc[] <- pars[, "a"] * b else f$values$d[] <- b
     expect_close(person_scores(f, "wle")$estimate, mirt::fscores(mm, method = "WLE")[, 1], 1e-4)
     expect_close(person_scores(f, "map")$estimate, mirt::fscores(mm, method = "MAP")[, 1], 1e-4)
-    # logit 累積模型：Jeffreys MAP 和 Warm WLE 相同（Σ p l' l'' = 0）
+    # Cumulative logit model: Jeffreys MAP and Warm WLE are the same (Σ p l' l'' = 0)
     expect_close(person_scores(f, "jeffreys")$estimate, person_scores(f, "wle")$estimate, 1e-6)
   }
 })

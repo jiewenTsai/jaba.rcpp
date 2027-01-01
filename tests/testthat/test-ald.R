@@ -1,4 +1,4 @@
-# 非對稱 Laplace 概似（分量迴歸）：Gibbs 用常態混合
+# Asymmetric Laplace likelihood (quantile regression): Gibbs uses the normal mixture
 
 m_ald <- jaba.graph::jaba_model({
   b0 ~ normal(0, 2)
@@ -17,7 +17,7 @@ test_that("the ALD mixture gives exact normal conditionals", {
 })
 
 test_that("the mixture has the ALD as its marginal", {
-  # 給定 v 的常態密度乘上 v 的指數密度，對 v 積分後要等於 dald 的密度
+  # The normal density given v times the exponential density of v, integrated over v, must equal the density of dald
   for (tau in c(0.1, 0.5, 0.8)) for (r in c(-1.3, 0.4, 2)) {
     s <- 0.7
     shift <- (1 - 2 * tau) / (tau * (1 - tau))

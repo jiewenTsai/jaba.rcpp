@@ -1,4 +1,4 @@
-# 通用檢查：任何規劃出來的模型都能跑，不用為每個模型手寫 ----------------------------
+# General checks: they run for any planned model, nothing has to be written by hand for each model ---
 
 order_total_penalty <- function(cm, values) {
   out <- 0
@@ -8,7 +8,7 @@ order_total_penalty <- function(cm, values) {
   out
 }
 
-# 全模型的對數聯合密度（含 ordered() 錐限制）
+# Log joint density of the whole model (including the cone constraint of ordered())
 full_logjoint <- function(cm, values, cut = NULL) {
   stoch <- setdiff(which(vapply(cm$ir$decls, \(d) d$type == "stoch", logical(1))), cut)
   order_total_penalty(cm, values) + sum(vapply(stoch, \(k) sum(decl_loglik(cm, k, values)), numeric(1)))

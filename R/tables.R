@@ -1,4 +1,4 @@
-# 結果表的另外兩種樣子：一題一列的寬表，與 knitr 文件裡的表。
+# Two other forms of the result tables: a wide table with one row per item, and the table in knitr documents.
 
 #' Item tables and tables in a report
 #'
@@ -43,7 +43,8 @@ wide_table <- function(x, by = NULL) {
   value <- intersect(c("estimate", "mean"), names(x))[1]
   spread <- intersect(c("se", "sd"), names(x))[1]
   if (is.null(x$par) || is.na(value)) stop("jaba: wide = TRUE needs summary() of a fit (columns par and estimate or mean)", call. = FALSE)
-  # a[item01]、L[item01,2]：變數、第一個索引、其餘的索引。標籤裡可以有逗號或括號，只在最後一個逗號切
+  # a[item01], L[item01,2]: the variable, the first index, the remaining indices. Labels may contain commas or brackets;
+  # split only at the last comma
   m <- regmatches(x$par, regexec("^([^[]+)\\[(.*)\\]$", x$par))
   has <- lengths(m) == 3
   if (!any(has)) stop("jaba: no parameter of the table has an index, so there is nothing to make wide", call. = FALSE)
@@ -56,7 +57,7 @@ wide_table <- function(x, by = NULL) {
     if (!all(lengths(two) == 3)) next
     first <- vapply(two, `[`, "", 2)
     second <- vapply(two, `[`, "", 3)
-    # 真的是矩陣：每個第一索引都配上同樣的第二索引
+    # Really a matrix: every first index comes with the same second indices
     if (length(i) != length(unique(first)) * length(unique(second))) next
     index[i] <- first
     rest[i] <- second

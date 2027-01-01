@@ -1,4 +1,4 @@
-# ordered() 的密度沒有除以遞增的機率
+# The density of ordered() is not divided by the probability of being increasing
 
 test_that("ordered() with element-specific priors: a warning, and no simulation from the prior", {
   m <- jaba.graph::jaba_model({
@@ -8,7 +8,8 @@ test_that("ordered() with element-specific priors: a warning, and no simulation 
   })
   d <- list(y = c(-0.2, 0.4, 0.1, 0.9, 0.3, 1), g = rep(1:3, 2), x = c(1, 0, -1))
   expect_warning(cm <- cond_model(m, d), "`k`.*order")
-  # 密度就是說明寫的那個：先驗相乘，不除以遞增的機率
+  # The density is the one in the documentation: the product of the priors, not divided by the probability of being
+  # increasing
   v <- cm$values
   v$mu[] <- 0.7
   v$k[] <- c(-1, 0.2, 0.5)

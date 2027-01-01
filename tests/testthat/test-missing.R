@@ -1,4 +1,5 @@
-# 缺失值：反應是 NA 的列和先刪掉一樣；索引與共變數是 NA 要停；有分配的共變數由 Gibbs 抽
+# Missing values: rows with an NA response give the same as deleting them first; an NA index or covariate must stop the
+# run; a covariate with a distribution is drawn by Gibbs
 
 na_2pl <- function() {
   d <- sim_2pl(N = 40, J = 5)
@@ -107,7 +108,7 @@ test_that("cond_gibbs() draws missing values of a covariate that has a distribut
     y ~ normal(b * x, 1, observed = TRUE)
   })
   cm <- cond_model(m, list(x = x, y = y))
-  # 積掉缺的 x：y ~ N(b m, 1 + b^2)
+  # The missing x are integrated out: y ~ N(b m, 1 + b^2)
   o <- !is.na(x)
   f <- \(m, b) dnorm(m, 0, 2, log = TRUE) + dnorm(b, log = TRUE) + sum(dnorm(x[o], m, 1, log = TRUE)) +
     sum(dnorm(y[o], b * x[o], 1, log = TRUE)) + sum(dnorm(y[!o], b * m, sqrt(1 + b^2), log = TRUE))
@@ -116,7 +117,7 @@ test_that("cond_gibbs() draws missing values of a covariate that has a distribut
   lp <- outer(a, b, Vectorize(f))
   w <- exp(lp - max(lp)) / sum(exp(lp - max(lp)))
   ref <- c(sum(w * a), sum(t(w) * b))
-  # E(x[1] | 資料)
+  # E(x[1] | data)
   g_x <- outer(a, b, \(m, b) (m + b * y[1]) / (1 + b^2))
   set.seed(4)
   g <- cond_gibbs(cm, n_iter = 6000, n_burn = 500, monitor = c("m", "b", "x"))
@@ -163,7 +164,7 @@ test_that("a missing response with censor() is left out, with its limit", {
   hand <- dnorm(0.3, log = TRUE) + sum(dweibull(c(0.4, 1.1), 1.3, s, log = TRUE)) +
     pweibull(3, 1.3, s, lower.tail = FALSE, log.p = TRUE) + pweibull(0.2, 1.3, s, log.p = TRUE)
   expect_equal(full_logjoint(cm, v), hand, tolerance = 1e-10)
-  # 有反應而沒有界限的列照樣停下來
+  # A row that has a response but no limit still stops
   d$L[4] <- NA
   expect_error(cond_model(m, d), "`L` has missing values")
 })

@@ -1,4 +1,4 @@
-# ECM 之後的標準誤（觀察資訊）
+# Standard errors after ECM (observed information)
 
 model_2pl_si <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
@@ -22,7 +22,7 @@ test_that("2PL standard errors match mirt's observed information (Oakes)", {
   expect_close(fit$values$a, a_est, 1e-4)
   expect_lt(max(abs(se$se$a / a_se - 1)), 2e-3)
   expect_lt(max(abs(se$se$d / d_se - 1)), 2e-3)
-  # 外積近似：同一個量級
+  # Outer product approximation: the same order of magnitude
   x <- cond_se(fit, method = "xpd")
   expect_lt(max(abs(x$se$a / se$se$a - 1)), 0.3)
   expect_equal(x$n_eval, 2 * 12 + 1)
@@ -43,7 +43,7 @@ test_that("fixed elements get NA and MAP uses the log posterior", {
   s_map <- cond_se(map)
   expect_true(is.na(s_ml$se$a[1]))
   expect_true(all(is.finite(s_ml$se$a[-1])))
-  # 引擎 B：optimHess（梯度差分）在同一個目標函數上的共變數
+  # Engine B: covariance from optimHess (differences of the gradient) on the same objective
   setup <- map$setup
   blocks <- map$plan[setup$params]
   u <- jaba.rcpp:::ecm_pack(blocks, map$values)
@@ -76,7 +76,7 @@ test_that("CFA standard errors match lavaan's observed information", {
   expect_lt(max(abs(se$se$psi / res$se - 1)), 0.02)
   nu <- pe[pe$op == "~1" & grepl("^y", pe$lhs), ]
   expect_lt(max(abs(se$se$nu / nu$se - 1)), 0.02)
-  # 共變數矩陣：對角元素與共變數
+  # Covariance matrix: diagonal elements and covariances
   ph <- pe[pe$op == "~~" & pe$lhs %in% c("f1", "f2"), ]
   phi_se <- c(ph$se[ph$lhs == "f1" & ph$rhs == "f1"], ph$se[ph$lhs == "f1" & ph$rhs == "f2"],
     ph$se[ph$lhs == "f2" & ph$rhs == "f2"])
@@ -90,9 +90,9 @@ test_that("auto takes Louis, and the other ways to the Hessian agree", {
     s <- cond_se(fit)
     expect_equal(s$method, "louis")
     expect_equal(cond_se(fit, "louis")$se_vector, s$se_vector)
-    # 直接差分的步長約 0.02 個標準誤，截斷誤差在千分之一上下
+    # The step of direct differences is about 0.02 standard errors, so the truncation error is around one in a thousand
     expect_equal(cond_se(fit, "hessian")$se_vector, s$se_vector, tolerance = 2e-3)
-    # map 的 sandwich：H 含先驗，分數對平均算
+    # sandwich for map: H includes the prior, the scores are taken around their mean
     fr <- fit_frame(fit, collapse = FALSE)
     S <- unit_scores(fr$unit_loglik, fr$v0)
     V <- s$vcov_free %*% (crossprod(S) - nrow(S) * tcrossprod(colMeans(S))) %*% s$vcov_free
@@ -123,19 +123,19 @@ test_that("the prior of a lasso does not count as data with kinks", {
   zero <- fit$values$d == 0
   expect_true(any(zero) && !all(zero))
   expect_true(all(is.na(s$se$d[zero])))
-  # 直接寫的目標函數：設成 0 的元素固定，其他元素與 s 的 Hessian
+  # Objective written directly: the elements set to 0 are fixed; Hessian of the other elements and s
   f <- \(v) {
     d <- replace(fit$values$d, which(!zero), v[-1])
     sum(dnorm(y, d[g], v[1], log = TRUE)) + dnorm(v[1], 0, 5, log = TRUE) - sum(abs(d)) / 0.05
   }
   H <- stats::optimHess(c(fit$values$s, fit$values$d[!zero]), f)
   expect_equal(unname(c(s$se$s, s$se$d[!zero])), sqrt(diag(solve(-H))), tolerance = 1e-3)
-  # map 的檢查也不把它當成分位數模型
+  # The check of map does not take it for a quantile model either
   expect_no_warning(cond_check_ecm(fit, n_start = 0))
 })
 
 test_that("the number of units, and a grid that is too coarse for the standard errors", {
-  # 有一列不屬於任何人：兩種引擎的 nobs() 相同
+  # One row belongs to no person: nobs() is the same for both engines
   set.seed(1)
   d <- c(unclass(sim_2pl(N = 40)), list(q = rbinom(15, 1, 0.6)))
   m <- jaba.graph::jaba_model({
@@ -150,7 +150,8 @@ test_that("the number of units, and a grid that is too coarse for the standard e
   expect_equal(nobs(fit), 55)
   expect_equal(nobs(cond_gibbs(cm, n_iter = 5, n_burn = 5)), 55)
 
-  # 兩個相關的向度、斜率大的 ML 解：9 x 9 個節點的標準誤小了三成多
+  # Two correlated dimensions, ML solution with large slopes: the standard errors with 9 x 9 nodes are more than 30 percent
+  # too small
   set.seed(2)
   N <- 200
   S <- matrix(c(1, 0.5, 0.5, 1), 2)

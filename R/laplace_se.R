@@ -1,15 +1,19 @@
-# 有 laplace() 時 cond_se() 另外需要的部分 --------------------------------------------------------
+# What cond_se() needs in addition when there is laplace() --------------------------------------------
 #
-# u 積掉之後，phi 的標準誤和其他模型走同一條路：自由座標（fit_frame()）、步長（frame_curves()，在每個參數自己的
-# 單位上）、反矩陣（invert_info()）。這裡只給每一點的目標函數、梯度與 u，以及最後把 u 接上去。
-# 梯度：權重、u_hat 與 V 取在那一點，期望目標（含補上的項）的導數就是 L 的梯度，每一點只要解一次 u。
-# 不是逐元素的區塊（Dirichlet、共變數矩陣、多變量常態）沒有這樣的式子，那幾個元素的梯度是 L 的差分。
+# Once u is integrated out, the standard errors of phi take the same route as in other models: free coordinates
+# (fit_frame()), step sizes (frame_curves(), in the own unit of each parameter), inverse matrix (invert_info()).
+# This file only gives the objective, the gradient and u at each point, and at the end attaches u.
+# Gradient: with the weights, u_hat and V taken at that point, the derivative of the expected objective (with the
+# terms added to it) is the gradient of L, so each point needs only one solve for u.
+# Blocks that are not elementwise (Dirichlet, covariance matrices, multivariate normal) have no such formula; the
+# gradient of those elements is a difference of L.
 
-# 回傳函數 v -> list(value, u, V, g, h)。V = Cov(u | phi)，h 是期望目標的二次差分（每個元素單獨動）
+# Returns a function v -> list(value, u, V, g, h). V = Cov(u | phi); h is the second difference of the expected
+# objective (each element moved alone)
 laplace_points <- function(cm, setup, blocks, space, unit) {
   blocks <- laplace_blocks(lapply(blocks, ecm_filter_block, setup = setup), setup)
   easy <- vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1))
-  # 可以一起動的元素：同一個區塊、在各自單位裡的同一個位置
+  # Elements that can move together: same block, same position within their own units
   groups <- list()
   for (b in blocks[easy]) {
     of <- b$unit %||% seq_len(b$n_elem)
@@ -20,7 +24,7 @@ laplace_points <- function(cm, setup, blocks, space, unit) {
       if (length(e) > 0) groups[[length(groups) + 1]] <- list(b = b, index = at[e], unit = of[e])
     }
   }
-  # 一組元素各走 move 之後的期望目標
+  # The expected objective after each element of a group has moved by `move`
   moved <- function(gr, v, o, move) {
     v[gr$index] <- v[gr$index] + move
     values <- o$values
@@ -42,12 +46,13 @@ laplace_points <- function(cm, setup, blocks, space, unit) {
         out$g[gr$index] <- (up - down) / (2 * d)
         if (curvature) out$h[gr$index] <- (up - 2 * moved(gr, v, o, 0) + down) / d^2
       }
-      # 其他區塊差分 L。u 的標準差剛好是 0 時，它先驗平均裡的參數（u ~ normal(m * z, s) 的 m）沒有期望目標可以算，也差分 L
+      # Other blocks take differences of L. When the standard deviation of u is exactly 0, the parameters in its prior mean
+      # (the m of u ~ normal(m * z, s)) have no expected objective to compute, so they take differences of L too
       lost <- which(!is.finite(out$g) | curvature & !is.finite(out$h))
       for (i in union(setdiff(seq_along(v), unlist(lapply(groups, `[[`, "index"))), lost)) {
         e <- replace(numeric(length(v)), i, h * unit[i])
         out$g[i] <- (value_at(v + e) - value_at(v - e)) / (2 * e[i])
-        # 步長大一點，二次差分才準
+        # The second difference is accurate only with a larger step
         if (curvature) out$h[i] <- (value_at(v + 10 * e) - 2 * o$value + value_at(v - 10 * e)) / (10 * e[i])^2
       }
     }
@@ -55,7 +60,8 @@ laplace_points <- function(cm, setup, blocks, space, unit) {
   }
 }
 
-# frame_curves() 走過的每一對點上，梯度的差分是 Hessian，u 的差分是 du / dphi
+# At each pair of points visited by frame_curves(), the difference of the gradient is the Hessian and the difference
+# of u is du / dphi
 laplace_diff <- function(curves, what) {
   D <- vapply(curves$steps, \(s) (s$up[[what]] - s$down[[what]]) / (2 * s$step), numeric(length(curves$at[[what]])))
   matrix(D, ncol = length(curves$steps))
@@ -68,7 +74,7 @@ laplace_hessian <- function(curves) {
 
 laplace_slope <- function(curves) laplace_diff(curves, "u")
 
-# 結果與警告留在 fit 裡。key 不同（換了估計值、方法、步長）就重算
+# The result and the warnings are kept in fit. Computed again when key differs (other estimates, method or step size)
 laplace_keep <- function(fit, key, compute) {
   now <- fit$setup$laplace$now
   kept <- now$se
@@ -85,14 +91,15 @@ laplace_keep <- function(fit, key, compute) {
   kept$out
 }
 
-# u 的估計值與名稱
+# Estimates and names of u
 laplace_estimate <- function(fit) {
   lap <- fit$setup$laplace
   if (is.null(lap)) return(NULL)
   unlist(lapply(unname(lap$vars), \(v) stats::setNames(as.numeric(fit$values[[v]]), elem_names(v, length(fit$values[[v]]), fit$cm))))
 }
 
-# 把 u 接在 cond_se() 的結果後面。cross 是 Cov(phi, u)，V 是 Cov(u)，都含 phi 的不確定性。沒有 u 時不變
+# Attaches u to the end of the result of cond_se(). cross is Cov(phi, u) and V is Cov(u); both include the
+# uncertainty of phi. Unchanged when there is no u
 laplace_join <- function(out, fit, cross = NA_real_, V = NA_real_) {
   u <- laplace_estimate(fit)
   if (is.null(u)) return(out)
@@ -114,31 +121,37 @@ laplace_join <- function(out, fit, cross = NA_real_, V = NA_real_) {
   out
 }
 
-# ---- 停下來的點是不是 L 的極大點 -----------------------------------------------------
+# ---- Is the stopping point a maximum of L --------------------------------------------
 #
-# ecm_leave_saddle() 用。只看印出來的目標函數 L 本身的差分，不用 CM 步的式子：那些式子少了一項時，
-# 它們自己的梯度是 0，看不出來。先沿幾個方向差分（每個方向兩次求值）。在每個元素的條件標準誤為單位的座標上，
-# 梯度的平方和是 rho，牛頓一步最多能增加 rho / (2 lambda)，lambda 是資訊矩陣（對角是 1）最小的特徵值。
-# rho 不到 1e-7 時，lambda 要小於 5e-5 才可能增加 0.001，就不再往下算；大部分的擬合停在這裡。
-# 其他的算整個梯度與 Hessian，走法和沒有 laplace() 的模型一樣。settled：不必再走，只說哪些標準差是 0。
+# Used by ecm_leave_saddle(). It looks only at differences of the printed objective L itself, not at the formulas of
+# the CM steps: when a term is missing from those formulas, their own gradient is 0 and nothing shows. First take
+# differences along a few directions (two evaluations per direction). In coordinates whose unit is the conditional
+# standard error of each element, the sum of squares of the gradient is rho, and one Newton step can gain at most
+# rho / (2 lambda), where lambda is the smallest eigenvalue of the information matrix (with diagonal 1).
+# When rho is below 1e-7, lambda would have to be below 5e-5 for a gain of 0.001, so nothing more is computed; most
+# fits stop here. The others compute the whole gradient and the Hessian, in the same way as models without laplace().
+# settled: no further step is needed, only say which standard deviations are 0.
 laplace_downhill <- function(fit, enough = 1e-7) {
   if (fit_has_kinks(fit)) return(NULL)
   fr <- fit_frame(fit)
   p <- fr$p
   if (p == 0) return(NULL)
   o <- fr$point(fr$v0, curvature = TRUE)
-  # 在條件標準誤的尺度上。沒有曲率的元素（跑到無限遠、資料沒有讀到的）留在自己的單位
+  # On the scale of the conditional standard errors. Elements without curvature (gone to infinity, or not read by the
+  # data) stay in their own unit
   h <- -o$h * fr$unit^2
   live <- is.finite(h) & h > 1e-4
   size <- fr$unit / ifelse(live, sqrt(pmax(h, 1e-4)), 1)
-  # 停在 0 旁邊的標準差不看：沿著它一定有斜率，laplace_shrink() 已經和 0 那一邊比過
+  # Standard deviations that stopped next to 0 are not looked at: there is always a slope along them, and
+  # laplace_shrink() has already compared them with the side of 0
   near <- unlist(lapply(names(fit$near_zero), \(v) elem_names(v, length(fit$values[[v]]), fit$cm)[fit$near_zero[[v]]]))
   keep <- which(!fr$names %in% near)
   whole <- \(u) replace(fr$v0, keep, u * size[keep])
   p <- length(keep)
   live <- live[keep]
   names <- fr$names[keep]
-  # 適應式的節點跟著參數重放，和 ecm_downhill() 一樣：積分變數的標準差很小時，停住的節點會量出不存在的上坡
+  # Adaptive nodes are placed again as the parameters move, as in ecm_downhill(): when the standard deviation of an
+  # integrated variable is very small, nodes that stay still would measure an uphill direction that does not exist
   setup <- fr$setup
   setup$laplace$tol <- 1e-12
   value_at <- \(v) {
@@ -148,8 +161,9 @@ laplace_downhill <- function(fit, enough = 1e-7) {
   value <- \(u) value_at(whole(u))
   u0 <- (fr$v0 / size)[keep]
   slope <- \(d, by = 1e-3) (value(u0 + by * d) - value(u0 - by * d)) / (2 * by)
-  # 標準差是 0：目標函數從估計值往下到 0 幾乎不變、也沒有變低（很小但不是 0 的標準差會變低），附近也沒有曲率。
-  # 和 ecm_downhill() 的 at_zero 同樣的意思。停在 0 旁邊的也要看
+  # The standard deviation is 0: from the estimate down to 0 the objective hardly changes and does not get lower (with
+  # a standard deviation that is small but not 0 it gets lower), and there is no curvature nearby.
+  # Same meaning as at_zero of ecm_downhill(). Those that stopped next to 0 are looked at too
   top <- value_at(fr$v0)
   log_step <- \(i, t) tryCatch(value_at(replace(fr$v0, i, fr$v0[i] + t)), error = function(e) NA_real_)
   zero <- Filter(\(i) {
@@ -181,7 +195,7 @@ laplace_downhill <- function(fit, enough = 1e-7) {
       }, numeric(p))
       matrix((H + t(H)) / 2, p)
     })
-  # 參數很多時不算 Hessian：只看對角
+  # No Hessian when there are many parameters: only the diagonal
   if (p <= 200) curve <- marginal_curve(m, u0) else {
     g <- m$grad(u0)
     curve <- list(g = g, H = diag(-1, p), low = 1, dir = numeric(p), dir_curv = 0, basis = diag(1, p), step = g, gain = sum(g^2) / 2)

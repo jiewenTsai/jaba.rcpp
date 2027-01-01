@@ -1,17 +1,22 @@
-# 條件最大概似（CML）與貝氏 CML ------------------------------------------------------
+# Conditional maximum likelihood (CML) and Bayesian CML ------------------------------------
 #
-# Rasch 家族（Rasch、PCM、RSM、LLTM：能力只以 theta[person] 進入、斜率是 1）中，總分是能力的
-# 充分統計量。以總分為條件時能力消去，題目參數的條件概似是
-#   log CL(delta) = -sum_i sum_l delta_il m_il - sum_g sum_r n_gr log gamma_gr(delta)，
-# m_il 是第 i 題得分 >= l 的人數，gamma_gr 是作答型態 g（一組題目）總分 r 的初等對稱函數，
-# n_gr 是型態 g 總分 r 的人數。CL 只能決定 delta 的相對位置，要用 fix() 固定一個元素。
+# In the Rasch family (Rasch, PCM, RSM, LLTM: ability enters only as theta[person] and the slope is 1) the total
+# score is the sufficient statistic of ability. Conditional on the total score ability drops out, and the
+# conditional likelihood of the item parameters is
+#   log CL(delta) = -sum_i sum_l delta_il m_il - sum_g sum_r n_gr log gamma_gr(delta),
+# where m_il is the number of persons with a score >= l on item i, gamma_gr is the elementary symmetric function
+# of total score r for response pattern g (a set of items), and n_gr is the number of persons with pattern g and
+# total score r. CL determines only the relative positions of delta, so one element has to be fixed with fix().
 #
-# - cond_ecm()：prior = "ml" 是 CML，"map" 是 CL 乘上先驗的後驗眾數（牛頓法），附資訊矩陣的標準誤
-# - cond_gibbs()：題目參數以 CL 乘上先驗為目標，逐元素隨機漫步 MH（Gibbs-within-MH）。
-#   CL 不能拆成各題的乘積，所以逐元素依序接受。題目參數的超參數照原來的計畫更新
+# - cond_ecm(): prior = "ml" is CML, "map" is the posterior mode of CL times the prior (Newton's method), with
+#   standard errors from the information matrix
+# - cond_gibbs(): the item parameters have CL times the prior as their target, with elementwise random walk MH
+#   (Gibbs-within-MH). CL cannot be split into a product over items, so the elements are accepted one after
+#   another. The hyperparameters of the item parameters are updated as in the original plan
 #
-# 每一列的步驟參數 delta 由模型算出：部分給分是 cut - eta(theta = 0)，Bernoulli 是 -logit(theta = 0)，
-# 所以 b[item] + c[step]（RSM）、設計矩陣乘權重（LLTM）都可以。哪幾列是同一題由 delta 的值分組。
+# The step parameters delta of each row are computed from the model: cut - eta(theta = 0) for partial credit,
+# -logit(theta = 0) for Bernoulli, so b[item] + c[step] (RSM) and a design matrix times weights (LLTM) both
+# work. Which rows belong to the same item is found by grouping on the values of delta.
 
 cml_setup <- function(cm, latent, any_slope = FALSE) {
   if (!latent %in% cm$est_vars) stop(sprintf("jaba: cml = `%s` is not an estimated variable", latent), call. = FALSE)
@@ -41,7 +46,8 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
   if (!unit_slope) {
     stop(sprintf("jaba: CML needs `%s` to enter as %s[person] with slope 1", latent, latent), call. = FALSE)
   }
-  # 符號層已證明 pred = c0 + 1 * latent[idx] 且 cut 不讀 latent：直接在 cm$values 取每列對應的人編號（零 jitter_values）
+  # The symbolic layer has already proved that pred = c0 + 1 * latent[idx] and that cut does not read latent: take
+  # the person number of each row directly from cm$values (without any jitter_values)
   v0 <- cm$values
   v0[[latent]][] <- 0
   v1 <- v0
@@ -51,7 +57,7 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
   if (!ok) stop(sprintf("jaba: CML needs `%s` to enter as %s[person] with slope 1", latent, latent), call. = FALSE)
   person <- as.integer(round(person))
 
-  # theta 與只服務它的超參數不估計
+  # theta and the hyperparameters that serve only theta are not estimated
   excluded <- latent
   repeat {
     add <- Filter(\(v) {
@@ -75,7 +81,7 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
 
   out <- list(latent = latent, decl = k, dist = d$dist, pred = pred, cut = cut, excluded = excluded,
     item_vars = item_vars, support = supports)
-  # 哪幾列是同一題：兩組一般位置的參數下 delta 都相同
+  # Which rows belong to the same item: delta is the same under two sets of parameters in general position
   wiggle <- function(f) {
     vals <- cm$values
     for (v in item_vars) {
@@ -87,12 +93,14 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
   D1 <- cml_delta_rows(cm, out, wiggle(\(s) sin(1.7 * s)))
   D2 <- cml_delta_rows(cm, out, wiggle(\(s) cos(2.3 * s + 0.5)))
   item <- combine_codes(round(cbind(D1, D2), 8))
-  # 有會變平的函數（max(b[item], 0)）時，不同的題目可能剛好相同：再看這一列讀到的資料
+  # With functions that can go flat (max(b[item], 0)) different items may happen to be equal: also look at the
+  # data that the row reads
   if (length(bend_heads(pred, item_vars, flat_funs)) > 0 || length(bend_heads(cut, item_vars, flat_funs)) > 0) {
     key <- row_key(cm, latent, k)
     if (length(key) > 0) item <- combine_codes(cbind(item, do.call(cbind, key)))
   }
-  # LLTM 等設計矩陣模型可能讓兩道不同的題目有完全相同的 delta：同一人內按出現次序拆開
+  # Models with a design matrix such as LLTM may give two different items exactly the same delta: within a person
+  # they are split by order of occurrence
   if (ncol(d$grid) >= 2 || sum(lengths(cm$values[item_vars])) < max(tabulate(person))) {
     occ <- stats::ave(person, person, item, FUN = seq_along)
     if (any(occ > 1)) item <- combine_codes(cbind(item, occ))
@@ -107,7 +115,7 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
   cm_rep$prog <- new.env(parent = emptyenv())
   out$cm_rep <- cm_rep
 
-  # 作答資料：人 x 題的得分（0 到 L），沒作答是 NA
+  # Response data: score by person x item (0 to L), NA where there is no response
   x <- decl_target(cm, k, cm$values)
   score <- if (d$dist == "dpcm") x - 1 else x
   if (anyDuplicated((person * (J + 1) + item)[!is.na(score)])) {
@@ -128,19 +136,20 @@ cml_setup <- function(cm, latent, any_slope = FALSE) {
     as.numeric(tabulate(r + 1, nbins = sum(obs[g[1], ]) * L + 1))
   })
   names(out$patterns) <- names(out$counts) <- NULL
-  # 每個人的作答型態與總分（沒有作答的人是 NA）
+  # Response pattern and total score of each person (NA for persons without responses)
   out$person_pattern <- out$person_score <- rep(NA_integer_, N)
   for (g in seq_along(groups)) out$person_pattern[seen[groups[[g]]]] <- g
   out$person_score[seen] <- as.integer(rowSums(X, na.rm = TRUE))
   out$J <- J
   out$L <- L
-  # 目標裡的其他項：題目參數自己的先驗，以及其他讀到題目參數的宣告
+  # Other terms of the target: the priors of the item parameters themselves, and the other declarations that read
+  # item parameters
   out$other_decls <- which(vapply(seq_along(decls), \(kk) kk != k && decls[[kk]]$type == "stoch" &&
     (decls[[kk]]$target %in% item_vars || any(item_vars %in% reads[[kk]])), logical(1)))
   out
 }
 
-# 每一列的步驟參數（列 x L）
+# Step parameters of each row (rows x L)
 cml_delta_rows <- function(cm, cml, values) {
   k <- cml$decl
   values[[cml$latent]][] <- 0
@@ -149,7 +158,7 @@ cml_delta_rows <- function(cm, cml, values) {
   eval_decl_mat(cm, k, cml$cut, values) - e0
 }
 
-# 每一題的步驟參數（J x L）
+# Step parameters of each item (J x L)
 cml_delta <- function(cml, values) cml_delta_rows(cml$cm_rep, cml, values)
 
 cml_loglik <- function(cml, values) {
@@ -158,7 +167,7 @@ cml_loglik <- function(cml, values) {
   .cml_loglik(dbl(delta), dbl(cml$m), cml$patterns, cml$counts)
 }
 
-# CL 加上題目參數的先驗（prior = FALSE 時只有 CL）
+# CL plus the priors of the item parameters (only CL when prior = FALSE)
 cml_logpost <- function(cm, values, prior = TRUE) {
   cml <- cm$cml
   out <- cml_loglik(cml, values)
@@ -171,7 +180,7 @@ var_support <- function(cm, v) {
   elem_support(cm, k)
 }
 
-# Gibbs：題目參數逐元素的隨機漫步 MH，目標是 CL 乘上先驗
+# Gibbs: elementwise random walk MH for the item parameters, the target is CL times the prior
 cml_step <- function(cm, b, state) {
   values <- state$values
   lp <- cml_logpost(cm, values)
@@ -199,7 +208,7 @@ cml_step <- function(cm, b, state) {
   state
 }
 
-# CML（prior = "ml"）或 CL 乘上先驗的後驗眾數（"map"）
+# CML (prior = "ml") or the posterior mode of CL times the prior ("map")
 cml_mode <- function(cm, plan, prior, init, max_iter) {
   b <- plan$.cml
   hyper <- setdiff(cm$est_vars, c(cm$cml$excluded, cm$cml$item_vars))
@@ -227,8 +236,9 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
   H <- fit$H
   values <- unpack(u)
   V <- tryCatch(solve(-H), error = function(e) matrix(NA_real_, length(u), length(u)))
-  sd_u <- sqrt(ifelse(diag(V) < 0, NA, diag(V)))  # 非正定時給 NA，不靜默變成 0
-  # 有限的估計值在 0.02 個標準誤以內是拋物線；不是的話 ML 在無窮遠（每個人都答對的題），曲率不能當成資訊
+  sd_u <- sqrt(ifelse(diag(V) < 0, NA, diag(V)))  # NA when not positive definite, not silently 0
+  # Within 0.02 standard errors of a finite estimate the objective is a parabola; if it is not, the ML is at
+  # infinity (an item that everybody answers correctly) and the curvature cannot be taken as information
   f0 <- f(u)
   open <- vapply(seq_along(u), \(k) {
     if (is.na(sd_u[k]) || !isTRUE(H[k, k] < 0)) return(FALSE)
@@ -239,7 +249,7 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     !isTRUE(d[1] > 1e-4 && d[1] < 1.6e-3 && d[2] < 8 * d[1])
   }, logical(1))
   sd_u[open] <- NA
-  # 停在使用者給的界上的估計值是有限的，只是沒有標準誤
+  # An estimate that stops at a bound given by the user is finite, it only has no standard error
   edge <- unlist(lapply(b$vars, \(v) {
     x <- as.numeric(values[[v]])[b$free[[v]]]
     s <- sup_at(b$support[[v]], b$free[[v]])
@@ -262,7 +272,7 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     se[[v]] <- out
     at <- at + length(idx)
   }
-  # 自然尺度的共變異數。停在邊上或在無窮遠的估計值沒有
+  # Covariance on the natural scale. Estimates that stop at a bound or lie at infinity have none
   size <- unlist(lapply(b$vars, \(v) log_jacobian(to_free(as.numeric(values[[v]])[b$free[[v]]], sup_at(b$support[[v]], b$free[[v]])), sup_at(b$support[[v]], b$free[[v]]))))
   V <- V * tcrossprod(exp(size))
   V[is.na(sd_u), ] <- NA
@@ -274,9 +284,12 @@ cml_mode <- function(cm, plan, prior, init, max_iter) {
     class = "jaba_cond_cml")
 }
 
-# 牛頓法：條件概似的梯度與資訊矩陣由公式算（src/cml.cpp），再經過 delta 對參數的導數換到無界尺度。
-# delta 對參數是一次式時（Rasch、PCM、RSM、LLTM 沒有轉換的參數）條件概似是凹函數，牛頓步加減半一定上升。
-# 難度範圍大到要用對數尺度時回傳 NULL，呼叫端改用 cml_bfgs()
+# Newton's method: the gradient and the information matrix of the conditional likelihood are computed from
+# formulas (src/cml.cpp), then taken to the unbounded scale through the derivatives of delta in the parameters.
+# When delta is linear in the parameters (Rasch, PCM, RSM, LLTM without transformed parameters) the conditional
+# likelihood is concave, and a Newton step with step halving always goes up.
+# When the range of the difficulties is so large that the log scale is needed, NULL is returned and the caller
+# uses cml_bfgs() instead
 cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, b = NULL) {
   cml <- cm$cml
   p <- length(u)
@@ -294,7 +307,8 @@ cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, 
       (delta(u + e) - delta(u - e)) / (2 * h)
     }, numeric(cml$J * cml$L))
   }
-  # delta 是不是 u 的一次式：沒有轉折，而且兩個方向各走一大步，和一階展開比
+  # Whether delta is linear in u: no bend, and a large step in each of the two directions is compared with the
+  # first-order expansion
   J <- matrix(jac(u), ncol = p)
   linear <- !bends(cml$pred, cml$item_vars) && !bends(cml$cut, cml$item_vars) && all(vapply(c(0.7, -1.3), \(a) {
     e <- a * sin(seq_len(p) * 1.7 + 0.4)
@@ -322,7 +336,8 @@ cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, 
       break
     }
     it <- it + 1
-    # 有題目的某一步沒有人通過（或都通過）時 ML 在無窮遠，資訊矩陣會接近奇異：加一點對角線
+    # When nobody passes some step of an item (or everybody does), the ML is at infinity and the information matrix
+    # gets close to singular: add a little to the diagonal
     A <- -now$H
     if (!all(is.finite(A))) return(NULL)
     ridge <- ridge0 * max(abs(diag(A)))
@@ -337,7 +352,7 @@ cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, 
     step <- backsolve(R, forwardsolve(t(R), now$g))
     if (!all(is.finite(step))) return(NULL)
     gain <- sum(step * now$g)
-    # 預期的增量已經在捨入誤差以下
+    # The expected gain is already below the rounding error
     if (gain < 1e-13 * (1 + abs(f0))) {
       if (f(u + step) >= f0) {
         nxt <- derivs(u + step)
@@ -363,7 +378,8 @@ cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, 
     if (is.null(now) || !all(is.finite(now$g))) return(NULL)
   }
   if (!linear) {
-    # 參數有非線性轉換時，標準誤要用真正的二階導數：對梯度做差分
+    # When the parameters have a nonlinear transformation, the standard errors need the true second derivatives:
+    # take differences of the gradient
     H <- matrix(0, p, p)
     for (k in seq_len(p)) {
       e <- replace(numeric(p), k, 1e-4)
@@ -377,8 +393,9 @@ cml_newton <- function(cm, u, unpack, f, prior, max_iter, h = 1e-5, ridge0 = 0, 
   list(u = u, g = now$g, H = matrix(now$H, p), converged = done, iterations = it, method = "newton")
 }
 
-# 先驗部分在無界尺度上的梯度與 Hessian。每個元素各自獨立的先驗（最常見）同時移動所有元素，
-# 只要求值三次。讀到別的題目參數的先驗（階層式）或向量先驗逐元素差分
+# Gradient and Hessian of the prior part on the unbounded scale. For priors that are independent for each
+# element (the most common case) all elements are moved at the same time, and only three evaluations are needed.
+# Priors that read other item parameters (hierarchical) and vector priors use elementwise differences
 cml_prior_derivs <- function(cm, unpack, h = 1e-4, b = NULL) {
   cml <- cm$cml
   own <- Filter(\(kk) {
@@ -388,7 +405,7 @@ cml_prior_derivs <- function(cm, unpack, h = 1e-4, b = NULL) {
       length(cm$elem_of_row[[kk]]) == d$n_rows
   }, cml$other_decls)
   rest <- setdiff(cml$other_decls, own)
-  # 每個 u 對應到哪個變數的哪個元素
+  # Which element of which variable each u corresponds to
   free <- (b %||% cond_plan(cm)$.cml)$free
   tab <- do.call(rbind, lapply(names(free), \(v) data.frame(var = v, elem = which(free[[v]]))))
   row_lp <- function(u) {
@@ -416,7 +433,8 @@ cml_prior_derivs <- function(cm, unpack, h = 1e-4, b = NULL) {
   }
 }
 
-# 對數尺度的條件概似加數值差分：慢，只在 cml_newton() 不能用時用
+# Conditional likelihood on the log scale with numerical differences: slow, used only when cml_newton() cannot
+# be used
 cml_bfgs <- function(u0, f, max_iter) {
   opt <- stats::optim(u0, f, method = "BFGS", control = list(fnscale = -1, reltol = 1e-15, maxit = max_iter))
   H <- stats::optimHess(opt$par, f)
@@ -448,7 +466,8 @@ coef.jaba_cond_cml <- function(object, ...) {
 #' @export
 vcov.jaba_cond_cml <- function(object, ...) object$vcov
 
-# 條件概似：給定每個人的總分。只能和拿掉同一個變數的模型比
+# Conditional likelihood: given the total score of each person. Can be compared only with models that remove the
+# same variable
 #' @export
 logLik.jaba_cond_cml <- function(object, ...) {
   structure(object$loglik, df = nrow(object$vcov), nobs = stats::nobs(object), class = "logLik")

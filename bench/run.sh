@@ -1,6 +1,6 @@
 #!/bin/zsh
-# 用法：bench/run.sh <R library 路徑（含 jaba 與 libjaba）> <輸出 tsv> [案例 ...]
-# 每個案例一個 Rscript，依序跑（不平行，避免互相影響時間）
+# Usage: bench/run.sh <R library path (with jaba and libjaba)> <output tsv> [case ...]
+# One Rscript per case, run one after another (not in parallel, so that they do not affect each other's time)
 lib=$1; out=$2; shift 2
 pkg=${0:A:h:h}
 (( $# == 0 )) && set -- load ecm_2pl gibbs_2pl ecm_pcm ecm_gpcm ecm_grm ecm_nrm ecm_tppcm cml_rasch bcml_pcm

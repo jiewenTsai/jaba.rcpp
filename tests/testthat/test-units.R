@@ -1,4 +1,5 @@
-# 資料的單位：y 乘上 S 倍，估計值與標準誤也乘上 S 倍，對數概似差 n log(S)
+# Unit of the data: when y is multiplied by S, the estimates and standard errors are multiplied by S too, and the
+# log-likelihood differs by n log(S)
 
 last <- function(f) utils::tail(f$objective, 1)
 
@@ -43,7 +44,8 @@ test_that("a random intercept gives the same fit in every unit (lme4)", {
     expect_equal(f$values$su / S, attr(lme4::VarCorr(r)$g, "stddev")[[1]], tolerance = 1e-3)
     expect_equal(f$values$se / S, stats::sigma(r), tolerance = 1e-4)
     expect_equal(last(f) + length(d$y) * log(S), as.numeric(stats::logLik(r)), tolerance = 1e-7)
-    # lme4 的固定效果標準誤把變異數成分當成已知；這裡兩塊的資訊是正交的
+    # The standard errors of the fixed effects in lme4 take the variance components as known; here the information of the two
+    # parts is orthogonal
     s <- cond_se(f)
     expect_equal(c(s$se$mu, s$se$b) / S, unname(sqrt(diag(as.matrix(stats::vcov(r))))), tolerance = 5e-3)
     expect_true(all(is.finite(s$se_vector)))

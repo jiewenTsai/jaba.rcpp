@@ -1,12 +1,15 @@
-# 從式子證明一個群移動不改變概似 -------------------------------------------------------------
+# Proving from the expressions that a group move does not change the likelihood --------------
 #
-# theta 和 b 一起平移 D 時，a[item] * (theta[person] - b[item]) 不變。這裡把式子展開成多項式，移動前後逐項比：
-# 平移把 theta[person] 換成 theta[person] + D，縮放把它換成 theta[person] * S。D 和 S 是符號，不代數字，
-# 所以證明的結果在所有的參數值都成立。展不開的函數（exp()、ilogit()、pmax()）要求每個引數自己不變。
+# When theta and b are shifted together by D, a[item] * (theta[person] - b[item]) does not change. Here the
+# expression is expanded into a polynomial and compared term by term before and after the move: a shift replaces
+# theta[person] by theta[person] + D, a scaling replaces it by theta[person] * S. D and S are symbols, no
+# numbers are put in, so what is proved holds for all parameter values. Functions that cannot be expanded
+# (exp(), ilogit(), pmax()) require that each argument itself does not change.
 #
-# 證不出來就不做這個移動。
+# If there is no proof, the move is not done.
 #
-# 多項式：一個清單，每一項是 list(k = 係數, p = 指數)，p 的名稱是量的名稱（theta[person[i]]，D 和 S 寫成 <D>、<S>）
+# Polynomial: a list in which each term is list(k = coefficient, p = exponents); the names of p are the names of
+# the quantities (theta[person[i]], with D and S written as <D> and <S>)
 
 poly_max <- 400L
 
@@ -15,7 +18,7 @@ cannot_prove <- function() stop(structure(class = c("jaba_cannot_prove", "error"
 poly_num <- function(x) if (x == 0) list() else list(list(k = x, p = numeric()))
 poly_atom <- function(key, power = 1) list(list(k = 1, p = stats::setNames(power, key)))
 
-# 相同的項合併。係數抵銷時捨入誤差當成 0
+# Collects equal terms. When coefficients cancel, the rounding error is taken as 0
 poly_tidy <- function(x) {
   if (length(x) > poly_max) cannot_prove()
   if (length(x) < 2) return(x)
@@ -40,14 +43,14 @@ poly_times <- function(a, b) {
 
 poly_same <- function(a, b) length(poly_add(a, b, -1)) == 0
 
-# 一個量的名稱。只有一個值的變數寫成 k 或 k[1] 都一樣
+# Name of a quantity. For a variable with only one value, k and k[1] are the same
 atom_key <- function(cm, e) {
   v <- if (is.name(e)) e else if (call_name(e) == "[" && is.name(e[[2L]])) e[[2L]]
   if (!is.null(v) && length(cm$values[[as.character(v)]]) == 1L) return(as.character(v))
   paste(deparse(e, width.cutoff = 500L), collapse = " ")
 }
 
-# 式子的多項式。move 是 NULL 時是原來的，否則是移動之後的
+# Polynomial of an expression. When move is NULL it is the original one, otherwise the one after the move
 expr_poly <- function(cm, e, move = NULL, moved = character()) {
   self <- function(x) expr_poly(cm, x, move, moved)
   if (is.numeric(e) && length(e) == 1L && is.finite(e)) return(poly_num(as.numeric(e)))
@@ -72,12 +75,13 @@ expr_poly <- function(cm, e, move = NULL, moved = character()) {
     if (length(base) == 1L && n != 0) return(list(list(k = base[[1L]]$k^n, p = base[[1L]]$p * n)))
     if (n >= 1 && n <= 4) return(Reduce(poly_times, rep(list(base), n)))
   }
-  # 其他函數：每個引數自己不變，函數的值就不變
+  # Other functions: when each argument itself does not change, the value of the function does not change
   for (x in a[vapply(a, reads_any, logical(1), vars = moved)]) if (!expr_invariant(cm, x, move, moved)) cannot_prove()
   poly_atom(atom_key(cm, e))
 }
 
-# 除以一個式子：只有一項時指數變號，好幾項時整個當成一個量（移動之後要不變）
+# Division by an expression: with only one term the exponents change sign, with several terms the whole is taken
+# as one quantity (which must not change after the move)
 poly_inverse <- function(cm, e, p, moved) {
   if (length(p) == 1L) return(list(list(k = 1 / p[[1L]]$k, p = -p[[1L]]$p)))
   if (reads_any(e, moved) && !poly_same(p, expr_poly(cm, e))) cannot_prove()
@@ -88,7 +92,7 @@ expr_invariant <- function(cm, e, move, moved) {
   !reads_any(e, moved) || is.null(move) || poly_same(expr_poly(cm, e, move, moved), expr_poly(cm, e))
 }
 
-# 移動之後的 v[...]
+# v[...] after the move
 moved_atom <- function(cm, e, v, old, move) {
   lead <- v == move$t
   if (move$type == "scale") {
@@ -100,7 +104,8 @@ moved_atom <- function(cm, e, v, old, move) {
   poly_add(old, poly_times(by, poly_atom("<D>")))
 }
 
-# e 是 v 的一個元素。w 在同一個位置的元素，對應的規則和 apply_move() 相同：w 只有一個值、和 v 一樣大，或是 v 的第一維
+# e is an element of v. The element of w at the same position, by the same rules as apply_move(): w has only one
+# value, is as large as v, or is the first dimension of v
 same_place <- function(cm, e, v, w) {
   x <- cm$values[[v]]
   y <- cm$values[[w]]
@@ -117,16 +122,17 @@ same_place <- function(cm, e, v, w) {
   cannot_prove()
 }
 
-# 宣告 k 的概似在這個移動之下不變
+# The likelihood of declaration k does not change under this move
 decl_invariant <- function(cm, move, k) {
   moved <- c(move$t, names(move$coef))
   d <- cm$ir$decls[[k]]
-  # 另外算出來的量（mu <- ...）裡面可能讀到動的變數，這裡不展開
+  # Quantities computed separately (mu <- ...) may read moved variables inside; they are not expanded here
   derived <- vapply(Filter(\(x) x$type != "stoch", cm$ir$decls), \(x) x$target, "")
   if (d$type != "stoch" || d$target %in% moved || any(all.vars(d$rhs) %in% derived)) return(FALSE)
   tryCatch({
     a <- as.list(d$rhs)[-1L]
-    # 只讀到兩個引數的差：累積 logit 是 cut - eta，部分給分是 disc * (eta - cut)
+    # Only the difference of the two arguments is read: cumulative logit is cut - eta, partial credit is disc * (eta
+    # - cut)
     if (is_ordinal_dist(d$dist)) {
       own <- jaba.graph::ir_dist_args(d)
       a <- a[!names(a) %in% c("eta", "cut", "disc")]
@@ -137,23 +143,23 @@ decl_invariant <- function(cm, move, k) {
   }, jaba_cannot_prove = function(e) FALSE)
 }
 
-# 這個移動不改變它動到的每一個宣告，也不動 fix() 固定的元素
+# This move does not change any declaration that it touches, and does not move elements fixed with fix()
 move_invariant <- function(cm, move) !moves_fixed(cm, move) && all(vapply(move$decls, \(k) decl_invariant(cm, move, k), logical(1)))
 
-# v 加上 D 時，這個先驗平均剛好也加上 D
+# When D is added to v, this prior mean also goes up by exactly D
 mean_follows <- function(cm, e, v) {
   move <- list(type = "shift", t = v, coef = list())
   tryCatch(poly_same(poly_add(expr_poly(cm, e, move, v), expr_poly(cm, e), -1), poly_atom("<D>")), jaba_cannot_prove = function(err) FALSE)
 }
 
-# 移動會動到 fix() 固定的元素
+# The move would move elements fixed with fix()
 moves_fixed <- function(cm, move) {
   hit <- function(v, k) {
     held <- !free_mask(cm, v, length(cm$values[[v]]))
     if (!any(held)) return(FALSE)
     if (move$type == "scale") return(any(cm$values[[v]][held] != 0))
     if (!is.list(k)) return(TRUE)
-    # 倍數自己固定在 0 的地方不動
+    # Places where the multiplier itself is fixed at 0 do not move
     w <- as.vector(cm$values[[k$var]])
     any(held & !rep_len(!free_mask(cm, k$var, length(w)) & w == 0, length(held)))
   }

@@ -1,29 +1,40 @@
-# 相同情況的合併（ECM） ------------------------------------------------------------
+# Collapse of identical cases (ECM) -----------------------------------------------
 #
-# 一個積分變數、一人一個單位時，事後節點權重相同的人只要算一次 E 步，再乘上人數。
-# 誰的權重相同，分兩種：
+# With one integration variable and one unit per person, persons with the same posterior node weights need only
+# one E step, which is then multiplied by the number of persons. Whose weights are the same? There are two
+# cases:
 #
-# 1. 作答組型：資料完全相同的人（同樣的題目、反應、共變數）。mirt、TAM 的作法。
-# 2. 充分統計量：所有題目的斜率固定，或共用一個要估的斜率 c 時（Rasch、PCM，斜率是已知權重也可以），
-#    log p(y | t) = c s(y) t + （只跟 y 有關的常數）+ （只跟 t 有關的項）。
-#    所以事後分配只看作答的題目、先驗與總分 sum s(y)。題目相同、總分相同的人是同一類，不管答對哪幾題。
-#    子宣告的列也合併成「類 × 題 × 反應」，附上次數。
+# 1. Response patterns: persons whose data are exactly the same (same items, responses, covariates). This is
+#    what mirt and TAM do.
+# 2. Sufficient statistics: when the slopes of all items are fixed, or share one slope c to be estimated (Rasch,
+#    PCM; slopes that are known weights are fine too),
+#    log p(y | t) = c s(y) t + (a constant that depends only on y) + (a term that depends only on t).
+#    So the posterior distribution depends only on which items were answered, the prior and the total score sum
+#    s(y). Persons with the same items and the same total score are one class, no matter which items they
+#    answered correctly. The rows of the child declarations are also collapsed to "class x item x response",
+#    with frequencies.
 #
-# 合併是精確的：一類的對數概似取成員的平均，成員之間只差和 t 無關的常數，
-#   sum_i log ∫ exp(l_i(t)) p(t) dt = n × log ∫ exp(mean_i l_i(t)) p(t) dt。
-# CM 步的每個加總都是「列的量 × 節點權重」，權重乘上人數、列乘上次數就等於對每個人加總。
+# The collapse is exact: the log-likelihood of a class is the mean over its members, and the members differ only
+# by constants that do not depend on t,
+#   sum_i log ∫ exp(l_i(t)) p(t) dt = n × log ∫ exp(mean_i l_i(t)) p(t) dt.
+# Every sum in the CM steps is "quantity of the row x node weight"; multiplying the weights by the number of
+# persons and the rows by the frequencies is the same as summing over every person.
 #
-# 作法：
-# - 子宣告只留代表的列（情況 1 是代表人的列，情況 2 是每個「類 × 題 × 反應」的第一列），
-#   setup$row_freq 是每列的次數除以那一類的人數。
-# - 積分變數的單位改成類。留下的列可能讀到同一類裡不同的人，所以設定積分變數時，
-#   這些人都寫入那一類的值（setup$scatter）。
-# - ecm_objective() 的目標函數是 sum(人數 × 對數邊際)，交給 CM 步的節點權重也乘上人數。
-# - 輸出（節點權重、eap、psd）展開回每個人。
+# How it is done:
+# - The child declarations keep only representative rows (in case 1 the rows of the representative person, in
+#   case 2 the first row of each "class x item x response"); setup$row_freq is the frequency of each row divided
+#   by the number of persons in its class.
+# - The units of the integration variable become the classes. The rows that are kept may read different persons
+#   of the same class, so when the integration variable is set, all these persons get the value of the class
+#   (setup$scatter).
+# - The objective of ecm_objective() is sum(number of persons x log marginal), and the node weights passed to
+#   the CM steps are also multiplied by the number of persons.
+# - The output (node weights, eap, psd) is expanded back to every person.
 #
-# 範圍：先驗可以是常數（固定的格點），也可以隨人或參數而變（多群組、潛在迴歸，適應式格點）。
-# 不在範圍內（不是單一的一維積分變數、子宣告的列不是剛好讀一個單位、沒有可以合併的人）
-# 時回傳 NULL，照原本的路徑跑。
+# Scope: the prior may be constant (fixed grid), or may vary with the person or the parameters (multiple groups,
+# latent regression, adaptive grid).
+# Out of scope (not a single one-dimensional integration variable, rows of a child declaration that do not read
+# exactly one unit, no persons that can be collapsed): returns NULL and the original path is run.
 
 collapse_setup <- function(cm, plan, setup) {
   v <- setup$latent
@@ -39,12 +50,13 @@ collapse_setup <- function(cm, plan, setup) {
   N <- length(cm$values[[v]])
   kids <- setup$latent_children
   if (length(kids) == 0) return(NULL)
-  # 依參數而定的先驗也是一列一個人，和子宣告一起決定誰可以合併
+  # A prior that depends on parameters also has one row per person; it decides together with the child
+  # declarations who can be collapsed
   priors <- lapply(setup$prior_list, \(p) list(decl = p$decl, elem = p$unit))
   ir <- cm$ir
   for (ch in kids) {
     d <- ir$decls[[ch$decl]]
-    # 每一列剛好讀一個單位，不經過類別索引，反應不是估計的變數
+    # Each row reads exactly one unit, not through a class index, and the response is not an estimated variable
     if (isTRUE(ch$dynamic) || isTRUE(ch$multi) || anyNA(ch$elem) || d$type != "stoch" ||
       d$target %in% cm$est_vars || !is.null(cm$row_elems[[ch$decl]]) || d$dist %in% c("dmnorm", "ddirch", mat_dists)) {
       return(NULL)
@@ -54,7 +66,8 @@ collapse_setup <- function(cm, plan, setup) {
     if (!is.null(cm$row_elems[[p$decl]]) || anyNA(p$elem) || !setequal(p$elem, seq_len(N)) || anyDuplicated(p$elem)) return(NULL)
   }
   decls <- vapply(c(kids, priors), `[[`, integer(1), "decl")
-  # 其他區塊讀到這些宣告的方式也要是固定的列（類別索引、multi_normal 的平均不處理）
+  # The way other blocks read these declarations must also be by fixed rows (class indices and the mean of
+  # multi_normal are not handled)
   for (b in plan) {
     for (ch in b$children) if (ch$decl %in% decls && isTRUE(ch$dynamic)) return(NULL)
     for (ch in b$mvn_children) if (ch$decl %in% decls) return(NULL)
@@ -62,7 +75,7 @@ collapse_setup <- function(cm, plan, setup) {
   pat <- collapse_cached(cm, v, kids, priors, N)
   if (is.null(pat) || pat$n_patterns >= N) return(NULL)
   cm_c <- cm
-  # 列變了，編譯過的式子不能共用
+  # The rows have changed, so the compiled expressions cannot be shared
   cm_c$prog <- new.env(parent = emptyenv())
   cm_c$memo <- NULL
   plan_c <- plan
@@ -84,7 +97,7 @@ collapse_setup <- function(cm, plan, setup) {
       plan_c[[w]]$children <- lapply(plan_c[[w]]$children, \(c) if (c$decl == k) collapse_child(c, keep, newpos) else c)
     }
   }
-  # 逐列的讀取關係只有規劃時要用，合併過的模型不留
+  # Which elements each row reads is needed only for planning; the collapsed model does not keep it
   cm_c$ir$reads <- NULL
   unit_of <- \(k) units[[as.character(k)]]
   setup_c <- setup
@@ -100,7 +113,7 @@ collapse_setup <- function(cm, plan, setup) {
     if (!is.null(setup$node_array)) setup_c$node_array <- setup$node_array[pat$rep, , , drop = FALSE]
   } else {
     setup_c$unit_elems <- matrix(pat$rep)
-    # 子宣告每列讀的單位改成類的編號
+    # The unit that each row of a child declaration reads becomes the number of the class
     setup_c$latent_children <- lapply(plan_c[[v]]$children, \(c) {
       c$elem <- unit_of(c$decl)
       c
@@ -114,7 +127,8 @@ collapse_setup <- function(cm, plan, setup) {
   list(cm = cm_c, plan = plan_c, setup = setup_c)
 }
 
-# 子宣告的列只留 keep（plan 裡每列的元素、單位，以及一列讀好幾個元素時的列號）
+# Keeps only the rows in keep of a child declaration (the element and unit of each row in the plan, and the row
+# numbers when one row reads several elements)
 collapse_child <- function(ch, keep, newpos) {
   ch$elem <- ch$elem[keep]
   if (!is.null(ch$unit_row)) ch$unit_row <- ch$unit_row[keep]
@@ -126,7 +140,8 @@ collapse_child <- function(ch, keep, newpos) {
   ch
 }
 
-# 以類為單位的格點展開回每個人（cond_ecm() 回傳的 setup 以人為單位）
+# Expands a grid whose units are classes back to every person (the setup returned by cond_ecm() has persons as
+# units)
 expand_setup <- function(full, collapsed) {
   p <- collapsed$pattern
   if (!is.null(full$node_array)) full$node_array <- collapsed$node_array[p, , , drop = FALSE]
@@ -135,7 +150,8 @@ expand_setup <- function(full, collapsed) {
   full
 }
 
-# 分類只看資料，和起始值、固定哪些參數無關，所以同一個模型只算一次（cond_ecm() 會跑好幾個階段）
+# The classification looks only at the data and does not depend on the starting values or on which parameters
+# are fixed, so it is computed only once for the same model (cond_ecm() runs several stages)
 collapse_cached <- function(cm, v, kids, priors, N) {
   decls <- vapply(c(kids, priors), `[[`, integer(1), "decl")
   targets <- unique(vapply(cm$ir$decls[decls], `[[`, character(1), "target"))
@@ -147,9 +163,11 @@ collapse_cached <- function(cm, v, kids, priors, N) {
   pat
 }
 
-# 反應對積分變數的貢獻是不是「已知的分數 × 一個共同的倍數 × t」。是的話回傳每列的分數與基準反應，否則 NULL。
-#   部分給分：前 y - 1 個 disc 的和 × eta 對 t 的斜率，logit：y × 斜率
-# 倍數可以是要估的參數（所有題目共用一個斜率），但每題各有斜率時不行：總分的權重會隨參數變。
+# Whether the response contributes to the integration variable as "known score x one common multiplier x t". If
+# so, returns the score of each row and the base response, otherwise NULL.
+#   partial credit: sum of the first y - 1 disc x slope of eta in t, logit: y x slope
+# The multiplier may be a parameter to be estimated (one slope shared by all items), but not one slope for each
+# item: the weights of the total score would change with the parameters.
 row_score <- function(cm, v, k) {
   d <- cm$ir$decls[[k]]
   args <- jaba.graph::ir_dist_args(d)
@@ -165,11 +183,13 @@ row_score <- function(cm, v, k) {
   } else {
     return(NULL)
   }
-  # 總分只在整條直線上才是充分統計量，而且斜率要寫成「已知的數 × 所有列共用的一個數」。只看式子：
-  # 代值看比例說明不了別處（max(a[item], .5)、1 + ilogit(k[item])）
+  # The total score is a sufficient statistic only when the predictor is a straight line over the whole range, and
+  # the slope must have the form "known number x one number shared by all rows". Looks only at the expression:
+  # putting in values and comparing ratios says nothing about other places (max(a[item], .5), 1 + ilogit(k[item]))
   slope <- jaba.graph::ir_linear_form(eta, v, env = cm$input_env)
   if (!slope$single_elem || !identical(slope$degree, 1L) || !shared_factor(cm, d, slope$c1) || !shared_factor(cm, d, args$disc)) return(NULL)
-  # 每列每一類（基準類以外）的係數。共用的倍數不管是多少，除掉以後都一樣，所以設成 1（起始值可能是 0）
+  # Coefficient of each category (other than the base category) in each row. Whatever the shared multiplier is,
+  # the result after division is the same, so it is set to 1 (the starting value may be 0)
   one <- cm$values
   for (w in intersect(c(all.vars(slope$c1), all.vars(args$disc)), cm$est_vars)) one[[w]][free_mask(cm, w, length(one[[w]]))] <- 1
   at <- function(t) {
@@ -185,13 +205,13 @@ row_score <- function(cm, v, k) {
   }
   ref <- which.max(abs(A))
   if (length(ref) == 0 || !all(is.finite(A)) || A[ref] == 0) return(NULL)
-  # 去掉捨入誤差：同樣的總分要得到同一個數
+  # Removes rounding error: equal total scores must give the same number
   A <- signif(A / A[ref], 12)
   y <- decl_target(cm, k, cm$values)
   if (pcm) list(score = cbind(0, A)[cbind(seq_along(y), y)], base = 1) else list(score = y * A[, 1], base = 0)
 }
 
-# 式子是不是「只讀資料的數 × 每一列都相同的數」
+# Whether the expression is "a number that reads only data x a number that is the same in every row"
 shared_factor <- function(cm, d, e) {
   if (is.null(e) || is.numeric(e)) return(TRUE)
   est <- intersect(all.vars(e), cm$est_vars)
@@ -205,9 +225,11 @@ shared_factor <- function(cm, d, e) {
   all(vapply(a, \(x) shared_factor(cm, d, x), logical(1)))
 }
 
-# 宣告 k 每一列的鍵：右邊的式子除了估計的變數之外，每一段只讀資料的式子（共變數、a[item] 的 item）
-# 在這一列的值。各列的式子相同，所以這些值相同的兩列就是參數的同一個函數，不必代參數值去試。
-# 積分變數自己的索引不算（那是單位）。求值失敗回傳 NULL
+# Key of each row of declaration k: the values in this row of every part of the right-hand side that reads only
+# data (covariates, the item in a[item]), leaving out the estimated variables. The expression is the same in all
+# rows, so two rows with the same values are the same function of the parameters, and there is no need to try
+# parameter values. The index of the integration variable itself does not count (that is the unit). Returns NULL
+# when the evaluation fails
 row_key <- function(cm, v, k) {
   d <- cm$ir$decls[[k]]
   parts <- list()
@@ -230,13 +252,15 @@ row_key <- function(cm, v, k) {
   }), recursive = FALSE) %||% list(), error = function(e) NULL)
 }
 
-# 每個人的類：pattern（長度 N，類的編號）、rep（每一類的代表人）、freq（人數）、rows（每個宣告留下的列
-# 與次數）、used（留下的列讀到的人）。鍵全部用整數碼向量化組合，不逐列、逐人呼叫 paste()。
+# The class of each person: pattern (length N, number of the class), rep (representative person of each class),
+# freq (number of persons), rows (rows kept in each declaration, with frequencies), used (persons read by the
+# rows that are kept). All keys are combined as integer codes, vectorised; paste() is not called row by row or
+# person by person.
 collapse_patterns <- function(cm, v, kids, priors, N) {
   ir <- cm$ir
   decls <- vapply(c(kids, priors), `[[`, integer(1), "decl")
   if (is.null(ir$reads)) return(NULL)
-  # 一列讀到積分變數的兩個元素（例如 theta[p] - theta[q]）不處理
+  # A row that reads two elements of the integration variable (for example theta[p] - theta[q]) is not handled
   if (anyDuplicated(var_reads(cm, v)$row)) return(NULL)
   unit <- integer()
   code <- numeric()
@@ -255,12 +279,13 @@ collapse_patterns <- function(cm, v, kids, priors, N) {
     cols <- c(list(rep(1, d$n_rows)), cols, key)
     kk <- combine_codes(do.call(cbind, cols))
     if (!is.null(suff)) by_score[[as.character(k)]] <- combine_codes(cbind(kk, decl_target(cm, k, cm$values)))
-    # 不同宣告的列不會相同：碼加上位移
+    # Rows of different declarations are never equal: the codes get an offset
     code <- c(code, kk + offset)
     offset <- offset + max(kk, 0)
     unit <- c(unit, ch$elem)
   }
-  # 一個人的鍵：他所有列的碼（排序後），列數不同的人補 0，再加上總分
+  # Key of a person: the codes of all rows of that person (sorted), padded with 0 for persons with fewer rows,
+  # plus the total score
   pattern <- combine_codes(do.call(cbind, c(list(ragged_matrix(unit, code, N)), total)))
   P <- max(pattern)
   rep <- match(seq_len(P), pattern)
@@ -285,7 +310,8 @@ collapse_patterns <- function(cm, v, kids, priors, N) {
     by_score = length(by_score) > 0)
 }
 
-# 每組（group 是 1..n）的值排序後排成一列，長度不同的補 0（值都 >= 1）
+# Sorts the values of each group (group is 1..n) and puts them in one row, padded with 0 where the lengths
+# differ (all values are >= 1)
 ragged_matrix <- function(group, x, n) {
   o <- order(group, x)
   group <- group[o]
@@ -296,7 +322,8 @@ ragged_matrix <- function(group, x, n) {
   M
 }
 
-# 矩陣每一列（數值，可含 NaN、Inf）完全相同的給同一個碼（1 起算，依第一次出現的順序）
+# Gives the same code to rows of a matrix (numeric, may contain NaN and Inf) that are exactly equal (from 1, in
+# order of first occurrence)
 combine_codes <- function(M) {
   code <- rep(1, nrow(M))
   for (j in seq_len(ncol(M))) {

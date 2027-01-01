@@ -1,15 +1,20 @@
-# 題目參數的聯合步驟：同一題的兩個常態區塊（鑑別度與難度）一起提議，擴充變數積分掉 ----------------
+# Joint step for item parameters: discrimination and difficulty, the two normal blocks of an item, are proposed
+# together, augmentation variables integrated out ----------------
 #
-# 給定 theta，2PL 的 (a, b) 高度相關（容易的題目是一條彎的脊），逐一從 PG 條件分配抽時走得很慢。
-# 這一步把每題的兩個參數一起提議：N(x + G(x)^-1 g(x), G(x)^-1)，g 是對數後驗的梯度，G 是 Fisher 資訊
-# 加上先驗的部分。提議與位置有關，接受率用到兩個方向的提議密度。目標沒有 PG（或 Albert-Chib）變數，
-# 所以要排在擴充變數之前。它是額外的一步：後面的 a、b 仍然從條件分配各抽一次。
+# Given theta, (a, b) of the 2PL are highly correlated (for easy items a curved ridge), and drawing them one by
+# one from the PG conditional distributions moves slowly. This step proposes the two parameters of each item
+# together: N(x + G(x)^-1 g(x), G(x)^-1), where g is the gradient of the log posterior and G is the Fisher
+# information plus the part of the prior. The proposal depends on the position, so the acceptance rate uses the
+# proposal densities of both directions. The target has no PG (or Albert-Chib) variables, so the step must come
+# before the augmentation variables. It is an extra step: a and b are still drawn once each from their
+# conditional distributions afterwards.
 #
-# eta = e0 + a t + b u + a b w。w = 0 時座標是 (a, b)；u = 0 時座標是 (a, d)，d = a b
-# （a (theta - b) 的截距），logit 概似在 (a, d) 上是對數凹的，先驗仍然是 (a, b) 的，多一個 Jacobian 1 / |a|
+# eta = e0 + a t + b u + a b w. With w = 0 the coordinates are (a, b); with u = 0 the coordinates are (a, d),
+# d = a b (the intercept of a (theta - b)). The logit likelihood is log-concave in (a, d); the prior is still
+# the one of (a, b), with an additional Jacobian 1 / |a|
 
-# 兩個區塊能不能組成一個題目步驟：同樣的宣告、每一列讀到同一個編號、預測式是上面的形式。
-# 可以時回傳群組，否則回傳 NULL
+# Whether two blocks can form an item step: the same declarations, every row reads the same number, and the
+# predictor has the form above. Returns the group when they can, otherwise NULL
 item_group <- function(cm, a, b) {
   if (is.null(item_key(a)) || !identical(item_key(a), item_key(b))) return(NULL)
   forms <- unique(vapply(a$children, \(ch) item_form(cm$families[[ch$decl]]$eta, a$var, b$var), character(1)))
@@ -19,15 +24,17 @@ item_group <- function(cm, a, b) {
   list(kind = "item", vars = vars, form = if (forms == "linear") "linear" else "product", name = paste(vars, collapse = " + "))
 }
 
-# 比對用：讀到區塊的宣告與每一列的編號。不能進題目步驟的區塊給 NULL
+# For comparison: the declarations that read the block and the number of each row. NULL for blocks that cannot
+# enter an item step
 item_key <- function(b) {
   ok <- b$update == "normal" && length(b$mvn_children) == 0 && length(b$children) > 0 && is.null(b$cut) &&
     all(vapply(b$children, \(ch) ch$type %in% c("logit", "probit") && !isTRUE(ch$dynamic) && !isTRUE(ch$multi), logical(1)))
   if (ok) c(list(b$n_elem), lapply(b$children, \(ch) list(ch$decl, ch$elem)))
 }
 
-# 預測式的形式。兩個變數各自是線性的（item_key() 只收常態區塊），所以 eta = e0 + a t + b u + a b w，看哪一項一定是 0：
-# w = 0 是 "linear"，u = 0 是 "first"（a 是 0 時不讀 b），t = 0 是 "second"
+# Form of the predictor. The two variables are each linear (item_key() accepts only normal blocks), so
+# eta = e0 + a t + b u + a b w; see which term is always 0: w = 0 is "linear", u = 0 is "first" (b is not read
+# when a is 0), t = 0 is "second"
 item_form <- function(eta, a, b) {
   if (affine_in(eta, c(a, b))) return("linear")
   if (!b %in% offset_reads(eta, a)) return("first")
@@ -35,7 +42,7 @@ item_form <- function(eta, a, b) {
   "none"
 }
 
-# 自動找：每兩個（剛好兩個）讀法完全相同的常態區塊
+# Automatic search: every two (exactly two) normal blocks that are read in exactly the same way
 find_item_groups <- function(cm, blocks) {
   keys <- Filter(Negate(is.null), lapply(blocks, item_key))
   used <- character()
@@ -51,7 +58,7 @@ find_item_groups <- function(cm, blocks) {
   out
 }
 
-# 一次掃描裡不變的部分：預測式的係數、先驗、界限
+# The parts that do not change within one sweep: coefficients of the predictor, prior, bounds
 item_target <- function(cm, plan, g, values) {
   a <- plan[[g$vars[1]]]
   b <- plan[[g$vars[2]]]
@@ -61,7 +68,7 @@ item_target <- function(cm, plan, g, values) {
   rows <- lapply(a$children, \(ch) {
     k <- ch$decl
     fam <- cm$families[[k]]
-    # w 與 u 有一個是 0，只要求三次值
+    # One of w and u is 0, so three evaluations are enough
     eta <- function(x, y) {
       values[[a$var]][] <- x * ta
       values[[b$var]][] <- y * tb
@@ -83,7 +90,7 @@ item_target <- function(cm, plan, g, values) {
     list(mean = put(p$mean, 0), prec = put(1 / p$sd^2, 1), lower = put(bounds$lower, -Inf), upper = put(bounds$upper, Inf))
   })
   product <- g$form == "product"
-  # x 是 n × 2 的座標 (a, d)。回傳對數目標、梯度、G（每題一列）
+  # x holds the n × 2 coordinates (a, d). Returns the log target, the gradient and G (one row per item)
   function(x) {
     y1 <- x[, 1]
     y2 <- if (product) x[, 2] / x[, 1] else x[, 2]
@@ -102,7 +109,7 @@ item_target <- function(cm, plan, g, values) {
   }
 }
 
-# Fisher 計分的一步：x + G^-1 g，以及 G 的行列式
+# One step of Fisher scoring: x + G^-1 g, and the determinant of G
 item_center <- function(x, p) {
   det <- p$G11 * p$G22 - p$G12^2
   list(m = cbind(x[, 1] + (p$G22 * p$g1 - p$G12 * p$g2) / det, x[, 2] + (p$G11 * p$g2 - p$G12 * p$g1) / det), det = det)
@@ -127,7 +134,7 @@ item_step <- function(cm, plan, g, state) {
   x <- cbind(a, if (product) a * b else b)
   now <- target(x)
   c0 <- item_center(x, now)
-  # G = U'U，U^-1 z ~ N(0, G^-1)
+  # G = U'U, U^-1 z ~ N(0, G^-1)
   z <- matrix(stats::rnorm(2 * n), n)
   u11 <- sqrt(now$G11)
   z2 <- z[, 2] / sqrt(c0$det / now$G11)

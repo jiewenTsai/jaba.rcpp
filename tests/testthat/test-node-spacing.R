@@ -1,4 +1,5 @@
-# 節點夠不夠密：和有封閉解的常態模型比（每個人的作答是多變量常態）
+# Are the nodes dense enough: compared with a normal model that has a closed form (the responses of each person are
+# multivariate normal)
 
 one_factor <- jaba.graph::jaba_model({
   mu ~ normal(0, 10, dim = J)
@@ -36,7 +37,7 @@ test_that("a fixed grid has 61 nodes by default; the number grows when the poste
   expect_no_warning(f <- cond_ecm(cm, prior = "ml", adaptive = FALSE))
   ex <- exact_ml(d)
   expect_gt(f$n_nodes[["theta"]], 61)
-  # 事後標準差是 s / sqrt(J + s^2)
+  # The posterior standard deviation is s / sqrt(J + s^2)
   s <- f$values$s
   expect_equal(f$grid_check$spacing[["theta"]], pi / sqrt(f$n_nodes[["theta"]] + 0.5) / (s / sqrt(d$J + s^2)), tolerance = 0.02)
   expect_equal(last(f), ex$value, tolerance = 1e-6)
@@ -71,7 +72,7 @@ test_that("a grid that is too coarse gives a warning and no standard errors", {
   chk <- cond_check_ecm(f)
   expect_gt(chk$node_spacing, 2)
   expect_gt(abs(chk$grid_change), 0.1)
-  # 節點加到上限還不夠
+  # Nodes added up to the limit are still not enough
   w <- testthat::capture_warnings(f <- cond_ecm(cond_model(one_factor, one_factor_data(0.05)), prior = "ml", adaptive = FALSE))
   expect_match(w, "too far apart", all = FALSE)
   expect_equal(f$n_nodes, c(theta = 241L))
@@ -91,12 +92,12 @@ test_that("a random intercept whose sd goes to 0: no gain from a node at the mea
   y <- rnorm(N * 4)
   y <- y - ave(y, person) * 0.9
   cm <- cond_model(m, list(y = y, person = person, N = N))
-  # 沒有隨機截距的概似：真正的最大值不會高很多
+  # Likelihood without a random intercept: the true maximum is not much higher
   flat <- sum(dnorm(y, mean(y), sqrt(mean((y - mean(y))^2)), log = TRUE))
   f <- cond_ecm(cm, prior = "ml")
   expect_true(f$converged)
   expect_equal(last(f), flat, tolerance = 0.01)
-  # 固定的格點跟著變小的標準差搬，結果一樣
+  # A fixed grid moves with the standard deviation as it gets smaller; the result is the same
   f <- cond_ecm(cm, prior = "ml", adaptive = FALSE)
   expect_true(f$converged)
   expect_equal(last(f), flat, tolerance = 1e-5)
@@ -137,10 +138,11 @@ test_that("asymmetric Laplace responses: a dense fixed grid, checked against a t
   f <- suppressWarnings(cond_ecm(cm, prior = "ml"))
   Y <- matrix(d$y, d$N)
   at <- seq(-8, 8, length.out = 8001)
-  # q = 0.5：密度是 exp(-|y - m| / (2 sc)) / (4 sc)
+  # q = 0.5: the density is exp(-|y - m| / (2 sc)) / (4 sc)
   L <- sapply(at, \(t) rowSums(-abs(t(t(Y) - f$values$lam) - t) / (2 * f$values$sc)) - d$J * log(4 * f$values$sc))
   truth <- ref_log_marginal(L, dnorm(at) * (at[2] - at[1]))
-  # 折點讓高斯積分收斂得慢：誤差和加密之後的變化差不多大，超過 0.1 就有警告
+  # The kink makes Gaussian quadrature converge slowly: the error is about as large as the change after refining the grid,
+  # and above 0.1 there is a warning
   expect_equal(f$n_nodes[["theta"]], 241)
   expect_lt(abs(last(f) - truth), 0.25)
   expect_lt(abs(last(f) + f$grid_check$change - truth), 0.1)

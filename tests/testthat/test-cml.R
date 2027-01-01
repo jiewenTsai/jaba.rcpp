@@ -1,4 +1,4 @@
-# 條件最大概似（CML）與貝氏 CML
+# Conditional maximum likelihood (CML) and Bayesian CML
 
 model_rasch_cml <- jaba.graph::jaba_model({
   b ~ normal(0, 3, dim = J) |> fix(fixb)
@@ -17,7 +17,7 @@ sim_rasch <- function(N = 400, J = 6, seed = 3, missing = FALSE) {
   th <- stats::rnorm(N)
   b <- seq(-1, 1, length.out = J)
   y <- as.integer(stats::runif(N * J) < stats::plogis(rep(th, J) - rep(b, each = N)))
-  # 題本設計：前 1/4 的人沒有作答第 1、2 題，再 1/4 沒有作答最後兩題
+  # Booklet design: the first 1/4 of the persons did not answer items 1 and 2, the next 1/4 did not answer the last two
   if (missing) {
     y[rep(seq_len(N) <= N / 4, J) & rep(seq_len(J) <= 2, each = N)] <- NA
     y[rep(seq_len(N) > N / 4 & seq_len(N) <= N / 2, J) & rep(seq_len(J) > J - 2, each = N)] <- NA
@@ -50,7 +50,7 @@ test_that("PCM CML equals psychotools::pcmodel()", {
   f <- cond_ecm(cm, prior = "ml")
   pp <- psychotools::pcmodel(d$wide)
   expect_close(f$objective, as.numeric(stats::logLik(pp)), 1e-6)
-  # psychotools 的參數是累加的門檻（第一題第一個固定為 0）
+  # The parameters of psychotools are cumulative thresholds (the first one of the first item is fixed at 0)
   expect_close(as.vector(apply(f$values$d, 1, cumsum))[-1], stats::coef(pp), 1e-5)
 })
 
@@ -72,7 +72,7 @@ test_that("CML plan drops the person variable and its hyperparameters", {
 test_that("Bayesian CML: Gibbs draws reproduce the posterior mean from a grid", {
   d <- sim_rasch(N = 150, J = 3, seed = 8)
   cm <- cond_model(model_rasch_cml, d, cml = "theta")
-  # 引擎 B：條件概似直接列舉 8 種作答型態
+  # Engine B: the conditional likelihood by listing all 8 response patterns
   X <- matrix(d$y, d$N, d$J)
   pats <- as.matrix(expand.grid(0:1, 0:1, 0:1))
   logpost <- function(b) {
@@ -82,7 +82,7 @@ test_that("Bayesian CML: Gibbs draws reproduce the posterior mean from a grid", 
     sum(-X %*% b - lg[rowSums(X) + 1]) + sum(stats::dnorm(b[-1], 0, 3, log = TRUE))
   }
   map <- cond_ecm(cm, prior = "map")
-  # fix() 固定的 b[1] 不在聯合密度裡
+  # b[1], fixed by fix(), is not in the joint density
   expect_close(map$objective, logpost(map$values$b), 1e-8)
   g2 <- map$values$b[2] + seq(-6, 6, length.out = 121) * map$se$b[2]
   g3 <- map$values$b[3] + seq(-6, 6, length.out = 121) * map$se$b[3]

@@ -1,20 +1,23 @@
-# 離散類別區塊：類別潛在變數、Dirichlet 權重、Beta 機率 ----------------------------------
+# Discrete class blocks: categorical latent variables, Dirichlet weights, Beta probabilities ----
 #
-# 三種新區塊（LCA、GMM、二元屬性的 CDM 共用）：
-# - discrete：先驗是 dcat、dcatlogit 或 dbern 的變數。條件分配直接列舉每個可能值
-#   （先驗加上所有子宣告的對數概似），精確抽樣。
-# - dirichlet：先驗是 ddirch，每個讀到它的宣告都是 dcat(prob = w) 或 dcat(prob = p[item, ])。
-#   每個機率向量（b$rows 的一項）的條件分配是 Dirichlet(alpha + 各類別個數)，彼此獨立。
-# - beta：先驗是沒有截斷的 dbeta，每個讀到它的宣告都是沒有連結函數的 dbern／dbin，
-#   而且 prob 就是這個元素本身。條件分配是 Beta(a + Σy, b + Σ(n - y))。
+# Three new blocks (shared by LCA, GMM and CDMs with binary attributes):
+# - discrete: variables with a dcat, dcatlogit or dbern prior. The conditional distribution enumerates every
+#   possible value (prior plus the log-likelihood of all child declarations) and is sampled exactly.
+# - dirichlet: the prior is ddirch, and every declaration that reads it is dcat(prob = w) or
+#   dcat(prob = p[item, ]). The conditional distribution of each probability vector (one entry of b$rows) is
+#   Dirichlet(alpha + category counts), independent of one another.
+# - beta: the prior is dbeta without truncation, and every declaration that reads it is dbern / dbin without a
+#   link function, whose prob is this element itself. The conditional distribution is
+#   Beta(a + Σy, b + Σ(n - y)).
 #
-# 類別變數出現在索引裡（p[item, cls[person]]、mu[z[i]]）時，一列讀到的元素依目前的類別而定，
-# 這種子宣告叫動態子宣告：child$elem 由 child_at() 在目前的值上重算。
+# When a categorical variable appears in an index (p[item, cls[person]], mu[z[i]]), the element that a row reads
+# depends on the current class. Such a child declaration is called a dynamic child declaration: child$elem is
+# recomputed by child_at() at the current values.
 
-# ---- 向量值的分配引數（dcat 的 prob、ddirch 的 alpha）------------------------------------
+# ---- Vector-valued distribution arguments (prob of dcat, alpha of ddirch) ----------------
 
-# 宣告 k 的式子 expr，每一列得到一個向量：回傳 n_rows × K 的矩陣。
-# 式子不含索引變數時只算一次
+# Expression expr of declaration k, one vector per row: returns an n_rows × K matrix.
+# Computed only once when the expression contains no index variable
 eval_rows_vec <- function(cm, k, expr, values, rows = seq_len(cm$ir$decls[[k]]$n_rows)) {
   d <- cm$ir$decls[[k]]
   env <- eval_env(cm, values)
@@ -26,10 +29,10 @@ eval_rows_vec <- function(cm, k, expr, values, rows = seq_len(cm$ir$decls[[k]]$n
   do.call(rbind, rows)
 }
 
-# 第 i 列的迴圈變數（有名字的 list；grid 是矩陣，直接 as.list() 會掉名字）
+# Loop variables of row i (a named list; grid is a matrix, and as.list() on it directly would lose the names)
 grid_row <- function(cm, k, i) lapply(cm$grid_cols[[k]] %||% as.list(as.data.frame(cm$ir$decls[[k]]$grid)), `[`, i)
 
-# dcat／dcatlogit 每一列的類別機率（n_rows × K）
+# Category probabilities of each row of dcat / dcatlogit (n_rows × K)
 cat_prob_matrix <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   args <- jaba.graph::ir_dist_args(d)
@@ -42,29 +45,30 @@ cat_prob_matrix <- function(cm, k, values) {
   exp(z) / rowSums(exp(z))
 }
 
-# 宣告 k 每一列定義的機率向量（元素的線性索引，依類別排好）
+# Probability vector defined by each row of declaration k (linear indices of the elements, ordered by category)
 ddirch_rows <- function(cm, k) cm$row_elems[[k]] %||% list(cm$def_elems[[k]])
 
-# 每個元素的 alpha，依元素排好（p[j, ] ~ dirichlet(...) 每一列一個 alpha 向量）
+# alpha of each element, in the order of the elements (p[j, ] ~ dirichlet(...) has one alpha vector per row)
 ddirch_alpha <- function(cm, k, values) {
   a <- eval_decl_mat(cm, k, jaba.graph::ir_dist_args(cm$ir$decls[[k]])$alpha, values)
   by_elem(a, ddirch_rows(cm, k), length(values[[cm$ir$decls[[k]]$target]]))
 }
 
-# 列 × 類別的矩陣，換成依元素排好的向量
+# Turns a rows × categories matrix into a vector in the order of the elements
 by_elem <- function(a, rows, n) {
   out <- numeric(n)
   for (r in seq_along(rows)) out[rows[[r]]] <- a[r, ]
   out
 }
 
-# 區塊裡的機率向量。只有一個向量的區塊可以沒有 rows
+# Probability vectors in the block. A block with only one vector may have no rows
 simplex_rows <- function(b) b$rows %||% list(seq_len(b$n_elem))
 
-# 變數有好幾個機率向量（rows 只列出沒有固定的）
+# The variable has several probability vectors (rows lists only those that are not fixed)
 many_simplex <- function(b) length(simplex_rows(b)) > 1 || length(simplex_rows(b)[[1]]) < b$n_elem
 
-# 每個機率向量各自除以總和。總和是 0 的（ml 時沒有資料的題目）留在 old
+# Divides each probability vector by its own sum. Those with sum 0 (items without data under ml) keep their
+# value in old
 simplex_normalize <- function(b, num, old) {
   out <- as.numeric(old)
   for (e in simplex_rows(b)) if (sum(num[e]) > 0) out[e] <- num[e] / sum(num[e])
@@ -73,7 +77,8 @@ simplex_normalize <- function(b, num, old) {
 
 is_cat_dist <- function(dist) dist %in% c("dcat", "dcatlogit")
 
-# 宣告 k 的對數密度與抽樣：向量值分配的特例（decl_loglik()、decl_simulate() 先問這裡）
+# Log density and sampling of declaration k: the special cases of vector-valued distributions (decl_loglik() and
+# decl_simulate() ask here first)
 vec_decl_loglik <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$dist %in% c("dmnorm", mat_dists)) return(mvn_decl_loglik(cm, k, values))
@@ -113,13 +118,14 @@ vec_decl_simulate <- function(cm, k, values) {
     a_mat <- eval_rows_vec(cm, k, jaba.graph::ir_dist_args(d)$alpha, values)
     rows <- ddirch_rows(cm, k)
     x <- lapply(seq_along(rows), \(r) rdirichlet_safe(as.numeric(a_mat[r, ])))
-    # 依 def_elems 的次序，put_decl() 才會放對位置
+    # In the order of def_elems, otherwise put_decl() does not put them in the right places
     return(by_elem(do.call(rbind, x), rows, length(values[[d$target]]))[cm$def_elems[[k]]])
   }
   NULL
 }
 
-# 數值穩定的單純形抽樣（alpha 極小時改走對數尺度，避免 rgamma 全下溢為 0 造成 0/0 = NaN）
+# Numerically stable sampling from the simplex (for very small alpha it goes to the log scale, so that rgamma
+# does not underflow to 0 everywhere and give 0/0 = NaN)
 rdirichlet_safe <- function(alpha) {
   g <- stats::rgamma(length(alpha), alpha)
   s <- sum(g)
@@ -130,7 +136,8 @@ rdirichlet_safe <- function(alpha) {
   e / sum(e)
 }
 
-# 每一列從對數權重（n × K）抽一個類別 1..K（整列 -Inf 或非有限時安全報錯，不靜默塞入 NA）
+# Draws one category 1..K for each row from log weights (n × K) (a row that is all -Inf or not finite gives a
+# safe error; NA is not put in silently)
 draw_rows_cat <- function(logw) {
   top <- if (ncol(logw) == 1) logw[, 1] else do.call(pmax, lapply(seq_len(ncol(logw)), \(j) logw[, j]))
   if (any(!is.finite(top))) stop("jaba: discrete conditional probabilities are all zero (-Inf) or NaN", call. = FALSE)
@@ -142,16 +149,16 @@ draw_rows_cat <- function(logw) {
   pmin(ncol(p), 1L + rowSums(cum < u))
 }
 
-# 離散變數可能的值
+# Possible values of a discrete variable
 discrete_levels <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "dbern") return(c(0, 1))
   seq_len(ncol(cat_prob_matrix(cm, k, values)))
 }
 
-# ---- 動態子宣告：一列讀到的元素由類別變數決定 ---------------------------------------------
+# ---- Dynamic child declarations: a class variable decides which element a row reads -------
 
-# 式子裡所有 v[...] 的呼叫
+# All calls of v[...] in the expression
 index_calls <- function(expr, v) {
   out <- list()
   walk <- function(e) {
@@ -166,8 +173,9 @@ index_calls <- function(expr, v) {
   out
 }
 
-# 宣告 k 每一列讀的 v 元素（線性索引），由式子裡的索引在 values 上求值。
-# 每一列只讀一個元素時才回傳，否則回傳 NULL
+# The v element that each row of declaration k reads (linear index), found by evaluating the indices in the
+# expression at values.
+# Returned only when every row reads exactly one element, otherwise NULL
 index_elem <- function(cm, k, v, values) {
   calls <- index_calls(cm$ir$decls[[k]]$rhs, v)
   if (length(calls) == 0) return(NULL)
@@ -192,18 +200,21 @@ index_elem <- function(cm, k, v, values) {
   as.integer(out)
 }
 
-# 子宣告在 values 上的元素對應（靜態子宣告原樣回傳）
+# Element mapping of a child declaration at values (a static child declaration is returned as it is)
 child_at <- function(cm, child, values) {
   if (!isTRUE(child$dynamic)) return(child)
   child$elem <- index_elem(cm, child$decl, child$var, values)
   child
 }
 
-# ---- 區塊判定 ---------------------------------------------------------------------
+# ---- Choosing the block type ------------------------------------------------------
 
-# Dirichlet 區塊的子宣告：每個讀到 v 的宣告都要是 dcat(prob = 其中一個機率向量)。
-# 哪一個向量由索引決定（p[item, ]、p[item, z[person], ]）。是不是直接讀 v 只看式子（only_reads()），不代機率去比：
-# pmax(p, 0.2) 在 p 都大於 0.2 時和 p 相同。確定是直接讀之後，式子只搬動元素，把編號放進 v 就知道每一列讀到哪些
+# Child declarations of a Dirichlet block: every declaration that reads v must be dcat(prob = one of the
+# probability vectors).
+# Which vector is decided by the index (p[item, ], p[item, z[person], ]). Whether v is read directly is decided
+# only from the expression (only_reads()), not by putting in probabilities and comparing: pmax(p, 0.2) is the
+# same as p when all p are above 0.2. Once it is known that the read is direct, the expression only moves
+# elements, so putting the numbers of the elements into v shows which ones each row reads
 dirichlet_children <- function(cm, v, prior_rows) {
   ir <- cm$ir
   decls <- sort(unique(ir$row_decl[var_reads(cm, v)$row]))
@@ -221,16 +232,18 @@ dirichlet_children <- function(cm, v, prior_rows) {
     e <- jaba.graph::ir_dist_args(d)$prob
     if (!only_reads(e, v)) fail(d$target)
     child$dynamic <- any(vapply(all.vars(e), \(w) w != v && w %in% cm$est_vars, logical(1)))
-    # 索引讀到要估的類別時，抽樣中會換列：只能是「選一列、取整段」，不能連同一列裡的位置一起換
+    # When an index reads a class that is to be estimated, the row changes during sampling: it may only "choose a
+    # row and take all of it", the position within the row must not change as well
     if (child$dynamic && !picks_whole_rows(e, v, cm$est_vars)) fail(d$target)
     ids <- simplex_ids(cm, child, cm$values)
-    # 每一列要讀到一整個向量，不是一部分，也不是好幾個向量各取一點
+    # Each row must read one whole vector, not a part of it, and not a little from each of several vectors
     if (is.null(ids) || !all(apply(unique(ids), 1, \(e) paste(sort(e), collapse = " ")) %in% sets)) fail(d$target)
     child
   })
 }
 
-# 要估的變數只決定讀哪一列：ifelse() 的條件，或 p[z[i], 1:K] 裡不是整段的那個索引
+# The variables to be estimated decide only which row is read: the condition of ifelse(), or the index in
+# p[z[i], 1:K] that is not the whole range
 picks_whole_rows <- function(e, v, est) {
   if (!any(all.vars(e) %in% setdiff(est, v))) return(TRUE)
   a <- call_args(e)
@@ -240,7 +253,8 @@ picks_whole_rows <- function(e, v, est) {
   call_name(e) == "[" && any(whole) && !any(vapply(a[-1L][whole], reads_any, logical(1), vars = est))
 }
 
-# 子宣告每一列、每一類讀到 v 的哪個元素（n_rows × K 的線性索引）。不是單純的讀取時回傳 NULL
+# Which element of v each row and each category of the child declaration reads (linear indices, n_rows × K).
+# Returns NULL when it is not a plain read
 simplex_ids <- function(cm, child, values) {
   v <- child$var
   values[[v]][] <- as.numeric(seq_along(values[[v]]))
@@ -250,7 +264,8 @@ simplex_ids <- function(cm, child, values) {
   ids
 }
 
-# Beta 區塊：子宣告是沒有連結的 dbern／dbin，prob 就是元素本身，size 不依賴 v
+# Beta block: the child declaration is dbern / dbin without a link, prob is the element itself, and size does
+# not depend on v
 is_prob_identity <- function(cm, v, child) {
   fam <- cm$families[[child$decl]]
   if (fam$type != "prob" || reads_any(fam$size, v) || any(value_reads(fam$prob) %in% setdiff(cm$est_vars, v))) return(FALSE)
@@ -258,7 +273,7 @@ is_prob_identity <- function(cm, v, child) {
   lf$single_elem && identical(lf$degree, 1L) && identical(as.numeric(lf$c0), 0) && identical(as.numeric(lf$c1), 1)
 }
 
-# 變數 v 的先驗是不是離散（不參與擾動，也不走 MH）
+# Whether the prior of variable v is discrete (then it is not perturbed and does not go through MH)
 is_discrete_var <- function(cm, v) {
   k <- defining_decl(cm, v)
   d <- cm$ir$decls[[k]]
@@ -269,10 +284,11 @@ defining_decl <- function(cm, v) {
   which(vapply(cm$ir$decls, \(d) d$target == v && d$type == "stoch", logical(1)))
 }
 
-# ---- Gibbs：抽離散、Dirichlet、Beta 區塊 -------------------------------------------------
+# ---- Gibbs: drawing discrete, Dirichlet and Beta blocks ----------------------------------
 
-# 離散區塊每個元素在每個可能值的對數條件密度（n_elem × 值的個數）。
-# 若同一列讀到同一離散區塊的多個元素（isTRUE(b$coupled)），逐元素固定其餘元素計算精確條件對數密度
+# Log conditional density of each element of a discrete block at each possible value (n_elem × number of
+# values). When one row reads several elements of the same discrete block (isTRUE(b$coupled)), the exact log
+# conditional density is computed element by element with the other elements held fixed
 discrete_logtarget <- function(cm, b, values) {
   if (isTRUE(b$coupled)) return(discrete_coupled_logtarget(cm, b, values))
   sapply(b$levels, \(lv) {
@@ -323,7 +339,7 @@ discrete_draw <- function(cm, b, values) {
   enforce_fixed(cm, values)
 }
 
-# Dirichlet 區塊的類別個數（weight：每列權重，ECM 是事後權重）
+# Category counts of a Dirichlet block (weight: weight of each row, for ECM the posterior weights)
 child_dirichlet_part <- function(cm, b, child, values, weight = 1) {
   x <- decl_target(cm, child$decl, values)
   w <- rep_len(weight, length(x))
@@ -343,7 +359,7 @@ dirichlet_draw <- function(cm, b, values) {
   values
 }
 
-# Beta 區塊的成功與失敗次數，依元素加總
+# Numbers of successes and failures of a Beta block, summed by element
 child_beta_part <- function(cm, b, child, values, weight = 1) {
   child <- child_at(cm, child, values)
   if (is.null(child$elem)) stop(sprintf("jaba: dynamic index on `%s` reads multiple elements per row", b$var), call. = FALSE)
@@ -383,9 +399,10 @@ beta_draw <- function(cm, b, values) {
   enforce_fixed(cm, values)
 }
 
-# ---- 無界尺度（SQUAREM、cond_check_ecm()）-----------------------------------------------
+# ---- Unbounded scale (SQUAREM, cond_check_ecm()) ----------------------------------------
 
-# ordered() 無約束雙射（維持與原始變數相同的線性位置，使每個單位的第 h 個座標仍對應同一個位置群組）
+# Unconstrained bijection for ordered() (keeps the same linear positions as the original variable, so that
+# coordinate h of each unit still belongs to the same group of positions)
 ordered_to_free <- function(x, ord_tr) {
   u <- as.numeric(x)
   lo <- ord_tr$lower
@@ -408,9 +425,12 @@ ordered_from_free <- function(u, ord_tr) {
   x
 }
 
-# Dirichlet 區塊的每個機率向量用加法對數比 log(w_k / w_K)，各少一維（夾在正值內部避免 x[K] = 0 時 0/0 = NaN 與 ±Inf 擴散）
-# ordered_free = TRUE（cond_se、marginal_frame、cond_check_ecm）時 ordered() 走無約束對數差雙射；
-# SQUAREM 外插維持原參數化（ordered_free = FALSE）以保持既有 cond_ecm 軌跡逐位一致
+# Each probability vector of a Dirichlet block uses the additive log-ratio log(w_k / w_K), one dimension less
+# each (clamped inside the positive values, so that x[K] = 0 does not give 0/0 = NaN and ±Inf does not spread)
+# With ordered_free = TRUE (cond_se, marginal_frame, cond_check_ecm) ordered() uses the unconstrained bijection
+# of log differences;
+# the SQUAREM extrapolation keeps the original parameterisation (ordered_free = FALSE), so that the existing
+# cond_ecm paths stay identical bit by bit
 block_to_free <- function(b, x, ordered_free = FALSE) {
   if (b$update == "held") return(numeric())
   if (ordered_free && !is.null(b$ordered_tr)) return(ordered_to_free(x, b$ordered_tr))
@@ -429,7 +449,7 @@ block_from_free <- function(b, u, ordered_free = FALSE) {
   if (ordered_free && !is.null(b$ordered_tr)) return(ordered_from_free(u, b$ordered_tr))
   if (b$update %in% c("invwishart", "wishart")) return(as.numeric(chol_from_free(u * (b$size %||% 1), b$dim)))
   if (b$update == "dirichlet") {
-    # 固定的機率向量不在 rows 裡，保持原值
+    # Fixed probability vectors are not in rows and keep their original values
     out <- b$hold %||% numeric(b$n_elem)
     pos <- 0
     for (el in simplex_rows(b)) {
@@ -451,7 +471,8 @@ block_n_free <- function(b) {
   b$n_elem
 }
 
-# 自由參數的名稱（好幾個機率向量時，每個向量的最後一個元素不是自由參數）
+# Names of the free parameters (with several probability vectors, the last element of each vector is not a free
+# parameter)
 block_free_names <- function(b) {
   rows <- simplex_rows(b)
   if (b$update != "dirichlet" || !many_simplex(b)) return(block_names(b, block_n_free(b)))
@@ -459,9 +480,10 @@ block_free_names <- function(b) {
 }
 
 
-# ---- 聯合離散區塊：一個人的好幾個屬性一起抽（DINA 的 alpha[person, 1:K]） ------------------
+# ---- Joint discrete block: several attributes of one person drawn together (alpha[person, 1:K] of DINA) ----
 
-# 矩陣形狀的離散變數，有宣告的某一列讀到同一列（同一個人）的好幾個元素
+# A discrete variable in matrix form, where some row of a declaration reads several elements of the same row
+# (the same person)
 reads_several_in_row <- function(cm, v, prior_decl) {
   x <- cm$values[[v]]
   if (length(dim(x)) != 2) return(FALSE)
@@ -471,7 +493,8 @@ reads_several_in_row <- function(cm, v, prior_decl) {
   any(duplicated(reads$row))
 }
 
-# 單位是矩陣的列（第一維）。每個讀到它的宣告，每一列只能讀同一個人的元素
+# The units are the rows of the matrix (first dimension). In every declaration that reads it, each row may read
+# only elements of one and the same person
 plan_discrete_joint <- function(cm, v, prior_decl) {
   x <- cm$values[[v]]
   n <- nrow(x)
@@ -485,7 +508,8 @@ plan_discrete_joint <- function(cm, v, prior_decl) {
     profiles = as.matrix(expand.grid(rep(list(levels), D))))
 }
 
-# 每個人在每個剖面的對數條件密度（人 × 剖面）：所有人同時設成同一個剖面，依人加總
+# Log conditional density of each person at each profile (persons × profiles): all persons are set to the same
+# profile at the same time, and the terms are summed by person
 joint_discrete_logtarget <- function(cm, b, values) {
   P <- b$profiles
   n <- b$n_units
@@ -498,7 +522,7 @@ joint_discrete_logtarget <- function(cm, b, values) {
       out[, p] <- out[, p] + sum_by(decl_loglik(cm, ch$decl, values)[rows], ch$unit[rows], n)
     }
   }
-  # 和固定的元素不同的剖面不可能
+  # Profiles that differ from the fixed elements are impossible
   fx <- cm$fixed[[b$var]]
   if (!is.null(fx)) {
     fx <- matrix(as.vector(fx)[b$unit_elems], n)

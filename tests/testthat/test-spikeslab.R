@@ -1,4 +1,4 @@
-# 尖峰與厚板（spike-and-slab）：Gibbs 的 SSVS（gam 是離散區塊）與 ECM 的 EMVS（gam 列舉）
+# Spike-and-slab: SSVS in Gibbs (gam is a discrete block) and EMVS in ECM (gam is enumerated)
 
 sim_ss <- function(seed = 1) {
   set.seed(seed)
@@ -32,20 +32,21 @@ test_that("EMVS: the ECM fixed point is a local maximum of the exact marginal po
   fit <- cond_ecm(cm, prior = "map", tol = 1e-12, init = init)
   expect_true(fit$converged)
   expect_gt(min(diff(fit$objective)), -1e-10)
-  # 引擎 B：在 R 裡直接寫邊際後驗（gam 加總掉），從同一個起點用 optim() 找極大值
+  # Engine B: the marginal posterior written directly in R (gam summed out), and optim() looks for the maximum from the same
+  # starting point
   logpost <- function(par) {
     p <- stats::plogis(par[1])
     lam <- par[-1]
     sum(log(p * stats::dnorm(lam, 0, sqrt(dd$v1)) + (1 - p) * stats::dnorm(lam, 0, sqrt(dd$v0)))) +
       sum(stats::dnorm(dd$y, lam[dd$item], 1, log = TRUE))
   }
-  # beta(1, 1) 的眾數在 p 的尺度上，不加 logit 的 Jacobian
+  # The mode of beta(1, 1) is on the scale of p, without the Jacobian of the logit
   o <- stats::optim(c(stats::qlogis(0.5), ybar), \(p) -logpost(p), method = "BFGS",
     control = list(reltol = 1e-14, maxit = 1000))
   expect_equal(fit$values$lam, o$par[-1], tolerance = 1e-5)
   expect_equal(fit$values$pi, stats::plogis(o$par[1]), tolerance = 1e-5)
   expect_equal(tail(fit$objective, 1), -o$value, tolerance = 1e-8)
-  # 收斂後的事後納入機率：大效果是 1，零效果小
+  # Posterior inclusion probabilities after convergence: 1 for large effects, small for zero effects
   w <- jaba.rcpp:::ecm_objective(cm, fit$setup, fit$values)$weights[, 2]
   expect_true(all(w[4:5] > 0.99))
   expect_true(all(w[c(1:3, 6)] < 0.2))
@@ -64,7 +65,7 @@ test_that("SSVS: exact conditionals and inclusion probabilities by numerical int
   g <- cond_gibbs(cm, n_iter = 8000, n_burn = 500, monitor = c("pi", "gam"))
   n <- tabulate(dd$item)
   ybar <- as.numeric(tapply(dd$y, dd$item, mean))
-  # p(ybar_j | gam_j) = N(ybar_j; 0, v_gam + 1 / n_j)，pi 在格點上積分
+  # p(ybar_j | gam_j) = N(ybar_j; 0, v_gam + 1 / n_j), with pi integrated on a grid
   m1 <- stats::dnorm(ybar, 0, sqrt(dd$v1 + 1 / n))
   m0 <- stats::dnorm(ybar, 0, sqrt(dd$v0 + 1 / n))
   grid <- seq(5e-5, 1 - 5e-5, length.out = 10000)

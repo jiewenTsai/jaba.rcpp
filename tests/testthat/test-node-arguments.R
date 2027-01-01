@@ -1,4 +1,5 @@
-# 潛在變數或類別出現在門檻、鑑別度、max() 裡：每個節點的值不同。對照值是直接積分或加總
+# A latent variable or a class inside cutpoints, slopes or max(): the value differs at each node. The values to compare
+# with are direct integrals or sums
 na_n <- 30L
 na_j <- 5L
 set.seed(8)
@@ -14,7 +15,7 @@ grm_ll <- function(y, eta, k) {
   cp <- cbind(0, stats::plogis(k - eta), 1)
   log(cp[cbind(seq_along(y), y + 1)] - cp[cbind(seq_along(y), y)])
 }
-# 對標準常態的 theta（梯形法）與類別加總；ll(theta, z) 是每一列的對數概似
+# Sum over a standard normal theta (trapezoidal rule) and over the classes; ll(theta, z) is the log-likelihood of each row
 marginal <- function(ll, w = 1, grid = seq(-8, 8, length.out = 161)) {
   L <- 0
   for (k in seq_along(w)) for (t in grid) {
@@ -35,7 +36,7 @@ test_that("a latent variable inside the thresholds of an ordinal response is int
     y ~ partial_credit(0, k[item, ] - theta[person], observed = TRUE)
   })))
   expect_equal(val(f), marginal(\(t, z) pcm_ll(na_d$y, t, f$values$k[na_d$item, ])), tolerance = 1e-6)
-  # disc 讀到 theta
+  # disc reads theta
   f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     k ~ normal(0, 1, dim = c(J, 2))
     h ~ normal(0.3, 0.1)
@@ -88,7 +89,7 @@ test_that("a class or a kinked function of theta in categorical logits is integr
   n <- length(na_d$y)
   cat_ll <- function(Z) Z[cbind(seq_len(n), na_d$y)] - log(rowSums(exp(Z)))
   expect_equal(val(f), class_marginal(\(z) cat_ll(v$lg[, z, ][na_d$item, ]), v$w))
-  # 0、1、2 看不出 pmax() 的轉折
+  # 0, 1, 2 do not show the kink of pmax()
   f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     a ~ normal(0, 1, dim = c(J, n_cat))
     theta ~ normal(0, 1, dim = N) |> quadrature()
@@ -107,7 +108,7 @@ test_that("max() and min() with several arguments work row by row over the nodes
   }), n_nodes = 101))
   expect_equal(val(f), marginal(\(t, z) bern(pmax(t - f$values$b[na_d$item], -0.5)), grid = seq(-8, 8, length.out = 1601)),
     tolerance = 1e-3)
-  # DINO：類別是兩個屬性
+  # DINO: the class is two attributes
   d <- c(na_d, list(Q = cbind(c(1, 0, 1, 1, 0), c(0, 1, 1, 0, 1))))
   f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     pa ~ beta(2, 2, dim = 2)

@@ -1,4 +1,4 @@
-# 手上的參數值當成抽樣結果：一列一次抽樣，欄名同 cond_gibbs()
+# Treats given parameter values as draws: one draw per row, column names as in cond_gibbs()
 as_draws <- function(cm, draws) structure(list(draws = draws, cm = cm), class = "jaba_cond_gibbs")
 
 draws_of_values <- function(cm, ...) {
@@ -6,7 +6,8 @@ draws_of_values <- function(cm, ...) {
   as_draws(cm, D)
 }
 
-# birtRcpp 五個模型的邊際對數概似，能力與速度都用密的梯形法直接積分（不經過套件）
+# Marginal log-likelihood of the five models of birtRcpp; ability and speed are both integrated directly by a dense
+# trapezoidal rule (without the package)
 brute_marginal <- function(w, d, p, step = 0.05, half = 8) {
   xb <- \(b) if (is.null(b)) rep(0, d$N) else b * d$x
   z <- seq(-half, half, by = step)

@@ -1,4 +1,4 @@
-# plot() 的兩種圖：跑得完、挑參數、訊息
+# The two kinds of figures of plot(): they run without error, choosing parameters, messages
 
 test_that("coef and trace for ECM and Gibbs", {
   cm <- cond_model(birt_model("cross"), birt_data("cross"))

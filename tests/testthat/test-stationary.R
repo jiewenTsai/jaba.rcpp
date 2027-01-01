@@ -1,4 +1,5 @@
-# CM 步停下來的地方要是極大點：從很多個起點出發，和另外算的最大值比
+# The point where the CM step stops must be a maximum: start from many points and compare with the maximum computed
+# separately
 
 nn_reg <- jaba.graph::jaba_model({
   be ~ normal(0, 100, dim = 2, lower = 0)
@@ -11,7 +12,7 @@ nn_data <- function() {
   x2 <- 0.95 * x1 + sqrt(1 - 0.95^2) * rnorm(n)
   list(y = x1 - 0.4 * x2 + rnorm(n), X = cbind(x1, x2), x1 = x1, x2 = x2)
 }
-# 第二個係數在 0，第一個是只有 x1 的最小平方
+# The second coefficient is at 0, the first is least squares with only x1
 nn_best <- function(d) {
   b1 <- sum(d$x1 * d$y) / sum(d$x1^2)
   list(be = c(b1, 0), value = sum(dnorm(d$y, d$x1 * b1, 1, log = TRUE)))
@@ -45,7 +46,7 @@ test_that("bounds: ECM does not stay at a corner that is not the constrained max
     expect_equal(utils::tail(f$objective, 1), best$value, tolerance = 1e-5)
     expect_equal(as.numeric(f$values$be), best$be, tolerance = 1e-3)
   }
-  # 從角落附近出發：那裡無界尺度的導數幾乎是 0
+  # Starting near the corner: there the derivative on the unbounded scale is almost 0
   f <- cond_ecm(cm, prior = "ml", bounds = list(be = c(0, 2)), init = list(be = c(1e-14, 1e-14)))
   expect_equal(utils::tail(f$objective, 1), best$value, tolerance = 1e-5)
 })

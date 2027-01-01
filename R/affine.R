@@ -1,25 +1,28 @@
-# 仿射積分變數的快速路徑 -------------------------------------------------------------
+# Fast path for affine integration variables ---------------------------------------------------
 #
-# ECM 的 E 步與 CM 步要在每個積分節點算子宣告的概似。R/nodes.R 的作法是把式子在
-# 「列 × 節點」上整個求值，N = 1000、J = 20、21 個節點時每個式子要配置 42 萬個元素，
-# 每次迭代配置上百 MB。大部分模型的線性預測式對積分變數是仿射的：
+# The E step and the CM steps of ECM need the likelihood of the child declarations at every quadrature node.
+# R/nodes.R evaluates the whole expression on "rows x nodes": with N = 1000, J = 20 and 21 nodes every
+# expression allocates 420,000 elements, and every iteration allocates hundreds of MB. In most models the
+# linear predictor is affine in the integration variable:
 #   eta(r, q) = g0[r] + sum_d G[r, d] * t(u_r, q, d)
-# 所以只要以列為單位求值 1 + D 次得到 g0、G，其餘（展開到節點、算概似、乘節點權重）
-# 在 C++ 的融合迴圈裡做（src/nodes.cpp 的 .affine_loglik、.affine_normal_part），
-# 對數密度來自 libjaba/dist.hpp。
+# So 1 + D evaluations by row are enough to get g0 and G, and the rest (expanding to the nodes, computing the
+# likelihood, multiplying by the node weights) is done in fused loops in C++ (.affine_loglik and
+# .affine_normal_part in src/nodes.cpp), with the log densities from libjaba/dist.hpp.
 #
-# 仿射與否只看式子的結構（affine_in()），
-# 不符合（例如 DINA 的乘積、LCA 的 mu[z]）就回傳 NULL，呼叫端退回原本的路徑。
+# Whether it is affine is decided only by the structure of the expression (affine_in()).
+# If it is not (for example the product in DINA, mu[z] in LCA), NULL is returned and the caller goes back to
+# the original path.
 
 affine_available <- function(setup) {
-  # 聯合積分只收全是連續變數的（bifactor、SEM 的 eta1、eta2）；列舉的離散變數走原本的路徑
+  # Joint integration is taken only when all variables are continuous (bifactor, eta1 and eta2 in SEM);
+  # enumerated discrete variables take the original path
   !is.null(setup$latent) && !isTRUE(setup$discrete) && !is.null(setup$stack_cache) &&
     (!isTRUE(setup$joint) || length(setup$disc_cols) == 0)
 }
 
 affine_n_units <- function(setup, values) setup$n_units %||% length(values[[setup$latent]])
 
-# 積分變數設成每個單位一個值（Tm 是單位 × 維度）
+# Set the integration variable to one value per unit (Tm is units x dimensions)
 set_latent_units <- function(setup, values, Tm) {
   if (isTRUE(setup$joint)) return(set_joint(setup, values, Tm))
   v <- setup$latent
@@ -33,8 +36,9 @@ set_latent_units <- function(setup, values, Tm) {
   values
 }
 
-# 節點值（單位 × 節點 × 維度），每個 ECM 階段算一次。所有單位共用同一組格點時（不做適應、bifactor）
-# 只傳 1 × Q × D，C++ 核心把它當共用格點讀：不複製 N 份，格點留在快取裡
+# Node values (units x nodes x dimensions), computed once per ECM stage. When all units share the same grid
+# (no adaptation, bifactor) only 1 x Q x D is passed and the C++ core reads it as a shared grid: no N copies,
+# and the grid stays in the cache
 affine_nodes <- function(setup, values) {
   cache <- setup$stack_cache
   if (is.null(cache$T)) {
@@ -47,7 +51,7 @@ affine_nodes <- function(setup, values) {
   cache$T
 }
 
-# 不動到使用者的亂數狀態
+# Leaves the user's random number state untouched
 keep_seed <- function(expr) {
   env <- globalenv()
   had <- exists(".Random.seed", envir = env, inherits = FALSE)
@@ -56,8 +60,9 @@ keep_seed <- function(expr) {
   expr
 }
 
-# 式子對積分變數的仿射係數：list(g0 = 長度 n_rows，G = n_rows × D)。求值失敗回傳 NULL
-# dims：只算這幾維（NULL 是式子讀到的每一維）
+# Affine coefficients of the expression in the integration variable: list(g0 = length n_rows, G = n_rows x D).
+# Returns NULL when the evaluation fails
+# dims: compute only these dimensions (NULL is every dimension that the expression reads)
 latent_affine_coef <- function(cm, setup, k, expr, values, dims = NULL) {
   n_rows <- cm$ir$decls[[k]]$n_rows
   n <- affine_n_units(setup, values)
@@ -76,22 +81,25 @@ latent_affine_coef <- function(cm, setup, k, expr, values, dims = NULL) {
   }, error = function(e) NULL)
 }
 
-# 式子讀到積分變數的哪幾維（反應是積分變數時也算）。其他維度的係數是 0
+# Which dimensions of the integration variable the expression reads (also counted when the response is an
+# integration variable). The coefficients of the other dimensions are 0
 read_by <- function(cm, setup, k, expr, D) {
   if (!isTRUE(setup$joint)) return(seq_len(D))
   vars <- c(all.vars(expr), cm$ir$decls[[k]]$target)
   as.integer(unlist(lapply(setup$parts, \(p) if (p$var %in% vars) p$cols)))
 }
 
-# 預測式在每一列的值。反應是積分變數時減掉反應
+# Value of the predictor in each row. When the response is an integration variable, the response is subtracted
 eta_rows <- function(cm, setup, k, expr, values) {
   out <- eval_decl(cm, k, expr, values)
   if (cm$ir$decls[[k]]$target %in% setup$latent) out <- out - decl_target(cm, k, values)
   rep_len(out, cm$ir$decls[[k]]$n_rows)
 }
 
-# 式子的形狀（是不是仿射、斜率讀哪些參數）只看模型：成立時存在 setup$shape_cache，換了格點或階段都沿用。
-# 不成立可能只是參數值剛好不是有限的數，只記在這個階段的 stack_cache
+# The shape of the expression (whether it is affine, which parameters the slope reads) depends only on the
+# model: when it holds it is stored in setup$shape_cache and reused after a change of grid or stage.
+# When it does not hold, the reason may only be that some parameter values are not finite numbers, so it is
+# recorded only in the stack_cache of this stage
 shape_memo <- function(setup, key, compute) {
   hit <- setup$stack_cache[[key]]
   if (!is.null(hit)) return(hit)
@@ -102,12 +110,14 @@ shape_memo <- function(setup, key, compute) {
 }
 
 
-# 一個子宣告的分配資訊：kind（同 .affine_loglik）、線性預測式，以及不讀積分變数的其他參數
+# Distribution information of a child declaration: kind (as in .affine_loglik), the linear predictor, and the
+# other parameters, which do not read the integration variable
 affine_family <- function(cm, setup, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$truncated) return(NULL)
   lat <- setup$latent
-  # 反應本身是積分變數（zeta ~ normal(cc * theta, s)）：常態時把它移到右邊，預測式是平均減反應，資料是 0
+  # The response itself is an integration variable (zeta ~ normal(cc * theta, s)): for a normal it is moved to
+  # the right-hand side, the predictor is the mean minus the response, and the data are 0
   own <- d$target %in% lat
   if (own && !(cm$families[[k]]$type == "gauss" && !cm$families[[k]]$log_response && length(setup$disc_cols) == 0)) return(NULL)
   free_of_latent <- function(...) !any(unlist(lapply(list(...), all.vars)) %in% lat)
@@ -141,9 +151,10 @@ affine_family <- function(cm, setup, k, values) {
   NULL
 }
 
-# NRM：z = Z0 + Z1 t（一維積分變數），回傳 kind 4 的分配資訊。
-# 線性檢查與「Z0、Z1 各依賴哪些參數」每個 ECM 階段只做一次（cat_affine_deps()）；
-# 之後 Z0、Z1 各自依讀到的參數快取：更新斜率時 Z0 不重算，更新截距時 Z1 不重算
+# NRM: z = Z0 + Z1 t (one-dimensional integration variable); returns the distribution information of kind 4.
+# The linearity check and "which parameters Z0 and Z1 each depend on" are done only once per ECM stage
+# (cat_affine_deps()); after that Z0 and Z1 are each cached by the parameters they read: an update of the
+# slopes does not recompute Z0, an update of the intercepts does not recompute Z1
 affine_cat_family <- function(cm, setup, k, values, unit) {
   d <- cm$ir$decls[[k]]
   if (d$dist != "dcatlogit" || d$truncated || ncol(setup$nodes) != 1 || anyNA(unit)) return(NULL)
@@ -165,15 +176,17 @@ affine_cat_family <- function(cm, setup, k, values, unit) {
     cut = dbl(Z0), disc = dbl(Z1), g0 = numeric(d$n_rows), G = matrix(0, d$n_rows, 1))
 }
 
-# z 對積分變數是不是仿射（不是時是 FALSE），以及 Z0、Z1 各依賴哪些變數。只看式子，斜率的起始值全是 0 也不漏
+# Whether z is affine in the integration variable (FALSE when it is not), and which variables Z0 and Z1 each
+# depend on. Looks only at the expression, so nothing is missed when the starting values of the slopes are all 0
 cat_affine_deps <- function(cm, setup, z, values) {
   if (!affine_in(z, setup$latent)) return(FALSE)
   vars <- expr_vars(z, values, setup)
   list(z0 = intersect(vars, offset_reads(z, setup$latent)), z1 = intersect(vars, slope_reads(z, setup$latent)))
 }
 
-# 子宣告 k 的對數概似。W 是 NULL 時回傳單位 × 節點的加總，否則回傳每列 sum_q W ll（長度 n_rows）。
-# unit 是每列讀的單位（1 起算）。不適用時回傳 NULL
+# Log-likelihood of child declaration k. When W is NULL returns the sums by units x nodes, otherwise returns
+# sum_q W ll for each row (length n_rows).
+# unit is the unit that each row reads (from 1). Returns NULL when not applicable
 affine_loglik <- function(cm, setup, k, values, unit, W = NULL) {
   unit <- as.integer(unit)
   fa <- affine_parts(cm, setup, k, values, unit)
@@ -184,7 +197,7 @@ affine_loglik <- function(cm, setup, k, values, unit, W = NULL) {
   if (is.null(W)) out else as.vector(out)
 }
 
-# 逐列逐節點算。rows 只算這幾列
+# Computes row by row and node by node. rows: only these rows
 affine_direct <- function(cm, setup, k, values, unit, fa, W = NULL, rows = NULL) {
   freq <- row_freq(setup, k) %||% numeric(0)
   if (!is.null(rows)) {
@@ -198,11 +211,12 @@ affine_direct <- function(cm, setup, k, values, unit, fa, W = NULL, rows = NULL)
     fa$cut, fa$disc, if (is.null(W)) matrix(0, 0, 0) else dbl(W), as.integer(affine_n_units(setup, values)), freq)
 }
 
-# 分配的資訊與線性預測式的係數。不適用時回傳 NULL
+# Distribution information and the coefficients of the linear predictor. Returns NULL when not applicable
 affine_parts <- function(cm, setup, k, values, unit) {
   if (!affine_available(setup)) return(NULL)
-  # 依賴剪枝：分配的其他參數（切點、斜率）與線性預測式的係數各自依「式子讀到的變數」快取。
-  # 牛頓步只改切點時，g0、G 不重算（反之亦然）
+  # Dependency pruning: the other parameters of the distribution (cutpoints, slopes) and the coefficients of the
+  # linear predictor are each cached by "the variables that the expression reads".
+  # When a Newton step changes only the cutpoints, g0 and G are not recomputed (and the other way round)
   d <- cm$ir$decls[[k]]
   fa <- memo_by_vars(setup, paste0("fam:", k), family_vars(cm, k, setup), values, \() {
     f <- affine_family(cm, setup, k, values)
@@ -213,7 +227,8 @@ affine_parts <- function(cm, setup, k, values, unit) {
   if (is.null(fa$g0)) {
     if (!affine_in(fa$eta, setup$latent)) return(NULL)
     vars <- expr_vars(fa$eta, values, setup)
-    # 積分變數的係數 G 通常只讀一部分的參數（截距變了不用重算）
+    # The coefficients G of the integration variable usually read only some of the parameters (no recomputation
+    # when the intercepts change)
     dep <- shape_memo(setup, paste0("load:", k, ":", deparse1(fa$eta)), \() intersect(vars, slope_reads(fa$eta, setup$latent)))
     coef <- \(dims) latent_affine_coef(cm, setup, k, fa$eta, values, dims) %||% FALSE
     zero <- memo_by_vars(setup, paste0("zero:", k), vars, values, \() coef(integer()))
@@ -225,8 +240,10 @@ affine_parts <- function(cm, setup, k, values, unit) {
   fa
 }
 
-# 類別概似在節點權重下的期望值，加上 moved 各方向的梯度與負 Hessian，依 group 加總（.affine_score）。
-# moved 是空的時候只有期望值。moved 不經過快取：移動過的值只用一次，存進去會把目前的值擠掉
+# Expectation of the categorical likelihood under the node weights, plus the gradient and the negative Hessian
+# in the directions of moved, summed by group (.affine_score).
+# With an empty moved there is only the expectation. moved does not go through the cache: a moved value is used
+# only once, and storing it would push out the current value
 affine_score <- function(cm, setup, k, values, moved, h, unit, W, group, n, hess) {
   if (!has_score(cm, k)) return(NULL)
   unit <- as.integer(unit)
@@ -265,8 +282,10 @@ affine_score <- function(cm, setup, k, values, moved, h, unit, W, group, n, hess
     hess, as.integer(group), as.integer(n), row_freq(setup, k) %||% numeric(0))
 }
 
-# 常態區塊一個子宣告的期望貢獻（同 child_normal_part_nodes()，但不展開節點）。
-# 線性預測式對區塊變數 x 與積分變數雙線性：eta = A + B x + sum_d (C_d + D_d x) t_d
+# Expected contribution of one child declaration to a normal block (as child_normal_part_nodes(), but without
+# expanding the nodes).
+# The linear predictor is bilinear in the block variable x and the integration variable:
+# eta = A + B x + sum_d (C_d + D_d x) t_d
 child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
   if (!affine_available(setup) || isTRUE(child$dynamic) || b$var %in% setup$latent) return(NULL)
   k <- child$decl
@@ -285,7 +304,7 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
     vals[[b$var]][] <- x
     eta_rows(cm, setup, k, fam$eta, set_latent_units(setup, vals, Tm))
   }
-  # 對區塊變數的斜率：B + sum_d D_d t_d
+  # Slope in the block variable: B + sum_d D_d t_d
   slopes <- function(vals, t1 = affine_step(b, values)) {
     z <- matrix(0, n, D)
     B <- f(vals, t1, z) - f(vals, 0, z)
@@ -297,7 +316,8 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
     }
     list(B = B / t1, D = Dm / t1)
   }
-  # 斜率讀到哪些參數（FALSE：不是雙線性）。大部分區塊的斜率不變，或只跟著一個參數走，不必每次重算
+  # Which parameters the slope reads (FALSE: not bilinear). In most blocks the slope does not change, or follows
+  # only one parameter, so it need not be recomputed every time
   dep <- shape_memo(setup, paste0("bil:", k, ":", b$var), \() {
     if (!affine_in(fam$eta, b$var) || !affine_in(fam$eta, setup$latent)) return(FALSE)
     intersect(expr_vars(fam$eta, values, setup), slope_reads(fam$eta, b$var))
@@ -318,8 +338,9 @@ child_normal_part_affine <- function(cm, setup, b, child, values, weights) {
   list(prec = sum_by(as.vector(p$prec) * f, e, b$n_elem), num = sum_by(as.vector(p$num) * f, e, b$n_elem))
 }
 
-# ---- 依賴剪枝的快取 ----------------------------------------------------------------------
-# 式子讀到的變數（不含積分變數：仿射係數在積分變數設成 0、1 時求得，和它目前的值無關）
+# ---- Cache with dependency pruning -------------------------------------------------------
+# The variables that the expression reads (without the integration variable: the affine coefficients are found
+# with the integration variable set to 0 and 1, so they do not depend on its current value)
 expr_vars <- function(expr, values, setup) setdiff(intersect(all.vars(expr), names(values)), setup$latent)
 
 decl_vars <- function(cm, k, setup) {
@@ -328,7 +349,8 @@ decl_vars <- function(cm, k, setup) {
   setdiff(intersect(vars, names(cm$values)), setup$latent)
 }
 
-# affine_family() 讀到的變數：反應、size、標準差、切點、斜率，不含預測式
+# The variables that affine_family() reads: response, size, standard deviation, cutpoints, slopes, without the
+# predictor
 family_vars <- function(cm, k, setup) {
   d <- cm$ir$decls[[k]]
   fam <- cm$families[[k]]
@@ -339,5 +361,6 @@ family_vars <- function(cm, k, setup) {
   setdiff(intersect(c(d$target, unlist(lapply(read, all.vars))), names(cm$values)), setup$latent)
 }
 
-# 這些變數的值和上次一樣就回傳上次的結果（存在這個 ECM 階段的 stack_cache）
+# When the values of these variables are the same as last time, returns the last result (stored in the
+# stack_cache of this ECM stage)
 memo_by_vars <- function(setup, key, vars, values, compute) local_memo(setup, key, values[vars], compute)

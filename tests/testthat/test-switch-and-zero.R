@@ -1,4 +1,5 @@
-# ifelse() 的條件不隨列變、類別當索引的 Q 矩陣、在 0 的標準差、奇異的共變數矩陣
+# ifelse() whose condition does not change by row, a Q-matrix indexed by the class, standard deviations at 0, singular
+# covariance matrices
 
 caught <- function(expr) {
   w <- character()
@@ -18,7 +19,7 @@ test_that("a parameter times ifelse() with one condition for all rows counts", {
   x <- rnorm(n)
   g <- rep(0:1, n / 2)
   y <- 1 + 0.8 * x + 0.6 * g + rnorm(n)
-  # g[1] 是 0：只看第一列會以為 w 沒有作用
+  # g[1] is 0: looking only at the first row, one would think that w has no effect
   d <- list(y = y, x = x, g = g, flag = 1, X = cbind(g, x), i = 1:n, gr = rep(1:2, each = n / 2), q = c(0, 1))
   one <- jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 1, g, 0), s, observed = TRUE) })
   f <- ml(one, d)
@@ -33,7 +34,7 @@ test_that("a parameter times ifelse() with one condition for all rows counts", {
     jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 1, q[gr], 1), s, observed = TRUE) }),
     jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 2, 0, g), s, observed = TRUE) }))
   for (m in others) expect_equal(df_of(ml(m, d)$v), 3)
-  # 開關關掉時 w 真的沒有作用
+  # When the switch is off, w really has no effect
   d$flag <- 2
   expect_equal(df_of(ml(one, d)$v), 2)
 })
@@ -46,7 +47,7 @@ test_that("ifelse() whose condition is one estimated number", {
   y <- 0.8 * x + 1.5 + rnorm(n)
   z <- rnorm(n, 1.5, 1)
   ll <- \(q) sum(dnorm(z, q[1], 1, log = TRUE)) + sum(dnorm(y, if (q[1] > 0.7) q[1] + q[2] * x else 0.5, q[3], log = TRUE))
-  # k > 0.7 時是兩個平均共用 k 的常態模型：最大值用 optim()
+  # For k > 0.7 it is a normal model where two means share k: the maximum comes from optim()
   best <- optim(c(1.5, 0.5, 1), \(q) if (q[3] > 0) -ll(q) else Inf, control = list(reltol = 1e-14, maxit = 5000))
   f <- ml(jm({
     k ~ normal(0, 5)
@@ -73,7 +74,7 @@ test_that("a user function with ifelse() on one estimated number is computed row
   expect_true(mixes_rows(quote(1 + part(k, b * x[i])), "i", c("k", "b")))
   expect_false(mixes_rows(quote(1 + near(k, b * x[i])), "i", c("k", "b")))
   expect_false(mixes_rows(quote(1 + late(k, b * x[i])), "i", c("k", "b")))
-  # 條件只讀資料：一開始的比對就看得到
+  # The condition reads only data: the comparison at the beginning already shows it
   expect_false(mixes_rows(quote(1 + part(flag, b * x[i])), "i", "b"))
 })
 
@@ -95,7 +96,7 @@ test_that("a loading matrix whose column is the class, times a Q-matrix", {
     y ~ bernoulli(logit = k[it] + A[it, cls[p]] * Q[it, cls[p]], observed = TRUE)
   }), d)
   expect_identical(f$w, character())
-  # 1 個類別機率、6 個 k、7 個負荷
+  # 1 class probability, 6 k, 7 loadings
   expect_equal(df_of(f$v), 14)
   fixed <- ml(jm({
     w ~ dirichlet(rep(1, K))
@@ -108,7 +109,8 @@ test_that("a loading matrix whose column is the class, times a Q-matrix", {
 })
 
 test_that("two attributes of one class variable in a row: every element that a pattern can read counts", {
-  # alpha[p, 1] * (1 - alpha[p, 2])：兩個屬性不一定相等，全部設成同一個值時這一項永遠是 0
+  # alpha[p, 1] * (1 - alpha[p, 2]): the two attributes need not be equal; when all are set to the same value, this term is
+  # always 0
   set.seed(3)
   N <- 200
   J <- 6
@@ -198,7 +200,7 @@ test_that("an SD at 0 in a model with laplace()", {
     expect_match(s$w, "no standard error for st: the objective is almost flat from the estimate down to 0")
     expect_identical(names(which(is.na(s$v$se_vector))), "st")
   }
-  # 標準差不是 0 的資料沒有這個訊息
+  # Data whose standard deviation is not 0 do not get this message
   set.seed(2)
   d$y <- y + 0.7 * rnorm(G)[g]
   f <- ml(prior, d)
@@ -222,9 +224,9 @@ test_that("a singular covariance matrix whose slope variance goes to 0", {
   }), list(y = y, x = x, g = g, N = G, I2 = diag(2)))
   expect_match(f$w, "the covariance matrix Phi is singular at the estimate", all = TRUE)
   s <- caught(cond_se(f$v))
-  # lme4: 0.1053、0.0615
+  # lme4: 0.1053, 0.0615
   expect_equal(unname(s$v$se_vector[c("mu[1]", "mu[2]")]), c(0.1053, 0.0615), tolerance = 3e-3)
-  # 變異數幾乎是 0 的沒有標準誤，並說明原因
+  # The variance that is almost 0 has no standard error, and the reason is given
   expect_identical(names(which(is.na(s$v$se_vector))), "Phi[2,2]")
   expect_length(s$w, 1)
   expect_match(s$w, "no standard error for Phi[2,2]: the covariance matrix is singular", fixed = TRUE)
@@ -232,7 +234,8 @@ test_that("a singular covariance matrix whose slope variance goes to 0", {
   expect_false(anyNA(suppressWarnings(sandwich::sandwich(f$v))))
 })
 
-# 截距與兩個斜率，60 組、每組 6 列。整個擬合要一分鐘以上，所以直接從最大值出發
+# An intercept and two slopes, 60 groups with 6 rows each. The whole fit takes more than a minute, so it starts
+# directly at the maximum
 three <- function(seed) {
   set.seed(seed)
   G <- 60
@@ -250,7 +253,7 @@ three <- function(seed) {
 }
 
 test_that("three correlated random effects with a singular covariance matrix", {
-  # 種子 11：放節點的 chol() 在這個矩陣上停下來
+  # Seed 11: the chol() that places the nodes stopped at this matrix
   cm <- three(11)
   fit <- suppressWarnings(cond_ecm(cm, prior = "ml", max_iter = 1))
   v <- fit$values
@@ -260,7 +263,8 @@ test_that("three correlated random effects with a singular covariance matrix", {
     -0.00027839196041207475, -0.022756812000897485, -0.00027839196041207475, 0.01917807308259965)
   expect_silent(s <- place_nodes(cm, fit$setup, v))
   expect_true(is.finite(ecm_objective(cm, s, v)$value))
-  # 種子 3：最大值上的矩陣是奇異的。離奇異越近，格點上的對數概似越接近極限，不能亂跳
+  # Seed 3: the matrix at the maximum is singular. The closer to singular, the closer the log-likelihood on the grid must be
+  # to its limit; it must not jump around
   cm <- three(3)
   fit <- suppressWarnings(cond_ecm(cm, prior = "ml", max_iter = 1))
   v <- fit$values
@@ -278,16 +282,17 @@ test_that("three correlated random effects with a singular covariance matrix", {
 })
 
 test_that("nodes for a covariance matrix that is almost singular", {
-  # 3 維、一個方向的標準差是 sd：A 要滿足 A A' = Q^-1，最小的標準差要對
+  # 3 dimensions, the standard deviation in one direction is sd: A must satisfy A A' = Q^-1, and the smallest standard
+  # deviation must be right
   for (sd in c(1e-3, 1e-5, 1e-6, 1e-7)) {
     L <- rbind(c(0.66, 0, 0), c(-0.026, 0.128, 0), c(0.1, -0.079, sd))
     P <- inverse_cov(tcrossprod(L))
     expect_equal(P, t(P))
     A <- inverse_root(P + diag(c(6, 5, 5)))
     expect_true(all(A[upper.tri(A)] == 0) && all(diag(A) > 0))
-    # 給定其他維度的標準差：Q 的 Cholesky 的對角
+    # Standard deviation given the other dimensions: the diagonal of the Cholesky factor of Q
     expect_equal(A[3, 3], sd, tolerance = 1e-2)
-    # 其餘兩維：沒有第三個方向的模型
+    # The other two dimensions: the model without the third direction
     Z <- L[, 1:2]
     V <- Z %*% solve(diag(2) + t(Z) %*% diag(c(6, 5, 5)) %*% Z) %*% t(Z)
     expect_equal(tcrossprod(A), V, tolerance = max(1e-3, 10 * sd))
@@ -314,13 +319,13 @@ test_that("ifelse() with one condition per row inside sum() over a slice gives t
   best <- optim(c(1.5, 0.5, 1), \(q) if (q[3] > 0) -ll(q) else Inf, control = list(reltol = 1e-14, maxit = 5000))
   expect_equal(as.numeric(logLik(f)), -best$value, tolerance = 1e-6)
   expect_equal(c(f$values$k, f$values$b[1], f$values$s), best$par, tolerance = 1e-3)
-  # 每一列的值和逐列算的相同，不管條件是哪一邊
+  # The value of each row equals the one computed row by row, whichever side the condition is on
   k <- which(vapply(cm$ir$decls, `[[`, "", "target") == "y")
   for (at in c(0.2, 1.5)) {
     v <- replace(cm$values, c("k", "b"), list(at, c(0.4, -0.9)))
     expect_equal(eval_decl(cm, k, cm$families[[k]]$eta, v), drop(eval_rows_vec(cm, k, cm$families[[k]]$eta, v)))
   }
-  # 條件是一段、或 sum() 在裡面：沒有警告
+  # The condition is a slice, or has sum() inside: no warning
   expect_no_warning(cond_model(jm({
     k ~ normal(0, 5)
     b ~ normal(0, 5, dim = 2)
@@ -423,7 +428,8 @@ test_that("coefficients that go to infinity only together are named", {
   y <- rbinom(400, 1, 0.4)
   full <- ml(m, list(y = y, a = a, b = b))
   expect_length(full$w, 0)
-  # 一格是空的：那一格裡的係數一起跑，其他的還有標準誤（和 glm 在其他格上的相同）
+  # One cell is empty: the coefficients in that cell run off together, the others still have standard errors (the same as
+  # glm on the other cells)
   y[a == 1 & b == 0] <- 0L
   f <- ml(m, list(y = y, a = a, b = b))
   expect_true(f$v$converged)
@@ -435,7 +441,7 @@ test_that("coefficients that go to infinity only together are named", {
   y[a == 1 & b == 0] <- rbinom(100, 1, 0.4)
   y[a == 0 & b == 0] <- 0L
   expect_match(ml(m, list(y = y, a = a, b = b))$w, "for b0, b1, b2, b3: the objective goes up", all = FALSE)
-  # 共線的共變數往哪裡走都一樣高，不是往無限遠跑
+  # With collinear covariates it is equally high whichever way one goes; it does not run off to infinity
   y <- rbinom(400, 1, 0.4)
   f <- ml(m, list(y = y, a = a, b = a))
   expect_length(f$w, 0)
@@ -503,7 +509,7 @@ test_that("a condition on a parameter is found inside a function that a function
       expect_equal(sum(decl_loglik(cm, 4, v)), hand, tolerance = 1e-10, info = paste(f, cp))
     }
   }
-  # 條件隨列變的不必逐列算
+  # Conditions that change by row need not be computed row by row
   expect_false(mixes_rows(quote(safe(x[i], cp)), "i", "cp"))
   expect_false(mixes_rows(quote(outer(x[i], cp)), "i", "cp"))
   expect_true(mixes_rows(quote(bend(x[i], cp)), "i", "cp"))

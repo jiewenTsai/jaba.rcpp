@@ -1,14 +1,17 @@
-# 幾個常態區塊一起抽，或把一個潛在變數積分掉再抽 --------------------------------------------
+# Draw several normal blocks together, or integrate out a latent variable and then draw ------------
 #
-# 給定擴充變數，常態類區塊的聯合條件分配是多變量常態。每個相關的宣告的一列寫成
-#   -w/2 (r0 - sum_j c_j x_j)^2，x_j 是群組裡的元素
-# （先驗也是一列：自己的係數是 -1）。加總得到 Q 與 h。把 z（out）積分掉：z 的元素給定其他的互相獨立，
-# Q_zz 是對角的，所以 x 的邊際精確度是 Q_xx - Q_xz Q_zz^-1 Q_zx，
-# 接著在同一步從條件分配抽 z。x 與 z 一對一時（每人的能力與速度）全部是純量運算。
+# Given the augmentation variables, the joint conditional distribution of the normal blocks is multivariate normal.
+# One row of each declaration involved is written as
+#   -w/2 (r0 - sum_j c_j x_j)^2, where x_j are elements in the group
+# (a prior is a row too: its own coefficient is -1). The sum gives Q and h. Integrate out z (out): the elements of z
+# are independent of each other given the rest and Q_zz is diagonal, so the marginal precision of x is
+# Q_xx - Q_xz Q_zz^-1 Q_zx,
+# and z is then drawn from its conditional distribution in the same step. When x and z match one to one (ability and
+# speed of each person), all operations are scalar.
 
 joint_max_dim <- 1000
 
-# 一組：vars 一起抽，out 積分掉（NULL 是沒有）
+# One group: vars are drawn together, out is integrated out (NULL: none)
 normal_group <- function(cm, blocks, vars, out = NULL) {
   all_vars <- c(vars, out)
   what <- if (is.null(out)) sprintf("joint = %s", paste(vars, collapse = " + ")) else sprintf("marginalize: `%s` out of %s", out, paste0("`", vars, "`", collapse = ", "))
@@ -54,8 +57,9 @@ normal_group <- function(cm, blocks, vars, out = NULL) {
   g
 }
 
-# 自動找：沒有置中的共變數讓截距與斜率高度相關，逐一抽時鏈幾乎不動。一個係數（或一個係數向量）的欄位
-# 有一大半落在另一個區塊的欄位張成的空間裡時（長度的 0.8 倍以上），兩個區塊合成一次抽
+# Automatic search: an uncentred covariate makes intercept and slope highly correlated, and the chain hardly moves
+# when they are drawn one by one. When most of a column of one coefficient (or one coefficient vector) lies in the
+# space spanned by the columns of another block (at least 0.8 times its length), the two blocks are merged into one draw
 find_line_groups <- function(cm, blocks, max_elem = 50, max_dim = 100, limit = 0.8) {
   ok <- Filter(\(b) (b$exact %||% b$update) %in% c("normal", "coef") && b$n_elem <= max_elem && length(b$children) > 0 &&
     length(b$mvn_children) == 0 && is.null(b$cut) && !b$var %in% names(cm$ordered) &&
@@ -85,13 +89,13 @@ find_line_groups <- function(cm, blocks, max_elem = 50, max_dim = 100, limit = 0
       if (length(S) > 0 && all(is.finite(S)) && svd(S, 0, 0)$d[1] > limit) link[i, j] <- link[j, i] <- TRUE
     }
   }
-  # 連在一起的合成一組
+  # Those that are linked are merged into one group
   for (i in seq_along(ok)) link <- link %*% link > 0
   size <- vapply(ok, `[[`, numeric(1), "n_elem")
   out <- list()
   for (at in unique(lapply(seq_along(ok), \(i) which(link[i, ])))) {
     if (length(at) < 2 || sum(size[at]) > max_dim) next
-    # 先驗的平均是另一個係數時（u ~ normal(mu, su)），那個係數也要一起動
+    # When the prior mean is another coefficient (u ~ normal(mu, su)), that coefficient has to move along too
     prior <- vapply(ok[at], `[[`, integer(1), "prior_decl")
     up <- which(vapply(ok, \(b) any(vapply(b$children, `[[`, 1L, "decl") %in% prior), logical(1)))
     more <- union(at, up)
@@ -102,7 +106,7 @@ find_line_groups <- function(cm, blocks, max_elem = 50, max_dim = 100, limit = 0
   out
 }
 
-# 預測式對這一組要是相加的：a * theta 的 a 與 theta 不能一起抽
+# The predictor must be additive in this group: the a and theta of a * theta cannot be drawn together
 check_additive <- function(cm, g, members, fail) {
   vars <- names(members)
   for (k in g$decls) {
@@ -118,7 +122,8 @@ member_child <- function(b, k) {
   if (length(hit) == 1) hit[[1]]
 }
 
-# 宣告 k 的每一列：c0（群組全是 0 時的預測值）與群組元素的係數。own 是這個宣告自己的左邊（先驗）
+# Each row of declaration k: c0 (the predicted value when the whole group is 0) and the coefficients of the group
+# elements. own is the left-hand side of this declaration itself (the prior)
 group_rows <- function(cm, g, members, k, values, aug) {
   fam <- cm$families[[k]]
   d <- cm$ir$decls[[k]]
@@ -151,7 +156,7 @@ group_rows <- function(cm, g, members, k, values, aug) {
   list(c0 = c0, cols = cols, own = own)
 }
 
-# 每一列的精確度 w 與 w * r0
+# The precision w of each row, and w * r0
 group_weights <- function(cm, k, rows, values, aug) {
   fam <- cm$families[[k]]
   n <- cm$ir$decls[[k]]$n_rows
@@ -173,7 +178,8 @@ group_weights <- function(cm, k, rows, values, aug) {
   list(w = w, wr = w * (y - rows$c0))
 }
 
-# 聯合的精確度與線性項。z 已經分開：qz、hz、Q_xz（一對一時是向量，否則是 p × n_z）
+# The joint precision and linear term. z is already kept apart: qz, hz, Q_xz (a vector when matched one to one,
+# otherwise p × n_z)
 group_system <- function(cm, plan, g, values, aug) {
   members <- plan[c(g$vars, g$out)]
   p <- g$p
@@ -208,7 +214,8 @@ group_system <- function(cm, plan, g, values, aug) {
   s
 }
 
-# x 的每個元素最多和一個 z 的元素有關，反過來也是：回傳每個 x 對到的 z（沒有的是 NA）
+# Each element of x is related to at most one element of z, and the other way round: returns the z matched to each x
+# (NA where there is none)
 paired_elems <- function(cm, g, members) {
   out <- rep(NA_integer_, g$p)
   back <- rep(NA_integer_, members[[g$out]]$n_elem)
@@ -231,7 +238,7 @@ paired_elems <- function(cm, g, members) {
   if (all(is.na(out))) NULL else out
 }
 
-# z 積分掉之後 x 的精確度與線性項。fix() 固定的 z 不積分，當成已知
+# The precision and linear term of x after z is integrated out. A z fixed by fix() is not integrated but taken as known
 group_marginal <- function(g, s, z = NULL, z_free = TRUE) {
   if (is.null(g$out)) return(list(prec = s$qx, num = s$hx))
   z_free <- rep_len(z_free, length(s$qz))
@@ -245,7 +252,7 @@ group_marginal <- function(g, s, z = NULL, z_free = TRUE) {
   list(prec = s$qx - s$qxz^2 * put(inv), num = s$hx - s$qxz * put(mean_z))
 }
 
-# 給定 x，z 的線性項
+# The linear term of z given x
 group_given <- function(g, s, x) {
   if (is.null(g$match)) return(s$hz - as.vector(crossprod(s$qxz, x)))
   ok <- which(!is.na(g$match))
@@ -270,7 +277,8 @@ group_draw <- function(cm, plan, g, values, aug) {
     free <- unlist(lapply(g$vars, \(v) free_mask(cm, v, plan[[v]]$n_elem)))
     x <- draw_given(part$prec, part$num, group_get(g, values), free, lower, upper)
   } else {
-    # 固定的元素可能沒有先驗也沒有資料：精確度放 1，抽完由 enforce_fixed() 放回原值
+    # A fixed element may have neither prior nor data: set its precision to 1; after the draw enforce_fixed() puts the
+    # original value back
     free <- unlist(lapply(g$vars, \(v) free_mask(cm, v, plan[[v]]$n_elem)))
     part$prec[!free & !(part$prec > 0)] <- 1
     x <- if (all(is.infinite(lower)) && all(is.infinite(upper))) .draw_gauss(part$prec, part$num) else .draw_tgauss(part$prec, part$num, lower, upper)

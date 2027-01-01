@@ -1,12 +1,14 @@
-// 分位數模型的邊際概似（R/quantile_marginal.R）：速度 w ~ N(0, v) 積分掉，每一列是 ALD(b_r + w; q_r, 尺度 1 / g_r)。
-// 對數概似對 w 是分段直線，折點在 -b_r，所以積分是每段 exp(alpha w + beta) N(w; 0, v) 的常態面積差之和。
-// 公式與 birtRcpp 的 src/marginal.cpp 相同，另外允許每列有自己的 q 與尺度
+// Marginal likelihood of the quantile models (R/quantile_marginal.R): the speed w ~ N(0, v) is integrated out, and each
+// row is ALD(b_r + w; q_r, scale 1 / g_r).
+// The log-likelihood is piecewise linear in w with kinks at -b_r, so the integral is the sum over the pieces of
+// exp(alpha w + beta) N(w; 0, v), each a difference of normal areas.
+// The formula is the one in src/marginal.cpp of birtRcpp, but here each row may have its own q and scale
 #include <RcppArmadillo.h>
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
-// log(Phi(b) - Phi(a))，a < b，兩邊的尾巴都準
+// log(Phi(b) - Phi(a)), a < b, accurate in both tails
 static double log_area(double a, double b) {
   if (a > 0) {
     const double la = R::pnorm(a, 0.0, 1.0, 0, 1), lb = R::pnorm(b, 0.0, 1.0, 0, 1);
@@ -16,8 +18,9 @@ static double log_area(double a, double b) {
   return lb + std::log1p(-std::exp(la - lb));
 }
 
-// B：列 × 節點。g：每列的 1 / 尺度，q：每列的分位數。row：照人排好的列編號，start：每人第一列的位置（長度人數 + 1）。
-// v：每人的變異數。回傳 人 × 節點
+// B: rows x nodes. g: 1 / scale of each row, q: quantile of each row. row: row numbers sorted by person, start: position
+// of the first row of each person (length number of persons + 1).
+// v: variance of each person. Returns persons x nodes
 // [[Rcpp::export(.ald_speed_loglik)]]
 Rcpp::NumericMatrix ald_speed_loglik(const Rcpp::NumericMatrix& B, const Rcpp::NumericVector& g, const Rcpp::NumericVector& q,
                                      const Rcpp::IntegerVector& row, const Rcpp::IntegerVector& start, const Rcpp::NumericVector& v) {
@@ -36,7 +39,7 @@ Rcpp::NumericMatrix ald_speed_loglik(const Rcpp::NumericMatrix& B, const Rcpp::N
       for (int j = 0; j < n; ++j) {
         const int r = row[from + j];
         ord[j] = r;
-        // w 在所有折點的左邊：每個殘差都是負的
+        // w is to the left of all kinks: every residual is negative
         alpha += (1.0 - q[r]) * g[r];
         beta += (1.0 - q[r]) * g[r] * B(r, k);
       }

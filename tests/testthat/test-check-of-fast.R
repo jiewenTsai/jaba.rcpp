@@ -1,4 +1,4 @@
-# 獨立檢查找到的錯誤：每一條先在修之前的版本失敗
+# Errors found by an independent check: each test first failed on the version before the fix
 
 quietly <- \(x) suppressMessages(suppressWarnings(x))
 persons <- function(N = 400, J = 8, seed = 1) {
@@ -14,7 +14,7 @@ one_slope <- function(e, prior = quote(normal(0.4, 1))) {
   })))
 }
 top <- function(f) utils::tail(f$objective, 1)
-# 等距的格點上直接算的對數後驗，不用套件的積分
+# Log posterior computed directly on an equally spaced grid, without the integration of the package
 direct <- function(d, slope, b, a) {
   z <- seq(-8, 8, length.out = 401)
   L <- vapply(z, \(t) rowsum(stats::dbinom(d$y, 1, plogis(slope * t + b[d$item]), log = TRUE), d$person)[, 1], numeric(d$N))
@@ -37,7 +37,7 @@ test_that("a slope that does not move near the starting values is still updated"
   f <- quietly(cond_ecm(cond_model(one_slope(quote(pmin(a, 1) * theta[person] + b[item])), d), init = list(a = 3)))
   expect_equal(top(f), direct(d, min(f$values$a, 1), f$values$b, f$values$a), tolerance = 1e-6)
   expect_lt(cond_se(f)$se$a, 0.1)
-  # 平滑的函數走到底也是平的：起始值在 25，模式在 1 附近
+  # A smooth function is flat far out too: the starting value is 25, the mode is near 1
   f <- quietly(cond_ecm(cond_model(one_slope(quote(tanh(a) * theta[person] + b[item])), d), init = list(a = 25)))
   expect_equal(top(f), direct(d, tanh(f$values$a), f$values$b, f$values$a), tolerance = 1e-6)
   expect_gt(top(f), -2175)
@@ -69,7 +69,7 @@ test_that("the variables read by a slope and by an intercept come from the expre
   expect_identical(s(quote(a[i] * (theta - b[i]) / k)), sort(c("a", "i", "k")))
   expect_identical(s(quote(ifelse(z > 0, theta, 2 * theta) + m)), "z")
   expect_identical(s(quote(b[i] - 3)), character())
-  # 不是仿射：全部都算
+  # Not affine: everything is computed
   expect_identical(s(quote(exp(k) * theta^2 + b)), sort(c("k", "b")))
   expect_true(jaba.rcpp:::zero_with(quote(a * theta[p] / s), "theta"))
   expect_false(jaba.rcpp:::zero_with(quote(a * theta[p] + b), "theta"))
@@ -89,7 +89,7 @@ test_that("a prior SD max(s, 0.1) of a curve weight is not taken as s", {
   })
   set.seed(1)
   g <- quietly(cond_gibbs(cond_model(m, d), n_iter = 6000, n_burn = 500, progress = FALSE))
-  # s 的邊際後驗直接在格點上算：b 積分掉，k 逐點加總
+  # Marginal posterior of s computed directly on a grid: b is integrated out, k is summed point by point
   k <- seq(0.35, 0.75, length.out = 60)
   given_s <- function(s) {
     l <- vapply(k, \(k) {
@@ -140,7 +140,7 @@ test_that("a power, a repeated factor and a product of three slopes have a sensi
   })
   s <- size(m)
   expect_true(all(s > 0.1 & s < 10))
-  # 三個相乘的大小等於 theta 那一項的大小，和資料的單位一起變
+  # The size of the product of the three equals the size of the theta term and changes with the unit of the data
   m2 <- jaba.graph::jaba_model({
     k1 ~ normal(1, 1)
     k2 ~ normal(1, 1)
@@ -202,7 +202,7 @@ test_that("cond_se() gives NA in a flat direction, the same on every call and fo
   t2 <- rnorm(N)
   L <- cbind(c(1, 0.8, 0.9, 0, 0, 0), c(0, 0, 0, 1, 0.8, 0.7))
   d$yy <- as.vector(cbind(th, t2) %*% t(L) + matrix(rnorm(N * J, 0, 0.6), N))
-  # 沒有轉軸的二因素模型：格點讓平的方向看起來有曲率
+  # Two-factor model without rotation: the grid makes the flat direction look as if it had curvature
   all_se(jaba.graph::jaba_model({
     mu ~ normal(0, 5, dim = J)
     l1 ~ normal(0, 1, dim = J)
@@ -256,7 +256,7 @@ test_that("elements on the bounds of the user give no warning, and the default s
   box <- list(a = c(0.8, 1.2), b = c(-0.5, 0.5))
   given <- expect_no_warning(cond_ecm(cm, prior = "ml", bounds = box, init = list(a = rep(1, J), b = rep(0, J))))
   expect_gt(length(given$at_bounds), 3)
-  # 模型的預設起始值 a = 1 在 (1.5, 3) 外面，沒有人給過它
+  # The model's default starting value a = 1 is outside (1.5, 3), and nobody gave it
   own <- quietly(cond_ecm(cm, prior = "ml", bounds = box))
   expect_equal(top(own), top(given), tolerance = 1e-7)
   part <- quietly(cond_ecm(cm, prior = "ml", bounds = list(a = c(1.5, 3)), init = list(b = rep(0, J))))
@@ -289,7 +289,7 @@ test_that("a jump that is closed at the starting value is still found", {
     quietly(cond_ecm(cm))
   }
   for (start in c(1, 1.5)) expect_error(fit(quote(ifelse(theta[person] > 0.5, a, 1)), start), "jumps at some value")
-  # 接得起來的折點還是可以算
+  # A kink whose pieces join can still be computed
   expect_true(is.finite(fit(quote(ifelse(theta[person] > a, a, theta[person])), 1)$values$a))
 })
 
@@ -304,7 +304,7 @@ test_that("a nearly collinear polynomial still climbs to the maximum", {
     b2 ~ normal(0, 1000)
     y ~ poisson(log = b0 + b1 * x + b2 * x^2, observed = TRUE)
   })
-  # 起始值的曲線在 z 的尺度上是 0.5 - 0.5 z^2
+  # The curve of the starting values is 0.5 - 0.5 z^2 on the scale of z
   init <- list(b0 = 0.5 - 0.5 * (2005 / 9)^2, b1 = 2005 / 81, b2 = -0.5 / 81)
   f <- quietly(cond_ecm(cond_model(m, list(x = x, y = y)), prior = "ml", init = init))
   g <- glm(y ~ z + I(z^2), family = poisson)

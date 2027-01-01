@@ -1,24 +1,27 @@
-# 看式子的結構判斷仿射與轉折 ----------------------------------------------------------------
+# Decide affinity and bends from the structure of an expression ------------------------------
 #
-# 只代幾個點看不出別處的轉折：min(theta - b, 1.5) 在 0、1、-2.3 都是直線。所以「是不是直線」由式子的
-# 結構決定，代點只用來求係數。不認得的函數一律當成不是直線：慢一點，但答案是對的。
+# Plugging in a few points does not show bends elsewhere: min(theta - b, 1.5) is a straight line at 0, 1 and -2.3. So
+# the structure of the expression decides "is it a straight line", and points are plugged in only to get the
+# coefficients. Functions that are not known are always taken as not straight: a little slower, but the answer is right.
 
 reads_any <- function(e, vars) any(all.vars(e) %in% vars)
 
 call_name <- function(e) if (is.call(e) && is.name(e[[1L]])) as.character(e[[1L]]) else ""
 
-# 式子的引數（去掉空的索引，例如 x[i, ]）
+# The arguments of an expression (without empty indices, as in x[i, ])
 call_args <- function(e) Filter(\(a) !identical(a, quote(expr = )), as.list(e)[-1L])
 
-# 式子對 vars（一起看）是不是仿射。只讀式子，規則在 jaba.graph::ir_linear_form()
+# Whether an expression is affine in vars (taken together). Only the expression is read; the rules are in
+# jaba.graph::ir_linear_form()
 affine_in <- function(e, vars) is.null(e) || jaba.graph::ir_linear_form(e, vars)$linear
 
-# 有轉折（導數不連續）或跳躍的函數
+# Functions with a bend (discontinuous derivative) or a jump
 jump_funs <- c("step", "equals", "<", ">", "<=", ">=", "==", "!=", "!", "&", "|", "&&", "||", "floor", "ceiling", "round", "trunc",
   "sign", "%%", "%/%", "any", "all")
 bend_funs <- c("max", "min", "pmax", "pmin", "abs", jump_funs)
 
-# 式子在 vars 上有轉折的函數名稱，沒有就是 character()。使用者的函數看它的內容
+# The names of the functions with a bend in vars in an expression, character() when there are none. For user functions
+# their content is looked at
 bend_heads <- function(e, vars, funs = bend_funs) {
   if (is.null(e) || !is.call(e) || !reads_any(e, vars)) return(character())
   fn <- call_name(e)
@@ -44,7 +47,8 @@ smooth_funs <- c("(", "+", "-", "*", "/", "^", "pow", "c", "sum", "prod", "mean"
   "expm1", "sqrt", "sin", "cos", "tan", "tanh", "ilogit", "inv_logit", "expit", "plogis", "logit", "qlogis", "phi", "Phi", "iprobit",
   "pnorm", "probit", "qnorm", "icloglog", "cloglog", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce", ".jc_each")
 
-# 使用者的函數裡有沒有會轉折的函數。它呼叫的函數也是使用者寫的時候，一起看
+# Whether a user function contains a function that bends. When the functions it calls are also written by the user,
+# they are looked at too
 user_fun_bends <- function(fn, funs = bend_funs, env = cond_fun_env(), seen = list()) {
   f <- get0(fn, envir = env, mode = "function")
   if (is.null(f) || is.primitive(f) || any(vapply(seen, identical, logical(1), f))) return(FALSE)
@@ -54,19 +58,21 @@ user_fun_bends <- function(fn, funs = bend_funs, env = cond_fun_env(), seen = li
   any(vapply(own, user_fun_bends, logical(1), funs = funs, env = environment(f), seen = c(seen, f)))
 }
 
-# 名稱 fn 是不是使用者寫的函數（不在任何套件裡）
+# Whether the name fn is a function written by the user (not in any package)
 is_own_fun <- function(fn, env) {
   f <- get0(fn, envir = env, mode = "function")
   !is.null(f) && !is.primitive(f) && !isNamespace(environment(f))
 }
 
-# 寫函數時的語法與排列資料的函數：本身不會讓結果轉折
+# Syntax used to write functions, and functions that arrange data: they do not bend the result by themselves
 plain_funs <- c("{", "<-", "=", "return", ":", "[[", "$", "length", "nrow", "ncol", "NROW", "NCOL", "dim", "seq_len", "seq_along",
   "rep", "rep_len", "matrix", "array", "numeric", "cbind", "rbind", "t", "outer", "crossprod", "tcrossprod", "%o%", "drop", "unname",
   "as.numeric", "as.vector", "as.matrix", "rowSums", "colSums", "rowMeans", "colMeans", "cumsum", "exp", "sinh", "cosh", "atan")
 
-# 式子在 vars 上可能有轉折，比 bend_heads() 寬：除了名稱就看得出來的，還有 sqrt((a - 1)^2)、不認得的函數、
-# 內容不全是平滑函數的使用者函數。只用在參數上，真的有沒有由 on_crease() 代值決定；多列的只多花一點時間
+# An expression may have a bend in vars; wider than bend_heads(): besides those visible from the name, also
+# sqrt((a - 1)^2), unknown functions, and user functions whose content is not entirely smooth functions. Used only for
+# parameters; on_crease() decides by plugging in values whether there really is one; listing too many costs only a
+# little time
 may_bend <- function(e, vars) length(bend_heads(e, vars)) > 0 || not_surely_smooth(e, vars)
 
 not_surely_smooth <- function(e, vars) {
@@ -74,7 +80,8 @@ not_surely_smooth <- function(e, vars) {
   fn <- call_name(e)
   a <- call_args(e)
   if (any(vapply(a, not_surely_smooth, logical(1), vars = vars))) return(TRUE)
-  # 開根號的底碰到 0 又回頭時有尖點。底是仿射的（sqrt(v)）只在範圍的邊上到 0
+  # There is a kink where the base of a square root touches 0 and turns back. An affine base (sqrt(v)) reaches 0 only at
+  # the edge of the range
   if (fn == "sqrt") return(!affine_in(a[[1L]], vars))
   if (fn %in% c("^", "pow")) return(!whole_power(a[[2L]]) && !affine_in(a[[1L]], vars))
   if (fn %in% smooth_funs) return(FALSE)
@@ -87,7 +94,7 @@ whole_power <- function(e) {
 }
 
 user_fun_smooth <- function(fn, env = cond_fun_env(), seen = list()) {
-  # 沒有名稱的（stats::approx()、當場寫的函數）：不認得
+  # Those without a name (stats::approx(), a function written on the spot): not known
   if (!nzchar(fn)) return(FALSE)
   f <- get0(fn, envir = env, mode = "function")
   if (is.null(f) || is.primitive(f) || isNamespace(environment(f))) return(FALSE)
@@ -97,29 +104,31 @@ user_fun_smooth <- function(fn, env = cond_fun_env(), seen = list()) {
     if (call_name(e) %in% c("^", "pow") && !whole_power(e[[3L]])) return(FALSE)
     all(vapply(as.list(e)[-1L], powers_ok, logical(1)))
   }
-  # 引數可以是任何式子，所以開根號一律不算平滑
+  # The argument can be any expression, so a square root never counts as smooth
   known <- setdiff(c(smooth_funs, plain_funs), c("sqrt", "ifelse"))
   powers_ok(body(f)) && all(vapply(setdiff(expr_call_heads(body(f)), known), user_fun_smooth, logical(1), env = environment(f), seen = c(seen, f)))
 }
 
-# ---- 係數與常數項讀到哪些變數 --------------------------------------------------------------
+# ---- Which variables the coefficient and the constant term read ------------------------------
 #
-# 快取靠這幾個函數決定「換了哪個變數要重算」。不能代值去試：pmin(a, 1) 在 a = 3、tanh(a) 在 a = 25 附近動一動，
-# 值都不變。這裡只看式子，寧可多列，不會漏掉。
+# The cache relies on these functions to decide "which variable, when changed, needs a new computation". Plugging in
+# values to try it does not work: pmin(a, 1) near a = 3 and tanh(a) near a = 25 do not change when a moves a little.
+# Only the expressions are looked at here; it may list too many, but it misses none.
 
-# 式子對 vars 仿射（affine_in()）時，vars 的係數讀到的變數。不是仿射時是全部
+# The variables read by the coefficient of vars when the expression is affine in vars (affine_in()). All of them when
+# it is not affine
 slope_reads <- function(e, vars) {
   if (is.null(e) || !is.call(e) || !reads_any(e, vars)) return(character())
   if (!affine_in(e, vars)) return(setdiff(all.vars(e), vars))
   a <- call_args(e)
   hit <- vapply(a, reads_any, logical(1), vars = vars)
   inner <- unlist(lapply(a[hit], slope_reads, vars = vars))
-  # 相加的項與係數無關，其餘的（乘數、除數、索引、條件）都算
+  # Added terms have nothing to do with the coefficient; the others (multipliers, divisors, indices, conditions) all count
   other <- if (!call_name(e) %in% c("(", "+", "-", "c", ".jc_cbind")) unlist(lapply(a[!hit], all.vars))
   unique(as.character(c(inner, other)))
 }
 
-# vars 是 0 時式子一定是 0：a * theta、x[i] * (theta[i] / s)
+# The expression is always 0 when vars is 0: a * theta, x[i] * (theta[i] / s)
 zero_with <- function(e, vars) {
   if (is.name(e)) return(as.character(e) %in% vars)
   if (!is.call(e) || !reads_any(e, vars)) return(FALSE)
@@ -132,7 +141,7 @@ zero_with <- function(e, vars) {
   FALSE
 }
 
-# vars 是 0 時式子的值讀到的變數
+# The variables read by the value of the expression when vars is 0
 offset_reads <- function(e, vars) {
   if (is.null(e) || zero_with(e, vars)) return(character())
   if (!reads_any(e, vars)) return(all.vars(e))
@@ -140,7 +149,8 @@ offset_reads <- function(e, vars) {
   setdiff(all.vars(e), vars)
 }
 
-# 式子的值直接是 v 的一個元素：v、v[i]、v[i, z[i]]、ifelse(條件, v[1], v[2])。索引與條件可以讀別的變數，不能讀 v 自己
+# The value of the expression is directly one element of v: v, v[i], v[i, z[i]], ifelse(condition, v[1], v[2]).
+# Indices and conditions may read other variables but not v itself
 only_reads <- function(e, v) {
   if (is.name(e)) return(as.character(e) == v)
   if (!is.call(e)) return(FALSE)
@@ -150,7 +160,7 @@ only_reads <- function(e, v) {
     ifelse = all(vapply(a[-1L], only_reads, logical(1), v = v)), FALSE)
 }
 
-# 式子裡當成數值用的變數（索引與 ifelse() 的條件不算）
+# The variables used as numbers in an expression (indices and the condition of ifelse() do not count)
 value_reads <- function(e) {
   if (is.name(e)) return(as.character(e))
   if (!is.call(e)) return(character())
@@ -160,14 +170,16 @@ value_reads <- function(e) {
   unique(as.character(unlist(lapply(if (fn %in% c("[", ".jc_slice")) a[1L] else if (fn == "ifelse") a[-1L] else a, value_reads))))
 }
 
-# 會讓別的變數「看起來沒有作用」的函數：有轉折的，和走到底就平的
+# Functions that can make another variable "look as if it had no effect": those with a bend, and those that are flat
+# far out
 flat_funs <- c(bend_funs, "ifelse", "tanh", "ilogit", "inv_logit", "expit", "plogis", "phi", "Phi", "iprobit", "pnorm", "icloglog", "inv_cloglog")
 
-# 使用者的函數裡有這些時，整欄一起算可能和逐列算不同：max(x, 1) 把整欄變成一個數
+# When a user function contains one of these, computing a whole column at once may differ from computing row by row:
+# max(x, 1) turns the whole column into one number
 column_funs <- c("sum", "prod", "mean", "max", "min", "range", "any", "all", "if", "while", "switch", "sd", "var", "median",
   "cumsum", "cumprod", "rev", "sort", "order", "which", "which.max", "which.min", "&&", "||", "isTRUE", "isFALSE", "Reduce", "do.call")
 
-# idx 是迴圈變數，est 是要估的變數
+# idx holds the loop variables, est the variables to be estimated
 mixes_rows <- function(e, idx = character(), est = character()) {
   if (!is.call(e)) return(FALSE)
   fn <- call_name(e)
@@ -178,8 +190,10 @@ mixes_rows <- function(e, idx = character(), est = character()) {
   any(vapply(a, mixes_rows, logical(1), idx = idx, est = est))
 }
 
-# 使用者的函數裡 ifelse() 的條件不隨列變，而且讀到參數（f(k, x[i]) 裡的 ifelse(k > 0.7, x, 0)）：條件只有一個值，
-# ifelse() 就只給第一列的值，抽幾列比對時可能剛好在另一邊。條件只讀資料時，比對一定看得到
+# In a user function the condition of ifelse() does not change with the row and reads a parameter (the
+# ifelse(k > 0.7, x, 0) inside f(k, x[i])): the condition has only one value, so ifelse() gives only the value of the
+# first row, and a comparison on a few sampled rows may happen to be on the other side. When the condition reads only
+# data, the comparison always sees it
 one_condition <- function(e, idx, est, seen = list()) {
   f <- get0(call_name(e), envir = cond_fun_env(), mode = "function")
   if (is.null(f) || is.primitive(f) || !"ifelse" %in% user_fun_heads(call_name(e))) return(FALSE)
@@ -192,8 +206,10 @@ one_condition <- function(e, idx, est, seen = list()) {
     if (!is.call(x)) return(list())
     c(if (call_name(x) %in% fns) list(x), unlist(lapply(call_args(x), calls_to, fns = fns), recursive = FALSE))
   }
-  # 函數裡面算出來的變數：每一次放的值都讀到隨列變的，自己才隨列變。放過參數的（z <- x; z <- k）不算。
-  # 第二次起可以讀自己（z <- z * 2）。本來不隨列變的引數，另一個分支可能沒有重放，也不算
+  # Variables computed inside the function: they change with the row only when every value assigned to them reads
+  # something that changes with the row. Those that were ever assigned a parameter (z <- x; z <- k) do not count.
+  # From the second assignment on they may read themselves (z <- z * 2). Arguments that do not change with the row to
+  # begin with do not count either, because another branch may not have assigned them again
   sets <- calls_to(body(f), c("<-", "=", "<<-"))
   into <- vapply(sets, \(s) all.vars(s[[2L]])[1L], "")
   again <- intersect(by_row, into)
@@ -206,12 +222,12 @@ one_condition <- function(e, idx, est, seen = list()) {
   moving <- setdiff(union(moving, into), by_row)
   tests <- calls_to(body(f), "ifelse")
   if (!all(vapply(tests, \(x) reads_any(x[[2L]], by_row), logical(1)))) return(TRUE)
-  # 它呼叫的使用者函數也一樣看
+  # The user functions that it calls are looked at in the same way
   inner <- setdiff(calls_to(body(f), names(getOption("jaba.graph.custom_funs", list()))), seen)
   any(vapply(inner, one_condition, logical(1), idx = by_row, est = moving, seen = c(seen, inner)))
 }
 
-# 使用者的函數（和它呼叫的使用者函數）裡用到的名稱
+# The names used in a user function (and in the user functions that it calls)
 user_fun_heads <- function(fn, seen = character()) {
   used <- all.names(body(get0(fn, envir = cond_fun_env(), mode = "function")))
   own <- setdiff(intersect(used, names(getOption("jaba.graph.custom_funs", list()))), c(seen, fn))
@@ -227,28 +243,31 @@ user_fun_mixes <- function(fn, seen = character()) {
   any(vapply(own, user_fun_mixes, logical(1), seen = c(seen, fn)))
 }
 
-# ---- 被積分的變數上的轉折與跳躍 ----------------------------------------------------------
+# ---- Bends and jumps in the integrated variables ---------------------------------------------
 
-# 宣告 k 的每個引數（含截斷的界）
+# Every argument of declaration k (truncation bounds included)
 decl_exprs <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   rhs <- as.list(d$rhs)
   Filter(Negate(is.null), c(jaba.graph::ir_dist_args(d), list(rhs$lower_, rhs$upper_)))
 }
 
-# decls 在積分變數上有折點的函數名稱（給訊息用），沒有就是 character()。有折點時適應式格點不準，要用密的固定格點
+# The names of the functions with which decls have a kink in an integrated variable (for messages), character() when
+# there are none. With kinks the adaptive grid is not accurate, and a dense fixed grid is needed
 kink_names <- function(cm, decls, latent) {
   out <- lapply(decls, \(k) c(
     if (identical(cm$families[[k]]$type, "ald")) "asymmetric_laplace",
     lapply(decl_exprs(cm, k), bend_heads, vars = latent)))
   out <- unique(unlist(out))
-  # 使用者寫的是 max()、min()
+  # What the user wrote is max(), min()
   out <- unique(ifelse(out %in% c("pmax", "pmin"), sub("^p", "", out), out))
   if (length(setdiff(out, jump_funs)) > 0) setdiff(out, jump_funs) else out
 }
 
-# 被積分的函數在積分變數上有跳躍時，Gauss–Hermite 的誤差不隨節點數穩定變小，估計值還會去遷就節點的位置：停下來。
-# ifelse(theta > 1, 1, theta) 這種接得起來的只是折點。只看式子（jumps()）
+# When the integrand has a jump in the integrated variable, the error of Gauss–Hermite does not get steadily smaller
+# with the number of nodes, and the estimates also adapt to the positions of the nodes: stop.
+# Something whose pieces meet, such as ifelse(theta > 1, 1, theta), is only a kink. Only the expressions are looked at
+# (jumps())
 check_jumps <- function(cm, decls, latent) {
   latent <- setdiff(latent, cm$latent$sum)
   for (k in decls) {
@@ -272,7 +291,7 @@ check_jumps <- function(cm, decls, latent) {
   invisible()
 }
 
-# 式子 e 對 v 有沒有跳躍。會跳的函數都算，只有兩邊接得起來的 ifelse() 不算
+# Whether expression e has a jump in v. Every function that can jump counts, except an ifelse() whose two sides meet
 jumps <- function(cm, e, v) {
   if (is.null(e) || !is.call(e) || length(bend_heads(e, v, jump_funs)) == 0) return(FALSE)
   a <- call_args(e)
@@ -287,8 +306,9 @@ jumps <- function(cm, e, v) {
   inside(a)
 }
 
-# yes 和 no 在 left = right 的地方是同一個值。left - right 對 v 的一個元素 t 是一次式 q1 t + q0 時，把根代進 yes - no = p1 t + p0：
-# p1 q0 = p0 q1。用多項式比（R/invariance.R），不代數值
+# yes and no have the same value where left = right. When left - right is of first degree in one element t of v,
+# q1 t + q0, plug the root into yes - no = p1 t + p0:
+# p1 q0 = p0 q1. Compared as polynomials (R/invariance.R), without plugging in numbers
 meets <- function(cm, left, right, yes, no, v) {
   tryCatch({
     q <- poly_add(expr_poly(cm, left), expr_poly(cm, right), -1)
@@ -303,7 +323,7 @@ meets <- function(cm, left, right, yes, no, v) {
 }
 is_ref <- function(e) is.name(e) || call_name(e) %in% c("[", ".jc_slice")
 
-# 積分變數的先驗有 lower / upper：節點是常態的，不能用
+# The prior of an integrated variable has lower / upper: the nodes are for a normal and cannot be used
 stop_truncated_latent <- function(cm, v, k) {
   d <- cm$ir$decls[[k]]
   if (!isTRUE(d$truncated)) return(invisible())
@@ -325,7 +345,7 @@ stop_truncated_latent <- function(cm, v, k) {
   stop(msg, call. = FALSE)
 }
 
-# 模型裡 quadrature(n_points = ) 寫的節點數，有名字的向量
+# The numbers of nodes written in the model with quadrature(n_points = ), a named vector
 model_points <- function(cm, latent) {
   out <- lapply(stats::setNames(latent, latent), \(v) cm$rules[[v]]$n_points)
   unlist(Filter(\(p) is.numeric(p) && length(p) == 1 && p >= 2, out))

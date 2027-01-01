@@ -1,4 +1,5 @@
-# 群移動：從式子看概似不變，看不出來就不做（R/invariance.R）
+# Group moves: that the likelihood does not change is seen from the expression; when it cannot be seen, the move is not
+# made (R/invariance.R)
 
 inv_model <- function(e) {
   prior <- list(k = quote(k ~ normal(0, 1)), a = quote(a ~ lognormal(0, 0.5, dim = J)), b = quote(b ~ normal(0, 1, dim = J)),
@@ -32,7 +33,7 @@ test_that("the proof holds for the usual forms and fails when the likelihood can
   for (e in expression(a[item] * (theta[person] - b[item]) + k, k + a[item]^2 * theta[person] * b[item], theta[person] / b[item] + k, log(a[item] * b[item]) + k)) {
     expect_true(proves(e, scale), label = deparse1(e))
   }
-  # 起始值附近看不出來的項
+  # Terms that cannot be seen near the starting values
   for (e in expression(theta[person] - b[item] + pmax(k - 5, 0) * theta[person], theta[person] - b[item] + 1e-9 * k * theta[person],
     theta[person] - b[item] * (1 + k), pmax(theta[person], k) - b[item], theta[person] - pmin(b[item], 40) + k)) {
     expect_false(proves(e, shift), label = deparse1(e))
@@ -61,7 +62,7 @@ test_that("a multiplier is matched to the element that it moves", {
 })
 
 test_that("a move that cannot be shown to keep the likelihood is not made", {
-  # k 小於 2 時平移不改變概似，大於時會
+  # A shift does not change the likelihood when k is less than 2, but it does when k is greater
   expect_null(inv_moves(quote(theta[person] - b[item] + pmax(k - 2, 0) * theta[person]))$moves$shift)
   r <- inv_moves(quote(theta[person] - b[item] + k))
   expect_true(r$moves$shift$quadratic)

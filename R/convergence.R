@@ -1,8 +1,9 @@
-# 收斂診斷：由 posterior 套件算 ----------------------------------------------------------------
+# Convergence diagnostics: computed by the posterior package --------------------------------
 
-# 每個元素一列。draws 是抽樣 × 元素，各鏈一條接一條、一樣長。
-# "rank" 依秩常態化（Vehtari et al., 2021）；"classic" 的 ess 是各鏈的相加。
-# 比獨立抽樣還好的鏈，posterior 會警告有效樣本數有上限：不是問題，不印
+# One row per element. draws is draws x elements, the chains one after another and of the same length.
+# "rank" is rank-normalised (Vehtari et al., 2021); the ess of "classic" is the sum over the chains.
+# For chains that do better than independent draws, posterior warns that the effective sample size is capped:
+# this is not a problem and is not printed
 draws_diagnostics <- function(draws, chain = NULL, type = c("rank", "classic")) {
   one <- switch(match.arg(type),
     rank = \(x) c(ess_bulk = posterior::ess_bulk(x), ess_tail = posterior::ess_tail(x), rhat = posterior::rhat(x)),
@@ -12,7 +13,7 @@ draws_diagnostics <- function(draws, chain = NULL, type = c("rank", "classic")) 
   data.frame(par = colnames(draws), do.call(rbind, out))
 }
 
-# pars：變數名稱（全部元素）或元素名稱。回傳欄的編號
+# pars: names of variables (all elements) or names of elements. Returns the column numbers
 draws_columns <- function(fit, pars) {
   names <- colnames(fit$draws)
   if (is.null(pars)) return(seq_along(names))
@@ -25,5 +26,5 @@ draws_columns <- function(fit, pars) {
   which(names %in% pars | base %in% pars)
 }
 
-# 一條鏈的有效樣本數，不切半
+# Effective sample size of one chain, without splitting it in half
 chain_ess <- function(x) suppressWarnings(posterior::ess_basic(x, split = FALSE))

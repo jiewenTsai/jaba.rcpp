@@ -1,4 +1,5 @@
-# 貝氏 lasso：double_exponential() 先驗。ECM 的 CM 步是軟門檻，Gibbs 是常態尺度混合
+# Bayesian lasso: the double_exponential() prior. The CM step of ECM is a soft threshold, Gibbs is a scale mixture of
+# normals
 
 model_lasso_toy <- jaba.graph::jaba_model({
   d ~ double_exponential(0, s, dim = J)
@@ -23,7 +24,7 @@ test_that("lasso blocks are planned and the ECM step is the soft threshold", {
   fit <- cond_ecm(cm, prior = "map", tol = 1e-12)
   n <- tabulate(dd$item)
   ybar <- as.numeric(tapply(dd$y, dd$item, mean))
-  # 精確解：argmax -n (d - ybar)^2 / 2 - |d| / s = S(ybar, 1 / (s n))
+  # Exact solution: argmax -n (d - ybar)^2 / 2 - |d| / s = S(ybar, 1 / (s n))
   expect_equal(fit$values$d, sign(ybar) * pmax(abs(ybar) - 1 / (dd$s * n), 0), tolerance = 1e-10)
   expect_true(any(fit$values$d == 0))
   ml <- cond_ecm(cm, prior = "ml", tol = 1e-12)
@@ -50,7 +51,7 @@ test_that("Gibbs lasso matches the posterior mean by numerical integration", {
   expect_lt(max(abs(colMeans(draws) - exact) / bse), 4.5)
 })
 
-# DIF lasso：焦點組的題目偏移 delta[item]，theta 用積分
+# DIF lasso: item shifts delta[item] for the focal group, with theta integrated out
 model_dif_lasso <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
@@ -77,9 +78,9 @@ test_that("DIF lasso: monotone ECM, exact zeros, and a local maximum of the MAP 
   expect_true(fit$converged)
   expect_gt(min(diff(fit$objective)), -1e-8)
   expect_true(all(fit$values$delta[1:6] == 0))
-  # 懲罰會把 DIF 縮小（1.2 縮到 0.4 到 0.8），但不會縮到 0
+  # The penalty shrinks the DIF (1.2 to between 0.4 and 0.8), but not to 0
   expect_true(all(abs(fit$values$delta[7:8]) > 0.2))
-  # 每個 delta 往兩邊移一點，邊際 MAP 目標都不會變高
+  # When any delta moves a little to either side, the marginal MAP objective does not get higher
   obj <- \(v) jaba.rcpp:::ecm_objective(cm, fit$setup, v)$value
   f0 <- obj(fit$values)
   for (j in seq_len(J)) for (h in c(-1e-3, 1e-3)) {
@@ -96,6 +97,6 @@ test_that("cond_se() gives NA for lasso elements shrunk exactly to mu", {
   zero <- fit$values$d == 0
   expect_true(any(zero))
   expect_true(all(is.na(s$se$d[zero])))
-  # 非零元素：二次部分精確，曲率是 n_j，標準誤 1 / sqrt(20)
+  # Non-zero elements: the quadratic part is exact, the curvature is n_j, the standard error 1 / sqrt(20)
   expect_equal(s$se$d[!zero], rep(1 / sqrt(20), sum(!zero)), tolerance = 1e-4)
 })

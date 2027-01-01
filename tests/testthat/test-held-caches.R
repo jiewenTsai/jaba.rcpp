@@ -1,4 +1,5 @@
-# 固定的元素（R/held.R）和「哪個變數改了要重算」（R/symbolic.R）、標準誤的識別判斷、bounds 一起用
+# Fixed elements (R/held.R), "which variable changed and must be computed again" (R/symbolic.R), the identification check
+# of the standard errors, and bounds, used together
 
 quietly <- \(x) suppressMessages(suppressWarnings(x))
 top <- function(f) utils::tail(f$objective, 1)
@@ -51,7 +52,7 @@ test_that("cond_gibbs(): a prior that is flat in s, read by the free elements an
       b ~ normal(pmin(m, 0.5), pmax(s, 0.6), dim = G) |> fix(fb, as_data = .(as_data))
       y ~ normal(b[g], 0.5, observed = TRUE)
     })))
-    # (m, s) 的邊際事後分配：自由的 b 積分掉
+    # Marginal posterior of (m, s): the free b are integrated out
     at <- expand.grid(m = seq(-4, 4, by = 0.05), s = seq(0.01, 4.5, by = 0.03))
     mu <- pmin(at$m, 0.5)
     sd <- pmax(at$s, 0.6)
@@ -91,7 +92,7 @@ test_that("cond_se() names what is not identified, also with fixed values that c
       expect_warning(s <- cond_se(f, method = method), "do not identify", class = "jaba_not_identified")
       expect_true(all(is.na(c(s$se$l1, s$se$l2))))
       expect_true(all(is.finite(s$se$s)) && all(is.finite(s$se$mu[2:5])))
-      # c0 只在 mu 的先驗裡：只有固定值算資料時，概似才讀到它
+      # c0 is only in the prior of mu: the likelihood reads it only when fixed values count as data
       expect_identical(is.finite(as.numeric(s$se$c0)), as_data)
     }
   }
@@ -113,7 +114,7 @@ test_that("bounds hold for the free elements only", {
   expect_identical(as.numeric(f$values$b)[c(1, 5)], c(-2, 0))
   expect_equal(as.numeric(f$values$b)[4], 1)
   expect_identical(f$at_bounds, "b[4]")
-  # b[4] 停在 1，其他的和 b[4] 固定在 1 的模型相同
+  # b[4] stops at 1, and the others equal those of the model with b[4] fixed at 1
   d$fb[4] <- 1
   same <- quietly(cond_ecm(cond_model(m, d)))
   expect_equal(f$values$b[2:3], same$values$b[2:3], tolerance = 1e-4)

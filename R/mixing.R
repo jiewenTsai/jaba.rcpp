@@ -1,8 +1,9 @@
-# 改善 Gibbs 混合的兩種步驟：Newton 提議的 MH，以及沿著概似不變方向的群移動 ---------------
+# Two steps that improve Gibbs mixing: MH with Newton proposals, and group moves that leave the likelihood unchanged ----
 
-# ---- 共用單位的 MH 區塊 -----------------------------------------------------------
-# 幾個 MH 區塊的單位如果一對一（GRM 的 a[j] 與 cc[j, ]），合成一組一起提議。
-# 條件：讀到它們的宣告相同，而且每個宣告的每一列落在同一個單位
+# ---- MH blocks that share units ---------------------------------------------------
+# When the units of several MH blocks match one to one (a[j] and cc[j, ] of the GRM), they are merged into one group and
+# proposed together.
+# Condition: the same declarations read them, and every row of each declaration falls in the same unit
 
 mh_groups <- function(cm, plan, max_d = 12) {
   ok <- Filter(\(b) is.null(b$own) && (b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate))) &&
@@ -41,12 +42,14 @@ mh_groups <- function(cm, plan, max_d = 12) {
   })
   groups <- Filter(Negate(is.null), groups)
   names(groups) <- vapply(groups, \(g) paste(g$vars, collapse = "+"), character(1))
-  # Hessian 要 D^2 / 2 次求值，單位太大時留給隨機漫步
+  # The Hessian needs D^2 / 2 evaluations; units that are too large are left to the random walk
   Filter(\(g) g$D <= max_d, groups)
 }
 
-# 燒入期四分之一以後，每 n_burn / 20 次掃描在目前的狀態算一次負的 Hessian，用最近 8 次的平均。
-# 燒入期後不再更新。燒入期後半的接受率中位數低於 0.3 的組改回隨機漫步
+# After the first quarter of the burn-in, compute the negative Hessian at the current state every n_burn / 20 sweeps
+# and use the mean of the last 8.
+# No more updates after the burn-in. Groups whose median acceptance rate in the second half of the burn-in is below 0.3
+# go back to the random walk
 newton_learn <- function(cm, state, it, n_burn) {
   every <- max(n_burn %/% 20, 10)
   start <- n_burn %/% 4
@@ -71,7 +74,7 @@ newton_learn <- function(cm, state, it, n_burn) {
   state
 }
 
-# p 的單位編號換成 g 的單位編號；不是一對一就給 NULL
+# Turns the unit numbers of p into the unit numbers of g; NULL when they do not match one to one
 match_units <- function(g, p) {
   if (g$n_unit != p$n_unit || !setequal(g$decls, p$decls)) return(NULL)
   map <- rep(NA_integer_, p$n_unit)
@@ -89,8 +92,10 @@ match_units <- function(g, p) {
   as.integer(map)
 }
 
-# 組裡的座標除以 size：沒有範圍的元素用它的條件標準差（由隨機漫步的步長換算），差分的步長與曲率的下限才和
-# 資料的單位無關。對數與 logit 尺度的 size 是 1。已經存下的曲率一起換算
+# The coordinates in the group are divided by size: an element without a range uses its conditional standard deviation
+# (converted from the step size of the random walk), so that the step of the differences and the lower limit of the
+# curvature do not depend on the unit of the data. On the log and logit scales size is 1. Curvatures already stored are
+# converted along
 group_resize <- function(g, step) {
   old <- g$tab$size %||% rep(1, nrow(g$tab))
   size <- old
@@ -120,9 +125,11 @@ group_resize <- function(g, step) {
   g
 }
 
-# 共變數沒有置中時，截距與斜率高度相關（x 是年份時相關 0.999999），在原來的座標上差分看不出那個很小的特徵值。
-# 所以相關很高時換座標：u = A w，w 裡目前估計的曲率是單位矩陣，之後在 w 上再量一次、再換一次。
-# 只混合沒有範圍的元素。一般的模型用不到，A 是 NULL
+# When covariates are not centred, intercept and slope are highly correlated (0.999999 when x is the year), and
+# differences in the original coordinates do not show that very small eigenvalue.
+# So when the correlation is high, change the coordinates: u = A w, where the curvature estimated so far is the identity
+# matrix in w; later it is measured again in w and the coordinates are changed again.
+# Only elements without a range are mixed. Ordinary models do not need it, and A is NULL
 group_whiten <- function(g) {
   if (g$D == 1) return(g)
   line <- matrix(FALSE, g$n_unit, g$D)
@@ -141,7 +148,7 @@ group_whiten <- function(g) {
     e <- eigen(Q * outer(s, s), symmetric = TRUE)
     lam <- floor_eigen(e$values)
     worst <- min(worst, lam / max(lam))
-    # 對稱的平方根：u = V lam^(-1/2) w
+    # Symmetric square root: u = V lam^(-1/2) w
     M[j, at, at] <- s * e$vectors %*% diag(1 / sqrt(lam), length(at))
     M_inv[j, at, at] <- t(t(diag(sqrt(lam), length(at)) %*% t(e$vectors)) / s)
   }
@@ -158,13 +165,14 @@ group_whiten <- function(g) {
   g
 }
 
-# 特徵值的下限。正的小特徵值是真的，負的與 0 換成最大的一百萬分之一
+# Lower limit of the eigenvalues. Small positive eigenvalues are real; negative ones and 0 are replaced by one millionth
+# of the largest
 floor_eigen <- function(e) {
   top <- max(e, 1e-6)
   ifelse(e > top * 1e-9, e, top * 1e-6)
 }
 
-# 每個單位各自的矩陣乘上座標（依 g$tab 的列排）
+# Multiplies the coordinates by the own matrix of each unit (in the row order of g$tab)
 group_turn <- function(g, A, u) {
   at <- cbind(g$tab$unit, g$tab$pos)
   U <- matrix(0, g$n_unit, g$D)
@@ -174,13 +182,13 @@ group_turn <- function(g, A, u) {
   out[at]
 }
 
-# 組的座標換回無界尺度上的值
+# The coordinates of the group back to values on the unbounded scale
 group_raw <- function(g, u) {
   if (!is.null(g$A)) u <- group_turn(g, g$A, u)
   if (is.null(g$tab$size)) u else u * g$tab$size
 }
 
-# 一組在無界尺度上的值（依 g$tab 的列排），以及放回去
+# The values of a group on the unbounded scale (in the row order of g$tab), and putting them back
 group_free <- function(g, values) {
   u <- numeric(nrow(g$tab))
   for (i in seq_along(g$vars)) {
@@ -192,7 +200,7 @@ group_free <- function(g, values) {
   if (is.null(g$A)) u else group_turn(g, g$A_inv, u)
 }
 
-# take：只寫回這些元素（被接受的單位）
+# take: write back only these elements (the units that were accepted)
 group_set <- function(g, values, u, take = TRUE) {
   u <- group_raw(g, u)
   for (i in seq_along(g$vars)) {
@@ -203,7 +211,7 @@ group_set <- function(g, values, u, take = TRUE) {
   values
 }
 
-# 每個單位的次序限制（違反時 -Inf）
+# The order constraint of each unit (-Inf when violated)
 group_order <- function(cm, g, values) {
   out <- numeric(g$n_unit)
   for (i in seq_along(g$vars)) {
@@ -217,7 +225,7 @@ group_order <- function(cm, g, values) {
   out
 }
 
-# 每個單位的先驗（含次序限制）
+# The prior of each unit (order constraint included)
 group_prior <- function(cm, g, values) {
   out <- group_order(cm, g, values)
   for (i in seq_along(g$vars)) {
@@ -227,7 +235,8 @@ group_prior <- function(cm, g, values) {
   out
 }
 
-# 每個單位在無界尺度上的對數條件密度：各區塊的先驗、Jacobian，加上子宣告（只算一次）
+# The log conditional density of each unit on the unbounded scale: the priors of the blocks and the Jacobian, plus the
+# child declarations (computed only once)
 group_logtarget <- function(cm, g, values, u) {
   raw <- group_raw(g, u)
   values <- group_set(g, values, u)
@@ -242,8 +251,10 @@ group_logtarget <- function(cm, g, values, u) {
   out
 }
 
-# 前向差分的梯度（單位 × 位置）。同一個位置在所有單位一起動，所以是 D + 1 次求值。
-# 差分只用來決定提議的中心，它是目前狀態的確定函數，所以不影響 MH 的正確性
+# Gradient by forward differences (units × positions). The same position moves in all units at once, so it takes D + 1
+# evaluations.
+# The differences only decide the centre of the proposal, which is a deterministic function of the current state, so
+# they do not affect the correctness of the MH step
 group_gradient <- function(cm, g, values, u, h = 1e-4) {
   fused <- group_score(cm, g, values, u)
   if (!is.null(fused)) return(fused)
@@ -258,8 +269,10 @@ group_gradient <- function(cm, g, values, u, h = 1e-4) {
   list(f = f0, G = G)
 }
 
-# 類別概似（部分給分、名目 logit、GRM）：值與梯度走過資料一次就算完（src/expr.cpp 的 .score_by）。
-# 先驗、次序限制與 Jacobian 只有參數那麼多個元素，照舊用差分。有任何子宣告不適用就回傳 NULL
+# Categorical likelihoods (partial credit, nominal logit, GRM): the value and the gradient are computed in one pass over
+# the data (.score_by of src/expr.cpp).
+# The prior, the order constraint and the Jacobian have only as many elements as there are parameters and still use
+# differences. Returns NULL when any child declaration does not qualify
 group_score <- function(cm, g, values, u, h = 1e-6) {
   if (!all(vapply(g$decls, \(k) has_score(cm, k), logical(1)))) return(NULL)
   own <- function(u, values) {
@@ -287,8 +300,9 @@ group_score <- function(cm, g, values, u, h = 1e-6) {
   list(f = f, G = G)
 }
 
-# 負的 Hessian（單位 × D × D），沒有的位置給單位矩陣。
-# 沒有範圍的元素走 0.01 個條件標準差（座標已經除以它），其他的在對數尺度上走 0.001
+# The negative Hessian (units × D × D); positions that do not exist get the identity matrix.
+# Elements without a range move by 0.01 conditional standard deviations (the coordinates are already divided by it), the
+# others by 0.001 on the log scale
 group_curvature <- function(cm, g, values, u) {
   f0 <- group_logtarget(cm, g, values, u)
   h <- ifelse(vapply(g$blocks, is_linear, logical(1))[g$tab$var], 0.01, 0.001)
@@ -307,9 +321,10 @@ group_curvature <- function(cm, g, values, u) {
   P
 }
 
-# 每個單位的精確度取平均、修成正定，再給 Cholesky 因子 L（P = L L'）。
-# absolute = TRUE（ECM 的牛頓步）：負的特徵值取絕對值，步長是曲率大小的尺度。換成很小的正數時，
-# 步長會放大一百萬倍，減半 20 次仍然太遠，於是原地不動，看起來像收斂
+# Average the precision of each unit, correct it to positive definite, and give the Cholesky factor L (P = L L').
+# absolute = TRUE (the Newton step of ECM): negative eigenvalues take their absolute value, so the step is on the scale
+# of the size of the curvature. If they were replaced by a very small positive number, the step would be a million times
+# larger, still too far after 20 halvings, so nothing would move and it would look like convergence
 curvature_chol <- function(g, P, absolute = FALSE) {
   size <- tabulate(g$tab$unit, g$n_unit)
   if (g$D == 1) {
@@ -325,12 +340,13 @@ curvature_chol <- function(g, P, absolute = FALSE) {
     if (d > 0) {
       M <- matrix(P[j, seq_len(d), seq_len(d)], d)
       if (all(is.finite(M))) {
-        # 各元素的單位可以差很多：先把對角化成 1，特徵值的下限才和單位無關
+        # The units of the elements can differ a lot: first scale the diagonal to 1, so that the lower limit of the eigenvalues
+        # does not depend on the units
         s <- if (absolute) sqrt(abs(diag(M))) else rep(1, d)
         s[s == 0] <- 1
         e <- eigen(M / outer(s, s), symmetric = TRUE)
         if (absolute) e$values <- abs(e$values)
-        # 座標有條件標準差的單位時，正的小特徵值才看得準
+        # Small positive eigenvalues can be trusted only when the unit of the coordinates is the conditional standard deviation
         lam <- if (absolute || is.null(g$tab$size)) pmax(e$values, max(e$values, 1e-6) * 1e-6) else floor_eigen(e$values)
         A[seq_len(d), seq_len(d)] <- e$vectors %*% (lam * t(e$vectors)) * outer(s, s)
       }
@@ -340,7 +356,7 @@ curvature_chol <- function(g, P, absolute = FALSE) {
   L
 }
 
-# 對所有單位同時解 L x = b、L' x = b（b 是單位 × D）
+# Solves L x = b and L' x = b for all units at once (b is units × D)
 solve_lower <- function(L, b) {
   for (i in seq_len(ncol(b))) {
     for (k in seq_len(i - 1)) b[, i] <- b[, i] - L[, i, k] * b[, k]
@@ -357,7 +373,8 @@ solve_upper <- function(L, b) {
   b
 }
 
-# 提議 u' = u + P^-1 g(u) + L'^-1 e。目標剛好是精確度 P 的常態時，這就是從條件分配直接抽
+# Proposal u' = u + P^-1 g(u) + L'^-1 e. When the target is exactly a normal with precision P, this is a direct draw
+# from the conditional distribution
 newton_step <- function(cm, g, state) {
   L <- g$L
   at <- cbind(g$tab$unit, g$tab$pos)
@@ -369,7 +386,7 @@ newton_step <- function(cm, g, state) {
   move <- shift + solve_upper(L, e)
   u_new <- u + move[at]
   new <- group_gradient(cm, g, state$values, u_new)
-  # 反向的標準化殘差：L' (u - u' - P^-1 g(u'))
+  # Standardised residual of the reverse move: L' (u - u' - P^-1 g(u'))
   back <- -move - solve_upper(L, solve_lower(L, new$G))
   r <- matrix(0, g$n_unit, g$D)
   for (i in seq_len(g$D)) for (k in i:g$D) r[, i] <- r[, i] + L[, k, i] * back[, k]
@@ -401,8 +418,10 @@ newton_step <- function(cm, g, state) {
   state
 }
 
-# 換過座標的組（group_whiten()）另外沿著每個新座標做一次隨機漫步。鏈離眾數很遠時 Newton 提議不會被接受，
-# 逐一的隨機漫步又走不過那條細長的脊，這一步走得過去。步長是新座標的條件標準差的 2.4 倍，燒入期後不變
+# Groups with changed coordinates (group_whiten()) make one more random walk step along each new coordinate. When the
+# chain is far from the mode, Newton proposals are not accepted, and the one-by-one random walk cannot get through the
+# long thin ridge; this step can. The step size is 2.4 times the conditional standard deviation of the new coordinate
+# and does not change after the burn-in
 turned_step <- function(cm, g, state) {
   u <- group_free(g, state$values)
   f <- group_logtarget(cm, g, state$values, u)
@@ -424,26 +443,30 @@ turned_step <- function(cm, g, state) {
   state
 }
 
-# ---- 概似不變的群移動（Liu & Sabatti, 2000）------------------------------------------
-# 平移：t + delta。剪切：t + delta * w，w 是另一個長度相同的變數。兩者的伴隨變數 v 都加上
-# k * delta，k 是 1、-1 或另一個不動的變數。縮放：t * exp(kappa)，伴隨變數乘上 exp(s * kappa)，
-# s 是 -1 或 1。
-# 方向用數值挑：讀到這些變數的每個宣告，每一列的對數密度在起始值附近都不變。
-# 概似不變要從式子看得出來（R/invariance.R），看不出來就不做這個移動，所以沿著軌道的目標只剩先驗。
-# 目標是二次式時直接抽常態，其他用切片抽樣（Neal, 2003）抽 delta 或 kappa
+# ---- Group moves that leave the likelihood unchanged (Liu & Sabatti, 2000) -----------
+# Shift: t + delta. Shear: t + delta * w, where w is another variable of the same length. In both, the companion
+# variables v get k * delta added, where k is 1, -1 or another variable that does not move. Scaling: t * exp(kappa),
+# the companion variables are multiplied by exp(s * kappa), where s is -1 or 1.
+# The expressions decide the direction: it must be visible from every declaration that reads these variables that the
+# likelihood does not change (R/invariance.R). When it is not, the move
+# is not made, so along the orbit only the priors remain in the target.
+# When the target is quadratic, draw directly from a normal; otherwise draw delta or kappa by slice sampling (Neal, 2003)
 #
-# 挑方向的步長跟著變數的大小走（trial_sizes()）：資料的單位很大時，固定的步長動了看不出差別，什麼移動都像是不變
+# For the joint move of weakly linked groups, the step of the numerical differences that give the information
+# (link_directions()) follows the size of the variable (trial_sizes()), so that it suits any unit of the data
 
 group_moves <- function(cm, plan) {
   warn_narrow_spike(cm, plan)
   sizes <- trial_sizes(cm, plan)
-  # lasso 區塊不動：它的擴充變數 tau2 跨掃描保留，移動會打破兩者的關係
+  # lasso blocks do not move: their augmentation variable tau2 is kept across sweeps, and a move would break the relation
+  # between the two
   cont <- Filter(\(b) b$update %in% c("mh", "normal", "gamma", "invgamma", "coef", "scale", "curve") &&
     length(b$mvn_children) == 0 && is.null(b$cut) && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic), logical(1))), plan)
   readers <- lapply(plan, \(b) vapply(c(b$children, b$mvn_children), `[[`, integer(1), "decl"))
   out <- list()
   seen <- character()
-  # 元素多的先當 t。b 平移配 theta 平移和反過來是同一條軌道，只留一個
+  # Those with many elements are tried as t first. Shifting b along with theta and the other way round are the same orbit,
+  # so only one is kept
   for (t in cont[order(-vapply(cont, `[[`, numeric(1), "n_elem"))]) {
     if (!all(is.infinite(t$support)) || t$n_elem < 10 || length(t$children) == 0 || !all(t$free %||% TRUE)) next
     if (length(dim(cm$values[[t$var]])) > 1) next
@@ -469,8 +492,10 @@ group_moves <- function(cm, plan) {
   out
 }
 
-# 尖峰與平板先驗（lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))）：尖峰比平板窄太多時，Gibbs 只有在 lam 剛好
-# 落進尖峰的寬度裡才換得過去，gam 停在起始值附近，納入機率是錯的。列舉的 gam 由 ECM 積分掉，沒有這個問題
+# Spike and slab prior (lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0))): when the spike is much too narrow compared
+# with the slab, Gibbs can switch only when lam happens to fall within the width of the spike; gam stays near its
+# starting value and the inclusion probabilities are wrong. An enumerated gam is integrated out by ECM and does not
+# have this problem
 warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
   for (b in plan) {
     if (!b$update %in% c("normal", "mh", "coef", "curve")) next
@@ -493,8 +518,9 @@ warn_narrow_spike <- function(cm, plan, ratio = 1e3) {
   invisible()
 }
 
-# 一種移動的伴隨變數：先對讀到 t 的每個宣告各自列出讓它不變的組合，再把共用的變數接起來，
-# 最後檢查所有相關宣告。動到的變數少的先試
+# The companion variables of one kind of move: first list, separately for each declaration that reads t, the
+# combinations that leave it unchanged, then join them on the shared variables,
+# and finally check all declarations involved. Those that move fewer variables are tried first
 find_move <- function(cm, plan, t, near, others, readers, kind, sizes = list(), max_try = 1000) {
   opts <- lapply(near, \(b) move_options(cm, b, others, t$var, kind$type))
   base <- list(type = kind$type, t = t$var, by = kind$by, sizes = sizes)
@@ -529,13 +555,13 @@ find_move <- function(cm, plan, t, near, others, readers, kind, sizes = list(), 
   NULL
 }
 
-# 係數用到的變數自己也在動：就不是單純的平移，不收
+# A variable used in the coefficient moves itself: then it is not a plain shift and is not accepted
 moves_multiplier <- function(move) {
   moved <- c(move$t, names(move$coef))
   any(vapply(move$coef, \(k) is.list(k) && k$var %in% moved, logical(1))) || isTRUE(move$by %in% moved)
 }
 
-# 一個伴隨變數可能的係數。第一個一定是 0（不動）
+# The possible coefficients of a companion variable. The first is always 0 (does not move)
 move_options <- function(cm, b, others, t, type) {
   if (type == "scale") {
     if (all(is.infinite(b$support)) || (b$support[1] == 0 && is.infinite(b$support[2]))) return(list(0, -1, 1))
@@ -553,7 +579,8 @@ move_options <- function(cm, b, others, t, type) {
   opts
 }
 
-# 係數是 w 時，依序對到 v 的元素（w 的長度是 1、v 的長度或 v 的第一維，都是 R 的循環規則）
+# When the coefficient is w, it is matched in order to the elements of v (the length of w is 1, the length of v or the
+# first dimension of v; all follow the recycling rule of R)
 apply_move <- function(move, values, delta) {
   new <- values
   if (move$type != "scale") {
@@ -570,7 +597,8 @@ apply_move <- function(move, values, delta) {
   new
 }
 
-# 沒有範圍的變數，擾動要多大才看得出對數密度的變化，又不會大到只剩捨入誤差：10 的次方，1 就合適時不變
+# For variables without a range: how large a perturbation must be to show a change in the log density without being so
+# large that only rounding error is left: a power of 10, unchanged when 1 is suitable
 trial_sizes <- function(cm, plan) {
   out <- list()
   for (b in plan) {
@@ -597,7 +625,8 @@ trial_sizes <- function(cm, plan) {
   out
 }
 
-# 切片抽樣的寬度要乘上的倍數：起始值附近，沿軌道的目標在預設寬度上的變化太小或太大時才改（10 的次方）
+# The factor for the width of the slice sampler: changed (by powers of 10) only when, near the starting values, the
+# target along the orbit changes too little or too much over the default width
 move_size <- function(cm, plan, move, values = cm$values) {
   if (move$type == "scale") return(1)
   f <- move_target(cm, plan, move, values)
@@ -615,8 +644,9 @@ move_size <- function(cm, plan, move, values = cm$values) {
   size
 }
 
-# 沿著軌道的對數密度（到常數）：動到的變數的先驗，縮放再加 Jacobian。回傳 delta 的函數：
-# 一次移動要求好幾個 delta，沒讀到動的變數的先驗引數與截斷只算一次
+# The log density along the orbit (up to a constant): the priors of the moved variables, plus the Jacobian for scaling.
+# Returns a function of delta: one move asks for several values of delta, and the prior arguments and truncation that do
+# not read a moved variable are computed only once
 move_target <- function(cm, plan, move, values) {
   moved <- c(move$t, names(move$coef))
   priors <- lapply(move$priors, \(k) {
@@ -645,8 +675,10 @@ move_target <- function(cm, plan, move, values) {
   }
 }
 
-# 平移與剪切時，動到的變數的先驗都是沒有截斷的常態，沿軌道的目標就是二次式。
-# 有次序限制的變數要整段一起平移才算。只看式子
+# For shifts and shears, when the priors of all moved variables are normal without truncation, the target along the
+# orbit is quadratic.
+# A variable with an order constraint counts only when the whole stretch is shifted together. Only the expressions are
+# looked at
 is_quadratic <- function(cm, plan, move) {
   if (move$type == "scale") return(FALSE)
   normal <- vapply(move$priors, \(k) cm$ir$decls[[k]]$dist == "dnorm" && !cm$ir$decls[[k]]$truncated, logical(1))
@@ -656,14 +688,17 @@ is_quadratic <- function(cm, plan, move) {
     a <- jaba.graph::ir_dist_args(cm$ir$decls[[k]])
     affine_in(a$mean, moved) && !reads_any(a$sd, moved)
   }, logical(1)))) return(FALSE)
-  # 整段一起平移不會違反次序
+  # Shifting the whole stretch together does not violate the order
   whole <- \(v) if (v == move$t) is.null(move$by) else is.numeric(move$coef[[v]]) && is.null(move$mask[[v]])
   all(vapply(intersect(moved, names(cm$ordered)), whole, logical(1)))
 }
 
-# 平移 theta 時，把它的先驗平均讀到的參數（各群的平均）一起帶走。用 fix() 固定的元素不動。
-# 只平移 theta 時，每一群的先驗都把它拉住，一次只能走一點點。帶著平均走，只剩固定的那一群在拉。
-# 任何方向的平移都是合法的移動，目標包含所有動到的先驗，所以不需要概似以外的不變性
+# When theta is shifted, take along the parameter read by its prior mean (the group means). Elements fixed by fix() do
+# not move.
+# When only theta is shifted, the prior of every group holds it back and it can move only a little at a time. When the
+# means go along, only the fixed group still holds it back.
+# A shift in any direction is a valid move and the target includes the priors of everything moved, so no invariance
+# beyond that of the likelihood is needed
 carry_means <- function(cm, plan, move) {
   if (move$type != "shift") return(NULL)
   k0 <- plan[[move$t]]$prior_decl
@@ -674,7 +709,7 @@ carry_means <- function(cm, plan, move) {
     b$update %in% c("normal", "mh", "coef", "curve") && all(is.infinite(b$support)) && is.null(b$cut) && !v %in% c(names(cm$ordered), names(move$coef)) &&
       length(b$mvn_children) == 0 && length(b$children) == 1 && b$children[[1]]$decl == k0
   }, intersect(all.vars(jaba.graph::ir_dist_args(d)$mean), names(plan)))
-  # 平均要正好跟著平移（迴歸係數不會）
+  # The mean must follow the shift exactly (a regression coefficient does not)
   vars <- Filter(\(v) mean_follows(cm, jaba.graph::ir_dist_args(d)$mean, v), vars)
   if (length(vars) != 1) return(NULL)
   move$coef[[vars]] <- 1
@@ -688,8 +723,9 @@ carry_means <- function(cm, plan, move) {
 move_draw <- function(cm, plan, move, values) {
   target <- move_target(cm, plan, move, values)
   if (isTRUE(move$quadratic)) {
-    # f(-1)、f(0)、f(1) 決定二次式，直接抽常態。間隔要在標準差附近：太短只剩捨入誤差，
-    # 太長時二次項太大，一次項（平均的位置）被捨入蓋掉
+    # f(-1), f(0) and f(1) determine the quadratic, and the normal is drawn directly. The spacing must be near the standard
+    # deviation: when it is too short, only rounding error is left; when it is too long, the quadratic term is too large and
+    # the linear term (the position of the mean) is lost in rounding
     step <- 1
     for (k in 1:40) {
       f <- vapply(c(-1, 0, 1) * step, target, numeric(1))
@@ -707,7 +743,7 @@ move_draw <- function(cm, plan, move, values) {
   enforce_fixed(cm, apply_move(move, values, delta))
 }
 
-# 切片抽樣的寬度（還沒乘上 size）
+# The width of the slice sampler (not yet multiplied by size)
 move_width <- function(move, values) {
   w <- 3 / sqrt(length(values[[move$t]]))
   if (is.null(move$by)) return(w)
@@ -715,11 +751,11 @@ move_width <- function(move, values) {
   if (by > 0) w / by else w
 }
 
-# 從 0 開始的一維切片抽樣（stepping out 加 shrinkage）
+# One-dimensional slice sampling starting from 0 (stepping out plus shrinkage)
 slice_draw <- function(f, width, max_out = 20) {
   f_na <- \(x) { y <- f(x); if (is.na(y)) -Inf else y }
   level <- f_na(0) - stats::rexp(1)
-  # 目前的狀態密度是 0：沒有切片可抽，不移動
+  # The density at the current state is 0: there is no slice to draw from, so do not move
   if (!is.finite(level)) return(0)
   lo <- -width * stats::runif(1)
   hi <- lo + width
@@ -735,16 +771,18 @@ slice_draw <- function(f, width, max_out = 20) {
   }
 }
 
-# ---- 引擎 B：和完整的對數聯合密度比 ----------------------------------------------------
-
-# ---- 連結弱的群一起移動 ------------------------------------------------------------------
-# 多群組模型的各群靠共同題目連起來。連結弱的時候，某幾群的能力、平均，連同主要由它們作答的題目
-# 可以一起漂移，概似幾乎不變，逐區塊的 Gibbs 走這個方向非常慢。
+# ---- Weakly linked groups move together -----------------------------------------------------
+# The groups of a multiple-group model are linked by common items. When the link is weak, the abilities and means of some
+# groups, together with the items answered mainly by them, can drift together while the likelihood hardly changes, and
+# block-by-block Gibbs is very slow in this direction.
 #
-# 給定各群的位移 x（長度是群數），題目 u 跟著移動資訊加權的平均 w_u = sum_g I_gu x_g / I_.u，
-# 概似的二次近似變化是 Q(x) = sum_gu I_gu (x_g - w_u)^2，I_gu 是第 g 群在題目 u 上對能力的資訊。
-# 給定能力時平均的精確度是 M = diag(人數 / 變異數)。Q x = lambda M x 的小特徵值就是慢的方向。
-# 燒入期用當時的資訊算出方向並調步長，之後固定，所以是合法的（一維隨機漫步）MH。
+# Given the shifts x of the groups (its length is the number of groups), item u moves by the information-weighted mean
+# w_u = sum_g I_gu x_g / I_.u, and the quadratic approximation of the change in likelihood is
+# Q(x) = sum_gu I_gu (x_g - w_u)^2, where I_gu is the information of group g about ability in item u.
+# The precision of the means given the abilities is M = diag(number of persons / variance). The small eigenvalues of
+# Q x = lambda M x are the slow directions.
+# During the burn-in the directions are computed from the information at that time and the step sizes are tuned; after
+# that they are fixed, so this is a valid (one-dimensional random walk) MH step.
 
 link_setup <- function(cm, plan, moves, max_dirs = 3) {
   for (m in moves) {
@@ -772,7 +810,7 @@ link_setup <- function(cm, plan, moves, max_dirs = 3) {
   NULL
 }
 
-# 目前狀態下的慢方向
+# The slow directions at the current state
 link_directions <- function(cm, l, values, size = 1) {
   h <- 0.01 * size
   at <- function(d) {
@@ -792,7 +830,8 @@ link_directions <- function(cm, l, values, size = 1) {
   M <- sum_by(1 / sd_elem^2, l$group, l$G)
   M <- pmax(M, 1e-8 * max(M))
   e <- eigen(Q / sqrt(outer(M, M)), symmetric = TRUE)
-  # 最小的那個是整體平移，已經有自己的移動。比值大於 1 的方向 Gibbs 自己就走得動
+  # The smallest one is the overall shift, which already has its own move. In directions with a ratio above 1 Gibbs moves
+  # well by itself
   use <- utils::head(rev(seq_len(l$G))[-1], l$max_dirs)
   use <- use[e$values[use] < 1]
   fixed <- which(l$move$mask[[l$mean]] == 0)
@@ -803,7 +842,7 @@ link_directions <- function(cm, l, values, size = 1) {
     if (!is.finite(mx) || mx == 0) return(NULL)
     x <- x / mx
     w <- as.vector(crossprod(W, x))
-    # 題目元素的方向：整體平移的係數乘上該題的加權位移
+    # The direction of the item elements: the coefficient of the overall shift times the weighted shift of that item
     k <- l$move$coef[[l$items]]
     list(x = x, w = w[l$unit], coef = k, step = 1 / sqrt(max(sum((x * (Q %*% x))), 1e-3 * sum(x^2 * M))), acc = 0, tries = 0, n = 0)
   }))
@@ -842,7 +881,8 @@ link_step <- function(cm, plan, l, values) {
   list(link = l, values = values)
 }
 
-# 燒入期：四分之一與二分之一處重算方向，每 25 次調一次步長（目標接受率 0.44）
+# Burn-in: the directions are computed again at one quarter and at one half, and the step size is tuned every 25 times
+# (target acceptance rate 0.44)
 link_learn <- function(cm, state, it, n_burn) {
   l <- state$link
   if (is.null(l) || n_burn < 200) return(state)
@@ -861,7 +901,8 @@ link_learn <- function(cm, state, it, n_burn) {
   state
 }
 
-# 掃描結尾的移動：概似不變的群移動，以及連結弱的群一起移動
+# The moves at the end of a sweep: the group moves that leave the likelihood unchanged, and the joint move of weakly
+# linked groups
 add_moves <- function(cm, plan, state) {
   state$moves <- keep_seed(group_moves(cm, plan))
   state$link <- link_setup(cm, plan, state$moves)

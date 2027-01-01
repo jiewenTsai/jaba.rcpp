@@ -1,4 +1,4 @@
-# 表格與檢查的印法
+# How tables and checks are printed
 
 test_that("a table prints 3 decimals and keeps the values", {
   x <- as_cond_table(data.frame(par = c("a", "bb"), estimate = c(1.23456, -0.1), n = c(3L, 12L), p.value = c(0.0004, 0.25)),
@@ -21,9 +21,9 @@ test_that("a long table prints 40 rows, missing values are blank", {
   expect_equal(out[2], "b[1]")
   expect_equal(out[42], "... 5 more rows, print(x, n = Inf) shows them")
   expect_length(utils::capture.output(print(x, n = Inf)), 46)
-  # 取一部分列之後照樣印
+  # Prints in the same way after taking some of the rows
   expect_length(utils::capture.output(print(x[2:3, ])), 3)
-  # 只有一欄、沒有列
+  # Only one column, no rows
   expect_equal(utils::capture.output(print(as_cond_table(data.frame(z = numeric())))), "z")
 })
 
@@ -41,7 +41,7 @@ test_that("a check says whether everything passed", {
   ok <- as_cond_check(data.frame(check = "gradient", worst = 0, passed = NA))
   expect_true(attr(ok, "passed"))
   expect_output(print(ok), "All checks passed")
-  # 沒有 passed 欄時自己給結果
+  # Without a passed column, give the result yourself
   z <- as_cond_check(data.frame(z = 5), passed = FALSE)
   expect_equal(utils::tail(utils::capture.output(print(z)), 1), "Failed")
 })

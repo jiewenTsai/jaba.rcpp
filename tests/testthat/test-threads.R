@@ -1,4 +1,4 @@
-# 多緒：結果和執行緒數無關；平行亂數流抽到正確的後驗
+# Threads: the result does not depend on the number of threads; parallel random number streams draw the right posterior
 
 test_that("ECM kernels give identical fits on 1 and 4 threads", {
   d <- sim_poly(N = 200, J = 4, type = "grm")
@@ -22,7 +22,7 @@ test_that("stream RNG: same draws on any number of threads, same posterior as R'
   gr <- cond_gibbs(cm, n_iter = 3000, n_burn = 500, rng = "r", monitor = c("a", "b"))$draws
   set.seed(4)
   gs <- cond_gibbs(cm, n_iter = 3000, n_burn = 500, rng = "stream", monitor = c("a", "b"))$draws
-  # 兩條鏈各自的 batch-means 標準誤
+  # Batch-means standard errors of each of the two chains
   bse <- function(x) sd(colMeans(matrix(x, 100))) / sqrt(ncol(matrix(x, 100)))
   z <- (colMeans(gr) - colMeans(gs)) / sqrt(apply(gr, 2, bse)^2 + apply(gs, 2, bse)^2)
   expect_lt(max(abs(z)), 4)

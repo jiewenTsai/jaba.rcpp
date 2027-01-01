@@ -1,4 +1,5 @@
-# Step 3: jaba <-> jaba.graph 0.6.0 統一計算圖計畫與雙射原語整合測試
+# Step 3: jaba <-> jaba.graph 0.6.0 integration tests of the unified plan on the computation graph and the bijection
+# primitives
 
 test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_values() probing", {
   # 1. 2PL + precision/variance conjugate blocks + Laplace lasso block
@@ -31,7 +32,8 @@ test_that("standard planning, CML, bifactor, and NRM ECM run with zero jitter_va
     testthat::local_mocked_bindings(
       jitter_values = function(...) {
         callers <- vapply(sys.calls(), \(cl) if (is.name(cl[[1L]])) as.character(cl[[1L]]) else "", character(1))
-        # C++ 運算式位元組碼 VM 首次編譯時的自檢（expr_entry）允許跑一次比對，但規劃器／CML／bifactor／NRM／ECM 本身絕不可呼叫
+        # The self-check at the first compilation of the bytecode VM for C++ expressions (expr_entry) may run one comparison, but
+        # the planner / CML / bifactor / NRM / ECM themselves must never call this function
         if ("expr_entry" %in% callers) return(orig_jitter(...))
         forbidden <- intersect(callers, c(
           "is_affine", "is_scale_linear", "is_laplace_prior",
@@ -136,7 +138,7 @@ test_that("3-backend ML parity holds across jaba, jaba.rtmb, and jaba.torch on j
   })
   f_cond <- cond_ecm(cond_model(m, dat), prior = "ml", n_nodes = 21)
   f_rtmb <- jaba.rtmb::jaba(m, data = dat, method = "ml", silent = TRUE)
-  # jaba.torch 的 ML 入口是 jaba_fit(method = "mml")，回傳 lumos_fit，估計值在 $par（torch tensor）
+  # The ML entry of jaba.torch is jaba_fit(method = "mml"); it returns lumos_fit, with the estimates in $par (torch tensor)
   f_torch <- jaba.torch::jaba_fit(m, data = dat, method = "mml", se = FALSE, checks = FALSE)
   b_cond <- as.numeric(f_cond$values$b)
   b_rtmb <- as.numeric(jaba.rtmb::jaba_values(f_rtmb)$b)
@@ -251,7 +253,7 @@ test_that("the structure of a block comes from its expression, whatever the star
   expect_identical(form(quote(a[i] * b[i] + a[i] + b[i])), "none")
 
   d <- list(N = 6L, J = 2L, C = 2L, person = rep(1:6, each = 2L), item = rep(1:2, 6L), y = rep(0:1, 6L), g = rep(1:2, 3L))
-  # 兩個類別的起始值相同，式子仍然讀到兩個元素
+  # The two classes have the same starting value, and the expression still reads two elements
   two <- cond_model(jaba.graph::jaba_model({
     v ~ normal(0, 1, dim = C)
     z ~ categorical(c(0.5, 0.5), dim = N)
@@ -260,7 +262,7 @@ test_that("the structure of a block comes from its expression, whatever the star
   }), d)
   expect_false(ns$one_element(two, "v", list(decl = which(vapply(two$ir$decls, `[[`, "", "target") == "y"), dynamic = TRUE)))
 
-  # 平均讀到的群：固定的那一群不算未知
+  # The group that a mean reads: the fixed group does not count as unknown
   grp <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2) |> fix(c(0, NA))
     theta ~ normal(mu[g], 1, dim = N) |> quadrature(n_points = 7)

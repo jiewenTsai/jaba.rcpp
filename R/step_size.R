@@ -1,24 +1,30 @@
-# MH 提議的大小與資料的單位 ----------------------------------------------------------------
+# The size of the MH proposals and the units of the data -----------------------------------
 #
-# 沒有範圍的變數（迴歸係數、平均）在原尺度上提議，所以步長有單位：反應的單位是 1e8 時，0.5 等於不動；
-# 單位是 1e-8 時，0.5 等於每次都被拒絕。有範圍的變數在對數或 logit 尺度上提議，沒有單位。
+# Variables without a range (regression coefficients, means) are proposed on the original scale, so the step size has
+# a unit: when the unit of the response is 1e8, 0.5 amounts to not moving; when it is 1e-8, 0.5 amounts to being
+# rejected every time.
+# Variables with a range are proposed on the log or logit scale, which has no unit.
 #
-#   curve_size()    對數條件密度的曲率換成條件標準差，差分的步長自己找
-#   first_steps()   燒入期開始時的步長
-#   steps_learn()   燒入期前半：接受率太高或太低時，在目前的狀態重算
-#   adapt_steps()   依接受率調整
-#   flat_start()    flat() 與 half_flat() 先驗沒有大小可看，起始值由資料決定
-#   slow_steps()    燒入期之後接受率仍然不合理的元素
+#   curve_size()    turns the curvature of the log conditional density into a conditional standard deviation; finds
+#                   the step of the differences itself
+#   first_steps()   the step sizes at the start of the burn-in
+#   steps_learn()   first half of the burn-in: when the acceptance rate is too high or too low, compute again at the
+#                   current state
+#   adapt_steps()   tunes by the acceptance rate
+#   flat_start()    the priors flat() and half_flat() show no size, so the data decide the starting values
+#   slow_steps()    elements whose acceptance rate is still unreasonable after the burn-in
 
 is_linear <- function(b) all(is.infinite(b$support))
 
-# 常態目標上一維隨機漫步的步長（標準差的倍數）與接受率：a = 2 / pi * atan(2 / s)。接受率 0.44 是 2.4
+# The step size (in multiples of the standard deviation) and the acceptance rate of a one-dimensional random walk on a
+# normal target: a = 2 / pi * atan(2 / s). An acceptance rate of 0.44 is 2.4
 rw_scale <- function(rate) 2 / tan(pi * rate / 2)
 rw_best <- rw_scale(0.44)
 
-# 差分的步長 t（每個元素一個）：讓二階差分落在 1e-4 與 0.25 之間，也就是走 0.01 到 0.5 個標準差。
-# second(t) 回傳每個元素的二階差分 d 與它的捨入誤差 noise。
-# 回傳標準差 t / sqrt(|d|)；怎麼走都不變的元素是 NA
+# The step t of the differences (one per element): the second difference should fall between 1e-4 and 0.25, that is, a
+# move of 0.01 to 0.5 standard deviations.
+# second(t) returns the second difference d of each element and its rounding error noise.
+# Returns the standard deviation t / sqrt(|d|); NA for elements that no step changes
 curve_size <- function(second, t, todo = rep(TRUE, length(t))) {
   out <- rep(NA_real_, length(t))
   lo <- numeric(length(t))
@@ -44,10 +50,10 @@ curve_size <- function(second, t, todo = rep(TRUE, length(t))) {
   out
 }
 
-# 區塊每個單位的對數條件密度
+# The log conditional density of each unit of a block
 block_target <- function(cm, b, values) if (is.null(b$unit)) block_logtarget(cm, b, values) else unit_logtarget(cm, b, values)
 
-# 只有讀到區塊的列，不含先驗
+# Only the rows that read the block, without the prior
 block_likelihood <- function(cm, b, values) {
   out <- numeric(b$n_unit %||% b$n_elem)
   for (ch in b$children) {
@@ -57,7 +63,8 @@ block_likelihood <- function(cm, b, values) {
   out
 }
 
-# 區塊每個元素的條件標準差，在 values 的位置（只給沒有範圍的區塊）。算不出來的是 NA。不用亂數
+# The conditional standard deviation of each element of a block at the position values (only for blocks without a
+# range). NA when it cannot be computed. Uses no random numbers
 elem_size <- function(cm, b, values, guess = 1, todo = NULL, target = block_target) {
   n <- b$n_elem
   todo <- (todo %||% rep(TRUE, n)) & rep_len(b$free %||% TRUE, n)
@@ -83,7 +90,8 @@ elem_size <- function(cm, b, values, guess = 1, todo = NULL, target = block_targ
 
 step_blocks <- function(plan) Filter(\(b) b$update == "mh" || (b$update == "mvnormal" && isFALSE(b$conjugate)), plan)
 
-# 起始步長：有範圍的 0.5（對數尺度），沒有範圍的是條件標準差的 2.4 倍
+# Initial step size: 0.5 for those with a range (log scale), 2.4 times the conditional standard deviation for those
+# without
 first_steps <- function(cm, plan, values) {
   lapply(step_blocks(plan), \(b) {
     out <- rep(0.5, b$n_elem)
@@ -93,8 +101,10 @@ first_steps <- function(cm, plan, values) {
   })
 }
 
-# 燒入期前半，每 10 次掃描看一次：接受率在 0.15 以下或 0.8 以上的元素，在目前的狀態重算條件標準差。
-# 差兩倍以上才換。起點離後驗很遠時，殘差的標準差還在走，步長要跟著換好幾次
+# First half of the burn-in, looked at every 10 sweeps: for elements with an acceptance rate of 0.15 or below or 0.8 or
+# above, compute the conditional standard deviation again at the current state.
+# Changed only when it differs by a factor of two or more. When the start is far from the posterior, the residual
+# standard deviation is still on its way, and the step size has to change along several times
 steps_learn <- function(cm, plan, state, it, n_burn) {
   if (it %% 10 != 0 || it > n_burn / 2) return(state)
   for (b in Filter(is_linear, step_blocks(plan))) {
@@ -108,7 +118,7 @@ steps_learn <- function(cm, plan, state, it, n_burn) {
     state$batch_accepted[[v]][new] <- 0
     state$batch_tries[[v]][new] <- 0
   }
-  # 群移動裡切片抽樣的寬度也有單位
+  # The width of the slice sampler in the group moves has a unit too
   if (length(state$moves) > 0 && it %% max(10, n_burn %/% 10) == 0) {
     state$moves <- lapply(state$moves, \(m) {
       if (!isTRUE(m$quadratic)) m$size <- move_size(cm, plan, m, state$values)
@@ -118,8 +128,10 @@ steps_learn <- function(cm, plan, state, it, n_burn) {
   state
 }
 
-# 每 50 次掃描調一次步長。把接受率換成「步長是幾個標準差」，再換成 0.44 的步長，所以差很多倍時也只要一兩次。
-# 已經接近時只走一半（接受率本身有抽樣誤差）。提議不到 20 次的元素先累積（Newton 提議開始後，隨機漫步只佔五分之一）
+# Tune the step size every 50 sweeps. Turn the acceptance rate into "how many standard deviations the step is" and
+# then into the step for 0.44, so one or two rounds are enough even when it is many times off.
+# When already close, go only half the way (the acceptance rate itself has sampling error). Elements with fewer than 20
+# proposals keep accumulating first (after the Newton proposals start, the random walk takes only one fifth)
 adapt_steps <- function(state) {
   for (v in names(state$step)) {
     ready <- state$batch_tries[[v]] >= 20
@@ -135,16 +147,17 @@ tuned_step <- function(step, accepted, tries) {
   step * (rw_best / rw_scale(rate))^ifelse(abs(rate - 0.44) < 0.25, 0.5, 1)
 }
 
-# 燒入期結束：之後的接受率重新數
+# End of the burn-in: count the acceptance rates anew from here
 steps_freeze <- function(state) {
   state$batch_accepted <- lapply(state$batch_accepted, \(x) x * 0)
   state$batch_tries <- lapply(state$batch_tries, \(x) x * 0)
   state
 }
 
-# ---- 起始值 -----------------------------------------------------------------------------
+# ---- Starting values --------------------------------------------------------------------
 
-# 每個單位各自往上爬：兩邊各試一步，變好就把步長加倍，沒有變好就減半。f 回傳每個單位的值
+# Each unit climbs by itself: try one step on each side, double the step when it gets better and halve it when it does
+# not. f returns the value of each unit
 climb <- function(f, u, step, unit, pos, n_try = 60) {
   for (p in unique(pos)) {
     on <- pos == p
@@ -168,9 +181,11 @@ climb <- function(f, u, step, unit, pos, n_try = 60) {
   u
 }
 
-# flat() 的中心是 0、half_flat() 的中心是 1，和資料的單位無關。所以有這種先驗的變數（given 裡的除外）
-# 先爬到條件密度的高處，兩輪之後才開始抽樣。先驗的大小由它們決定的潛在變數（theta ~ normal(mu, sd)）
-# 只看概似，否則 sd 的起始值會決定 theta，theta 又決定 sd。沒有這種先驗的模型不受影響
+# The centre of flat() is 0 and that of half_flat() is 1, whatever the units of the data. So the variables with such a
+# prior (except those in given) first climb to a high place of the conditional density, and the draws start only after
+# two rounds.
+# Latent variables whose prior size is decided by them (theta ~ normal(mu, sd)) look only at the likelihood; otherwise the
+# starting value of sd would decide theta, and theta would in turn decide sd. Models without such priors are not affected
 flat_start <- function(cm, plan, given = character()) {
   dist <- vapply(plan, \(b) if (is.null(b$prior_decl)) "" else cm$ir$decls[[b$prior_decl]]$dist, character(1))
   flat <- setdiff(names(plan)[dist %in% c("dflat", "dhalfflat")], given)
@@ -198,7 +213,8 @@ flat_start <- function(cm, plan, given = character()) {
     size[!is.finite(size)] <- 0
     u <- climb(f, u0, size, unit, pos)
     new <- set(u)
-    # 沒有最高點的方向（一題全對、變異趨近 0）曲率接近 0：留在原來的地方
+    # In directions without a highest point (an item that everyone answers correctly, a variance that goes to 0) the
+    # curvature is near 0: stay in the original place
     end <- if (is_linear(b)) elem_size(cm, b, new, pmax(size, abs(u - u0) / 10), target = target) else ifelse(abs(u) < 100, 0, Inf)
     ok <- is.finite(u) & is.finite(end) & abs(u - u0) > end
     set(ifelse(ok, u, u0))
@@ -213,7 +229,8 @@ flat_start <- function(cm, plan, given = character()) {
   if (isTRUE(is.finite(suppressWarnings(full_logjoint(cm, values))))) values else cm$values
 }
 
-# 隨機起點的擾動有多大：4 個條件標準差，不超過先驗的標準差。算不出來的用 0.5。只有沒有範圍的變數
+# How large the perturbation of the random starts is: 4 conditional standard deviations, at most the standard
+# deviation of the prior. 0.5 when it cannot be computed. Only for variables without a range
 start_spread <- function(cm, plan, values) {
   linear <- Filter(\(b) b$update %in% c("mh", "normal", "lasso", "coef", "curve") && is_linear(b), plan)
   lapply(linear, \(b) {
@@ -227,10 +244,11 @@ start_spread <- function(cm, plan, values) {
   })
 }
 
-# ---- 燒入期之後的檢查 ----------------------------------------------------------------------
+# ---- Checks after the burn-in --------------------------------------------------------------
 
-# 燒入期之後隨機漫步的接受率在 0.05 以下或 0.9 以上，而且沒有接受率 0.1 以上的 Newton 提議：
-# 步長沒有調好，或鏈還停在起點。回傳接受率，名稱是元素
+# After the burn-in the random walk has an acceptance rate of 0.05 or below or 0.9 or above, and there is no Newton
+# proposal with an acceptance rate of 0.1 or above:
+# the step size is not tuned, or the chain is still at its start. Returns the acceptance rates, named by element
 slow_steps <- function(cm, state, min_tries = 100) {
   joint <- lapply(state$step, \(x) numeric(length(x)))
   for (g in Filter(\(g) !is.null(g$L) && isTRUE(g$tries > 0), state$groups)) {
@@ -247,8 +265,10 @@ slow_steps <- function(cm, state, min_tries = 100) {
   }))
 }
 
-# moving：抽樣值還在往同一個方向走，最後四分之一離最初四分之一超過 5 個標準差（最後四分之一的）。
-# stuck、few：1000 次以上的抽樣，有效樣本數不到 10、不到 40。先看四段的平均差很多的，才算有效樣本數
+# moving: the draws still move in one direction, and the last quarter is more than 5 standard deviations (those of the
+# last quarter) away from the first quarter.
+# stuck, few: with 1000 draws or more, an effective sample size below 10, below 40. The effective sample size is
+# computed only for those whose means in the four segments differ a lot
 drifting_draws <- function(cm, state, draws) {
   n <- nrow(draws)
   names <- unlist(lapply(names(state$step), \(v) elem_names(v, length(state$step[[v]]), cm)))
@@ -267,7 +287,7 @@ drifting_draws <- function(cm, state, draws) {
 
 some_names <- function(x) paste(c(sprintf("`%s`", utils::head(x, 5)), if (length(x) > 5) sprintf("%d more", length(x) - 5L)), collapse = ", ")
 
-# 幾條鏈合起來警告一次
+# One warning for all chains together
 warn_slow <- function(fits) {
   rate <- unlist(lapply(fits, `[[`, "slow"))
   if (length(rate) > 0) {

@@ -1,37 +1,42 @@
-# 結果物件的標準方法：coef()、vcov()、logLik()、nobs()、confint()、summary()。
-# cond_ecm() 的結果是 jaba_cond_ecm，cond_gibbs() 的結果是 jaba_cond_gibbs。
-# 兩者仍然是 list，原本用 $values、$draws 取值的程式不受影響
+# Standard methods of the result objects: coef(), vcov(), logLik(), nobs(), confint(), summary().
+# The result of cond_ecm() is a jaba_cond_ecm, the result of cond_gibbs() is a jaba_cond_gibbs.
+# Both are still lists, so code that takes values with $values or $draws is not affected
 
 # ---- cond_ecm() ------------------------------------------------------------------
 
-# 估計的元素：名稱、值、自由參數個數（和 cond_se() 的算法相同）
+# The estimated elements: names, values, number of free parameters (counted as in cond_se())
 ecm_elements <- function(fit) {
   blocks <- c(fit$plan[(fit$collapse$setup %||% fit$setup)$params], held_blocks(fit$cm))
   nm <- unlist(lapply(blocks, \(b) block_names(b, length(fit$values[[b$var]]))), use.names = FALSE)
   est <- unlist(lapply(blocks, \(b) fit$values[[b$var]]), use.names = FALSE)
   free <- free_space(blocks, fit$values)$free
   read <- if (identical(fit$prior, "ml")) unlist(lapply(blocks, \(b) likelihood_reads(fit$cm, fit$setup, b))) else TRUE
-  # laplace() 的向量排在參數後面。它已經積掉，不算自由參數
+  # The laplace() vectors come after the parameters. They are already integrated out and are not free parameters
   u <- laplace_estimate(fit)
   list(names = c(nm, names(u)), estimate = c(stats::setNames(est, nm), u), n_free = sum(free & read))
 }
 
-# prior = "ml" 的目標函數讀到區塊的哪些自由參數。先驗不在目標函數裡，所以只出現在先驗裡的超參數、
-# 沒有資料的題目都不算。simplex 與共變數矩陣的自由參數不對應元素：讀到就全算
+# Which free parameters of a block the objective of prior = "ml" reads. The priors are not in the objective, so
+# hyperparameters that appear only in priors and items without data do not count. The free parameters of a simplex and
+# of a covariance matrix do not correspond to elements: when it is read, all of them count
 likelihood_reads <- function(cm, setup, b) {
   n <- block_n_free(b)
   decl <- cm$ir$row_decl[var_reads(cm, b$var)$row]
-  # 前面的因子是 0 的元素（q[item] * a[item] * theta[person] 的 q 是 0）沒有讀到
+  # Elements with a factor of 0 in front (q is 0 in q[item] * a[item] * theta[person]) are not read
   elem <- unique(unlist(lapply(intersect(unique(decl), setup$active_decls), \(k) used_elems(cm, k, b$var))))
   if (n != length(cm$values[[b$var]])) return(rep(length(elem) > 0, n))
   seq_len(n) %in% elem
 }
 
-# 宣告 k 真的用到變數 v 的哪些元素。只看式子和資料：乘上 0、除 0、0 次方、ifelse() 沒選到的那一邊都不算用到。
-# 平的一段（pmax(s, 20)）算用到，因為換一個值就有作用。
-# 逐個元素看，不是逐列：Q[it, 1] * A[it, 1] * t1[p] + Q[it, 2] * A[it, 2] * t2[p] 的同一列可以只用到 A 的一個元素。
-# 走進式子時帶著 off：這個位置乘上了 0。off 的形狀是一個值、每列一個，或列 × 切片長度（A[it, 1:2]）
-# enumerate() 的類別（A[it, cls[p]] * Q[it, cls[p]]）：每個人可以在任何一類，每一類各看一次，再合起來
+# Which elements of variable v declaration k really uses. Only the expression and the data are looked at: what is
+# multiplied by 0, divides 0, has power 0, or is on the side not chosen by ifelse() does not count as used.
+# A flat stretch (pmax(s, 20)) counts as used, because another value would have an effect.
+# This goes element by element, not row by row: one row of
+# Q[it, 1] * A[it, 1] * t1[p] + Q[it, 2] * A[it, 2] * t2[p] can use just one element of A.
+# off is carried along into the expression: this position is multiplied by 0. off has the shape of one value, one per
+# row, or rows × slice length (A[it, 1:2])
+# Classes of enumerate() (A[it, cls[p]] * Q[it, cls[p]]): each person can be in any class, so each class is looked at
+# once and the results are combined
 used_elems <- function(cm, k, v) {
   key <- paste("used", k, v)
   now <- list(values = cm$values, fixed = cm$fixed, latent = cm$latent, grid = cm$grid_cols[[k]])
@@ -42,7 +47,8 @@ used_elems <- function(cm, k, v) {
   out
 }
 
-# 宣告 k 讀到的類別變數的每一種組合：list(變數 = 值)。一列讀到同一個變數的好幾個元素時（屬性矩陣），它們不一定相等，不列
+# Every combination of the class variables read by declaration k: list(variable = value). When one row reads several
+# elements of the same variable (an attribute matrix), they need not be equal, and the variable is not listed
 class_states <- function(cm, k, max_states = 100) {
   vars <- intersect(cm$latent$sum, unlist(lapply(decl_exprs(cm, k), all.vars)))
   vars <- Filter(\(w) {
@@ -61,7 +67,7 @@ class_states <- function(cm, k, max_states = 100) {
   lapply(seq_len(nrow(grid)), \(i) as.list(grid[i, , drop = FALSE]))
 }
 
-# state：類別變數的值
+# state: the values of the class variables
 used_in_state <- function(cm, k, v, state) {
   d <- cm$ir$decls[[k]]
   n <- d$n_rows
@@ -71,13 +77,14 @@ used_in_state <- function(cm, k, v, state) {
   if (identical(d$target, v)) return(unique(reads$elem))
   numbered <- known <- cm$values
   numbered[[v]][] <- seq_along(numbered[[v]])
-  # 會變的元素是 NA：算得出數的只有資料與固定的元素
+  # Elements that can change are NA: only the data and the fixed elements give a number
   for (w in cm$est_vars) known[[w]][free_mask(cm, w, length(known[[w]]))] <- state[[w]] %||% NA
   for (w in names(state)) numbered[[w]] <- known[[w]]
   unknown <- setdiff(cm$est_vars, names(state))
   cols <- cm$grid_cols[[k]] %||% as.list(as.data.frame(d$grid))
-  # 一個數、每列一個數，或列 × 長度。算不出這三種時是 NULL。row = 迴圈變數：不隨列變的切片（g[1:2]）也是每列一段
-  # 整欄一起算和逐列算相同的才整欄算：使用者的函數、max(g[i]) 逐列算
+  # One number, one number per row, or rows × length. NULL when it gives none of these three. row = loop variable: a
+  # slice that does not change with the row (g[1:2]) is also one stretch per row.
+  # Computed as a whole column only when that equals computing row by row: user functions and max(g[i]) go row by row
   value <- function(e, values) {
     call <- matrix_index(e, d$index_names, d$index_names)
     x <- tryCatch(suppressWarnings(if (all(expr_call_heads(call) %in% c(elementwise_funs, column_safe))) {
@@ -101,7 +108,7 @@ used_in_state <- function(cm, k, v, state) {
     x <- value(e, known)
     matrix_like(x %in% 0, x) %||% FALSE
   }
-  # 不管還沒固定的元素是多少，式子的值都是 0
+  # The value of the expression is 0 whatever the elements that are not fixed yet are
   zero <- function(e) {
     if (!is.call(e)) return(is_zero(e))
     a <- call_args(e)
@@ -120,7 +127,8 @@ used_in_state <- function(cm, k, v, state) {
     a <- if (is.call(e)) call_args(e)
     fn <- call_name(e)
     if (is.name(e) || fn == "[" && identical(a[[1]], as.name(v))) {
-      # 用哪個元素由資料決定時才知道是哪些。a[z[p]] 的 z 是要估計的類別，或整個向量不加索引（f(beta)）：讀得到的都算
+      # Which element is used is known only when the data decide it. When the z in a[z[p]] is a class to be estimated, or the
+      # whole vector is used without an index (f(beta)), everything that can be read counts
       sure <- if (is.name(e)) length(cm$values[[v]]) == 1 else !any(unlist(lapply(a[-1], all.vars)) %in% unknown)
       at <- if (sure) value(e, numbered)
       if (length(at) == 1) at <- rep(at, n)
@@ -151,7 +159,8 @@ used_in_state <- function(cm, k, v, state) {
     } else if (fn == "inprod" && length(a) == 2) {
       walk(call("*", a[[1]], a[[2]]), each_row(off))
     } else {
-      # 逐個元素算的函數：形狀不變。其他的（sum()、使用者的函數）整段一起用，整段都是 0 才不算
+      # Functions computed elementwise keep the shape. Others (sum(), user functions) use the whole stretch together, and it
+      # is left out only when the whole stretch is 0
       if (!fn %in% setdiff(std_ast_funs, c("[", ":", "c", "sum", "prod"))) off <- each_row(off)
       for (x in a) walk(x, off)
     }
@@ -160,11 +169,13 @@ used_in_state <- function(cm, k, v, state) {
   unique(on)
 }
 
-# elementwise_funs 之外，整欄一起算不會混到別列的（matrix_index() 改寫過的）
+# Besides elementwise_funs, those that do not mix in other rows when computed as a whole column (as rewritten by
+# matrix_index())
 column_safe <- c("pmax", "pmin", "cloglog", "icloglog", "inv_logit", "Phi", ".jc_each", ".jc_cbind", ".jc_rows", ".jc_slice", ".jc_rowreduce", "cbind",
   "rep_len", "length")
 
-# prior = "ml" 時留在起始值的元素（整個變數都沒讀到時只寫變數的名稱）
+# The elements that stay at their starting values with prior = "ml" (when a whole variable is not read, only the name
+# of the variable is given)
 not_read <- function(fit) {
   if (!identical(fit$prior, "ml") || is.null(fit$setup$active_decls)) return(character())
   unlist(lapply(fit$plan[fit$setup$params], \(b) {
@@ -173,7 +184,8 @@ not_read <- function(fit) {
   }), use.names = FALSE)
 }
 
-# 估計變數的先驗在目標函數裡的那一部分。prior = "ml" 時這些宣告本來就不在目標函數裡，回 0
+# The part of the objective that is the priors of the estimated variables. With prior = "ml" these declarations are not
+# in the objective in the first place, and this returns 0
 ecm_prior_part <- function(fit) {
   if (!identical(fit$prior, "map")) return(0)
   cm <- fit$collapse$cm %||% fit$cm
@@ -303,7 +315,7 @@ logLik.jaba_cond_ecm <- function(object, ...) {
   structure(val, df = df, nobs = stats::nobs(object), class = "logLik")
 }
 
-# 對數概似不能用、或不準的理由。沒有時是 NULL
+# The reason why the log-likelihood cannot be used or is not accurate. NULL when there is none
 loglik_doubt <- function(fit) {
   gap <- fit$grid_gap %||% 0
   if (isTRUE(abs(gap) > 0.1)) return(sprintf("the log-likelihood is not accurate: it moves by %.2g on a finer grid", gap))
@@ -313,13 +325,14 @@ loglik_doubt <- function(fit) {
 #' @rdname jaba-methods
 #' @export
 nobs.jaba_cond_ecm <- function(object, ...) {
-  # 完全沒有資料的人對概似沒有貢獻，不算
+  # Persons without any data contribute nothing to the likelihood and are not counted
   latent <- unlist(object$cm$latent, use.names = FALSE)
   empty <- units_without_data(object$cm, object$plan %||% cond_plan(object$cm), intersect(latent, object$cm$est_vars))
-  # bifactor 的權重一列是一個人的一組，單位還是人
+  # With bifactor, one row of the weights is one group of one person; the unit is still the person
   if (!is.null(object$setup$bifactor)) return(as.integer(object$setup$bifactor$n_person - empty))
-  # 不屬於任何人的資料列各算一個單位，沒有積分變數時就是全部的列（和 cond_gibbs() 的 nobs() 相同）。
-  # 缺失的列在建模型時已經拿掉
+  # Data rows that belong to no person each count as one unit; without integrated variables these are all rows (same as
+  # nobs() of cond_gibbs()).
+  # Missing rows were already removed when the model was built
   cm <- object$cm
   alone <- if (is.null(object$weights)) cm$ir$decls else cm$ir$decls[object$setup$other_decls]
   rows <- sum(vapply(alone, \(d) if (identical(d$type, "stoch") && !d$target %in% c(cm$est_vars, cm$held_data)) as.numeric(d$n_rows) else 0, numeric(1)))
@@ -351,7 +364,7 @@ summary.jaba_cond_ecm <- function(object, pars = NULL, se = TRUE, level = 0.95, 
     s <- in_new_words(cond_se(object, method = method))
     limits <- element_limits(object)
     out$se <- unname(s$se_vector)
-    # 0 不在範圍內部的參數（變異數、正的斜率）沒有「等於 0」的 Wald 檢定
+    # Parameters whose range does not have 0 in its interior (variances, positive slopes) have no Wald test of "equal to 0"
     inside <- limits[, 1] < 0 & limits[, 2] > 0
     out$z <- ifelse(inside, out$estimate / out$se, NA_real_)
     out$p <- 2 * stats::pnorm(-abs(out$z))
@@ -373,8 +386,8 @@ check_level <- function(level) {
   }
 }
 
-# 每個元素的範圍（元素 × 下界、上界），區間在它的 log 或 logit 尺度上算。
-# 共變異數矩陣只有對角線是正的，機率在 0 與 1 之間
+# The range of each element (elements × lower and upper bound); the interval is computed on its log or logit scale.
+# Of a covariance matrix only the diagonal is positive; probabilities lie between 0 and 1
 element_limits <- function(fit) {
   if (inherits(fit, "jaba_cond_cml")) stop("jaba: this needs an ecm() fit (not conditional ML)", call. = FALSE)
   limits <- do.call(rbind, lapply(c(fit$plan[fit$setup$params], held_blocks(fit$cm)), \(b) {
@@ -384,12 +397,12 @@ element_limits <- function(fit) {
     s <- b$support %||% c(-Inf, Inf)
     unname(cbind(rep_len(sup_side(s, 1), n), rep_len(sup_side(s, 2), n)))
   }))
-  # laplace() 的向量排在最後，沒有範圍
+  # The laplace() vectors come last and have no range
   n_u <- length(laplace_estimate(fit))
   rbind(limits, matrix(rep(c(-Inf, Inf), each = n_u), n_u, 2))
 }
 
-# Wald 區間：有界的在 log 或 logit 尺度上算再轉回來
+# Wald interval: for bounded parameters computed on the log or logit scale and transformed back
 wald_interval <- function(x, se, limits, level = 0.95) {
   z <- stats::qnorm(0.5 + level / 2)
   lo <- limits[, 1]
@@ -408,10 +421,10 @@ wald_interval <- function(x, se, limits, level = 0.95) {
   unname(cbind(side(-1), side(1)))
 }
 
-# 元素或座標的名稱屬於哪個變數：b[2]、alr(b)[1]、chol(b)[1] 都是 b
+# The variable that the name of an element or coordinate belongs to: b[2], alr(b)[1] and chol(b)[1] are all b
 coordinate_vars <- function(names) sub("^(alr|chol)\\((.*)\\)$", "\\2", sub("\\[.*$", "", names))
 
-# 使用者點名的元素在 names 裡的位置：變數名稱（全部元素）、元素名稱或位置
+# Positions in names of the elements named by the user: variable names (all elements), element names or positions
 chosen_elements <- function(pars, names, what = "parameter") {
   if (is.null(pars)) return(seq_along(names))
   if (is.numeric(pars)) {
@@ -466,7 +479,7 @@ vcov.jaba_cond_gibbs <- function(object, ...) stats::cov(object$draws)
 #' @rdname jaba-methods
 #' @export
 confint.jaba_cond_gibbs <- function(object, parm, level = 0.95, ...) {
-  # 抽樣的區間是分位數，不是常態近似
+  # The intervals of draws are quantiles, not a normal approximation
   d <- object$draws
   a <- (1 - level) / 2
   out <- t(apply(d, 2, stats::quantile, probs = c(a, 1 - a), names = FALSE, na.rm = TRUE))

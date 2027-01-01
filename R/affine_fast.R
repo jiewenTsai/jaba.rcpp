@@ -1,13 +1,19 @@
-# 仿射積分變數的快速核心（C++ 在 src/local.cpp） ---------------------------------------------
+# Fast core for affine integration variables (C++ in src/local.cpp) --------------------------
 #
-# R/affine.R 把每一列的預測式寫成 g0 + G t，這裡決定怎麼對節點加總：
-#   常態列    只看每個單位的節點動差（權重不變就不用重算），或先把每個單位的列加成二次式
-#   logit 列  基準點加三階展開：差分與小的牛頓步不再走節點
-#   其他      逐列逐節點（affine_direct()）；只有幾列的係數變了時，只重算那幾列
-# 積分變數有好幾維、一列只讀其中幾維時，先把這幾維上重複的節點合成一個（15 × 3 個節點只剩 15 個）。
-# 結果和逐節點算的相同（差在捨入誤差）。算出不是有限的數時回傳 NULL，由呼叫端照原來的方法算。
+# R/affine.R writes the predictor of each row as g0 + G t; here it is decided how to sum over the nodes:
+#   normal rows  only the node moments of each unit are needed (no recomputation while the weights stay the
+#                same), or the rows of each unit are first added up to a quadratic
+#   logit rows   base point plus a third-order expansion: differences and small Newton steps no longer go
+#                through the nodes
+#   others       row by row and node by node (affine_direct()); when the coefficients of only a few rows have
+#                changed, only those rows are recomputed
+# When the integration variable has several dimensions and a row reads only some of them, the nodes that repeat
+# on these dimensions are first merged into one (15 x 3 nodes leave only 15).
+# The results are the same as computing node by node (they differ by rounding error). When a result is not a
+# finite number, NULL is returned and the caller computes it in the original way.
 #
-# 快取存在 setup$stack_cache，都是有 snap 的 list：重新放格點時會丟掉（marginal_frame()）
+# The caches are stored in setup$stack_cache, all as lists with a snap: they are dropped when the grid is
+# placed again (marginal_frame())
 
 local_memo <- function(setup, key, snap, compute) {
   hit <- setup$stack_cache[[key]]
@@ -17,7 +23,8 @@ local_memo <- function(setup, key, snap, compute) {
   val
 }
 
-# 這一列讀到的維度上的節點：nodes（節點 × 維度 × 單位）、map（原來的節點對到第幾個）、top（每一維的最大絕對值）
+# Nodes on the dimensions that this row reads: nodes (nodes x dimensions x units), map (which one each original
+# node corresponds to), top (largest absolute value in each dimension)
 local_grid <- function(setup, values, dims) {
   local_memo(setup, paste0("grid:", paste(dims, collapse = ",")), dims, \() {
     g <- .fold_nodes(affine_nodes(setup, values), dims)
@@ -40,7 +47,7 @@ read_dims <- function(G) {
 
 all_finite <- function(...) .all_finite(lapply(list(...), dbl))
 
-# 每一列在節點權重下的期望對數概似（乘上列的次數）
+# Expected log-likelihood of each row under the node weights (multiplied by the row frequency)
 fast_row_loglik <- function(cm, setup, k, values, unit, fa, W) {
   if (nrow(W) != affine_n_units(setup, values) || !all_finite(W)) return(NULL)
   split <- cum_rows(setup, k, fa, unit)
@@ -71,8 +78,9 @@ logit_rows <- function(setup, k, fa, dims, unit, values, W) {
   base$moments[1, ] + base$choose
 }
 
-# 累積 logit（GRM）的每一列寫成一或兩個二元 logit 列，加上只看切點差的常數（C++ 的 .cum_split()）。
-# 其他的概似回傳 NULL
+# Writes each row of a cumulative logit (GRM) as one or two binary logit rows, plus a constant that depends only
+# on the cutpoint difference (.cum_split() in C++).
+# Returns NULL for other likelihoods
 cum_rows <- function(setup, k, fa, unit, memo = TRUE) {
   if (fa$kind != 3L || fa$otype != 1L) return(NULL)
   compute <- \() {
@@ -86,7 +94,7 @@ cum_rows <- function(setup, k, fa, unit, memo = TRUE) {
   }
   s <- if (memo) local_memo(setup, paste0("split:", k), list(fa$y, fa$cut), compute) else compute()
   if (isFALSE(s)) return(NULL)
-  # 反應與次序不變：y 沿用同一個向量，基準點才認得出來
+  # The responses and the order do not change: y keeps using the same vector, so that the base point is recognised
   if (memo) {
     first <- local_memo(setup, paste0("split_y:", k), list(fa$y, ncol(fa$cut)), \() s[c("y", "one", "unit")])
     s[names(first)] <- first
@@ -95,7 +103,8 @@ cum_rows <- function(setup, k, fa, unit, memo = TRUE) {
   s
 }
 
-# 累積 logit 的期望值、梯度與負 Hessian（affine_score() 的 kind 5），用拆開的二元列與基準點
+# Expectation, gradient and negative Hessian of the cumulative logit (kind 5 of affine_score()), with the split
+# binary rows and the base point
 cum_logit_score <- function(cm, setup, k, values, base, bumped, h, unit, W, group, n, hess) {
   if (nrow(W) != affine_n_units(setup, values) || !all_finite(W)) return(NULL)
   group <- as.integer(group)
@@ -118,7 +127,7 @@ cum_logit_score <- function(cm, setup, k, values, base, bumped, h, unit, W, grou
   J <- length(bumped)
   dir <- lapply(bumped, \(v) cbind((v$g0 - base$g0)[s$row] - (v$cut - base$cut)[s$at], (v$G - base$G)[s$row, dims, drop = FALSE]) / h)
   out <- .logit_score(b$moments, dir, group[s$row], as.integer(n), f[s$row], hess)
-  # 切點差的常數 log(1 - exp(-gap)) 的導數
+  # Derivatives of the constant log(1 - exp(-gap)) of the cutpoint difference
   inner <- which(is.finite(s$gap))
   y <- base$y[inner]
   d1 <- 1 / expm1(s$gap[inner])
@@ -136,7 +145,8 @@ cum_logit_score <- function(cm, setup, k, values, base, bumped, h, unit, W, grou
   if (all_finite(out)) out
 }
 
-# logit 列的基準點：同樣的權重、資料與維度才能用。far 是預測式離基準點最多多遠
+# Base point of the logit rows: usable only with the same weights, data and dimensions. far is the largest
+# distance of the predictor from the base point
 logit_base_of <- function(setup, k, y, size, dims, W) {
   b <- setup$stack_cache[[paste0("logit:", k)]]
   if (!is.null(b) && identical(b$snap, list(dims, W)) && identical(b$y, y) && identical(b$size, size)) b
@@ -161,7 +171,7 @@ logit_make_base <- function(setup, k, y, size, g0, G, dims, unit, values, W) {
   b
 }
 
-# 每個單位在每個節點的對數概似
+# Log-likelihood of each unit at each node
 fast_unit_loglik <- function(cm, setup, k, values, unit, fa) {
   n <- affine_n_units(setup, values)
   if (fa$kind == 2L) return(local_memo(setup, paste0("units:", k), fa[c("y", "g0", "G", "a1", "a2")], \() {
@@ -172,11 +182,12 @@ fast_unit_loglik <- function(cm, setup, k, values, unit, fa) {
     out <- .gauss_units(fa$y, fa$g0, G, unit, grid$nodes, fa$a1, fa$a2, n, row_freq(setup, k) %||% numeric(0))
     if (!all_finite(out)) NULL else if (ncol(out) == length(grid$map)) out else .unfold(out, grid$map)
   }))
-  # 差分標準誤時一次只動一題：從上次整個算過的結果改那一題
+  # Differences for the standard errors move only one item at a time: change that item in the last full result
   key <- paste0("units:", k)
   now <- fa[c("g0", "G", "a1", "cut", "disc")]
   old <- setup$stack_cache[[key]]
-  # 舊的值很大時（斜率跑到 1e15）不能用減的：剩下的只有捨入誤差
+  # When the old values are very large (a slope has run to 1e15) subtraction cannot be used: only rounding error
+  # would be left
   rows <- if (!is.null(old) && old$exact && identical(old$y, fa$y)) .changed_rows(old$snap, now, length(unit), length(unit) %/% 3L)
   if (!is.null(rows)) {
     if (length(rows) == 0) return(old$val)
@@ -221,11 +232,12 @@ affine_units <- function(cm, setup, k, values, unit, fa, rows = NULL) {
   if (identical(add, 0)) out else out + sum_by(add * (f %||% 1), at, n)
 }
 
-# 常態區塊的期望貢獻（每列 prec、num）。預測式是 (g0 + G t)，對區塊變數 x 的斜率是 s$B + s$D t，sel 是用到的列
+# Expected contribution to a normal block (prec and num of each row). The predictor is (g0 + G t), its slope in
+# the block variable x is s$B + s$D t, and sel holds the rows that are used
 fast_normal_part <- function(cm, setup, k, values, fa, s, x, sel, unit, W) {
   if (!fa$kind %in% c(0L, 2L) || nrow(W) != affine_n_units(setup, values) || !all_finite(W)) return(NULL)
   whole <- length(sel) == length(unit)
-  # 沒有用到的列 x 沒有值：有這種列時照原來的方法
+  # Rows that are not used have no value of x: with such rows the original method is used
   if (fa$kind == 0L && !whole) return(NULL)
   dims <- sort(union(read_dims(fa$G), read_dims(s$D)))
   if (length(dims) > 3) return(NULL)
@@ -250,7 +262,8 @@ fast_normal_part <- function(cm, setup, k, values, fa, s, x, sel, unit, W) {
   if (all_finite(p$prec, p$num)) p
 }
 
-# 變異數或精確度區塊的期望貢獻：每列的次數 / 2 與 E (y - eta)^2 / 2。尺度的式子不能讀積分變數
+# Expected contribution to a variance or precision block: frequency of each row / 2 and E (y - eta)^2 / 2.
+# The expression of the scale must not read the integration variable
 child_gamma_part_affine <- function(cm, setup, b, child, values, weights) {
   if (!affine_available(setup) || isTRUE(child$dynamic) || is.null(child$elem)) return(NULL)
   k <- child$decl
@@ -272,7 +285,8 @@ child_gamma_part_affine <- function(cm, setup, b, child, values, weights) {
   list(shape = sum_by(size[rows] / 2, child$elem[rows], b$n_elem), rate = sum_by(c1 * s2[rows] / 2, child$elem[rows], b$n_elem))
 }
 
-# 放節點（adapt_setup_numeric()）的解析版本：每一列都是 logit 或常態、預測式對積分變數仿射時才能用
+# Analytic version of placing the nodes (adapt_setup_numeric()): usable only when every row is logit or normal
+# and the predictor is affine in the integration variable
 place_concave <- function(cm, setup, values, start) {
   if (is.null(setup$latent) || isTRUE(setup$discrete) || length(setup$disc_cols) > 0) return(NULL)
   if (is.null(setup$stack_cache)) setup$stack_cache <- new.env(parent = emptyenv())
@@ -287,9 +301,12 @@ place_concave <- function(cm, setup, values, start) {
   .place_concave(parts, start, setup$grid_z, as.integer(setup$grid_order %||% seq_len(ncol(start))), 50L)
 }
 
-# Louis 公式第二部分（marginal_hessian_louis()）：每個參數的完整資料分數在節點事後分配下的變異。
-# groups 的每一項是可以一起擾動的參數（各管不同的列）：block、unit（元素或單位）、col（自由座標），up、down 是擾動後的值。
-# 預測式的係數與標準差用中央差分，分數對節點是解析的。只收 logit、常態與累積 logit，其他回傳 NULL
+# Second part of the Louis formula (marginal_hessian_louis()): variance of the complete-data score of each
+# parameter under the posterior distribution of the nodes.
+# Each entry of groups holds parameters that can be perturbed together (each governs different rows): block,
+# unit (element or unit), col (free coordinate); up and down are the perturbed values.
+# The coefficients of the predictor and the standard deviation use central differences; the score is analytic in
+# the nodes. Takes only logit, normal and cumulative logit, returns NULL for the others
 affine_louis_part <- function(cm, setup, blocks, groups, values, W, h, p) {
   n <- affine_n_units(setup, values)
   if (!affine_available(setup) || !is.null(setup$laplace) || nrow(W) != n || !all_finite(W)) return(NULL)
@@ -319,7 +336,7 @@ affine_louis_part <- function(cm, setup, blocks, groups, values, W, h, p) {
         task$dls <- (log(up$a1) - log(down$a1)) / (2 * h)
       }
       if (base$kind == 3L) {
-        # 切點差的常數和節點無關，不進變異
+        # The constant of the cutpoint difference does not depend on the node, so it does not enter the variance
         s <- cum_rows(setup, k, base, unit)
         if (is.null(s)) return(NULL)
         dcut <- (up$cut - down$cut) / (2 * h)

@@ -1,4 +1,4 @@
-# 多維 GRM（Fu 與 Lu 2023 的模型形式：累積 logit，eta = sum_d a_jd theta_d）
+# Multidimensional GRM (the model form of Fu and Lu 2023: cumulative logit, eta = sum_d a_jd theta_d)
 
 sim_mgrm <- function(N = 500, J = 6, K = 4, seed = 8) {
   set.seed(seed)
@@ -43,7 +43,7 @@ test_that("multidimensional GRM: ECM matches mirt graded with the factor correla
   sv$est[sv$name == "COV_21"] <- FALSE
   mm <- mirt::mirt(Y, spec, itemtype = "graded", pars = sv, quadpts = 31, TOL = 1e-8, verbose = FALSE)
   co <- mirt::coef(mm, simplify = TRUE)$items
-  # mirt：P(y >= k) = plogis(a theta + d_k)，所以 cc = -d
+  # mirt: P(y >= k) = plogis(a theta + d_k), so cc = -d
   expect_close(fit$values$a, co[, c("a1", "a2")], 0.02)
   expect_close(fit$values$cc, -co[, grep("^d", colnames(co))], 0.02)
   expect_lt(abs(utils::tail(fit$objective, 1) - mirt::extract.mirt(mm, "logLik")), 0.05)

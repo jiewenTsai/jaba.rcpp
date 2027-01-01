@@ -1,10 +1,12 @@
-// 仿射積分變數的快速核心（R/affine_fast.R 用）。
+// Fast core for affine integrated variables (used by R/affine_fast.R).
 //
-// 每一列的線性預測式是 eta = g0 + sum_d G_d t_d。節點轉成 Q × D × 單位（同一個人的節點相鄰），
-// 權重轉成 Q × 單位；只有一個單位的節點是所有人共用的格點。
-//   常態列   對節點的加總只看 t 的零、一、二階動差，不必逐節點算
-//   logit 列  走過節點一次，同時留下值、對 eta 的一到三階導數與 PG 平均的動差（基準點）。
-//            附近的值（差分、小的牛頓步）用三階展開，不再走節點
+// The linear predictor of each row is eta = g0 + sum_d G_d t_d. The nodes are turned into Q x D x units (the nodes of one
+// person are adjacent) and the weights into Q x units; nodes with a single unit are a grid shared by all persons.
+//   normal rows  the sum over the nodes depends only on the moments of t of order zero, one and two; no need to go node
+//                by node
+//   logit rows   one pass over the nodes, which also keeps the value, the first to third derivatives in eta and the
+//                moments of the PG mean (the base point). Nearby values (differences, small Newton steps) use the third
+//                order expansion and do not go over the nodes again
 // [[Rcpp::depends(RcppArmadillo, RcppParallel)]]
 #include <RcppArmadillo.h>
 #include <RcppParallel.h>
@@ -24,7 +26,7 @@ static void check_units(const Rcpp::IntegerVector& unit, uword n_units) {
   }
 }
 
-// 哪些維度真的進了預測式（1 起算）
+// Which dimensions really enter the predictor (counted from 1)
 // [[Rcpp::export(.used_dims)]]
 Rcpp::IntegerVector used_dims(const arma::mat& G) {
   std::vector<int> out;
@@ -35,8 +37,9 @@ Rcpp::IntegerVector used_dims(const arma::mat& G) {
   return Rcpp::wrap(out);
 }
 
-// 節點只看 dims 這幾維時，值完全相同的節點合成一個。T 是單位 × 節點 × 維度。
-// 回傳 nodes（合併後的節點 × 維度 × 單位）與 map（原來的節點是第幾個，1 起算）
+// Merges the nodes whose values are exactly equal when only the dimensions dims are looked at. T is
+// units x nodes x dimensions.
+// Returns nodes (merged nodes x dimensions x units) and map (the number of each original node, counted from 1)
 // [[Rcpp::export(.fold_nodes)]]
 Rcpp::List fold_nodes(const arma::cube& T, const Rcpp::IntegerVector& dims) {
   const uword U = T.n_rows, Q = T.n_cols, D = dims.size();
@@ -63,7 +66,7 @@ Rcpp::List fold_nodes(const arma::cube& T, const Rcpp::IntegerVector& dims) {
   return Rcpp::List::create(Rcpp::Named("nodes") = out, Rcpp::Named("map") = map);
 }
 
-// 權重依合併後的節點加總，轉成節點 × 單位
+// Weights summed by merged node, turned into nodes x units
 // [[Rcpp::export(.fold_weights)]]
 arma::mat fold_weights(const arma::mat& W, const Rcpp::IntegerVector& map, int n_node) {
   if ((uword) map.size() != W.n_cols) Rcpp::stop("fold_weights: incompatible dimensions");
@@ -75,7 +78,8 @@ arma::mat fold_weights(const arma::mat& W, const Rcpp::IntegerVector& map, int n
   return out;
 }
 
-// 每個單位的節點動差，每欄一個單位：權重和 s、中心 c（權重平均）、對中心的一階動差（只剩捨入誤差）、二階動差（下三角依列排）
+// Node moments of each unit, one unit per column: sum of the weights s, centre c (weighted mean), first moments about the
+// centre (only rounding error is left), second moments (lower triangle, row by row)
 // [[Rcpp::export(.node_moments)]]
 arma::mat node_moments(const arma::cube& X, const arma::mat& W) {
   const uword Q = X.n_rows, D = X.n_cols, U = W.n_cols;
@@ -100,14 +104,15 @@ arma::mat node_moments(const arma::cube& X, const arma::mat& W) {
   return out;
 }
 
-// a'Vb，V 是對稱矩陣的下三角
+// a'Vb, V is the lower triangle of a symmetric matrix
 static inline double quad(const double* V, const double* a, const double* b, uword D) {
   double s = 0.0;
   for (uword i = 0; i < D; ++i) for (uword j = 0; j <= i; ++j, ++V) s += *V * (i == j ? a[i] * b[i] : a[i] * b[j] + a[j] * b[i]);
   return s;
 }
 
-// 常態列在節點權重下的期望對數密度（每列一個）。ss = TRUE 時回傳期望的平方差 E (y - eta)^2
+// Expected log density of normal rows under the node weights (one per row). ss = TRUE returns the expected squared
+// difference E (y - eta)^2
 // [[Rcpp::export(.gauss_rows)]]
 Rcpp::NumericVector gauss_rows(const arma::vec& y, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit,
                                const arma::mat& M, const arma::vec& sd, const arma::vec& add, bool ss) {
@@ -132,7 +137,7 @@ Rcpp::NumericVector gauss_rows(const arma::vec& y, const arma::vec& g0, const ar
   return out;
 }
 
-// 常態列對常態區塊的期望貢獻：eta = A + C t + (B + D t) x。回傳 prec、num
+// Expected contribution of normal rows to a normal block: eta = A + C t + (B + D t) x. Returns prec, num
 // [[Rcpp::export(.gauss_block)]]
 Rcpp::List gauss_block(const arma::vec& y, const arma::vec& A, const arma::vec& B, const arma::mat& C, const arma::mat& Dm,
                        const Rcpp::IntegerVector& unit, const arma::mat& M, const arma::vec& sd) {
@@ -159,7 +164,8 @@ Rcpp::List gauss_block(const arma::vec& y, const arma::vec& A, const arma::vec& 
   return Rcpp::List::create(Rcpp::Named("prec") = prec, Rcpp::Named("num") = num);
 }
 
-// 常態列的單位 × 節點對數概似：先把每個單位的列加成 t 的二次式，再代入節點
+// Units x nodes log-likelihood of normal rows: first sum the rows of each unit into a quadratic form in t, then put in
+// the nodes
 // [[Rcpp::export(.gauss_units)]]
 arma::mat gauss_units(const arma::vec& y, const arma::vec& g0, const arma::mat& G, const Rcpp::IntegerVector& unit,
                       const arma::cube& X, const arma::vec& sd, const arma::vec& add, int n_units, const arma::vec& freq) {
@@ -168,7 +174,7 @@ arma::mat gauss_units(const arma::vec& y, const arma::vec& g0, const arma::mat& 
     Rcpp::stop("gauss_units: incompatible dimensions");
   }
   check_units(unit, U);
-  // 中心：每個單位節點的平均
+  // Centre: mean of the nodes of each unit
   arma::mat centre(D, X.n_slices);
   for (uword u = 0; u < X.n_slices; ++u) for (uword d = 0; d < D; ++d) centre(d, u) = arma::mean(X.slice(u).col(d));
   arma::mat S(2 + D + D * (D + 1) / 2, U, arma::fill::zeros);
@@ -201,8 +207,9 @@ arma::mat gauss_units(const arma::vec& y, const arma::vec& g0, const arma::mat& 
   return out;
 }
 
-// logit 列的單位 × 節點對數概似（不含組合數）。每列是 0、1 而且沒有次數時，log(1 + e^-|x|) 的和用連乘，
-// 每個因子在 1 到 2 之間，五百列才取一次對數
+// Units x nodes log-likelihood of logit rows (without the binomial coefficient). When every row is 0 or 1 and there are
+// no frequencies, the sum of log(1 + e^-|x|) is a running product: each factor is between 1 and 2, so the log is taken
+// only once every five hundred rows
 namespace {
 struct LogitUnits : public RcppParallel::Worker {
   const arma::vec &y, &size, &g0, &freq;
@@ -210,7 +217,7 @@ struct LogitUnits : public RcppParallel::Worker {
   const int* unit;
   const arma::cube& X;
   const bool binary;
-  arma::mat& out;  // 節點 × 單位
+  arma::mat& out;  // nodes x units
   LogitUnits(const arma::vec& y_, const arma::vec& size_, const arma::vec& g0_, const arma::vec& freq_, const arma::mat& G_,
              const int* unit_, const arma::cube& X_, bool binary_, arma::mat& out_)
       : y(y_), size(size_), g0(g0_), freq(freq_), G(G_), unit(unit_), X(X_), binary(binary_), out(out_) {}
@@ -273,9 +280,11 @@ arma::mat logit_units(const arma::vec& y, const arma::vec& size, const arma::vec
   return out;
 }
 
-// 累積 logit 的列拆成兩個二元列：log P(y = k) = log F(eta - cut_{k-1}) + log(1 - F(eta - cut_k)) + log(1 - exp(cut_{k-1} - cut_k))。
-// 回傳 row（原來的列）、y（0 或 1）、col（用哪個切點）、gap（切點的差，第一與最後一類是 Inf）。
-// 類別不合法或切點沒有遞增時回傳 NULL
+// Splits each cumulative logit row into two binary rows:
+// log P(y = k) = log F(eta - cut_{k-1}) + log(1 - F(eta - cut_k)) + log(1 - exp(cut_{k-1} - cut_k)).
+// Returns row (the original row), y (0 or 1), col (which cutpoint is used), gap (difference of the cutpoints, Inf for the
+// first and the last category).
+// Returns NULL when a category is not valid or the cutpoints are not increasing
 // [[Rcpp::export(.cum_split)]]
 SEXP cum_split(const arma::vec& y, const arma::mat& cut) {
   const uword n = y.n_elem, L = cut.n_cols;
@@ -298,7 +307,8 @@ SEXP cum_split(const arma::vec& y, const arma::mat& cut) {
   return Rcpp::List::create(Rcpp::Named("row") = row, Rcpp::Named("y") = z, Rcpp::Named("col") = col, Rcpp::Named("gap") = gap);
 }
 
-// logit 基準點的期望值、梯度與負 Hessian（下三角，依列排），依 group 加總。dir[j] 是每列的 (1, t) 係數對方向 j 的導數
+// Expected value, gradient and negative Hessian (lower triangle, row by row) at the logit base point, summed by group.
+// dir[j] is the derivative of the (1, t) coefficients of each row in direction j
 // [[Rcpp::export(.logit_score)]]
 arma::mat logit_score(const arma::mat& base, const Rcpp::List& dir, const Rcpp::IntegerVector& group, int n_group,
                       const arma::vec& freq, bool hess) {
@@ -328,8 +338,10 @@ arma::mat logit_score(const arma::mat& base, const Rcpp::List& dir, const Rcpp::
   return out.t();
 }
 
-// Louis 公式裡分數的變異：sum_u [ sum_q w s s' - (sum_q w s)(sum_q w s)' / size_u ]。x 是參數 × 節點 × 單位的分數。
-// 單位固定分成 32 段再依序加總，結果和執行緒數無關
+// Variability of the score in the formula of Louis: sum_u [ sum_q w s s' - (sum_q w s)(sum_q w s)' / size_u ]. x holds
+// the scores, parameters x nodes x units.
+// The units are always split into 32 pieces that are then summed in order, so the result does not depend on the number of
+// threads
 namespace {
 struct LouisCross : public RcppParallel::Worker {
   const arma::cube& x;
@@ -376,7 +388,7 @@ static arma::mat louis_sum(const arma::cube& x, const arma::mat& W, const arma::
   return arma::symmatu(H);
 }
 
-// S 的列是單位 × 節點（單位先跑）
+// The rows of S are units x nodes (units run first)
 // [[Rcpp::export(.louis_cross)]]
 arma::mat louis_cross(const arma::mat& S, const arma::mat& W, const arma::vec& size) {
   const uword U = W.n_rows, Q = W.n_cols, p = S.n_cols;
@@ -389,15 +401,17 @@ arma::mat louis_cross(const arma::mat& S, const arma::mat& W, const arma::vec& s
   return louis_sum(x, W, size);
 }
 
-// 完整資料的分數：每個單位、每個節點、每個參數。一個工作是一個宣告對一組參數，組裡的參數各管不同的列（col）。
-// 每列的預測式 g0 + G t 對自己那個參數的導數是 dg0 + dG t。常態的列另有標準差的導數 dls = d log(sd)
+// Complete-data scores: each unit, each node, each parameter. One job is one declaration with one set of parameters; the
+// parameters in a set each govern different rows (col).
+// The derivative of the predictor g0 + G t of a row in its own parameter is dg0 + dG t. Normal rows also have the
+// derivative of the standard deviation, dls = d log(sd)
 namespace {
 struct NodeScore : public RcppParallel::Worker {
   const int kind;
   const arma::vec &y, &a1, &g0, &dg0, &dls, &freq;
   const arma::mat &G, &dG;
   const int *unit, *col;
-  const arma::cube& X;  // 節點 × 維度 × 單位
+  const arma::cube& X;  // nodes x dimensions x units
   arma::cube& out;
   NodeScore(int kind_, const arma::vec& y_, const arma::vec& a1_, const arma::vec& g0_, const arma::mat& G_, const arma::vec& dg0_,
            const arma::mat& dG_, const arma::vec& dls_, const int* unit_, const int* col_, const arma::vec& freq_, const arma::cube& X_,
@@ -458,7 +472,7 @@ arma::mat louis_scores(const Rcpp::List& tasks, const arma::cube& X, const arma:
   return louis_sum(x, W, size);
 }
 
-// 單位 × 合併後的節點展開回單位 × 節點
+// Expands units x merged nodes back to units x nodes
 // [[Rcpp::export(.unfold)]]
 arma::mat unfold(const arma::mat& L, const Rcpp::IntegerVector& map) {
   arma::mat out(L.n_rows, map.size());
@@ -466,10 +480,10 @@ arma::mat unfold(const arma::mat& L, const Rcpp::IntegerVector& map) {
   return out;
 }
 
-// logit 列的基準點。z = (1, t_1, ..., t_D)，m = D + 1，每欄一列資料：
-//   1 個值、m 個 E[(y - s p) z]、m(m+1)/2 個 E[s p q z z']、m(m+1)(m+2)/6 個 E[s p q (1 - 2 p) z z z]、
-//   m(m+1)/2 個 E[omega z z']（omega 是 PG 平均），期望都是對節點權重
-// pg_only：只算 omega 的動差（其他是 0），常態區塊用
+// Base point of the logit rows. z = (1, t_1, ..., t_D), m = D + 1, one row of data per column:
+//   1 value, m E[(y - s p) z], m(m+1)/2 E[s p q z z'], m(m+1)(m+2)/6 E[s p q (1 - 2 p) z z z],
+//   m(m+1)/2 E[omega z z'] (omega is the PG mean); all expectations are over the node weights
+// pg_only: compute only the moments of omega (the others are 0), for normal blocks
 namespace {
 struct LogitBase : public RcppParallel::Worker {
   const arma::vec &y, &size, &g0;
@@ -486,7 +500,7 @@ struct LogitBase : public RcppParallel::Worker {
     std::vector<double> eta(Q), v(Q), lg(Q), w1(Q), w2(Q), w3(Q), wo(Q), t1(Q), t2(Q), one(Q, 1.0);
     std::vector<const double*> z(m);
     z[0] = one.data();
-    // 加總分四條，編譯器才能向量化
+    // The sum is split into four lanes, otherwise the compiler cannot vectorize it
     auto dot = [Q](const double* a, const double* b) {
       double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
       int q = 0;
@@ -551,7 +565,7 @@ arma::mat logit_base(const arma::vec& y, const arma::vec& size, const arma::vec&
   return out;
 }
 
-// 每個向量的值都是有限的數
+// All values of every vector are finite
 // [[Rcpp::export(.all_finite)]]
 bool all_finite(const Rcpp::List& x) {
   for (R_xlen_t k = 0; k < x.size(); ++k) {
@@ -565,8 +579,9 @@ bool all_finite(const Rcpp::List& x) {
   return true;
 }
 
-// 基準點附近的值：係數差 d = (g0, G) - 基準。任何一列的 eta 可能差超過 far 時回傳長度 0，由呼叫端換基準點。
-// top 是每一維節點的最大絕對值
+// Values near the base point: difference of the coefficients d = (g0, G) - base. When eta of any row may differ by more
+// than limit, it returns length 0 and the caller changes the base point.
+// top is the largest absolute value of the nodes in each dimension
 // [[Rcpp::export(.logit_near)]]
 Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const arma::mat& bG, const arma::vec& g0, const arma::mat& G,
                                const arma::vec& top, double limit) {
@@ -596,7 +611,8 @@ Rcpp::NumericVector logit_near(const arma::mat& B, const arma::vec& b0, const ar
   return out;
 }
 
-// logit 列對常態區塊的期望貢獻，用基準點的 PG 動差。eta = A + C t + (B + D t) x，基準點要在現在的 x 上
+// Expected contribution of logit rows to a normal block, from the PG moments at the base point.
+// eta = A + C t + (B + D t) x; the base point must be at the current x
 // [[Rcpp::export(.logit_block)]]
 Rcpp::List logit_block(const arma::mat& base, const arma::vec& y, const arma::vec& size, const arma::vec& A, const arma::vec& B,
                        const arma::mat& C, const arma::mat& Dm, const Rcpp::IntegerVector& unit, const arma::mat& M) {
@@ -620,7 +636,7 @@ Rcpp::List logit_block(const arma::mat& base, const arma::vec& y, const arma::ve
   return Rcpp::List::create(Rcpp::Named("prec") = prec, Rcpp::Named("num") = num);
 }
 
-// 和上次比，哪幾列的係數變了（1 起算）。超過 most 列時回傳 NULL
+// Which rows have coefficients that changed since the last time (counted from 1). Returns NULL for more than most rows
 // [[Rcpp::export(.changed_rows)]]
 SEXP changed_rows(const Rcpp::List& old, const Rcpp::List& now, int n, int most) {
   std::vector<char> hit(n, 0);
@@ -642,7 +658,8 @@ SEXP changed_rows(const Rcpp::List& old, const Rcpp::List& now, int n, int most)
   return out;
 }
 
-// 每個單位的對數邊際與節點的事後權重（列是單位）。最大值不是有限的數時對數邊際是 -Inf、權重是 0
+// Log marginal of each unit and posterior weights of the nodes (rows are units). When the largest value is not finite,
+// the log marginal is -Inf and the weights are 0
 // [[Rcpp::export(.node_posterior)]]
 Rcpp::List node_posterior(const arma::mat& J, bool want_weights) {
   const uword U = J.n_rows, Q = J.n_cols;
@@ -667,11 +684,13 @@ Rcpp::List node_posterior(const arma::mat& J, bool want_weights) {
   return Rcpp::List::create(Rcpp::Named("log_marginal") = Rcpp::NumericVector(lm.begin(), lm.end()), Rcpp::Named("weights") = W);
 }
 
-// 每個單位的眾數與曲率，並放好節點（adapt_setup_numeric() 的解析版本）。只收 logit 與常態的列，
-// 對數聯合密度是凹的，牛頓法加步長減半一定走到唯一的眾數。
-// parts 的每一項是一個宣告：kind、y、a1（size 或 sd）、g0、G、unit、freq（長度 0 表示都是 1）
-// order 是維度的順序：排在後面的維度在給定前面的維度時的條件分配上放節點
-// 走不到（曲率不是正定、值不是有限的數）時回傳 NULL
+// Mode and curvature of each unit, with the nodes put in place (the analytic version of adapt_setup_numeric()). Only for
+// logit and normal rows: the log joint density is concave, so Newton's method with step halving always reaches the only
+// mode.
+// Each element of parts is one declaration: kind, y, a1 (size or sd), g0, G, unit, freq (length 0 means all 1)
+// order is the order of the dimensions: a later dimension gets its nodes on its conditional distribution given the
+// earlier ones
+// Returns NULL when the mode is not reached (curvature not positive definite, a value not finite)
 // [[Rcpp::export(.place_concave)]]
 SEXP place_concave(const Rcpp::List& parts, const arma::mat& start, const arma::mat& Z, const Rcpp::IntegerVector& order, int max_iter) {
   const uword U = start.n_rows, D = start.n_cols, Q = Z.n_rows;
@@ -688,7 +707,7 @@ SEXP place_concave(const Rcpp::List& parts, const arma::mat& start, const arma::
     check_units(q.unit, U);
     for (uword r = 0; r < q.y.n_elem; ++r) { const uword u = unit_at(q.unit.begin(), r); if (u != none) ++begin[u + 1]; }
   }
-  // 每個單位的列排在一起：kind、y、size 或精確度、g0、次數、G
+  // The rows of each unit are put together: kind, y, size or precision, g0, frequency, G
   for (uword u = 0; u < U; ++u) begin[u + 1] += begin[u];
   const uword wide = 5 + D;
   std::vector<double> row(begin[U] * wide);
@@ -730,7 +749,7 @@ SEXP place_concave(const Rcpp::List& parts, const arma::mat& start, const arma::
     }
     return f;
   };
-  // H = L L'。放大到對角是 1 之後幾乎退化的不收
+  // H = L L'. A matrix that is almost singular after scaling to a unit diagonal is not accepted
   auto factor = [&](const arma::mat& A) {
     for (uword i = 0; i < D; ++i) {
       if (!(A(i, i) > 0) || !std::isfinite(A(i, i))) return false;
@@ -756,7 +775,8 @@ SEXP place_concave(const Rcpp::List& parts, const arma::mat& start, const arma::
       for (uword i = 0; i < D; ++i) size += step[i] * step[i];
       if (done) break;
       for (uword i = D; i-- > 0;) { for (uword k = i + 1; k < D; ++k) step[i] -= L(k, i) * step[k]; step[i] /= L(i, i); }
-      // size 是牛頓步以事後標準差計的長度平方。最後一步走完再更新一次曲率就停
+      // size is the squared length of the Newton step in units of the posterior standard deviation. After the last step the
+      // curvature is updated once more, then it stops
       const bool last = size < 1e-10;
       double t = 1.0, fn = 0.0;
       bool up = false;
@@ -771,7 +791,7 @@ SEXP place_concave(const Rcpp::List& parts, const arma::mat& start, const arma::
       done = last;
     }
     if (!done || !factor(H)) return R_NilValue;
-    // V = H 的反矩陣
+    // V = inverse of H
     for (uword c = 0; c < D; ++c) {
       for (uword i = 0; i < D; ++i) { step[i] = i == c; for (uword k = 0; k < i; ++k) step[i] -= L(i, k) * step[k]; step[i] /= L(i, i); }
       for (uword i = D; i-- > 0;) { for (uword k = i + 1; k < D; ++k) step[i] -= L(k, i) * step[k]; step[i] /= L(i, i); }

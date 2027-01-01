@@ -1,5 +1,6 @@
-# 第 8 類：兩因素 CFA 與線性成長曲線。邊際概似是多變量常態的閉式。
-# 標準誤、多個起點、兩種 Gibbs 對手寫後驗、Geweke、Heywood 要說
+# Type 8: two-factor CFA and linear growth curve. The marginal likelihood is the closed form of the multivariate normal.
+# Standard errors, several starts, two Gibbs samplers against a posterior written by hand, Geweke, and a report for
+# Heywood cases
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 cfa_eight <- jaba.graph::jaba_model({
@@ -19,16 +20,16 @@ growth_eight <- jaba.graph::jaba_model({
 })
 
 d_inv_gamma <- \(x, a, b) a * log(b) - lgamma(a) - (a + 1) * log(x) - b / x
-# 二維逆 Wishart，尺度是單位矩陣，省略常數
+# Two-dimensional inverse Wishart with the identity matrix as scale, constants left out
 d_inv_wishart <- \(P, nu) if (!all(is.finite(P)) || rcond(P) < 1e-12) -Inf else -(nu + 3) / 2 * log(det(P)) - sum(diag(solve(P))) / 2
-# Phi 由 Cholesky 因子的 log 對角線與下三角決定。Jacobian 是 4 L11^3 L22^2
+# Phi is given by the log diagonal and the lower triangle of its Cholesky factor. The Jacobian is 4 L11^3 L22^2
 phi_of <- \(u) tcrossprod(matrix(c(exp(u[1]), u[2], 0, exp(u[3])), 2))
 phi_jac <- \(u) log(4) + 3 * u[1] + 2 * u[3]
 
 normal_case <- function(type, N, seed) {
   set.seed(seed)
   e <- matrix(rnorm(2 * N), N) %*% chol(matrix(c(1, 0.4, 0.4, 1), 2))
-  # 多變量常態的對數概似只需要平均與共變數
+  # The log-likelihood of the multivariate normal needs only the means and the covariances
   gaussian <- function(Y) {
     n <- nrow(Y)
     m <- colMeans(Y)
@@ -44,10 +45,10 @@ normal_case <- function(type, N, seed) {
     fac <- rep(1:2, each = 3)
     mk <- c(1, 0, 0, 1, 0, 0)
     free <- which(mk == 0)
-    # 第 5 題的負荷是負的
+    # The loading of item 5 is negative
     Y <- sweep(e[, fac], 2, c(1, 0.8, 1.2, 1, -0.7, 0.9), `*`) + matrix(rnorm(6 * N, 0, 0.7), N)
     ll <- gaussian(Y)
-    # x：自由的負荷 4、截距 6、殘差變異 6、Phi 的三個元素
+    # x: 4 free loadings, 6 intercepts, 6 residual variances, the three elements of Phi
     f <- function(x) {
       if (any(x[11:16] <= 0)) return(-Inf)
       B <- matrix(0, 6, 2)
@@ -66,7 +67,7 @@ normal_case <- function(type, N, seed) {
     B <- cbind(1, tm)
     Y <- sweep(e, 2, c(1, 0.4), `*`) %*% t(B) + rep(2 - 0.5 * tm, each = N) + matrix(rnorm(4 * N, 0, 0.6), N)
     ll <- gaussian(Y)
-    # x：兩個平均、殘差變異、Phi 的三個元素
+    # x: two means, the residual variance, the three elements of Phi
     f <- \(x) if (x[3] <= 0) -Inf else ll(drop(B %*% x[1:2]), B %*% matrix(x[c(4, 5, 5, 6)], 2) %*% t(B) + diag(x[3], 4))
     list(cm = cond_model(growth_eight, c(eight_long(Y), list(tm = tm, I2 = diag(2)))), Y = Y, f = f, p = 6, start = numeric(6),
       nat = \(u) c(u[1:2], exp(u[3]), phi_of(u[4:6])[c(1, 2, 4)]),
@@ -122,7 +123,7 @@ test_that("growth curve: collapse = TRUE has the hand-written posterior", {
 })
 
 test_that("CFA: a Heywood case is reported", {
-  # 每個因素兩題有關、一題無關的小樣本：第 1 題的殘差變異最好是 0
+  # A small sample with one factor, which item 1 measures without error: the best residual variance of item 1 is 0
   set.seed(53)
   f <- rnorm(60)
   Y <- cbind(f, 0.5 * f + rnorm(60, 0, 0.9), 0.45 * f + rnorm(60, 0, 0.9))
@@ -133,7 +134,7 @@ test_that("CFA: a Heywood case is reported", {
     eta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ normal(nu[item] + l[item] * eta[person], sqrt(psi[item]), observed = TRUE)
   })
-  # 手寫概似：殘差變異越接近 0 越高
+  # Likelihood written by hand: the closer the residual variance is to 0, the higher
   S <- crossprod(scale(Y, scale = FALSE)) / 60
   ll <- \(p1) max(vapply(list(c(0.5, 0.4), c(0.8, 0.8)), \(l0) -optim(c(l0, log(c(0.8, 0.8))), \(u) {
     l <- c(sqrt(S[1, 1] - p1), u[1:2])
@@ -147,7 +148,7 @@ test_that("CFA: a Heywood case is reported", {
 
 test_that("Geweke: CFA and growth curve with short chains reproduce the prior", {
   skip_on_cran()
-  # 二次動差的 z 檢定要四階動差存在，見 test-mvn.R
+  # The z test of the second moment needs a fourth moment, see test-mvn.R
   cfa <- jaba.graph::jaba_model({
     l ~ normal(1, 0.5, dim = J)
     nu ~ normal(0, 1, dim = J)

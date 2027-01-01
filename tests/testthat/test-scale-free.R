@@ -1,9 +1,10 @@
-# 步長、起始值、收斂的檢查與標準誤都不看參數的單位（R/scale.R、R/stationary.R）
+# Step sizes, starting values, the convergence check and standard errors do not depend on the units of the parameters
+# (R/scale.R, R/stationary.R)
 
 last <- function(f) utils::tail(f$objective, 1)
 
 test_that("differences below the rounding error count as 0", {
-  # 目標函數是 1e10，元素只讓它動 1e-8：差分是捨入誤差
+  # The objective is 1e10 and the element moves it by only 1e-8: the difference is rounding error
   f <- \(u) 1e10 - 1e-8 * u^2
   d <- diff_pair(f, 1, f(1), 1e-4)
   expect_identical(c(d$grad, d$hess), c(0, 0))
@@ -11,7 +12,7 @@ test_that("differences below the rounding error count as 0", {
   d <- diff_pair(g, 1, g(1), 1e-4)
   expect_equal(c(d$grad, d$hess), c(4, -2), tolerance = 1e-6)
   expect_equal(newton_move(d$grad, d$hess, 1, c(-Inf, Inf)), 2, tolerance = 1e-6)
-  # 往上彎的地方仍然往上坡走；一步有上限，離得遠時相對於目前的值
+  # Where it curves upward it still goes uphill; a step has an upper limit, relative to the current value when far away
   expect_gt(newton_move(1, 2, 0, c(-Inf, Inf)), 0)
   expect_equal(newton_move(1e6, -1, 0, c(-Inf, Inf)), 5)
   expect_equal(newton_move(1e6, -1, 100, c(-Inf, Inf)), 500)
@@ -180,7 +181,7 @@ test_that("a quantile regression reaches the minimum of the check function", {
     y <- 1 + x + stats::rt(40, 3)
     f <- suppressWarnings(cond_ecm(cond_model(m, list(y = y, x = x, tau = 0.9)), prior = "ml"))
     rho <- function(b) sum((y - b[1] - b[2] * x) * (0.9 - (y < b[1] + b[2] * x)))
-    # 最小值在通過兩個資料點的某一條線上
+    # The minimum is on one of the lines through two data points
     ij <- utils::combn(40, 2)
     slope <- (y[ij[1, ]] - y[ij[2, ]]) / (x[ij[1, ]] - x[ij[2, ]])
     best <- min(apply(cbind(y[ij[1, ]] - slope * x[ij[1, ]], slope), 1, rho))

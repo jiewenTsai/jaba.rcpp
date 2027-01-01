@@ -1,7 +1,9 @@
-# 每個單位（人）的分數：邊際對數概似對自由座標的導數，ECM 的解上算一次。
-# 給 sandwich 標準誤（cond_se()）用，也註冊成 sandwich 套件的 estfun() 與 bread()，所以 strucchange、sandwich 可以直接拿去用。
+# Scores of each unit (person): derivatives of the marginal log-likelihood in the free coordinates, computed
+# once at the ECM solution. Used by the sandwich standard errors (cond_se()), and also registered as estfun()
+# and bread() of the sandwich package, so strucchange and sandwich can use them directly.
 
-# 單位 × 座標。f(v) 回傳每個單位的對數概似，節點固定。h 是每個座標的步長（frame_curves()$size / 10）
+# Units × coordinates. f(v) returns the log-likelihood of each unit, with the nodes fixed. h is the step length
+# of each coordinate (frame_curves()$size / 10)
 unit_scores <- function(f, v0, h = 1e-4) {
   p <- length(v0)
   h <- rep_len(h, p)
@@ -12,8 +14,9 @@ unit_scores <- function(f, v0, h = 1e-4) {
   matrix(S, ncol = p)
 }
 
-# 不屬於任何單位的資料如果讀到參數，單位的分數加起來就不是整個概似的分數
-# held：fix(as_data = TRUE) 的固定值可以各算一個單位（unit_loglik_at()）
+# When data that belong to no unit read parameters, the sum of the scores of the units is not the score of the
+# whole likelihood
+# held: the fixed values of fix(as_data = TRUE) may each count as one unit (unit_loglik_at())
 check_unit_data <- function(fit, what, held = FALSE) {
   cm <- fit$cm
   setup <- fit$setup
@@ -34,7 +37,8 @@ check_unit_data <- function(fit, what, held = FALSE) {
   invisible()
 }
 
-# 概似的導數才是 0 的檢定都要 ML 的解。訊息給可以直接執行的下一步
+# Tests that need the derivative of the likelihood to be 0 all require the ML solution. The message gives a next
+# step that can be run directly
 need_ml <- function(fit, what) {
   if (!inherits(fit, "jaba_cond_ecm")) {
     stop(sprintf("jaba: %s needs a fit of ecm(\"ml\")%s", what,
@@ -61,7 +65,8 @@ need_ml <- function(fit, what) {
   check_unit_data(fit, what)
 }
 
-# 概似讀到的自由座標（先驗的超參數、沒有資料的題目不算）。和 logLik() 的 df 同一套規則
+# Free coordinates that the likelihood reads (hyperparameters of the prior and items without data do not count).
+# The same rules as for the df of logLik()
 read_coordinates <- function(fit, fr) {
   unlist(lapply(fit$plan[fit$setup$params], \(b) likelihood_reads(fit$cm, fit$setup, b)))[fr$free]
 }
@@ -131,12 +136,15 @@ estfun.jaba_cond_ecm <- function(x, ...) {
   fr <- fit_frame(x, collapse = FALSE)
   at <- settled_curves(x, fr, "xpd", collapse = FALSE)
   read <- read_coordinates(x, fr)
-  # 停在折點上的參數沒有分數：兩邊的斜率不同，平均起來加總也不是 0
+  # A parameter that stopped at a kink has no score: the slopes on the two sides differ, and the sum of their
+  # average is not 0 either
   bent <- frame_creases(x, at$fr, at$curves)
   warn_crease(fr$names[read], bent[read], "no scores for ", "It has no column, and the other parameters are tested as if it were known")
   S <- unit_scores(at$fr$unit_loglik, fr$v0, at$curves$size / 10)
   colnames(S) <- fr$names
-  # 走到 0 的標準差、停在範圍邊上的元素、奇異的共變數矩陣沒有用到的座標：分數都是 0，除以它的平方和只剩誤差
+  # Standard deviations that went to 0, elements that stopped on the edge of the range, and coordinates that a
+  # singular covariance matrix does not use: their scores are all 0, and dividing by their sum of squares leaves
+  # only error
   S[, read & !nzchar(bent) & !fr$names %in% c(x$singular_cov, x$at_zero, x$at_limits), drop = FALSE]
 }
 
@@ -145,7 +153,7 @@ estfun.jaba_cond_ecm <- function(x, ...) {
 bread.jaba_cond_ecm <- function(x, ...) {
   need_ml(x, "bread()")
   fr <- fit_frame(x)
-  # 單位的數目要和 estfun() 的列數相同（nobs() 還算進不屬於任何人的列）
+  # The number of units must be the number of rows of estfun() (nobs() also counts rows that belong to nobody)
   s <- in_new_words(cond_se(x))
   V <- s$vcov_free * length(fit_frame(x, collapse = FALSE)$unit_loglik(fit_frame(x, collapse = FALSE)$v0))
   dimnames(V) <- list(fr$names, fr$names)

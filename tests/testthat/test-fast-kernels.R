@@ -1,4 +1,4 @@
-# 編譯的快速路徑（R/affine_fast.R、src/local.cpp）和通用路徑、和 R 的直接加總要一樣
+# The compiled fast paths (R/affine_fast.R, src/local.cpp) must equal the generic path and the direct sum in R
 
 kernel_case <- function(type) {
   set.seed(11)
@@ -40,7 +40,7 @@ kernel_case <- function(type) {
   list(cm = fit$cm, setup = setup, values = fit$values, plan = fit$plan, W = W, kids = kids)
 }
 
-# 先走一次讓快取有基準點，再把題目參數動一點點與動很多
+# One pass first so that the cache has a base point, then the item parameters are moved a little and a lot
 moved <- function(values, by) {
   for (v in intersect(c("a", "d", "cc", "lambda", "rho"), names(values))) values[[v]] <- values[[v]] + by
   values
@@ -129,7 +129,7 @@ test_that("node posteriors: rows without a finite value have probability 0", {
 })
 
 test_that("flat directions alone are differenced again, and give the same basis", {
-  # 有一條脊的二次函數：X 的兩行幾乎相同
+  # Quadratic function with a ridge: two columns of X are almost the same
   set.seed(3)
   X <- cbind(1, matrix(rnorm(200), 40))
   X <- cbind(X, X[, 1] + 1e-4 * rnorm(40))
@@ -140,7 +140,7 @@ test_that("flat directions alone are differenced again, and give the same basis"
   basis <- sweep(d * ev$vectors, 2, sqrt(ev$values), "/")
   flat <- which(ev$values < 1e-2)
   expect_length(flat, 1)
-  # 平的方向的尺度先弄錯，要靠差分改回來
+  # The scale of the flat direction is made wrong first and must be corrected by the differences
   basis[, flat] <- basis[, flat] * 30 + 0.1 * basis[, 1]
   V <- solve(H)
   for (w in list(jaba.rcpp:::whiten(grad, numeric(7), basis), jaba.rcpp:::whiten(grad, numeric(7), basis, flat = flat))) {
@@ -163,7 +163,8 @@ test_that("a slope that comes back from 1e15 leaves no rounding error in the obj
 })
 
 test_that("many elements that move together do not start a Newton step with a huge Hessian", {
-  # 潛在變數也用聯合眾數估：上千個元素慢慢往同一方向走時，2 * k^2 次求值永遠跑不完
+  # The latent variables are also estimated by the joint mode: when more than a thousand elements move slowly in the same
+  # direction, 2 * k^2 evaluations would never finish
   n_eval <- 0
   k <- 40
   b <- list(list(var = "x", n_elem = k))

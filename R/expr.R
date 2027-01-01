@@ -1,19 +1,19 @@
-# 宣告的式子編譯成 C++ 執行的程式（src/expr.cpp）-----------------------------------------
+# Compiles the expressions of a declaration to a program that runs in C++ (src/expr.cpp) ------
 #
-# 向量化求值的時間大多花在取元素（theta[person]、d[item, 1:3]）與配置暫存向量。
-# 索引只由資料決定，所以編譯時算一次，之後 C++ 直接照編號取值、逐段計算。
-# 只讀資料的式子算一次就留著。其他的（宣告, 式子）第一次用到時做三件事，結果存在 cm$prog：
-#   1. 抽幾列，和逐列求值（一定對，但慢）比對向量化求值。不一致就永遠逐列求值，
-#      避免 R 的循環規則或整體加總靜默算錯。
-#   2. 編譯。有不認得的函數、經過類別變數的索引時不編譯，走 R 的向量化求值。
-#   3. 編譯的結果和 R 的比對，一致才用。
+# Most of the time of vectorised evaluation goes into taking elements (theta[person], d[item, 1:3]) and
+# allocating temporary vectors. The indices are decided only by the data, so they are computed once at compile
+# time; after that C++ takes the values by number and computes piece by piece.
+# The way to compute an expression is chosen at the first use of a (declaration, expression) and stored in cm$prog
+# (see expr_entry()). It depends on the expression, the variables that are estimated and the dimensions; no trial
+# values are used. An expression that reads only data is computed once and kept, unless it must be computed row by
+# row. With a function that cannot be compiled, or an index that goes through a class variable, R evaluates it.
 
 expr_ops <- c("+" = 3L, "-" = 4L, "*" = 5L, "/" = 6L, "^" = 7L, pow = 7L)
 expr_funs <- c(exp = 9L, log = 10L, sqrt = 11L, ilogit = 12L, expit = 12L, phi = 13L, iprobit = 13L, abs = 14L,
   log1p = 15L, expm1 = 16L)
 
-# 回傳宣告 k 的式子在所有列上的值：長度 n 的向量或 n × L 的矩陣。
-# r_eval() 是 R 的向量化求值；值的形狀由呼叫端整理
+# Returns the value of the expression of declaration k in all rows: a vector of length n or an n × L matrix.
+# r_eval() is the vectorised evaluation of R; the caller puts the value into shape
 eval_rows <- function(cm, k, expr, values, r_eval) {
   if (is.null(cm$prog)) return(r_eval(values))
   hit <- row_entry(cm, k, expr, r_eval)
@@ -24,7 +24,8 @@ eval_rows <- function(cm, k, expr, values, r_eval) {
     rows = eval_rows_vec(cm, k, expr, values))
 }
 
-# 整欄的 R 求值。call 是改寫過的式子：改寫只看式子，存在 cm$prog 的不必每次重做
+# Full-column evaluation in R. call is the rewritten expression: the rewriting looks only at the expression, so
+# one stored in cm$prog need not be rewritten every time
 vector_eval <- function(cm, k, expr, call = matrix_index(expr, d$index_names)) {
   d <- cm$ir$decls[[k]]
   \(values) eval(call, cm$grid_cols[[k]] %||% as.list(as.data.frame(d$grid)), eval_env(cm, values))
@@ -32,7 +33,8 @@ vector_eval <- function(cm, k, expr, call = matrix_index(expr, d$index_names)) {
 
 row_entry <- function(cm, k, expr, r_eval) {
   key <- as.character(k)
-  # 索引表也要相同：換了列的模型（反應組型合併、CML 的每題一列）不能用原模型的程式
+  # The index table must be the same too: a model with other rows (collapse of response patterns, one row per item
+  # in CML) cannot use the program of the original model
   grid <- cm$grid_cols[[k]]
   for (p in cm$prog[[key]]) if (identical(p$expr, expr) && identical(p$grid, grid)) return(p)
   hit <- c(list(expr = expr, grid = grid, call = matrix_index(expr, cm$ir$decls[[k]]$index_names)), keep_seed(expr_entry(cm, k, expr, r_eval)))
@@ -40,11 +42,13 @@ row_entry <- function(cm, k, expr, r_eval) {
   hit
 }
 
-# 融合迴圈的一個引數：編譯過的給程式，其他先求值。vector = TRUE 時每列是一段向量（切點）
+# One argument of a fused loop: a compiled one gives its program, the others are evaluated first. With vector =
+# TRUE each row is a piece of a vector (cutpoints)
 row_arg <- function(cm, k, expr, values, vector = FALSE) {
   n <- cm$ir$decls[[k]]$n_rows
   if (is.null(expr)) return(list(x = 1, rows = 1L, cols = 1L))
-  # 每列共用一個數（bernoulli 的 size = 1）：C++ 自己重複，不必展開成 n 個
+  # One number shared by every row (size = 1 of bernoulli): C++ repeats it itself, it need not be expanded to n
+  # numbers
   if (is.numeric(expr) && length(expr) == 1L) return(list(x = dbl(expr), rows = 1L, cols = 1L))
   if (!is.null(cm$prog)) {
     hit <- row_entry(cm, k, expr, vector_eval(cm, k, expr))
@@ -54,8 +58,8 @@ row_arg <- function(cm, k, expr, values, vector = FALSE) {
   list(x = dbl(as.vector(x)), rows = n, cols = if (vector) ncol(x) else 1L)
 }
 
-# 宣告 k 的對數機率依 group 加總：等於 sum_by(decl_loglik(cm, k, values), group, n)，
-# 常見的概似在 C++ 裡一次做完
+# Log probability of declaration k summed by group: equal to sum_by(decl_loglik(cm, k, values), group, n);
+# the common likelihoods are done in one go in C++
 loglik_by <- function(cm, k, values, group, n) {
   d <- cm$ir$decls[[k]]
   fam <- cm$families[[k]]
@@ -70,7 +74,7 @@ loglik_by <- function(cm, k, values, group, n) {
   } else if (kind == 1) {
     list(arg(fam$eta))
   } else if (kind == 2) {
-    # 對數常態多一個 -log(y)，走原本的路
+    # The log-normal has an extra -log(y) and takes the original path
     if (fam$log_response) return(sum_by(decl_loglik(cm, k, values), group, n))
     list(arg(fam$eta), arg(fam$scale))
   } else {
@@ -85,8 +89,10 @@ loglik_by <- function(cm, k, values, group, n) {
   .loglik_by(kind, otype, args, values, dbl(decl_target(cm, k, values)), as.integer(group), as.integer(n))
 }
 
-# 怎麼算一個式子："const" 只讀資料，算一次；"vm" 編譯過的程式；"r" 整欄一起算；"rows" 一列一列算。後三種的值相同，差在速度。
-# 整欄一起算要每個函數都是逐元素的，看函數的名稱決定。不認得的函數就一列一列算
+# How an expression is computed: "const" reads only data, computed once; "vm" a compiled program; "r" the whole
+# column together; "rows" row by row. The last three give the same values and differ in speed.
+# Computing the whole column together requires every function to be elementwise, which is decided by the names
+# of the functions. With an unknown function it is computed row by row
 expr_entry <- function(cm, k, expr, r_eval) {
   d <- cm$ir$decls[[k]]
   used <- all.vars(expr)
@@ -98,8 +104,9 @@ expr_entry <- function(cm, k, expr, r_eval) {
   if (is.null(prog)) list(kind = "r") else list(kind = "vm", prog = prog)
 }
 
-# 每個函數都是逐元素的，或是 matrix_index() 會改成逐列的（sum()、max()、c()）。使用者的函數看它的內容，裡面不能有整欄變成
-# 一個數的函數
+# Every function is elementwise, or one that matrix_index() changes to work row by row (sum(), max(), c()). For
+# a function of the user its body is looked at; it must not contain a function that turns a whole column into
+# one number
 by_element <- function(e, inside = character()) {
   known <- c(elementwise_funs, smooth_funs, bend_funs, "sinh", "cosh", "asin", "acos", "asinh", "acosh", "atanh", "trigamma", "log2", "log10",
     "lbeta", "lchoose", "choose", "")
@@ -111,10 +118,11 @@ by_element <- function(e, inside = character()) {
   }, logical(1)))
 }
 
-# 會變的是估計的變數與宣告左邊的變數（反應資料在 Geweke 檢查裡會重抽）。其餘是資料，只算一次
+# What changes are the estimated variables and the variables on the left of the declarations (response data are
+# drawn again in the Geweke check). The rest is data and computed only once
 changing_vars <- function(cm) c(cm$est_vars, vapply(cm$ir$decls, `[[`, character(1), "target"))
 
-# 編譯：不支援時用 stop() 跳出，呼叫端改走 R
+# Compile: leaves with stop() when something is not supported, and the caller uses R instead
 expr_compile <- function(cm, k, expr, values) {
   d <- cm$ir$decls[[k]]
   expr_program(matrix_index(expr, d$index_names), intersect(names(values), changing_vars(cm)), values, cm$grid_cols[[k]], eval_env(cm, values), d$n_rows)
@@ -131,7 +139,7 @@ expr_program <- function(e, vars, values, index, env, n) {
     now <<- now + change
     depth <<- max(depth, now)
   }
-  # 值的形狀：1 或 n 列，1 或 L 欄
+  # Shape of a value: 1 or n rows, 1 or L columns
   shape <- function(x) {
     dims <- if (is.matrix(x)) dim(x) else c(length(x), 1L)
     if (!dims[1] %in% c(1L, n) || (is.matrix(x) && dims[1] != n)) stop("shape")
@@ -142,7 +150,8 @@ expr_program <- function(e, vars, values, index, env, n) {
     as.integer(dims)
   }
   reads <- function(e) any(all.vars(e) %in% vars)
-  # 只讀一個變數的取值式：變數換成元素編號再求值，得到每列讀的編號
+  # An expression that only takes values from one variable: the variable is replaced by the element numbers and
+  # evaluated, which gives the number that each row reads
   is_leaf <- function(e) {
     if (is.name(e)) return(TRUE)
     fn <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
@@ -199,17 +208,19 @@ expr_program <- function(e, vars, values, index, env, n) {
   list(op = op, arg = arg, leaf = leaf, cons = cons, sub = sub, L = as.integer(L), depth = as.integer(depth))
 }
 
-# 梯度可以和概似一起算的類別宣告：部分給分（PCM、GPCM、TPPCM）、名目 logit、累積 logit 與 probit（GRM）
+# Categorical declarations whose gradient can be computed together with the likelihood: partial credit (PCM,
+# GPCM, TPPCM), nominal logit, cumulative logit and probit (GRM)
 has_score <- function(cm, k) {
   d <- cm$ir$decls[[k]]
   !d$truncated && (d$dist == "dcatlogit" || is_ordinal_dist(d$dist))
 }
 
-# C++ 核心的代碼：3 部分給分，4 名目 logit，5 累積 logit，6 累積 probit
+# Codes of the C++ core: 3 partial credit, 4 nominal logit, 5 cumulative logit, 6 cumulative probit
 score_kind <- function(dist) if (dist == "dcatlogit") 4L else c(3L, 5L, 6L)[ordinal_type(dist) + 1L]
 
-# 宣告 k 的對數概似與各方向的導數，依 group 加總（n × (1 + 方向數)）。moved 是每個方向移動 h 之後的值，
-# 沒讀到移動變數的引數不重算
+# Log-likelihood of declaration k and its derivatives in the directions, summed by group (n × (1 + number of
+# directions)). moved holds the values after a move of h in each direction;
+# arguments that do not read a moved variable are not recomputed
 score_by <- function(cm, k, values, moved, h, group, n) {
   d <- cm$ir$decls[[k]]
   if (length(group) != d$n_rows) return(NULL)

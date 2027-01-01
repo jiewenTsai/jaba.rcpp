@@ -1,4 +1,5 @@
-# 認知診斷：聯合離散區塊（一個人的屬性一起列舉）、確定性宣告代入、依類別切換的連結
+# Cognitive diagnosis: joint discrete block (the attributes of a person are enumerated together), substitution of
+# deterministic declarations, links that switch by class
 
 test_that("DINA plans a joint discrete block and PG normal blocks", {
   cm <- cond_model(model_dina, sim_dina())
@@ -93,7 +94,7 @@ test_that("G-DINA and higher-order DINA conditionals match the declarations (con
   }
 })
 
-# 慢（各 1 到 3 分鐘），設 JABA_COND_LONG=true 才跑
+# Slow (1 to 3 minutes each), runs only with JABA_COND_LONG=true
 test_that("G-DINA (logit) ECM equals GDINA logitGDINA", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
   skip_if_not_installed("GDINA")
@@ -105,10 +106,11 @@ test_that("G-DINA (logit) ECM equals GDINA logitGDINA", {
   expect_warning(fit <- cond_ecm(cm, prior = "ml", tol = 1e-10, init = init, max_iter = 300),
     "no maximum inside the range for b0[3], b1[3], b2[3], b12[3]", fixed = TRUE)
   gd <- GDINA::GDINA(matrix(d$y, d$n, d$n_item), d$Q, model = "logitGDINA", att.dist = "independent", verbose = 0)
-  # GDINA 停在機率 1e-4 的範圍內；第 3 題的 ML 在無窮遠，牛頓線搜尋沿聯合方向走下去，似然更高
+  # GDINA stops at a bound of 1e-4 on the probabilities; the ML of item 3 is at infinity, and the Newton line search goes
+  # on along the joint direction, with a higher likelihood
   expect_true(fit$converged)
   expect_gt(tail(fit$objective, 1), GDINA::extract(gd, "logLik"))
-  # 四個係數一起往無窮遠跑：都很大，也沒有標準誤
+  # The four coefficients run off to infinity together: all are large, and none has a standard error
   far <- c("b0[3]", "b1[3]", "b2[3]", "b12[3]")
   expect_true(all(abs(coef(fit)[far]) > 10))
   expect_warning(s <- cond_se(fit), "no standard error for b0[3], b1[3], b2[3], b12[3]", fixed = TRUE)
@@ -160,7 +162,7 @@ test_that("golden g347: ML flags guess[2] drifting to the boundary, MAP converge
   fit <- cond_ecm(cm, prior = "ml", tol = 1e-10, init = dina_init(cm), max_iter = 150, newton = FALSE)
   expect_false(fit$converged)
   expect_equal(fit$drifting, "guess[2]")
-  # 牛頓線搜尋沿漂移方向走到似然的上確界附近，收斂
+  # The Newton line search goes along the drift direction to near the supremum of the likelihood, and converges
   nt <- cond_ecm(cm, prior = "ml", tol = 1e-10, init = dina_init(cm))
   expect_true(nt$converged)
   expect_equal(nt$toward_boundary, "guess[2]")

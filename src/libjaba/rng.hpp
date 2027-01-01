@@ -1,14 +1,15 @@
-// 隨機抽樣器。全部是以後端 B 為樣板參數的函數：B 提供 unif()、norm()、exp()、gamma(shape, scale)、
-// pnorm(x, lower, log_p)、qnorm(p, lower, log_p)。R 用 libjaba/backend_r.hpp 的 RBackend。
-// 演算法從 birtRcpp（jiewenTsai/birtRcpp, src/rng.cpp）搬來，經 jaba.cond 使用，未改動。
+// Random samplers. All are functions with the backend B as a template parameter: B provides unif(), norm(), exp(),
+// gamma(shape, scale), pnorm(x, lower, log_p), qnorm(p, lower, log_p). R uses RBackend of libjaba/backend_r.hpp.
+// The algorithms were moved from birtRcpp (jiewenTsai/birtRcpp, src/rng.cpp) and used through jaba.cond, unchanged.
 //
-// Pólya–Gamma 抽樣器（pg_coef、pg_mass_exp、pg_tinvgauss、rpg1）譯自 Julia 套件 PolyaGammaSamplers.jl 0.1.0
-// 的 src/polyagammapswsampler.jl（acoef、mass_texpon、rtigauss、rpg_devroye_1）：
-// Copyright (c) 2021 Iván Gutiérrez and contributors，MIT 授權。birtRcpp 的 Julia 前身用那個套件抽 Pólya–Gamma，
-// 搬到 Rcpp 時照它改寫。那個套件的寫法又跟著 R 套件 BayesLogit：
-// (C) Nicholas Polson, James Scott, Jesse Windle, 2012-2019，GPL 第 3 版以上。
-// birtRcpp 與 libjaba 的改動（2026）：改成以亂數後端為樣板參數的 C++ 函數，級數項改在對數尺度算，
-// 加上極大值與非有限值的防護和拒絕次數上限。兩份聲明與 MIT 授權全文在 inst/COPYRIGHTS。
+// The Pólya–Gamma sampler (pg_coef, pg_mass_exp, pg_tinvgauss, rpg1) is translated from
+// src/polyagammapswsampler.jl of the Julia package PolyaGammaSamplers.jl 0.1.0 (acoef, mass_texpon, rtigauss,
+// rpg_devroye_1): Copyright (c) 2021 Iván Gutiérrez and contributors, MIT license. The Julia predecessor of birtRcpp
+// drew Pólya–Gamma with that package, and the move to Rcpp was a rewrite after it. That package in turn follows the
+// R package BayesLogit: (C) Nicholas Polson, James Scott, Jesse Windle, 2012-2019, GPL version 3 or later.
+// Changes made by birtRcpp and libjaba (2026): C++ functions with the random number backend as a template parameter,
+// series terms computed on the log scale, guards against very large and non-finite values, and an upper limit on the
+// number of rejections. Both notices and the full text of the MIT license are in inst/COPYRIGHTS.
 #ifndef LIBJABA_RNG_HPP
 #define LIBJABA_RNG_HPP
 
@@ -25,7 +26,7 @@ namespace detail {
 constexpr double pg_t = 0.64;
 constexpr double pi = 3.141592653589793238462643383280;
 
-// J* 密度級數的第 n 項
+// Term n of the series for the J* density
 inline double pg_coef(int n, double x) {
   double k = (n + 0.5) * pi;
   if (x > pg_t) return k * std::exp(-0.5 * k * k * x);
@@ -33,7 +34,7 @@ inline double pg_coef(int n, double x) {
   return std::exp(-1.5 * (std::log(0.5 * pi) + std::log(x)) + std::log(k) - 2.0 * (n + 0.5) * (n + 0.5) / x);
 }
 
-// 提議分配裡指數那一塊的機率
+// Probability of the exponential part of the proposal distribution
 template <class B>
 double pg_mass_exp(double z) {
   if (z > 1e150) return 1.0;
@@ -46,7 +47,7 @@ double pg_mass_exp(double z) {
   return 1.0 / (1.0 + 4.0 / pi * (std::exp(xb) + std::exp(xa)));
 }
 
-// 截在 (0, t) 的逆高斯(1 / z, 1)
+// Inverse Gaussian(1 / z, 1) truncated to (0, t)
 template <class B>
 double pg_tinvgauss(double z) {
   double mu = 1.0 / z, x = pg_t + 1.0;
@@ -70,8 +71,8 @@ double pg_tinvgauss(double z) {
 
 }  // namespace detail
 
-// Pólya–Gamma PG(1, z)：PG(1, z) = J*(1, z / 2) / 4，J* 用 Devroye 的方法抽
-// （Polson, Scott & Windle, 2013, Section 4）。z 不是有限值時丟 std::domain_error
+// Pólya–Gamma PG(1, z): PG(1, z) = J*(1, z / 2) / 4, with J* drawn by the method of Devroye
+// (Polson, Scott & Windle, 2013, Section 4). Throws std::domain_error when z is not finite
 template <class B>
 double rpg1(double z) {
   if (!std::isfinite(z))
@@ -82,7 +83,7 @@ double rpg1(double z) {
   if (!std::isfinite(z)) throw std::domain_error("rpg1: z must be finite");
   if (z > 1e12) return 0.25 / z;
   double fz = 0.125 * detail::pi * detail::pi + 0.5 * z * z;
-  const double mass_exp = detail::pg_mass_exp<B>(z);  // 拒絕迴圈裡不變，先算一次
+  const double mass_exp = detail::pg_mass_exp<B>(z);  // constant in the rejection loop, computed once in advance
   for (int tries = 0; tries < 100000; ++tries) {
     double x = (B::unif() < mass_exp) ? detail::pg_t + B::exp() / fz : detail::pg_tinvgauss<B>(z);
     double s = detail::pg_coef(0, x), y = B::unif() * s;
@@ -94,7 +95,7 @@ double rpg1(double z) {
   throw std::runtime_error("Polya-Gamma sampler did not accept a draw (z = " + std::to_string(2.0 * z) + ")");
 }
 
-// PG(n, z)，n 是正整數：n 個 PG(1, z) 的和
+// PG(n, z), n a positive integer: the sum of n PG(1, z)
 template <class B>
 double rpg(int n, double z) {
   double w = 0;
@@ -102,7 +103,7 @@ double rpg(int n, double z) {
   return w;
 }
 
-// N(mu, sd^2) 截在 (lo, hi)，lo、hi 可以是 -Inf、Inf。反函數法，尾端在對數尺度
+// N(mu, sd^2) truncated to (lo, hi); lo and hi can be -Inf and Inf. Inverse-CDF method, on the log scale in the tails
 template <class B>
 double rtnorm(double mu, double sd, double lo, double hi) {
   double a = (lo - mu) / sd, b = (hi - mu) / sd, u = B::unif(), x;
@@ -120,7 +121,8 @@ double rtnorm(double mu, double sd, double lo, double hi) {
   return mu + sd * x;
 }
 
-// 逆高斯(mu, lambda)（Michael, Schucany & Haas, 1976），有理化的寫法避免 z 大時相消
+// Inverse Gaussian(mu, lambda) (Michael, Schucany & Haas, 1976), in a rationalized form that avoids cancellation for
+// large z
 template <class B>
 double rinvgauss(double mu, double lambda) {
   double y = B::norm(); y *= y;
@@ -131,7 +133,7 @@ double rinvgauss(double mu, double lambda) {
   return (B::unif() <= mu / (mu + x)) ? x : mu * mu / x;
 }
 
-// 逆 Gamma(shape, scale)：1 / Gamma(shape, rate = scale)
+// Inverse Gamma(shape, scale): 1 / Gamma(shape, rate = scale)
 template <class B>
 double rinvgamma(double shape, double scale) { return 1.0 / B::gamma(shape, 1.0 / scale); }
 

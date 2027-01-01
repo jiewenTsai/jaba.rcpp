@@ -1,8 +1,10 @@
-# 引擎支援什麼：一張表，cond_model() 在規劃之前照它檢查 ---------------------------------------
+# What the engine supports: one table, which cond_model() checks before planning ----------------
 #
-# 表的每一列是模型語言的一種寫法，兩個用途：observed（有資料的敘述）與 unknown（要估的變數）。
-# 值是 "yes"、"no"，或 "gibbs"（只有抽樣器可以）。表外的寫法一律停下來，不交給區塊去猜。
-# 說明頁（?ecm）的兩張表也從這裡產生
+# Each row of the table is one form of the model language, with two uses: observed (a statement with data) and unknown (a
+# variable to be estimated).
+# The values are "yes" or "no". Forms outside the table always stop and are not left
+# to the blocks to guess.
+# The two tables of the help page (?ecm) are made from here too
 
 support_table <- local({
   row <- function(name, ir, observed, unknown, note = "") {
@@ -53,7 +55,7 @@ support_table <- local({
   )
 })
 
-# IR 的分配名稱換回模型裡的寫法，給訊息用
+# Turn the distribution names of the IR back into the form used in the model, for messages
 dist_label <- function(dist) {
   base <- sub("^d_cens_", "", dist)
   base <- switch(base, dtppcm = "dpcm", dcatlogit = "dcat", base)
@@ -84,8 +86,10 @@ support_modifiers <- local({
   )
 })
 
-# 引擎會算什麼：cond_model() 在規劃之前拿模型對這張表，不在表裡的寫法在那裡停。分配的表：name，當資料的 gibbs_observed、ecm_observed
-# 與當未知數的 gibbs_unknown、ecm_unknown 各是 "yes" 或 "no"（兩個引擎的欄相同），note 說該怎麼辦。修飾詞的表：name、gibbs、ecm、note
+# What the engines can compute: before the plan cond_model() compares the model with this table, and a form that is
+# not in it stops there. Table of distributions: name; gibbs_observed and ecm_observed as data, gibbs_unknown and
+# ecm_unknown as an unknown, each "yes" or "no" (the columns of the two engines are equal); note says what to do.
+# Table of modifiers: name, gibbs, ecm, note
 cond_support <- function(what = c("distributions", "modifiers")) {
   what <- match.arg(what)
   if (what == "modifiers") return(support_modifiers)
@@ -94,7 +98,8 @@ cond_support <- function(what = c("distributions", "modifiers")) {
     ecm_unknown = s$unknown, note = s$note)
 }
 
-# 說明頁裡的表。man/graph_methods.Rd 的這兩段要和這裡的輸出相同（tests/testthat/test-support.R 比對）
+# The tables in the help page. These two parts of man/graph_methods.Rd must equal the output from here (compared by
+# tests/testthat/test-support.R)
 support_rd <- function(what) {
   tab <- cond_support(what)
   if (what == "distributions") tab <- data.frame(name = tab$name, data = tab$gibbs_observed, unknown = tab$gibbs_unknown, note = tab$note)
@@ -110,12 +115,13 @@ support_sections <- function() {
     "@section Modifiers:", support_rd("modifiers"))
 }
 
-# ---- 模型敘述的檢查（翻譯之前，看得到使用者寫的名稱）---------------------------------------------
+# ---- Checks of the model statements (before translation, where the names written by the user are visible) ----
 
 pipe_verbs <- c("fix", "tie", "ordered", "censor", "manifest", "quadrature", "laplace", "enumerate", "grid", "latent",
   "variational", "vi", "integrate")
 
-# 一個敘述右邊拆成 list(call = 分配的呼叫, verbs = 修飾子的名稱)
+# Split the right-hand side of a statement into list(call = the call of the distribution, verbs = the names of the
+# modifiers)
 peel_statement <- function(rhs) {
   verbs <- character()
   while (is.call(rhs) && is.name(rhs[[1]]) && as.character(rhs[[1]]) %in% pipe_verbs && length(rhs) >= 2) {
@@ -137,13 +143,13 @@ model_statements <- function(model) {
   walk(e)
 }
 
-# 模型裡標了某個修飾子的變數
+# The variables marked with a certain modifier in the model
 marked_variables <- function(model, verbs) {
   marked <- Filter(\(s) length(s) == 3 && identical(s[[1]], as.name("~")) && any(peel_statement(s[[3]])$verbs %in% verbs), model_statements(model))
   unique(vapply(marked, \(s) all.vars(s[[2]])[1], ""))
 }
 
-# variational() 只有 jaba.torch 會算
+# Only jaba.torch can compute variational()
 no_variational <- function(cm) {
   if (length(cm$variational) == 0) return(invisible())
   stop(sprintf(paste0("jaba: `%s` is marked variational(), and jaba has no variational inference: use the package jaba.torch. ",
@@ -190,20 +196,22 @@ check_support <- function(model, data) {
   invisible(TRUE)
 }
 
-# ---- 設限資料 --------------------------------------------------------------------------------
+# ---- Censored data ----------------------------------------------------------------------------
 
-# 可以設限的分配：累積機率在兩尾都有對數尺度的算法
+# Distributions that can be censored: the cumulative probability has a log-scale algorithm in both tails
 censor_dists <- c("dnorm", "dlnorm", "dt", "dlogis", "dexp", "dgamma", "dinvgamma", "dweib", "dbeta")
 
-# censor() 的上下限讀到的變數
+# The variables read by the lower and upper limits of censor()
 censor_bounds <- function(e) {
   if (!is.call(e)) return(character())
   own <- if (identical(e[[1]], as.name("censor"))) unlist(lapply(as.list(e)[-1][names(e)[-1] %in% c("lower", "upper")], all.vars))
   unique(c(own, unlist(lapply(as.list(e)[-1], censor_bounds))))
 }
 
-# jaba.graph 不收有缺失值的設限反應，也不收缺失的索引，即使那一列的反應缺失、之後會拿掉。翻譯時先把這些列
-# 填成同一個變數的其他值；join_censored() 與 drop_missing() 用的是原來的資料。別的敘述也讀的變數不填
+# jaba.graph accepts neither a censored response with missing values nor a missing index, even when the response of
+# that row is missing and the row is removed later. For the translation these rows are first filled with another value
+# of the same variable; join_censored() and drop_missing() use the original data. Variables also read by other
+# statements are not filled
 fill_missing <- function(model, data) {
   stmts <- model_statements(model)
   for (k in seq_along(stmts)) {
@@ -231,9 +239,10 @@ check_censor <- function(v, fn, ir, arg_names) {
   }
 }
 
-# jaba.graph 把設限寫成兩個宣告：y（設限的值換成 NA）與 y_cens[i] ~ dinterval(y[i], y_limits[i, 1:2])。
-# 這裡合成一個：y[i] ~ d_cens_dnorm(..., cens_lo = , cens_hi = )，y 是原來的資料。
-# 在界上或界外的列，密度換成 P(Y <= lo) 或 P(Y >= hi)
+# jaba.graph writes censoring as two declarations: y (censored values replaced by NA) and
+# y_cens[i] ~ dinterval(y[i], y_limits[i, 1:2]).
+# Here they are joined into one: y[i] ~ d_cens_dnorm(..., cens_lo = , cens_hi = ), where y is the original data.
+# For rows on or beyond a limit the density is replaced by P(Y <= lo) or P(Y >= hi)
 join_censored <- function(code, data, ir_data) {
   stmts <- as.list(code)[-1]
   inner <- function(s) {
@@ -277,7 +286,8 @@ join_censored <- function(code, data, ir_data) {
   list(code = code, data = ir_data, dists = dists)
 }
 
-# 登記設限的分配：dists 的名稱是 cens_<底下的分配>，值是引數名稱
+# Register the censored distributions: the names of dists are cens_<underlying distribution>, the values are argument
+# names
 register_censored <- function(dists) {
   for (nm in setdiff(names(dists), sub("^d_", "", names(jaba.graph::registered_distributions())))) local({
     base <- dist_table[[sub("^cens_", "", nm)]]
@@ -293,7 +303,7 @@ register_censored <- function(dists) {
         if (any(high)) out[high] <- base$cdf_log(pmin(a$cens_hi, base$support[2]), p, FALSE)[high]
         out
       },
-      # 重抽的資料照同樣的界限記錄
+      # Redrawn data are recorded with the same limits
       random = \(n, ...) {
         a <- list(...)
         pmin(pmax(base$rand(n, own(a)), a$cens_lo), a$cens_hi)
@@ -302,9 +312,9 @@ register_censored <- function(dists) {
   })
 }
 
-# ---- 缺失值與索引（翻譯之後、編譯之前）----------------------------------------------------------
+# ---- Missing values and indices (after translation, before compilation) ------------------------
 
-# 敘述的迴圈：list(vars, ranges, stmt)
+# The loops of a statement: list(vars, ranges, stmt)
 unloop <- function(s) {
   vars <- character()
   ranges <- list()
@@ -317,7 +327,8 @@ unloop <- function(s) {
   list(vars = vars, ranges = ranges, stmt = s)
 }
 
-# 迴圈變數在每一列的值（內層範圍可以依外層而定）。範圍算不出來時回傳 NULL
+# The values of the loop variables in each row (an inner range may depend on an outer one). Returns NULL when a range
+# cannot be computed
 loop_values <- function(u, env) {
   cols <- list()
   n <- 1L
@@ -342,10 +353,12 @@ loop_values <- function(u, env) {
 
 lhs_name <- function(e) as.character(if (is.name(e)) e else e[[2]])
 
-# 有 NA 的資料：
-# - 只當反應的（自己的敘述，沒有別的式子讀它）：缺的列從迴圈拿掉，之後的一切都和先刪掉那些列相同
-# - 有自己的敘述、又被別的式子讀的（有分配的共變數）：缺的元素是未知數，Gibbs 抽它。回傳在 partial
-# - 其他的：read_checks() 停下來
+# Data with NA:
+# - used only as a response (has its own statement, no other expression reads it): the missing rows are removed from
+#   the loop, and everything afterwards is the same as when those rows had been deleted first
+# - has its own statement and is read by other expressions (a covariate with a distribution): the missing elements are
+#   unknowns and are drawn by Gibbs. Returned in partial
+# - all others: check_reads() stops
 drop_missing <- function(code, ir_data) {
   has_na <- names(Filter(\(x) (is.numeric(x) || is.logical(x)) && anyNA(x), ir_data))
   stmts <- as.list(code)[-1]
@@ -367,7 +380,7 @@ drop_missing <- function(code, ir_data) {
       u <- parts[[k]]
       lhs <- u$stmt[[2]]
       if (length(u$vars) == 0) {
-        # 一個數、或整個向量
+        # One number, or a whole vector
         x <- eval(lhs, env)
         total <- total + 1
         if (anyNA(x)) {
@@ -420,15 +433,17 @@ stop_partly <- function(v, row, n_na, n) {
     "per value (long format)"), as.integer(row), v, as.integer(n_na), as.integer(n)), call. = FALSE)
 }
 
-# 式子裡每個 x[...] 在每一列讀到哪裡：索引要是 1..維度的整數，讀到的資料不能是 NA。
-# partial：有自己的敘述的缺失變數（缺的元素是未知數，可以讀）
-# fixed：fix() 固定了一部分的變數，自己的敘述只有自由的元素，維度照固定值的形狀
+# Where each x[...] in an expression reads in each row: the indices must be integers from 1 to the dimension, and the
+# data read must not be NA.
+# partial: variables with missing values that have their own statement (the missing elements are unknowns and can be read)
+# fixed: variables of which fix() fixed a part; their own statement has only the free elements, and the dimensions
+# follow the shape of the fixed values
 check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
   parts <- lapply(as.list(code)[-1], unloop)
   env <- list2env(ir_data, parent = jaba.graph::ir_fun_env())
   grids <- lapply(parts, loop_values, env = env)
   target <- vapply(parts, \(u) lhs_name(u$stmt[[2]]), character(1))
-  # 變數的維度：自己的敘述定義到的最大索引；資料照資料
+  # The dimensions of a variable: the largest index defined by its own statement; for data, those of the data
   dims <- list()
   for (k in seq_along(parts)) {
     lhs <- parts[[k]]$stmt[[2]]
@@ -476,7 +491,7 @@ check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
       for (j in seq_along(args)) {
         a <- args[[j]]
         if (empty[j] || !static(a)) next
-        # 範圍：看兩端
+        # A range: look at the two ends
         ends <- if (is.call(a) && identical(a[[1]], as.name(":"))) as.list(a)[-1] else list(a)
         for (en in ends) {
           x <- tryCatch(eval(en, idx, env), error = function(err) NULL)
@@ -497,7 +512,7 @@ check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
       }
       x <- ir_data[[v]]
       if (v %in% partial || is.null(x) || !is.numeric(x) || !anyNA(x)) return(invisible())
-      # 資料有 NA：只有讀到的元素要緊
+      # The data have NA: only the elements that are read matter
       got <- if (length(args) == 1 && !is.null(at[[1]])) {
         x[at[[1]]]
       } else if (length(args) > 1 && !any(vapply(at, is.null, logical(1)))) {
@@ -518,8 +533,10 @@ check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
   invisible(TRUE)
 }
 
-# 有分配的共變數，部分元素缺失：缺的元素是未知數，觀測到的元素固定在資料上（和 fix() 相同的機制）。
-# 只有單變量連續的分配可以；它要不要緊看規劃的區塊能不能固定元素
+# A covariate with a distribution and some elements missing: the missing elements are unknowns, the observed elements
+# are fixed at the data (the same mechanism as fix()).
+# Only univariate continuous distributions can be used; whether it is a problem depends on whether the planned block can
+# fix elements
 check_partial <- function(ir, partial) {
   for (v in partial) {
     ds <- Filter(\(d) d$type == "stoch" && d$target == v, ir$decls)
@@ -531,7 +548,8 @@ check_partial <- function(ir, partial) {
   }
 }
 
-# 區塊能不能固定觀測到的元素：和 cond_plan() 對 fix() 的條件相同，但訊息說的是缺失的共變數
+# Whether the block can fix the observed elements: the same conditions as those of cond_plan() for fix(), but the
+# message is about missing covariates
 check_partial_block <- function(cm, v) {
   b <- tryCatch(plan_block(cm, v), error = function(e) NULL)
   ok <- !is.null(b) && b$update %in% c("mh", "curve", "normal", "lasso", "gamma", "invgamma", "beta") && length(b$mvn_children) == 0
@@ -540,9 +558,10 @@ check_partial_block <- function(cm, v) {
   }
 }
 
-# ---- 編譯之後的檢查 --------------------------------------------------------------------------
+# ---- Checks after compilation ------------------------------------------------------------------
 
-# 表外的分配與用途（直接給 IR 的模型、strict = FALSE 的寫法也走這裡）
+# Distributions and uses outside the table (models given directly as IR and forms with strict = FALSE also come
+# through here)
 check_ir_support <- function(ir, est_vars) {
   for (d in ir$decls) {
     if (d$type != "stoch") next
@@ -565,7 +584,7 @@ check_ir_support <- function(ir, est_vars) {
   invisible(TRUE)
 }
 
-# 只有抽樣器可以算的部分：cond_ecm() 要停下來的理由
+# The parts that only the sampler can compute: the reasons why cond_ecm() has to stop
 gibbs_only_reasons <- function(cm, partial) {
   out <- character()
   if (length(partial) > 0) {
@@ -578,7 +597,8 @@ gibbs_only_reasons <- function(cm, partial) {
       out <- c(out, sprintf("the bound of `%s` depends on an unknown", d$target))
     }
   }
-  # uniform() 的兩端是未知數：目標函數在參數上有跳躍，極大點在邊緣，或根本沒有上界
+  # The ends of uniform() are unknowns: the objective has jumps in the parameters, and the maximum is at the edge, or
+  # there is no upper bound at all
   for (d in cm$ir$decls) {
     if (d$type != "stoch" || d$dist != "dunif") next
     args <- jaba.graph::ir_dist_args(d)
@@ -594,7 +614,7 @@ gibbs_only_reasons <- function(cm, partial) {
   unique(out)
 }
 
-# 引擎開始之前問：這個模型它算得對嗎
+# Asked before an engine starts: does it compute this model correctly
 check_engine <- function(cm, engine = c("gibbs", "ecm")) {
   engine <- match.arg(engine)
   if (!inherits(cm, "jaba_cond")) {
@@ -607,7 +627,7 @@ check_engine <- function(cm, engine = c("gibbs", "ecm")) {
   invisible(TRUE)
 }
 
-# 第二個位置給了別的東西，例如 cond_ecm(cm, "ml")
+# Something else was given in the second position, for example cond_ecm(cm, "ml")
 check_plan <- function(plan, what) {
   if (is.list(plan)) return(invisible())
   stop(sprintf("jaba: the second argument of %s is the plan, from cond_plan(cm). Write the others with their names%s", what,
@@ -615,7 +635,8 @@ check_plan <- function(plan, what) {
     call. = FALSE)
 }
 
-# 沒有任何資料列讀到的元素（N 或 J 比資料大）：只有先驗，結果是對的，但多半是打錯
+# Elements that no data row reads (N or J larger than the data): they have only the prior; the result is right, but it
+# is most likely a typing error
 note_unread <- function(ir, est_vars, fixed) {
   row_target <- vapply(ir$decls, `[[`, character(1), "target")[ir$row_decl]
   for (v in est_vars) {
@@ -631,7 +652,8 @@ note_unread <- function(ir, est_vars, fixed) {
   }
 }
 
-# ifelse() 每列只有一個條件，值卻是一段（b[1:2] * X[i, 1:2]）：和 R 一樣只取第一個元素，多半不是使用者要的
+# ifelse() has only one condition per row but its value is a stretch (b[1:2] * X[i, 1:2]): as in R only the first
+# element is taken, which is usually not what the user wants
 note_first_only <- function(cm) {
   for (k in which(vapply(cm$ir$decls, \(d) identical(d$type, "stoch"), logical(1)))) {
     env <- eval_env(cm, cm$values)
@@ -649,8 +671,10 @@ note_first_only <- function(cm) {
   }
 }
 
-# 沒有變異的反應（一題的對數時間全部相同）：殘差的標準差趨近 0 時密度沒有上界，沒有最大值也沒有後驗。
-# 條件：標準差是一個要估的變數、先驗在 0 附近不趨近 0，而且平均可以整組平移到那個值
+# A response without variation (all log times of an item are the same): as the residual standard deviation goes to 0 the
+# density has no upper bound, so there is neither a maximum nor a posterior.
+# Conditions: the standard deviation is a variable to be estimated, its prior does not go to 0 near 0, and the mean can be
+# shifted as a whole group to that value
 check_variation <- function(cm) {
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
@@ -683,7 +707,7 @@ check_variation <- function(cm) {
   }
 }
 
-# 變數 v 的每個元素換成不同的值（分組用）
+# Replace each element of variable v by a different value (used for grouping)
 distinct_values <- function(cm, v) {
   values <- cm$values
   values[[v]][] <- seq_along(values[[v]]) + 0.5

@@ -1,46 +1,64 @@
-# 邊際抽樣：能力用和 ECM 相同的數值積分消去，後驗相同的人合併 ------------------------------
+# Marginal sampling: ability integrated out numerically as in ECM, persons with the same posterior merged ---
 #
-# 目標是參數的邊際後驗：先驗乘上 exp(ECM 的邊際目標)，也就是 cond_ecm(prior = "map") 求眾數的那個分配。
-# 這是 collapsed Gibbs 的兩段：
-#   1. 參數 | 資料（能力已積掉）：沒有現成的條件分配，用 MH
-#   2. 能力 | 參數、資料：在格點上是精確的離散分配。這裡不抽，直接把它的平均與變異數對抽樣平均
-#      （Rao-Blackwell），得到每個人的 eap 與 psd
-# 第 1 段一輪做一個動作，三種動作隨機挑一種。挑哪一種不看目前的位置，每一種各自保持目標分配，
-# 所以混合起來也保持（Tierney 1994）。S 是自由尺度上負 Hessian 的反矩陣，L L' = S：
-#   獨立提議：0.8 N(m, S) + 0.2 t4(m, S)。只用常態的話，後驗尾巴比它厚時「目標除以提議」沒有上界，
-#     鏈很少被提議到尾巴、到了又很難離開（Mengersen 與 Tweedie 1996），散布偏小而且每個種子不同。
-#     混進 t 就有上界。只用 t 的話維度高時接受率掉很多（121 維：0.11 對常態的 0.43）
-#   隨機漫步：u' = u + rw L z。獨立提議接受率低時的主力
-#   格點上的資料擴充：從能力在格點上的條件分配（就是 E 步的權重）替每個人抽一個節點，
-#     再用 cond_gibbs() 的條件分配把參數更新一輪，能力每次重抽、不留到下一輪（Tanner 與 Wong 1987）。
-#     slope * (theta - b) 這種模型在斜率小的地方難度的範圍變寬（漏斗形），固定尺度的提議在那裡走不動，
-#     條件分配會自己跟著變寬。成本看人數，所以人合併得多時少做（見 grid_da()）
-# 獨立提議與隨機漫步各算一次邊際目標，成本看類數，不看人數。
-# 梯度用 EM 的恆等式：邊際目標的梯度等於期望完整資料對數概似（事後權重固定）的梯度，
-# 所以直接差分 ECM 的 expected_*_target()，一個區塊只要幾次。Hessian 再差分梯度。
-# 固定的格點（先驗不含參數的一維常態）在一開始定好，抽樣時不動。
-# 適應式格點（每個人的節點放在他自己的條件眾數上，先驗含參數時用）每次算目標時依那一組參數重新放：
-# 格點只在 ECM 的解上放一次的話，參數走遠了（例如能力的標準差變成一半）節點就對不上被積的函數，
-# 目標在 ECM 解附近以外的地方是錯的。重新放之後格點是參數的函數，目標還是參數的函數，MH 照樣成立。
-# 這種模型不做掃描：節點會動，「節點給定下參數的條件分配」就不是引擎用的那個。
-# 沒有掃描時，尺度參數（自由尺度是 log）的下尾只剩前兩種動作在走。那條尾巴是指數形的（密度像 e^u），
-# 固定尺度的提議很少進去。所以這時多一種動作：挑一個有界的參數，沿它的座標做切片抽樣
-# （Neal 2003，往外踏再縮回），切片的寬度自己跟著尾巴伸長。
+# The target is the marginal posterior of the parameters: the prior times exp(marginal target of ECM), that is,
+# the distribution whose mode cond_ecm(prior = "map") finds.
+# These are the two parts of a collapsed Gibbs:
+#   1. parameters | data (ability integrated out): there is no ready conditional distribution, so MH is used
+#   2. ability | parameters, data: an exact discrete distribution on the grid. It is not drawn here; its mean
+#      and variance are averaged directly over the draws (Rao-Blackwell), which gives eap and psd of each person
+# Part 1 makes one move per round, chosen at random from three kinds. The choice does not look at the current
+# position and each kind keeps the target distribution by itself, so the mixture keeps it too (Tierney 1994).
+# S is the inverse of the negative Hessian on the free scale, L L' = S:
+#   independent proposals: 0.8 N(m, S) + 0.2 t4(m, S). With only the normal, "target divided by proposal" has no
+#     upper bound when the tails of the posterior are heavier; the chain is rarely proposed to the tails and
+#     hardly leaves them once there (Mengersen and Tweedie 1996), so the spread is too small and differs between
+#     seeds. With the t mixed in there is an upper bound. With only the t the acceptance rate drops a lot in
+#     high dimensions (121 dimensions: 0.11 against 0.43 for the normal)
+#   random walk: u' = u + rw L z. Does most of the work when the acceptance rate of the independent proposals
+#     is low
+#   data augmentation on the grid: draw one node for each person from the conditional distribution of ability on
+#     the grid (these are the weights of the E step), then update the parameters for one round with the
+#     conditional distributions of cond_gibbs(); ability is drawn again every time and not kept for the next
+#     round (Tanner and Wong 1987). In models such as slope * (theta - b) the range of the difficulty gets wider
+#     where the slope is small (a funnel); proposals with a fixed scale cannot move there, while the conditional
+#     distribution gets wider by itself. The cost depends on the number of persons, so with many merged persons
+#     it is done less often (see grid_da())
+# The independent proposals and the random walk each compute the marginal target once; the cost depends on the
+# number of classes, not on the number of persons.
+# The gradient uses the EM identity: the gradient of the marginal target equals the gradient of the expected
+# complete-data log-likelihood (with the posterior weights fixed), so the expected_*_target() of ECM are
+# differenced directly, and a block needs only a few evaluations. The Hessian takes differences of the gradient.
+# A fixed grid (one-dimensional normal whose prior has no parameters) is set at the beginning and does not move
+# during sampling.
+# An adaptive grid (the nodes of each person are placed at the conditional mode of that person; used when the
+# prior has parameters) is placed again by the current set of parameters every time the target is computed: if
+# the grid were placed only once at the ECM solution, the nodes would no longer match the integrand once the
+# parameters have gone far (for example when the standard deviation of ability has become half as large), and
+# the target would be wrong away from the ECM solution. With the grid placed again, the grid is a function of
+# the parameters, the target is still a function of the parameters, and MH holds as before.
+# These models do no sweep: the nodes move, so "the conditional distribution of the parameters given the nodes"
+# is not the one that the engine uses.
+# Without the sweep, only the first two kinds of moves reach the lower tail of a scale parameter (log on the
+# free scale). That tail is exponential (the density is like e^u), and proposals with a fixed scale rarely get
+# into it. So one more kind of move is then added: pick a bounded parameter and do slice sampling along its
+# coordinate (Neal 2003, stepping out and shrinking); the width of the slice stretches along with the tail by
+# itself.
 
-# 逐元素（或 ordered 逐座標）對數 Jacobian 貢獻
+# Elementwise contribution (or by coordinate for ordered) to the log Jacobian
 block_elem_log_jacobian <- function(b, u) {
   if (!is.null(b$ordered_tr)) return(ifelse(b$ordered_tr$is_log, u, 0))
   log_jacobian(u, b$support)
 }
 
-# 自由尺度的 log |dx / du|，給不是逐元素轉換的區塊
+# log |dx / du| on the free scale, for blocks whose transformation is not elementwise
 block_log_jacobian <- function(b, u) {
   if (b$update == "dirichlet") {
     x <- block_from_free(b, u, ordered_free = TRUE)
     return(sum(log(x)))
   }
   if (b$update %in% c("invwishart", "wishart")) {
-    # x = L L'，u 是 L 的下三角、對角取 log：|dx / dL| = 2^p prod L_ii^(p - i + 1)，|dL / du| = prod L_ii
+    # x = L L', u is the lower triangle of L with the log of the diagonal: |dx / dL| = 2^p prod L_ii^(p - i + 1),
+    # |dL / du| = prod L_ii
     p <- b$dim
     L <- matrix(0, p, p)
     L[lower.tri(L, diag = TRUE)] <- u
@@ -51,12 +69,15 @@ block_log_jacobian <- function(b, u) {
 
 grid_updates <- c("mh", "normal", "lasso", "gamma", "invgamma", "beta")
 
-# 起點：ECM 的眾數、邊際後驗的框架、自由尺度上的眾數與曲率。
-# ECM 停在鞍點時（例如 NRM 的斜率從 0 出發，正負對稱），負 Hessian 不是正定，常態近似沒有意義。
-# 沿最負的方向走出去，從那裡再跑一次 ECM，最多三次
+# Starting point: the mode of ECM, the frame of the marginal posterior, the mode and the curvature on the free
+# scale. When ECM stops at a saddle point (for example with the slopes of the NRM starting from 0, symmetric in
+# sign), the negative Hessian is not positive definite and the normal approximation has no meaning.
+# Walk out along the most negative direction and run ECM again from there, at most twice. If there is still no mode,
+# start once more from perturbed starting values, again with at most two such walks (at most 6 attempts altogether)
 grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
   if (!is.null(init)) init <- grid_init(cm, init)
-  # 先驗是常數時抽樣用固定的格點：節點不隨參數動，才能做格點上的資料擴充
+  # With a constant prior the sampling uses a fixed grid: the nodes do not move with the parameters, only then is
+  # data augmentation on the grid possible
   adaptive <- if (moving_grid(cm, plan)) FALSE
   fit_from <- function(init) ecm_fit(cm, plan, "map", n_nodes, 1000, 1e-6, init, TRUE, adaptive, 6, NULL, FALSE, 1, TRUE)
   start <- NULL
@@ -77,7 +98,8 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
     t1 <- proc.time()[[3]]
     lap <- marginal_laplace(m)
     if (m$n_far > 0 && (isTRUE(lap$failed) || !is.null(lap$downhill) || !lap$converged)) {
-      # 有元素離界極近（或極遠）而且從那裡找不到眾數：當成在界上，從界內一點重找
+      # Some element is extremely close to a bound (or extremely far away) and no mode was found from there: take it
+      # as being at the bound, and search again from a little inside
       m <- marginal_frame(ccm, setup, blocks, start$values, clamp_far = TRUE)
       lap <- marginal_laplace(m)
     }
@@ -85,8 +107,9 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
     bad <- isTRUE(lap$failed) || saddle || !lap$converged
     if (!bad || attempt == 6) break
     if (saddle && m$n_edge == 0 && escapes < 2) {
-      # 鞍點：沿往上彎的方向走出去再跑 ECM。兩邊一樣高（鏡像的眾數）時兩邊都跑，
-      # 取參數值加起來比較大的那個，結果才不會隨捨入誤差換邊
+      # Saddle point: walk out along the direction that bends upwards and run ECM again. When both sides are equally
+      # high (mirrored modes) both are run and the one with the larger sum of the parameter values is taken, so that
+      # the result does not change sides with the rounding error
       escapes <- escapes + 1
       fits <- lapply(grid_escape(m, lap$downhill), \(v) {
         init <- cm$values
@@ -100,15 +123,17 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
       start <- fits[[near[which.max(size)]]]
       next
     }
-    # 其他情況：ECM 停在沒有眾數的地方。常見的是階層模型，b ~ normal(0, sg) 的 b 從 0 出發，
-    # sg 一步就掉到 0，那是聯合密度的奇異點。從擾動過的起始值再跑一次
+    # Other cases: ECM stopped at a place without a mode. Common in hierarchical models: with b of b ~ normal(0, sg)
+    # starting from 0, sg drops to 0 in one step, which is a singular point of the joint density. Run once more from
+    # perturbed starting values
     if (jittered) break
     jittered <- TRUE
     escapes <- 0
     start <- fit_from(enforce_fixed(cm, jitter_values(cm, init %||% cm$values)))
   }
   if (isTRUE(lap$failed) || (bad && m$n_edge > 0)) {
-    # 從這裡出發的鏈會困在奇異點旁邊，結果是錯的，所以不跑
+    # A chain that starts from here gets stuck next to the singular point and its results are wrong, so it is not
+    # run
     stop("jaba: the ECM fit that starts the sampler is not near a mode of the marginal posterior: ",
       if (isTRUE(lap$failed)) "the curvature there is not finite" else "a parameter is on its bound and no mode was found from there",
       " (as when the scale of a hierarchical prior goes to 0). ",
@@ -123,7 +148,8 @@ grid_start <- function(cm, plan, n_nodes = NULL, init = NULL) {
   list(start = start, setup = setup, m = m, lap = lap, t1 = t1)
 }
 
-# 使用者給的起始值：可以只給一部分變數，形狀照模型的，fix() 固定的元素不能改
+# Starting values given by the user: may hold only some of the variables, the shape follows the model, and
+# elements fixed with fix() cannot be changed
 grid_init <- function(cm, init) {
   init <- fit_values(cm, init)
   if (!is.list(init) || is.null(names(init)) || !all(names(init) %in% names(cm$values))) {
@@ -156,14 +182,17 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   if (length(cm$latent$laplace) > 0) {
     stop(sprintf("jaba: collapse = TRUE does not integrate `%s`, which is marked laplace(). Use collapse = FALSE", cm$latent$laplace[1]), call. = FALSE)
   }
-  # 分位數模型的概似對能力有折點，格點上的積分隨參數上下跳（一次抽樣差到兩個 log 單位），鏈會被拉到格點的假高點
+  # The likelihood of a quantile model has kinks in ability, so the integral on the grid jumps up and down with
+  # the parameters (a single draw can be off by up to two log units), and the chain is drawn to false peaks of the
+  # grid
   bent <- vapply(cm$ir$decls, \(d) identical(d$type, "stoch") && d$dist == "dald" && any(c(d$target, all.vars(d$rhs)) %in% cm$latent$quadrature), TRUE)
   if (any(bent)) {
     stop(sprintf(paste0("jaba: collapse = TRUE does not cover this quantile model: the asymmetric_laplace() rows of `%s` have kinks in `%s`, ",
       "and an integral on a grid is too coarse for them. Use collapse = FALSE, which samples from the exact posterior"), cm$ir$decls[[which(bent)[1]]]$target,
       intersect(c(all.vars(cm$ir$decls[[which(bent)[1]]]$rhs), cm$ir$decls[[which(bent)[1]]]$target), cm$latent$quadrature)[1]), call. = FALSE)
   }
-  # 掃描裡的擴充變數用平行亂數流（種子來自 R 的亂數，set.seed() 照樣重現），不看使用者的設定
+  # The augmentation variables in the sweep use the parallel random number stream (its seed comes from the random
+  # numbers of R, so set.seed() still reproduces the results), whatever the setting of the user is
   old <- options(jaba.rng = "stream")
   on.exit(options(old), add = TRUE)
   t0 <- proc.time()[[3]]
@@ -185,18 +214,20 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   t2 <- proc.time()[[3]]
   u <- lap$mode
   cur <- m$lp(u)
-  # 提議的中心與尺度。先用眾數的常態近似，預燒前半結束後換成抽樣值自己的平均與共變異數（見迴圈）
+  # Centre and scale of the proposals. At first the normal approximation at the mode; after the first half of the
+  # burn-in they are replaced by the mean and covariance of the draws themselves (see the loop)
   prop <- list(center = lap$mode, R = lap$R, adapted = FALSE, df = 4, share_t = 0.2)
   da <- grid_da(cm, plan, start, setup, m, cur, lap)
   values <- m$values_at(u)
   col_names <- unlist(lapply(monitor, \(v) elem_names(v, length(values[[v]]), cm)))
   draws <- matrix(NA_real_, n_iter, length(col_names), dimnames = list(NULL, col_names))
   size <- setup$freq %||% rep(1, nrow(cur$weights))
-  # bifactor 的權重是「單位 × 節點平方」，不是一個人一列，這裡不整理能力
+  # The weights of the bifactor are "units × nodes squared", not one row per person, so ability is not summarised
+  # here
   eta <- if (is.null(setup$bifactor)) node_values(setup, nrow(cur$weights))
   moments <- function(state) {
     if (is.null(eta)) return(list(m1 = 0, m2 = 0))
-    # 適應式格點的節點跟著這一組參數走
+    # The nodes of an adaptive grid follow this set of parameters
     x <- if (m$adaptive) node_values(state$setup, nrow(state$weights)) else eta
     p <- state$weights / size
     m1_mat <- vapply(seq_len(dim(x)[3]), \(d) rowSums(p * x[, , d]), numeric(nrow(p)))
@@ -206,9 +237,11 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   }
   mom <- moments(cur)
   m1 <- m2 <- 0
-  # 預燒分兩半。前半獨立提議與隨機漫步各半，結束時用這段抽樣值的平均與共變異數（向常態近似收縮）
-  # 換掉提議的中心與尺度。後半量獨立提議的接受率，預燒結束時定下隨機漫步的比例 p_rw。
-  # 隨機漫步的步長整個預燒期都在調（目標接受率 0.25）。預燒之後什麼都不再調
+  # The burn-in has two halves. In the first half independent proposals and the random walk get half each; at its
+  # end the centre and scale of the proposals are replaced by the mean and covariance of these draws (shrunk
+  # towards the normal approximation). The second half measures the acceptance rate of the independent proposals,
+  # and at the end of the burn-in the share p_rw of the random walk is set. The step length of the random walk is
+  # tuned during the whole burn-in (target acceptance rate 0.25). After the burn-in nothing is tuned any more
   p_da <- if (is.null(da)) 0 else da$share
   p_rw <- 0.5
   rw <- 2.38 / sqrt(m$p)
@@ -216,12 +249,16 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
   path <- matrix(NA_real_, half, m$p)
   tune <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, hmc_tries = 0)
   count <- c(rw_tries = 0, rw_hits = 0, indep_tries = 0, indep_hits = 0, da_tries = 0, slice_tries = 0, hmc_tries = 0, hmc_hits = 0)
-  # 每個人各自放格點的模型沒有掃描，參數一多，獨立提議與隨機漫步都走不動：六成改用哈密頓動作。
-  # 划不划算看求值次數（不看時間，同一個種子才有同樣的結果），一開始就決定，抽樣中不改。
-  # 隨機漫步每次求值大約得到 0.33 / p 個有效樣本，哈密頓動作要四個梯度，得到一個
+  # Models with a separate grid for each person have no sweep, and with many parameters neither the independent
+  # proposals nor the random walk can move: 60% of the moves become Hamiltonian moves.
+  # Whether this pays is judged by the number of evaluations (not by time, so that the same seed gives the same
+  # result), and it is decided at the start and not changed during sampling.
+  # The random walk gets about 0.33 / p effective draws per evaluation; a Hamiltonian move takes four gradients
+  # and gets one
   p_hmc <- if (is.null(da) && m$adaptive && m$p > 5 && 1 / (4 * m$grad_evals) > 0.33 / m$p) 0.6 else 0
   eps <- 0.6
-  # 座標切片只在沒有掃描的模型做（測試用的開關把掃描關掉時不算）
+  # Coordinate slices are done only for models without the sweep (not when the sweep is switched off by the switch
+  # for tests)
   p_slice <- if (is.null(da) && length(m$slice) > 0 && !isTRUE(getOption("jaba.collapse_da") == 0)) 0.1 else 0
   for (it in seq_len(n_burn + n_iter)) {
     kind <- if (stats::runif(1) < p_da) "da" else if (p_slice > 0 && stats::runif(1) < p_slice) "slice" else if (p_hmc > 0 && stats::runif(1) < p_hmc) "hmc" else if (stats::runif(1) < p_rw) "rw" else "indep"
@@ -233,7 +270,7 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
     } else if (kind == "hmc") {
       at <- grid_hmc(m, u, cur, prop$R, eps)
       ok <- at$ok
-      # 步長在預燒期往接受率 0.8 調
+      # During burn-in the step length is tuned towards an acceptance rate of 0.8
       if (it <= n_burn) eps <- min(1.5, eps * exp((at$accept - 0.8) / sqrt(1 + tune[["hmc_tries"]])))
       if (ok) {
         u <- at$u
@@ -242,7 +279,8 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
     } else if (kind == "da") {
       da$state$it <- it
       da$state <- da$sweep(da$state, values, cur$weights)
-      # 掃描裡 MH 區塊的步長只在預燒期調，預燒結束時把接受次數歸零（回報的是預燒之後的接受率）
+      # The step lengths of the MH blocks in the sweep are tuned only during burn-in, and the acceptance counts are
+      # set to zero at its end (the reported acceptance rate is the one after burn-in)
       if (it <= n_burn && da$state$n_sweeps %% 20 == 0) da$state <- adapt_steps(da$state)
       u <- m$free_of(da$state$values)
       cur <- m$lp(u)
@@ -294,7 +332,8 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
       m2 <- m2 + mom$m2
     }
   }
-  # 重要性抽樣的權重隨維度變得不均勻，點數跟著自由參數的個數加
+  # The weights of importance sampling get more uneven with the dimension, so the number of points grows with the
+  # number of free parameters
   n_weights <- n_weights %||% max(200, 50 * m$p)
   proposal <- if (n_weights > 0) proposal_weights(m, prop, n_weights)
   eap <- m1 / max(n_iter, 1)
@@ -324,7 +363,8 @@ gibbs_grid <- function(cm, plan, n_iter, n_burn, monitor = NULL, n_nodes = NULL,
     grid = list(params = setup$params)), class = "jaba_cond_gibbs")
 }
 
-# 獨立提議 (1 - share_t) N(center, S) + share_t t_df(center, S) 的對數密度，少一項 -log |R|（兩個成分共有）。S = R'R
+# Log density of the independent proposal (1 - share_t) N(center, S) + share_t t_df(center, S), without the term
+# -log |R| (shared by both components). S = R'R
 proposal_log_q <- function(prop, u) {
   p <- length(u)
   d <- sum(backsolve(prop$R, u - prop$center, transpose = TRUE)^2)
@@ -336,8 +376,10 @@ proposal_log_q <- function(prop, u) {
   top + log(exp(a - top) + exp(b - top))
 }
 
-# 用預燒前半的抽樣值換掉提議的中心與尺度。鏈是相關的，所以只算「不同的點」的數目 n，
-# 新的值 = lam * 抽樣值的 + (1 - lam) * 常態近似的，lam = n / (n + 20 p)。不同的點不到 5 p 個就不換
+# Replaces the centre and scale of the proposals by the draws of the first half of the burn-in. The chain is
+# correlated, so only the number n of "different points" counts:
+# new value = lam * that of the draws + (1 - lam) * that of the normal approximation, lam = n / (n + 20 p). With
+# fewer than 5 p different points nothing is replaced
 proposal_adapt <- function(prop, path) {
   p <- ncol(path)
   n <- nrow(unique(path))
@@ -349,18 +391,22 @@ proposal_adapt <- function(prop, path) {
   utils::modifyList(prop, list(center = lam * colMeans(path) + (1 - lam) * prop$center, R = R, adapted = TRUE))
 }
 
-# 隨機漫步佔的比例，看獨立提議在預燒後半的接受率。獨立提議被接受一次就是一個幾乎獨立的點，
-# 接受率夠高時讓它佔大部分。隨機漫步至少留兩成，鏈在尾巴才走得動
+# Share of the random walk, by the acceptance rate of the independent proposals in the second half of the
+# burn-in. Every accepted independent proposal is an almost independent point, so they get the larger part when
+# the acceptance rate is high enough. The random walk keeps at least 20%, otherwise the chain cannot move in the
+# tails
 proposal_share <- function(hits, tries) {
   if (tries < 20) return(0.5)
   rate <- hits / tries
   if (rate >= 0.2) 0.2 else if (rate >= 0.05) 0.5 else 0.8
 }
 
-# 獨立提議的品質與邊際概似。從它獨立抽 n 個點，w = 目標 / 提議（有上界，所以估計的變異數有限）：
-#   有效樣本比例 = (sum w)^2 / (n sum w^2)，1 表示後驗就是這個提議
-#   log 邊際概似 = log mean(w)，目標含先驗與轉換的 Jacobian，所以是自由尺度上的積分
-# 抽樣結束後才抽，前面的抽樣值不受影響
+# Quality of the independent proposals, and the marginal likelihood. Draw n independent points from the
+# proposal, w = target / proposal (it has an upper bound, so the variance of the estimate is finite):
+#   share of effective draws = (sum w)^2 / (n sum w^2), 1 means that the posterior is this proposal
+#   log marginal likelihood = log mean(w); the target contains the prior and the Jacobian of the transformation,
+#     so this is the integral on the free scale
+# Drawn only after sampling has ended, so the earlier draws are not affected
 proposal_weights <- function(m, prop, n) {
   lw <- vapply(seq_len(n), \(i) {
     z <- as.numeric(crossprod(prop$R, stats::rnorm(m$p)))
@@ -374,15 +420,9 @@ proposal_weights <- function(m, prop, n) {
     mcse = stats::sd(w) / (mean(w) * sqrt(n)))
 }
 
-# 格點上的資料擴充掃描。目標是 (參數, 每個人的節點) 的聯合分配：先驗 × prod_i [節點的權重 × 這個人在這個節點的概似]，
-# 它對節點加總就是邊際後驗。一次掃描：
-#   1. 每個人從 節點 | 參數 抽一個節點（機率就是 E 步的權重，合併過的人各抽各的）
-#   2. 積分變數設成抽到的節點的值，其餘區塊照 cond_gibbs() 的步驟更新一輪（積分變數自己的步驟不做）
-# 節點每次掃描重抽，所以這是參數上的一個保持邊際後驗的動作。
-# 做不了時回傳 NULL（兩個積分變數的 bifactor 化簡、和別的區塊聯合處理的積分變數、Gibbs 沒有對應步驟的區塊）。
-# share：掃描佔的比例。一次掃描的成本看人數，一次邊際目標看類數，所以人合併得多時少做：min(0.25, 1.5 類數 / 人數)
-# 沿第 j 個座標的切片抽樣（Neal 2003 的 stepping out 與 shrinkage）。寬度是提議在這個座標的兩個標準差，
-# 往外最多踏 8 次。回傳新的位置與那裡的邊際後驗
+# Slice sampling along coordinate j (stepping out and shrinkage of Neal 2003). The width is two standard
+# deviations of the proposal in this coordinate, with at most 7 steps outwards. Returns the new position and the
+# marginal posterior there
 grid_slice <- function(m, u, cur, j, sd) {
   at <- function(x) {
     v <- u
@@ -418,8 +458,10 @@ grid_slice <- function(m, u, cur, j, sd) {
   list(u = u, state = new)
 }
 
-# 哈密頓動作：在 u = u0 + R'x 的座標上走蛙跳法，總長大約是常態分配的四分之一圈，走完再用邊際後驗決定接不接受。
-# 蛙跳法可逆、保持體積，所以梯度的誤差只影響接受率，不影響平穩分配
+# Hamiltonian move: leapfrog steps in the coordinates u = u0 + R'x, with a total length of about a quarter of
+# the circle of a normal distribution; at the end the marginal posterior decides whether to accept.
+# The leapfrog method is reversible and preserves volume, so errors of the gradient affect only the acceptance
+# rate, not the stationary distribution
 grid_hmc <- function(m, u, cur, R, eps) {
   slope <- function(u) tryCatch(drop(R %*% m$grad(u)), error = function(e) NA_real_)
   eps <- eps * stats::runif(1, 0.8, 1.2)
@@ -440,6 +482,20 @@ grid_hmc <- function(m, u, cur, R, eps) {
   list(ok = stats::runif(1) < accept, accept = accept, u = u, state = new)
 }
 
+# Data augmentation sweep on the grid. The target is the joint distribution of (parameters, node of each
+# person): prior × prod_i [weight of the node × likelihood of this person at this node],
+# and summing it over the nodes gives the marginal posterior. One sweep:
+#   1. Each person draws one node from node | parameters (the probabilities are the weights of the E step;
+#      merged persons each draw their own)
+#   2. The integration variable is set to the value of the drawn node, and the other blocks are updated for one
+#      round by the steps of cond_gibbs() (without the step of the integration variable itself)
+# The nodes are drawn again in every sweep, so this is a move on the parameters that keeps the marginal
+# posterior.
+# Returns NULL when it cannot be done (the bifactor reduction with two integration variables, an integration
+# variable that is handled jointly with other blocks, a block without a corresponding step in Gibbs).
+# share: the share of the sweeps. The cost of a sweep depends on the number of persons and that of a marginal
+# target on the number of classes, so with many merged persons it is done less often:
+# min(0.25, 1.5 number of classes / number of persons)
 grid_da <- function(cm, plan, start, setup, m, cur, lap) {
   share <- getOption("jaba.collapse_da")
   if (isTRUE(share == 0) || isTRUE(m$adaptive)) return(NULL)
@@ -458,7 +514,8 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
   if (!all(setup$params %in% unlist(lapply(steps, `[[`, "vars")))) return(NULL)
   state <- gibbs_state(cm, plan, cm$values)
   state$n_sweeps <- 0
-  # MH 區塊的起始步長：常態近似下每個元素的條件標準差（預設的 0.5 離太遠時，掃描次數少就調不過來）
+  # Starting step lengths of the MH blocks: conditional standard deviation of each element under the normal
+  # approximation (when the default of 0.5 is too far off, a small number of sweeps cannot tune it)
   csd <- 1 / sqrt(diag(chol2inv(lap$R)))
   for (v in intersect(names(state$step), setup$params)) {
     at <- m$index[[v]]
@@ -466,7 +523,7 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
   }
   n_dim <- dim(eta)[3]
   sweep <- function(state, values, weights) {
-    # 每個人抽一個節點：累積機率和一個均勻亂數比
+    # Draw one node for each person: compare the cumulative probabilities with one uniform random number
     prob <- weights / size
     node <- rep(1L, length(pattern))
     x <- stats::runif(length(pattern))
@@ -483,7 +540,8 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
     state$n_sweeps <- state$n_sweeps + 1
     state
   }
-  # 試跑一次：這個模型的步驟在這裡跑不動就不用這個動作。試跑的結果丟掉，但會用掉亂數
+  # One trial run: if the steps of this model cannot run here, this move is not used. The result of the trial is
+  # dropped, but it uses up random numbers
   ok <- tryCatch({
     trial <- sweep(state, m$values_at(m$free_of(start$values)), cur$weights)
     all(is.finite(m$free_of(trial$values)))
@@ -500,12 +558,14 @@ grid_da <- function(cm, plan, start, setup, m, cur, lap) {
     })
 }
 
-# 自由尺度上的邊際後驗與它的梯度。u 是所有參數區塊接起來的自由向量，固定的元素不動。
-# with_jacobian = FALSE 時在無界座標上看原尺度目標（供 ecm_downhill() 檢查原尺度鞍點，排除邊界與 lasso 尖點）。
-# 給 free 時座標就用這些（fit_frame()）
+# The marginal posterior on the free scale and its gradient. u is the free vector of all parameter blocks joined
+# together; fixed elements do not move. with_jacobian = FALSE looks at the target of the original scale in the
+# unbounded coordinates (for ecm_downhill() to check for saddle points on the original scale, leaving out bounds
+# and the kinks of the lasso). When free is given, these coordinates are used (fit_frame())
 marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_jacobian = TRUE, free = NULL) {
   blocks <- lapply(blocks, ecm_filter_block, setup = setup)
-  # 適應式格點跟著參數走。每個人的眾數從 ECM 結束時的眾數（格點的中心）出發找，所以放的位置只看參數
+  # The adaptive grid follows the parameters. The mode of each person is searched from the mode at the end of ECM
+  # (the centre of the grid), so the positions depend only on the parameters
   adapt <- if (isTRUE(setup$adaptive) && !is.null(setup$node_array)) {
     if (isTRUE(setup$joint) || isFALSE(setup$latent_block$conjugate)) adapt_setup_numeric else adapt_setup
   }
@@ -517,13 +577,14 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
       values[[setup$latent_block$var]][as.vector(setup$latent_block$unit_elems)] <- as.vector(X)
     }
   }
-  # setup$stack_cache 存的是一個 ECM 階段裡不變的東西，其中節點的堆疊與算過的結果跟著節點走。
-  # 重新放格點之後這些要重算；和節點無關的（式子是不是仿射、相依關係、索引）沿用
+  # setup$stack_cache holds what does not change within one ECM stage; among these, the stacks of the nodes and
+  # the computed results go with the nodes. They must be computed again after the grid is placed again; what has
+  # nothing to do with the nodes (whether an expression is affine, dependencies, indices) is reused
   cache <- setup$stack_cache
   placed <- NULL
   setup_at <- function(vals) {
     if (is.null(adapt)) return(setup)
-    # lp() 與 grad() 常常接連用同一組值
+    # lp() and grad() are often called one after the other with the same values
     if (identical(placed$vals, vals)) return(placed$at)
     at <- adapt(cm, setup, vals)
     if (!is.null(cache)) {
@@ -544,10 +605,12 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   n <- space$n
   offset <- space$offset
   fixed_ok <- space$kept
-  # ECM 把元素放在界上時（例如斜率的下界 0），自由尺度是無限大。這個元素還是要抽：
-  # 從界內一點出發，marginal_laplace() 會把它移到自由尺度上的眾數
-  # MH 區塊不會剛好停在界上，會停在 1e-100 這種值，自由尺度是 -230。這種「很遠」的值也可能是真的
-  # （資料的單位很大或很小），所以先照原值找眾數，找不到才用 clamp_far 把它們當成在界上（見 grid_start()）
+  # When ECM puts an element at a bound (for example the lower bound 0 of a slope), the free scale is infinite.
+  # This element must still be drawn: start from a point inside the bound, and marginal_laplace() moves it to the
+  # mode on the free scale. An MH block does not stop exactly at the bound but at values such as 1e-100, where the
+  # free scale is -230. Such a "far" value may also be real (the units of the data are very large or very small),
+  # so the mode is first searched from the value as it is, and only when none is found does clamp_far take them as
+  # being at the bound (see grid_start())
   bounded <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
     rep(b$update %in% grid_updates && length(b$mvn_children) == 0 & !sup_open(b$support), length.out = block_n_free(b))
@@ -562,7 +625,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   far <- bounded & is.finite(u_hat) & abs(u_hat) > 30 & fixed_ok
   edge <- (!is.finite(u_hat) & fixed_ok) | (far & clamp_far)
   if (!is.null(free)) {
-    # 座標已經決定
+    # The coordinates are already decided
   } else if (with_jacobian) {
     edge_sign <- ifelse(is.nan(u_hat[edge]), 0, sign(u_hat[edge]))
     u_hat[edge] <- 4 * edge_sign
@@ -570,7 +633,8 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   } else {
     free <- is.finite(u_hat) & fixed_ok & !far & !kink
   }
-  # 可以做座標切片的元素：有界的參數（含 ordered 的對數差座標）、共變異數矩陣、機率向量
+  # Elements for which coordinate slices are possible: bounded parameters (including the log-difference
+  # coordinates of ordered), covariance matrices, probability vectors
   soft <- unlist(lapply(blocks, \(b) {
     if (!is.null(b$ordered_tr)) return(b$ordered_tr$is_log)
     rep(b$update %in% c("invwishart", "wishart", "dirichlet") | !sup_open(b$support), length.out = block_n_free(b))
@@ -578,8 +642,9 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
   space <- free_space(blocks, values, u_hat, free)
   full <- space$full
   values_at <- space$values_at
-  # 元素彼此獨立、有期望目標的區塊用 EM 恆等式算梯度；其他區塊（共變異數矩陣、機率向量、
-  # 聯合抽的常態區塊）直接差分邊際後驗
+  # Blocks with independent elements and an expected target get the gradient from the EM identity; the other
+  # blocks (covariance matrices, probability vectors, normal blocks drawn jointly) difference the marginal
+  # posterior directly
   easy <- vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1))
   jac <- function(u) sum(vapply(seq_along(blocks), \(k) {
     e <- offset[k] + seq_len(n[k])
@@ -591,7 +656,8 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     if (is.null(adapt)) {
       o <- ecm_objective(cm, setup, vals)
     } else {
-      # 參數離譜到放不了格點（曲率不是正定之類）：當成後驗是 0，這個提議不會被接受
+      # The parameters are so extreme that the grid cannot be placed (the curvature is not positive definite, for
+      # example): take the posterior as 0, and this proposal is not accepted
       o <- tryCatch({
         at <- setup_at(vals)
         c(ecm_objective(cm, at, vals), list(setup = at))
@@ -600,7 +666,7 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     if (with_jacobian) o$value <- o$value + jac(full(v))
     o
   }
-  # 可以一起擾動的元素：同一個區塊、在各自單位裡的同一個位置
+  # Elements that can be perturbed together: the same block, at the same position within their own units
   groups <- list()
   for (k in which(easy)) {
     b <- blocks[[k]]
@@ -615,8 +681,9 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     if (!is.null(b$unit)) expected_unit_target(cm, at, b, vals, weights) else expected_block_target(cm, at, b, vals, weights)
   }
   to_v <- cumsum(free)
-  # EM 的恆等式：權重固定、節點固定在 u 的格點上。適應式格點的節點會隨參數動，但積分值不看節點放哪裡
-  # （只差數值積分的誤差），所以這還是邊際目標的梯度
+  # The EM identity: weights fixed, nodes fixed on the grid of u. The nodes of an adaptive grid move with the
+  # parameters, but the value of the integral does not depend on where the nodes are placed (only the error of the
+  # numerical integration differs), so this is still the gradient of the marginal target
   grad <- function(v, h = 1e-4, weights = NULL) {
     u <- full(v)
     at <- setup_at(ecm_unpack(blocks, u, values, ordered_free = TRUE))
@@ -641,7 +708,8 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     }
     g[free]
   }
-  # 完整資料分數在節點事後分配下的變異（Louis 公式的第二部分），走過資料一次就得到所有參數的分數
+  # Variation of the complete-data scores under the posterior distribution of the nodes (the second part of the
+  # Louis formula); one pass through the data gives the scores of all parameters
   louis_part <- function(v, weights, h) {
     if (!is.null(adapt) || !all(easy)) return(NULL)
     u <- full(v)
@@ -654,16 +722,21 @@ marginal_frame <- function(cm, setup, blocks, values, clamp_far = FALSE, with_ja
     pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
     free = free, freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt), n_edge = sum(edge),
     n_far = sum(far), slice = which(soft[free]),
-    # 算一次梯度要求值幾次、權重有幾個數（marginal_curve() 用來估計成本）
+    # How many evaluations one gradient takes, and how many numbers the weights have (marginal_curve() uses them to
+    # estimate the cost)
     grad_cost = 2 * length(groups) + 2 * sum(free & rep(!easy, n)),
-    # 一次梯度等於算幾次邊際後驗：權重一次，沒有恆等式可用的元素（共變異數矩陣、multi_normal() 的平均）各兩次，
-    # 其餘一組兩次，節點不必重放，兩次加起來大約是七分之一
+    # How many evaluations of the marginal posterior one gradient equals: one for the weights, two for each element
+    # without a usable identity (covariance matrices, the mean of multi_normal()),
+    # and two per group for the rest, where the nodes need not be placed again and the two together are about one
+    # seventh
     grad_evals = 1 + 2 * sum(free & rep(!easy, n)) + length(groups) / 7,
     n_row = if (is.null(setup$latent)) NULL else as.numeric(latent_n(setup, values)) * nrow(setup$nodes))
 }
 
-# 期望完整資料對數概似（權重固定）的 Hessian 哪些位置可能不是 0：兩個元素出現在同一個宣告的同一列。
-# 單位區塊的一列算碰到整個單位。回傳自由參數之間的鄰接矩陣；索引會隨參數值改變的子宣告回傳 NULL
+# Which positions of the Hessian of the expected complete-data log-likelihood (weights fixed) may be nonzero:
+# two elements appear in the same row of the same declaration. One row of a unit block counts as touching the
+# whole unit. Returns the adjacency matrix between the free parameters; returns NULL for child declarations
+# whose index changes with the parameter values
 marginal_pattern <- function(cm, blocks, offset, n, free) {
   to_v <- cumsum(free)
   by_decl <- list()
@@ -702,7 +775,8 @@ marginal_pattern <- function(cm, blocks, offset, n, free) {
   A
 }
 
-# 欄的分組：同一組的兩欄沒有共同的鄰居，所以一次擾動整組，每一列的反應只來自其中一欄
+# Groups of columns: two columns of the same group have no common neighbour, so a whole group is perturbed at
+# once and the response of each row comes from only one of the columns
 color_columns <- function(A) {
   B <- (A %*% A) > 0
   color <- integer(ncol(A))
@@ -715,17 +789,21 @@ color_columns <- function(A) {
   color
 }
 
-# 邊際後驗的 Hessian（Louis 1982 的恆等式）：
-#   權重固定時期望完整資料對數概似的 Hessian（稀疏，照上面的分組差分梯度）
-#   加上每一類裡完整資料分數在節點事後分配下的變異（分數用對數權重的差分，類的常數不影響變異）
-# central = TRUE：分數用中央差分（標準誤與檢定用，弱的方向才準），多一倍的目標函數
+# Hessian of the marginal posterior (the identity of Louis 1982):
+#   the Hessian of the expected complete-data log-likelihood with the weights fixed (sparse, the gradient is
+#     differenced by the groups above)
+#   plus, within each class, the variation of the complete-data scores under the posterior distribution of the
+#     nodes (the scores are differences of the log weights; the constant of a class does not affect the
+#     variation)
+# central = TRUE: central differences for the scores (used for standard errors and tests, needed for accuracy in
+# the weak directions), with twice as many evaluations of the objective
 marginal_hessian_louis <- function(m, u, h = 1e-4, central = FALSE) {
   if (is.null(m$pattern) || !isTRUE(m$plain)) return(NULL)
   o <- m$lp(u)
   W <- o$weights
   if (!is.matrix(W)) return(NULL)
-  # 和很多元素相連的欄（例如所有題目共用的斜率）單獨擾動，它的那一列由對稱補上，
-  # 其餘的欄拿掉這些欄之後再分組
+  # Columns linked to many elements (for example a slope shared by all items) are perturbed alone, and their rows
+  # are filled in by symmetry; the other columns are grouped after these columns have been taken out
   A <- m$pattern
   hub <- rep(FALSE, m$p)
   color <- color_columns(A)
@@ -773,7 +851,8 @@ marginal_hessian_louis <- function(m, u, h = 1e-4, central = FALSE) {
   (H + t(H)) / 2
 }
 
-# 眾數與曲率：Hessian 用梯度的中央差分，再走幾步牛頓把眾數移到自由尺度（含 Jacobian）的眾數
+# Mode and curvature: the Hessian uses central differences of the gradient, then a few Newton steps move the
+# mode to the mode on the free scale (with the Jacobian)
 marginal_hessian_dense <- function(m, u, h = 1e-3) {
   H <- vapply(seq_len(m$p), \(j) {
     e <- replace(numeric(m$p), j, h)
@@ -782,10 +861,12 @@ marginal_hessian_dense <- function(m, u, h = 1e-3) {
   (H + t(H)) / 2
 }
 
-# ECM 的點是原尺度的眾數，自由尺度多了 Jacobian，眾數會移動。
-# 靠近界的元素（很小的斜率）在 ECM 的點曲率幾乎是 0、梯度是 1，直接走牛頓步會飛出去。
-# 所以每一步都要讓邊際後驗變高，不行就加阻尼（Levenberg-Marquardt）。
-# 走得遠、加過阻尼或墊過特徵值時，在新的點重算曲率，最多 3 次；每次最多 8 個牛頓步
+# The point of ECM is the mode on the original scale; the free scale adds the Jacobian, which moves the mode.
+# For an element near its bound (a very small slope) the curvature at the ECM point is almost 0 and the gradient is
+# 1, so a plain Newton step would fly away. So every step must raise the marginal posterior, and is damped if it does
+# not (Levenberg-Marquardt).
+# After a long way, damping or raised eigenvalues, the curvature is computed again at the new point, at most 3 times,
+# with at most 8 Newton steps each time
 marginal_laplace <- function(m) {
   method <- "louis"
   u <- m$u0
@@ -793,14 +874,16 @@ marginal_laplace <- function(m) {
     v <- m$lp(x)$value
     if (is.finite(v)) v else -Inf
   }
-  # 負 Hessian 的特徵分解、墊過底的特徵值與共變異數。Louis 的公式不適用時用差分；不是有限的數時是 NULL
+  # Eigendecomposition of the negative Hessian, the eigenvalues with a floor, and the covariance. By differences where
+  # the formula of Louis does not apply; NULL when it is not finite
   curvature <- function(u) {
     H <- if (method == "louis") marginal_hessian_louis(m, u)
     dense <- is.null(H)
     if (dense) H <- marginal_hessian_dense(m, u)
     if (!all(is.finite(H))) return(NULL)
     ev <- eigen(-H, symmetric = TRUE)
-    # 墊特徵值的底：最大的特徵值不是正的（整個是鞍點）時用絕對值
+    # The floor to which eigenvalues are raised: use absolute values when the largest eigenvalue is not positive (a
+    # saddle everywhere)
     floor <- max(abs(ev$values)) * 1e-8
     if (floor == 0) floor <- 1
     lam <- pmax(ev$values, floor)
@@ -814,7 +897,8 @@ marginal_laplace <- function(m) {
     if (is.null(cv)) return(list(failed = TRUE))
     if (cv$dense) method <- "dense"
     ev <- cv$ev
-    # 負的特徵值：這一點不是眾數（鞍點）。回報最負的方向與曲率，給 grid_start() 走出去
+    # Negative eigenvalue: this point is not a mode (saddle point). Report the most negative direction and its
+    # curvature, so that grid_start() can walk out
     worst <- which.min(ev$values)
     downhill <- if (ev$values[worst] < -1e-6 * max(abs(ev$values))) list(at = u, dir = ev$vectors[, worst], curv = -ev$values[worst])
     floored <- cv$floored
@@ -854,14 +938,17 @@ marginal_laplace <- function(m) {
       sd <- cv$sd
     }
   }
-  # 找到了沒有：剩下的牛頓步不到十分之一個標準差（梯度本身有差分的誤差，要求不到更小）
+  # Found or not: the remaining Newton step is less than a tenth of a standard deviation (the gradient itself has
+  # the error of the differences, so nothing smaller can be asked for)
   left <- max(abs(as.numeric(S %*% m$grad(u))) / sd)
   list(mode = u, cov = S, R = chol(S), method = method, downhill = downhill, rounds = round,
     converged = is.finite(left) && left < 0.1 && !floored)
 }
 
-# 從鞍點沿邊際後驗往上彎的方向走出去：步長從 1 / sqrt(曲率) 開始，還在變高就加倍（最多 6 次）。
-# 兩個方向取高的。正負對稱的模型兩個方向一樣高，這時兩個點都回傳，由 grid_start() 選
+# Walks out of a saddle point along the direction in which the marginal posterior bends upwards: the step length
+# starts at 1 / sqrt(curvature) and is doubled while it still gets higher (at most 6 times).
+# The higher of the two directions is taken. In models with sign symmetry both directions are equally high; then
+# both points are returned and grid_start() chooses
 grid_escape <- function(m, downhill) {
   at <- function(t) {
     v <- m$lp(downhill$at + t * downhill$dir)$value

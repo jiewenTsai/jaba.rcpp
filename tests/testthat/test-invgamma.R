@@ -1,4 +1,4 @@
-# 變異數加逆 Gamma 先驗：規劃、條件分配、ECM、Geweke
+# Inverse Gamma priors for variances: planning, conditional distributions, ECM, Geweke
 
 test_that("a variance with an inverse gamma prior is planned as an invgamma block", {
   skip_if_not(has_inv_gamma, "jaba.graph has no inv_gamma()")
@@ -34,7 +34,7 @@ test_that("ECM with invgamma variance blocks (ML) reaches the optim maximum", {
   expect_lt(chk$gradient, 1e-2)
   expect_lt(chk$optim_gain, 1e-6)
   expect_lt(chk$optim_diff, 1e-3)
-  # 同一份資料寫成精確度，ML 解要是倒數
+  # The same data written with precisions: the ML solution must be the reciprocal
   fit_prec <- cond_ecm(cond_model(model_prec_q, d), prior = "ml", tol = 1e-10)
   expect_equal(fit$values$s2, 1 / fit_prec$values$tau, tolerance = 1e-5)
   expect_equal(utils::tail(fit$objective, 1), utils::tail(fit_prec$objective, 1), tolerance = 1e-8)
@@ -48,7 +48,7 @@ test_that("ECM with a hierarchical variance (MAP, no quadrature) is monotone", {
   expect_gt(fit$iterations, 2)
 })
 
-# 慢，設 JABA_COND_LONG=true 才跑
+# Slow, runs only with JABA_COND_LONG=true
 test_that("Geweke: the invgamma sampler reproduces the prior", {
   skip_if_not(has_inv_gamma, "jaba.graph has no inv_gamma()")
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")

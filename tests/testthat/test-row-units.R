@@ -1,4 +1,5 @@
-# 積分一個單位接一個單位做：一列讀好幾個單位的宣告在計算之前就要停
+# Integration is done one unit after another: a declaration where one row reads several units must stop before the
+# computation
 
 pairs_data <- function(N = 8) {
   p <- t(utils::combn(N, 2))
@@ -64,7 +65,7 @@ test_that("every observed row is used once, with and without merged persons", {
     f <- cond_ecm(cm, max_iter = 5, collapse = cl)
     expect_equal(f$rows_used$used[f$rows_used$target == "y"], length(d$y))
   }
-  # 漏掉一列就停
+  # Stops when a row is left out
   local({
     testthat::local_mocked_bindings(check_unit_rows = function(...) invisible(), .package = "jaba.rcpp")
     m <- jaba.graph::jaba_model({

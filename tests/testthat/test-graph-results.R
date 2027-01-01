@@ -1,4 +1,5 @@
-# 圖的結果函數用到這個引擎的部分：<- 導出量的界限、不同的個人分數
+# The parts of the result functions of the graph that use this engine: confidence limits of quantities derived with <-,
+# different person scores
 
 g <- jaba.graph::jaba_graph(jaba.graph::jaba_model({
   b ~ normal(0, 10)

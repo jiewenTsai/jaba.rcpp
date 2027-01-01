@@ -1,4 +1,5 @@
-# 第 2 類：PCM、GPCM、GRM。估計、對數概似和標準誤對手寫的積分，多個起點，兩種 Gibbs 對手寫後驗，格點太粗要說
+# Type 2: PCM, GPCM, GRM. Estimates, log-likelihood and standard errors against integration written by hand, several
+# starts, two Gibbs samplers against a posterior written by hand, and a report when the grid is too coarse
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 poly_models <- list(
@@ -22,7 +23,7 @@ poly_models <- list(
   })
 )
 
-# 三類題目，J 題。x 是斜率（PCM 一個）接第一個步驟、第二個步驟
+# Three kinds of items, J items. x is the slopes (one for PCM) followed by the first steps and the second steps
 poly_case <- function(type, N, J, seed) {
   set.seed(seed)
   a <- if (type == "pcm") rep(1.2, J) else seq(0.8, 1.6, length.out = J)
@@ -91,7 +92,7 @@ test_that("PCM, GPCM and GRM: both Gibbs samplers have the hand-written posterio
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 5000, n_burn = 500, monitor = setdiff(k$cm$est_vars, "theta"))
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+    # The merged sampler is slow, runs only with JABA_COND_LONG=true
     if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
       merged <- cond_gibbs(k$cm, n_iter = 1500, n_burn = 300, collapse = TRUE, n_weights = 0)
       expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
@@ -110,7 +111,7 @@ test_that("GPCM and GRM: a grid that is too coarse is reported", {
   for (type in c("gpcm", "grm")) {
     k <- poly_case(type, N = 250, J = 8, seed = 8)
     r <- eight_run(cond_ecm(k$cm, prior = "ml", n_nodes = 4, adaptive = FALSE))
-    # 4 個固定節點：印出的對數概似和真值差 1 以上
+    # 4 fixed nodes: the printed log-likelihood differs from the true value by more than 1
     expect_gt(abs(tail(r$value$objective, 1) - k$f(k$pick(r$value$values))), 1)
     expect_false(r$value$converged)
     expect_match(r$warnings, "finer grid", all = FALSE)

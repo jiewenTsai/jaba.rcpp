@@ -1,4 +1,5 @@
-// 條件概似（Rasch 家族）的值、梯度與資訊矩陣：多執行緒調度層（核心演算法位於 libjaba/esf.hpp）。
+// Value, gradient and information matrix of the conditional likelihood (Rasch family): the multithreaded scheduling layer
+// (the core algorithm is in libjaba/esf.hpp).
 // [[Rcpp::depends(RcppArmadillo, RcppParallel)]]
 #include <RcppArmadillo.h>
 #include <RcppParallel.h>
@@ -11,7 +12,7 @@ namespace {
 
 struct CmlWorker : public RcppParallel::Worker {
   const std::vector<libjaba::EsfPattern>& pat;
-  const std::vector<double>& tau;  // J x (L + 1)，列優先
+  const std::vector<double>& tau;  // J x (L + 1), row-major
   const int L;
   const bool hess;
   const std::size_t offset;
@@ -30,7 +31,8 @@ struct CmlWorker : public RcppParallel::Worker {
 
 }  // namespace
 
-// delta、m 是 J x L。回傳值、梯度（J x L）、資訊矩陣（JL x JL，索引是 i + l J，和 R 的矩陣攤平相同）
+// delta and m are J x L. Returns the value, the gradient (J x L) and the information matrix (JL x JL, index i + l J, the
+// same as a flattened matrix in R)
 // [[Rcpp::export(.cml_score)]]
 Rcpp::List cml_score(const Rcpp::NumericMatrix& delta, const Rcpp::NumericMatrix& m, const Rcpp::List& patterns,
                      const Rcpp::List& counts, bool hess) {
@@ -55,7 +57,8 @@ Rcpp::List cml_score(const Rcpp::NumericMatrix& delta, const Rcpp::NumericMatrix
   }
   arma::mat info(hess ? J * L : 0, hess ? J * L : 0, arma::fill::zeros);
   bool ok = true;
-  // 每次處理 64 個型態，再依序單緒加總：記憶體有上限，結果和執行緒數無關
+  // 64 patterns at a time, then summed in order on a single thread: the memory has an upper limit and the result does not
+  // depend on the number of threads
   const std::size_t chunk = 64;
   std::vector<libjaba::EsfPatternOut> out(std::min(chunk, pat.size()));
   for (std::size_t from = 0; from < pat.size() && ok; from += chunk) {

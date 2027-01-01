@@ -1,5 +1,5 @@
-# 第 5 類：潛在類別與 DINA。概似是類別的精確加總，沒有積分誤差。
-# 標準誤、多個起點、Gibbs 對手寫後驗、Geweke
+# Type 5: latent classes and DINA. The likelihood is an exact sum over the classes, without integration error.
+# Standard errors, several starts, Gibbs against a posterior written by hand, Geweke
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 lca_model <- jaba.graph::jaba_model({
@@ -27,7 +27,7 @@ class_case <- function(type, N, seed) {
     Y <- matrix(rbinom(N * J, 1, t(P[, z])), N)
     pt <- eight_patterns(Y)
     list(cm = cond_model(lca_model, eight_long(Y)), J = J, start = c(0.3, rep(-1, J), rep(1, J)),
-      # x 是第一類的比率接兩類的答對率
+      # x is the proportion of the first class, followed by the probabilities correct in the two classes
       f = function(x) {
         if (any(x <= 0 | x >= 1)) return(-Inf)
         p <- matrix(x[-1], J)
@@ -45,7 +45,7 @@ class_case <- function(type, N, seed) {
     classes <- as.matrix(expand.grid(0:1, 0:1))
     M <- apply(classes, 1, has)
     list(cm = cond_model(dina_model, c(eight_long(Y), list(Q = Q))), J = J, start = c(0, 0, rep(-1, J), rep(1, J)),
-      # x 是兩個屬性的比率、猜對率、有屬性時的答對率
+      # x is the proportions of the two attributes, the guessing probabilities, the probabilities correct with the attributes
       f = function(x) {
         if (any(x <= 0 | x >= 1)) return(-Inf)
         p <- M * x[8 + i] + (1 - M) * x[2 + i]
@@ -54,7 +54,7 @@ class_case <- function(type, N, seed) {
       },
       pick = \(v) c(v$pk, v$g, v$h),
       prior = \(x) sum(dbeta(x[1:2], 2, 2, log = TRUE)) + sum(dbeta(x[2 + i], 2, 5, log = TRUE)) + sum(dbeta(x[8 + i], 5, 2, log = TRUE)),
-      # 起點都在猜對率低於有屬性時答對率的一邊
+      # All starts are on the side where the guessing probability is below the probability correct with the attributes
       draw = \(v) list(pk = runif(2, 0.1, 0.9), g = runif(J, 0.02, 0.48), h = runif(J, 0.52, 0.98)))
   }
 }
@@ -73,8 +73,10 @@ test_that("LCA and DINA: maximum, standard errors, and starts (exact sum over th
 })
 
 test_that("DINA: the default start and starts with guess below 1 - slip reach the top; the others can end at a lower maximum", {
-  # 概似在猜對率高於有屬性時答對率的一邊有真的局部最大值，比最高點低 11.8。只有自己給那一邊的起點才會到那裡，
-  # 從那一點看不出別處更高，所以沒有警告。說明頁寫了自己給起點時要比較幾個起點
+  # On the side where the guessing probability is above the probability correct with the attributes, the likelihood has
+  # a real local maximum, 11.8 below the highest point. Only a start given by the user on that side leads there. From
+  # that point one cannot see that it is higher elsewhere, so there is no warning. The help page says to compare several
+  # starts when giving your own
   set.seed(1504)
   N <- 150
   i <- 1:6
@@ -96,14 +98,15 @@ test_that("DINA: the default start and starts with guess below 1 - slip reach th
   good <- vapply(1:8, low, numeric(2), ordered = TRUE)
   expect_lt(max(good[1, ]), 1e-4)
   free <- vapply(1:8, low, numeric(2), ordered = FALSE)
-  # 沒有一個起點比預設的高，而且低的那些是真的最大值（收斂）
+  # No start ends higher than the default one, and those that end lower are at real maxima (converged)
   expect_gt(min(free[1, ]), -1e-4)
   expect_true(all(free[2, ] == 1))
 })
 
 test_that("LCA and DINA: the Gibbs sampler has the hand-written posterior", {
   skip_on_cran()
-  # LCA 的後驗對類別對調是對稱的：第一題答對率低的那一類排在前面。對調後的眾數是同一個，所以參考只用一邊
+  # The posterior of the LCA is symmetric when the classes are swapped: the class with the lower probability correct on the
+  # first item is put first. After the swap the mode is the same one, so the reference uses only one side
   k <- class_case("lca", N = 150, seed = 24)
   name <- c("w", sprintf("p%d", 1:12))
   sorted <- \(x) if (x[2] < x[8]) x else c(1 - x[1], x[8:13], x[2:7])

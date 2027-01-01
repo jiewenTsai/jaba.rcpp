@@ -1,15 +1,17 @@
-# ---- 記憶體保護：ECM 求積的大陣列配置之前先估計 ------------------------------------
+# ---- Memory protection: estimate the large arrays of the ECM quadrature before allocation ----------
 #
-# 求積的陣列大小是 單位 × 節點（× 維度）。乘積格點 Q = n^D 長得很快，大模式可能在做任何
-# 有用的事之前就把記憶體用光。這裡在建格點之前粗估主要陣列的位元組數（一個 double 8 bytes）：
-#   事後權重   單位 × Q
-#   節點陣列   單位 × Q × D（node_values()、適應式格點、node_stack() 都是這個大小）
-#   列 × 節點  最大的子宣告的 列 × Q（eval_decl_nodes()、對數概似）
-# R 計算時還有暫存的複本，所以這是下限；門檻因此只取實體記憶體的一半。
-# 選項 jaba.memory_limit_gb 改門檻（GB），Inf 關掉檢查。
+# The array size of the quadrature is units × nodes (× dimensions). A product grid Q = n^D grows very fast, and a
+# large model can use up the memory before it does anything useful. Before the grid is built, this roughly estimates
+# the bytes of the main arrays (8 bytes per double):
+#   posterior weights   units × Q
+#   node arrays         units × Q × D (node_values(), the adaptive grid and node_stack() all have this size)
+#   rows × nodes        rows × Q of the largest child declaration (eval_decl_nodes(), log-likelihood)
+# R also makes temporary copies while it computes, so this is a lower bound; the threshold is therefore only half of
+# the physical memory.
+# The option jaba.memory_limit_gb changes the threshold (GB); Inf turns the check off.
 
-# 實體記憶體（GB）：macOS 用 sysctl hw.memsize，Linux 用 /proc/meminfo 的 MemTotal。
-# 讀不到時 NA（不檢查）。結果存起來，只讀一次
+# Physical memory (GB): sysctl hw.memsize on macOS, MemTotal of /proc/meminfo on Linux.
+# NA when it cannot be read (no check). The result is stored, so it is read only once
 mem_cache <- new.env(parent = emptyenv())
 
 physical_memory_gb <- function() {
@@ -30,7 +32,7 @@ physical_memory_gb <- function() {
   gb
 }
 
-# 門檻（GB）：選項優先，否則實體記憶體的一半；都沒有時 Inf
+# The threshold (GB): the option comes first, otherwise half of the physical memory; Inf when there is neither
 memory_limit_gb <- function(physical = physical_memory_gb()) {
   opt <- getOption("jaba.memory_limit_gb")
   if (!is.null(opt)) {
@@ -43,7 +45,7 @@ memory_limit_gb <- function(physical = physical_memory_gb()) {
   if (is.na(physical)) Inf else 0.5 * physical
 }
 
-# 主要陣列的位元組數。n_units、Q、D 用 double，避免整數溢位
+# Bytes of the main arrays. n_units, Q and D are doubles to avoid integer overflow
 ecm_memory_estimate <- function(cm, n_units, Q, D, decls = integer()) {
   n_units <- as.numeric(n_units)
   Q <- as.numeric(Q)
@@ -51,11 +53,11 @@ ecm_memory_estimate <- function(cm, n_units, Q, D, decls = integer()) {
   c(weights = 8 * n_units * Q, node_array = 8 * n_units * Q * D, rows_by_nodes = 8 * rows * Q)
 }
 
-# 估計超過門檻就報錯。回傳估計的 GB（不可見）
+# Error when the estimate is above the threshold. Returns the estimated GB (invisibly)
 ecm_memory_check <- function(cm, n_units, Q, D, decls = integer(), classes = FALSE) {
   est <- ecm_memory_estimate(cm, n_units, Q, D, decls)
   gb <- sum(est) / 2^30
-  if (!is.finite(gb)) return(invisible(NA_real_))  # n_nodes 不是數字：交給原本的檢查報錯
+  if (!is.finite(gb)) return(invisible(NA_real_))  # n_nodes is not a number: left to the original check to raise the error
   physical <- physical_memory_gb()
   limit <- memory_limit_gb(physical)
   if (gb <= limit) return(invisible(gb))

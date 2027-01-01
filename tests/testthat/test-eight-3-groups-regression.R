@@ -1,5 +1,7 @@
-# 第 3 類：兩組 2PL（第二組的平均與標準差自由）與兩個共變量的潛在迴歸。
-# 估計、對數概似和標準誤對手寫的積分，多個起點，兩種 Gibbs 對手寫後驗，Geweke
+# Type 3: 2PL in two groups (mean and standard deviation of the second group free) and latent regression with two
+# covariates.
+# Estimates, log-likelihood and standard errors against integration written by hand, several starts, two Gibbs samplers
+# against a posterior written by hand, Geweke
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 group_model <- jaba.graph::jaba_model({
@@ -70,12 +72,12 @@ test_that("two groups and latent regression: both Gibbs samplers have the hand-w
   skip_on_cran()
   for (type in c("groups", "regression")) {
     k <- ability_case(type, N = 100, J = 4, seed = 14)
-    # 斜率與標準差的先驗是對數常態：log 尺度上是常態，不用 Jacobian
+    # The priors of the slopes and the standard deviation are lognormal: normal on the log scale, so no Jacobian is needed
     ref <- eight_posterior(\(u) k$f(k$nat(u)) + k$prior(u), numeric(k$p), \(u) stats::setNames(k$nat(u), k$names), n = 6000)
     set.seed(1)
     plain <- cond_gibbs(k$cm, n_iter = 8000, n_burn = 1000, monitor = setdiff(k$cm$est_vars, "theta"))
     expect_eight_posterior(plain$draws, ref, paste(type, "plain"))
-    # 合併抽樣慢，設 JABA_COND_LONG=true 才跑
+    # The merged sampler is slow, runs only with JABA_COND_LONG=true
     if (identical(Sys.getenv("JABA_COND_LONG"), "true")) {
       merged <- cond_gibbs(k$cm, n_iter = 2500, n_burn = 500, collapse = TRUE, n_weights = 0)
       expect_eight_posterior(merged$draws, ref, paste(type, "collapse = TRUE"))
@@ -85,7 +87,7 @@ test_that("two groups and latent regression: both Gibbs samplers have the hand-w
 
 test_that("Geweke: two groups and latent regression reproduce the prior", {
   skip_on_cran()
-  # 變異數的先驗要有四階動差，見 test-mvn.R
+  # The prior of a variance must have a fourth moment, see test-mvn.R
   groups <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     s2 ~ inv_gamma(5, 4, dim = 2)
@@ -111,7 +113,7 @@ test_that("Geweke: two groups and latent regression reproduce the prior", {
 
 test_that("two groups without an anchor and collinear covariates have no standard errors, with a warning", {
   k <- ability_case("groups", N = 200, J = 5, seed = 16)
-  # 兩組的平均都自由，截距也自由：平均和截距可以一起動
+  # The means of both groups are free, and so are the intercepts: means and intercepts can move together
   free <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2)
     d ~ normal(0, 1.5, dim = J)

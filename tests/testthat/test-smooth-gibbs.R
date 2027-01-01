@@ -1,4 +1,4 @@
-# 平滑曲線在 cond_gibbs()：(curve_sd, w) 一起抽
+# Smooth curves in cond_gibbs(): (curve_sd, w) are drawn together
 
 test_that("the weights of a curve and their SD are drawn together", {
   cm <- smooth_cm(smooth_m1, smooth_data1())
@@ -28,10 +28,11 @@ test_that("which SDs are drawn with the weights", {
   }
   `%||%` <- \(a, b) if (is.null(a)) b else a
   expect_equal(with_prior(quote(normal(0, s, dim = K))), 1)
-  # 別的列也讀到 s、s 有係數：w 仍整段抽（和 X %*% beta 同一個步驟），s 用自己的步驟
+  # Other rows read s too, or s has a coefficient: w is still drawn as a whole (the same step as X %*% beta), and s uses its
+  # own step
   expect_equal(with_prior(quote(normal(0, s, dim = K)), quote(s)), "mh coef")
   expect_equal(with_prior(quote(normal(0, 2 * s, dim = K))), "mh coef")
-  # 截斷的先驗、固定的元素也一樣
+  # The same for a truncated prior and for fixed elements
   expect_equal(with_prior(quote(normal(0, s, dim = K, lower = -1))), "mh coef")
   expect_equal(with_prior(quote(normal(0, s, dim = K) |> fix(c(0, rep(NA, 17))))), "mh coef")
 })
@@ -42,7 +43,7 @@ test_that("the planned density of a curve block is the model's", {
     smooth_cm(smooth_mA, smooth_dataA(60)), smooth_cm(smooth_mB, smooth_dataB(60)), smooth_cm(smooth_mC, smooth_dataC(20, 6)))) {
     expect_lt(max(cond_check_conditionals(cm)), 1e-6)
   }
-  # probit、平均不是 0、Z 乘上另一個未知數、標準差有係數
+  # probit, a mean that is not 0, Z times another unknown, a standard deviation with a coefficient
   d <- smooth_dataB(80)
   cm <- smooth_cm(jaba.graph::jaba_model({
     m ~ normal(0, 1)
@@ -57,7 +58,7 @@ test_that("the planned density of a curve block is the model's", {
 })
 
 test_that("the joint draw leaves the posterior unchanged", {
-  # 參數從先驗、資料從模型，掃五次，參數的分配要還是先驗
+  # Parameters from the prior, data from the model, five sweeps: the distribution of the parameters must still be the prior
   d <- smooth_data2(N = 60, J = 5)
   cm <- smooth_cm(smooth_m2, d)
   plan <- cond_plan(cm)

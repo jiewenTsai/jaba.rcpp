@@ -1,4 +1,5 @@
-# fix()：固定的元素預設不是先驗的資料，as_data = TRUE 才算。對照手推的條件分配與數值積分的邊際概似
+# fix(): by default the fixed elements are not data for the prior; only as_data = TRUE makes them so. Against conditional
+# distributions derived by hand and a marginal likelihood by numerical integration
 
 held_model <- function(as_data) {
   eval(bquote(jaba.graph::jaba_model({
@@ -21,7 +22,7 @@ held_data <- local({
     fb = c(-1, NA, NA, 0.6, NA))
 })
 
-# 每個人的邊際概似：數值積分，不用 jaba 的節點
+# Marginal likelihood of each person: numerical integration, without the nodes of jaba
 held_marginal <- function(b, d = held_data) {
   Y <- matrix(d$y, d$N)
   sum(vapply(seq_len(d$N), \(i) log(stats::integrate(\(t) vapply(t, \(x) prod(stats::dbinom(Y[i, ], 1, stats::plogis(x - b))) * stats::dnorm(x), 0),
@@ -42,12 +43,12 @@ test_that("the full conditionals read the free elements only, and all elements w
     v$s2[] <- 0.8
     v$b[free] <- c(-0.3, 0.2, 1.1)
     in_use <- if (as_data) rep(TRUE, 5) else free
-    # mu | b, s2：n 個常態觀測值與先驗 N(0, 2)
+    # mu | b, s2: n normal observations and the prior N(0, 2)
     part <- normal_conditional(cm, plan$mu, v, list())
     P <- 1 / 4 + sum(in_use) / 0.8
     expect_equal(as.numeric(part$prec), P, tolerance = 1e-12)
     expect_equal(as.numeric(part$num), sum(v$b[in_use]) / 0.8, tolerance = 1e-12)
-    # s2 | b, mu：IG(3 + n / 2, 2 + SS / 2)
+    # s2 | b, mu: IG(3 + n / 2, 2 + SS / 2)
     part <- gamma_conditional(cm, plan$s2, v)
     expect_equal(as.numeric(part$shape), 3 + sum(in_use) / 2, tolerance = 1e-12)
     expect_equal(as.numeric(part$rate), 2 + sum((v$b[in_use] - 0.4)^2) / 2, tolerance = 1e-12)
@@ -72,7 +73,7 @@ test_that("cond_ecm(): the objective, logLik(), AIC(), BIC() and nobs() agree wi
     expect_equal(nobs(fit), 60)
     expect_equal(AIC(fit), 2 * 5 - 2 * as.numeric(ll), tolerance = 1e-8)
     expect_equal(BIC(fit), log(60) * 5 - 2 * as.numeric(ll), tolerance = 1e-8)
-    # 眾數滿足兩個一階條件：mu 與 s2 的封閉形式
+    # The mode satisfies the two first-order conditions: closed forms of mu and s2
     x <- if (as_data) v$b else v$b[free]
     expect_equal(as.numeric(v$mu), sum(x) / v$s2 / (1 / 4 + length(x) / v$s2), tolerance = 1e-5)
     expect_equal(as.numeric(v$s2), (2 + sum((x - v$mu)^2) / 2) / (3 + length(x) / 2 + 1), tolerance = 1e-5)
@@ -85,7 +86,7 @@ test_that("prior = \"ml\" reads the fixed values only with as_data = TRUE", {
   yes <- quiet(cond_ecm(cond_model(held_model(TRUE), held_data), prior = "ml", n_nodes = 41, tol = 1e-10))
   expect_equal(no$values$b, yes$values$b, tolerance = 1e-6)
   expect_equal(as.numeric(logLik(no)), held_marginal(no$values$b), tolerance = 1e-8)
-  # mu 與 s2 只在先驗裡，概似不讀它們
+  # mu and s2 are only in the prior, and the likelihood does not read them
   expect_equal(attr(logLik(no), "df"), 3)
   x <- held_data$fb[!free]
   expect_equal(as.numeric(yes$values$mu), mean(x), tolerance = 1e-6)
@@ -93,7 +94,8 @@ test_that("prior = \"ml\" reads the fixed values only with as_data = TRUE", {
   expect_equal(as.numeric(logLik(yes)), held_marginal(yes$values$b) + sum(stats::dnorm(x, mean(x), sqrt(yes$values$s2), log = TRUE)), tolerance = 1e-8)
   expect_equal(attr(logLik(yes), "df"), 5)
   expect_equal(nobs(yes), 60)
-  # 標準誤：mu 的是 sqrt(s2 / n)，題目難度的兩個模型相同，固定的元素沒有
+  # Standard errors: that of mu is sqrt(s2 / n), those of the item difficulties are the same in both models, and the fixed
+  # elements have none
   a <- cond_se(no)$se
   b <- cond_se(yes)$se
   expect_equal(as.numeric(b$mu), sqrt(as.numeric(yes$values$s2) / 2), tolerance = 1e-4)
@@ -113,7 +115,8 @@ test_that("the scores of a fit stop with as_data = TRUE", {
 })
 
 test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameters", {
-  # 沒有作答資料時只剩先驗：固定的元素不算資料，(mu, s2) 就是先驗；算資料時是兩個觀測值的事後分配
+  # Without responses only the prior is left: when the fixed elements are not data, (mu, s2) is the prior; when they are, it
+  # is the posterior given two observations
   d <- held_data
   m <- function(as_data) eval(bquote(jaba.graph::jaba_model({
     mu ~ normal(0, 2)
@@ -122,7 +125,8 @@ test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameter
     y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
   })))
   free <- is.na(d$fb)
-  # 三個自由難度的後驗：每個 mu 下對 b 積分沒有封閉形式，用拉普拉斯近似的重要性抽樣當對照
+  # Posterior of the three free difficulties: for each mu the integral over b has no closed form, so the reference is
+  # importance sampling from a Laplace approximation
   Y <- matrix(d$y, d$N)
   grid <- seq(-6, 6, length.out = 61)
   w <- stats::dnorm(grid) / sum(stats::dnorm(grid))
@@ -172,7 +176,7 @@ test_that("a variable with all elements fixed keeps its name in tables, draws an
     expect_output(print(cm), "a: 5 (all fixed)", fixed = TRUE)
     fit <- quiet(cond_ecm(cm))
     n <- if (as_data) 5 else 0
-    # log a0 是 la 的 n 個常態觀測值
+    # The log a0 are n normal observations of la
     expect_equal(coef(fit)[["la"]], sum(log(a0)) * (n > 0) / 0.25 / (1 + n / 0.25), tolerance = 1e-6)
     expect_equal(as.numeric(cond_se(fit)$se$la), 1 / sqrt(1 + n / 0.25), tolerance = 1e-4)
     expect_equal(unname(coef(fit)[sprintf("a[%d]", 1:5)]), a0)
@@ -251,7 +255,8 @@ test_that("multi_normal(): some elements of a row are fixed", {
   })
   cm <- cond_model(m, d)
   expect_lt(max(abs(cond_check_conditionals(cm))), 1e-8)
-  # 全部是常態：(mu, 自由的 x) 的聯合精確度手寫，自由的元素用它自己的邊際分配
+  # Everything is normal: the joint precision of (mu, free x) is written by hand, and the free elements use their own
+  # marginal distribution
   free <- is.na(fx)
   id <- matrix(0, n, 3)
   id[free] <- 3 + seq_len(sum(free))
@@ -275,7 +280,7 @@ test_that("multi_normal(): some elements of a row are fixed", {
   expect_lt(max(abs(colMeans(D) - mean) / sqrt(diag(V))), 0.1)
   expect_lt(max(abs(apply(D, 2, stats::sd) / sqrt(diag(V)) - 1)), 0.06)
   expect_equal(unname(g$draws[3, xs[!free]]), fx[!free])
-  # 眾數與對數密度
+  # Mode and log density
   fit <- quiet(cond_ecm(cm, tol = 1e-12))
   expect_equal(c(fit$values$mu, fit$values$x[free]), mean, tolerance = 1e-4)
   row_lp <- sum(vapply(which(rowSums(free) > 0), \(r) {

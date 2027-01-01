@@ -1,11 +1,18 @@
-# ECM：用和 Gibbs 同一份計畫，求邊際最大概似（或事後眾數） ------------------------
+# ECM: marginal maximum likelihood (or posterior mode) from the same plan as Gibbs --
 
-# 積分變數用 Gauss–Hermite 求積消去（Bock 與 Aitkin，1981），其餘區塊照計畫的順序各做一個 CM 步；沒有積分變數時是所有區塊的聯合眾數。
-# prior = "ml" 拿掉區塊的先驗，截斷的界限留著。normal 區塊最大化二次下界：logit 用 Pólya–Gamma 的期望（MM 步），probit 用
-# Albert–Chib 的潛在平均（EM 步）。每個 CM 步都不讓期望目標變低，所以邊際目標不降（廣義 EM）；SQUAREM 不比兩個單純步差時才收。
-# cm_steps 預設 1：一個 Newton 步就保持單調，多做幾步每步要多走一次資料而迭代數不減；PCM、GPCM、GRM 上快 5 到 14 倍，解相同。
-# bounds 給 ML 解跑到邊界的元素用（GDINA 把機率限在 1e-4 到 1 - 1e-4，logit 是 ±9.21）。laplace() 的向量最多 1000 個元素，
-# 但早就很慢：300 人 4 個時點的 2PL 要 110 秒，Gibbs 11 秒。回傳 jaba_cond_ecm；檢查的結果留在 fit 裡，由 ecm_report() 發警告
+# The integration variables are removed by Gauss-Hermite quadrature (Bock and Aitkin, 1981), and the other blocks get
+# one CM step each in the order of the plan; without integration variables this is the joint mode of all blocks.
+# prior = "ml" drops the priors of the blocks and keeps the truncation bounds. A normal block maximizes a quadratic
+# lower bound:
+# logit uses the Polya-Gamma expectation (MM step), probit the latent mean of Albert and Chib (EM step). No CM step
+# lowers the expected objective, so the marginal objective does not decrease (generalized EM); a SQUAREM step is
+# taken only if it is not worse than the two plain steps.
+# cm_steps is 1 by default: one Newton step is enough to stay monotone, and every further step is another pass over
+# the data without fewer iterations; for PCM, GPCM and GRM this is 5 to 14 times faster with the same solution.
+# bounds is for elements whose ML solution runs to the boundary (GDINA keeps the probability within 1e-4 and 1 -
+# 1e-4, which is +-9.21 as a logit). A vector with laplace() has at most 1000 elements, but it is slow long before
+# that: a 2PL with 300 persons and 4 time points takes 110 seconds, Gibbs 11. Returns jaba_cond_ecm; the results of
+# the checks stay in the fit, and ecm_report() gives the warnings
 cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes = NULL,
                      max_iter = 1000, tol = 1e-8, init = cm$values, accelerate = TRUE,
                      adaptive = NULL, max_phases = 6, bounds = NULL, newton = TRUE, cm_steps = 1,
@@ -23,7 +30,8 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
   fit
 }
 
-# init 是 NULL 時用 cond_start() 的起始值。檢查的結果留在 fit 裡，要不要警告（ecm_report()）由呼叫端決定
+# When init is NULL the starting values of cond_start() are used. The results of the checks stay in fit; the
+# caller decides whether to warn (ecm_report())
 ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, bounds, newton,
                     cm_steps, collapse, analytic = TRUE, like = NULL,
                     signs = is.null(init), m_step = NULL) {
@@ -40,7 +48,8 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   }
   plan <- elem_boxes(cm, plan)
   own_start <- !is.null(init)
-  # 使用者自己給的起始值在 bounds 外面時停下來說；其他的（模型的預設值、從資料算的）移到裡面
+  # When starting values given by the user are outside bounds, stops and says so; the others (defaults of
+  # the model, values computed from the data) are moved inside
   given <- c(names(cm$source$inits), if (own_start && !identical(init, cm$values)) names(init))
   if (!own_start && !is.null(bounds)) apply_bounds(plan, bounds, move_inside(cm, plan, bounds[setdiff(names(bounds), given)], cm$values))
   if (is.null(init)) {
@@ -50,9 +59,11 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   } else {
     init <- grid_init(cm, init)
   }
-  # 從前一次停下來的地方繼續時，停在 0 的標準差留在 0，不必再從正的值縮一次
+  # When continuing from where the last fit stopped, a standard deviation that stopped at 0 stays at 0 and need
+  # not shrink again from a positive value
   if (marked && is.null(like)) init <- laplace_start(cm, plan, init)
-  # ML：先在放開位置限制的等價模型上收斂，再回到原來的模型收尾（見 location_relax()）
+  # ML: first converge on an equivalent model in which the location constraint is released, then go back to the
+  # original model to finish (see location_relax())
   px <- if (prior == "ml" && is.null(bounds) && accelerate && !marked && length(m_step) == 0) location_relax(cm, plan)
   if (!is.null(px)) {
     first <- ecm_fit(px$cm, px$plan, "ml", n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases, NULL, newton,
@@ -62,19 +73,22 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
     signs <- FALSE
   }
   plan <- ald_blocks_numeric(plan, cm)
-  # 從前一次擬合繼續時停在界上的值可以留在界上
+  # When continuing from an earlier fit, values that stopped at a bound may stay at the bound
   if (!is.null(bounds)) {
     init <- move_inside(cm, plan, if (own_start && is.null(like)) bounds[setdiff(names(bounds), given)] else bounds, init, edge = !is.null(like))
   }
   plan <- apply_bounds(plan, bounds, init, edge = !is.null(like))
-  # like：從另一次擬合停下來的地方繼續，格點也沿用它的（種類與節點數），不從預設的節點數再加密一次
+  # like: continues from where another fit stopped, and also keeps its grid (type and number of nodes) instead of
+  # refining again from the default number of nodes
   if (!is.null(like)) adaptive <- like$adaptive
   asked <- adaptive
-  # 先驗是常數的一維常態：格點預設也跟著每個人走（節點少、又比較準）
+  # One-dimensional normal with a constant prior: by default the grid also follows each person (fewer nodes, and
+  # more accurate)
   adaptive <- adaptive %||% default_adaptive(cm, plan)
   auto <- is.null(asked) && isTRUE(adaptive)
   asked <- adaptive
-  # 先驗依參數而定時，所有人共用的格點放在 base 的先驗上，一開始是起始值
+  # When the prior depends on parameters, the grid shared by all persons is placed on the prior at base, which is
+  # at first the starting values
   base <- init
   grid_at <- \(n) {
     at <- cm
@@ -110,24 +124,27 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   if (adaptive && is.null(setup$grid_z)) {
     stop("jaba: adaptive quadrature is available for a multi_normal() |> quadrature() variable", call. = FALSE)
   }
-  # 相同情況的合併（R/collapse.R）：不在範圍內時是 NULL，照原本的路徑跑
+  # Collapse of identical cases (R/collapse.R): NULL when out of scope, and then the original path is run
   setup$adaptive <- adaptive
   col <- if (isTRUE(collapse)) keep_seed(collapse_setup(cm, plan, setup)) else NULL
   run <- col %||% list(cm = cm, plan = plan, setup = setup)
   if (signs && max_iter > 1) init <- start_signs(run$cm, run$plan, run$setup, init, skip = c(names(cm$source$inits), names(bounds)))
-  # 目標函數差不多高的其他正負號：跑完之後由 ecm_leave_saddle() 也各跑一次
+  # Other signs with an objective of about the same height: ecm_leave_saddle() also runs each of them once after
+  # the run
   rivals <- attr(init, "rivals") %||% rivals
   attr(init, "rivals") <- NULL
   from <- first_init <- init
   n_place <- 0
-  # 前一次擬合停在 0 旁邊的標準差（laplace_shrink()），起始值沒有把它放大的話繼續留在那裡
+  # Standard deviations that the earlier fit left next to 0 (laplace_shrink()) stay there, unless the starting
+  # values have made them larger
   near_zero <- like$near_zero
   near_zero <- near_zero[vapply(names(near_zero), \(v) isTRUE(all(init[[v]][near_zero[[v]]] < 1.5 * like$values[[v]][near_zero[[v]]])), logical(1))]
   repeat {
     fit <- ecm_phases(run$cm, run$plan, run$setup, from, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, near_zero = near_zero)
     near_zero <- fit$near_zero
     if (max_iter < 2 || length(fit$unbounded) > 0) break
-    # 固定的格點放錯地方：先驗的標準差和放格點時差很多。換到估計值的位置再跑
+    # The fixed grid is in the wrong place: the prior standard deviation is very different from the one used when
+    # the grid was placed. Move it to the estimates and run again
     place <- if (!isTRUE(adaptive) && n_place < 6) grid_replace(cm, plan, run$setup, fit$values, base, first_init)
     if (!is.null(place)) {
       n_place <- n_place + 1
@@ -138,17 +155,22 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
       from <- place$from
       next
     }
-    # 節點夠不夠密（R/ecm.R 的 grid_check()）。使用者沒有指定節點數時加密再跑，從目前的估計值出發，很快
+    # Whether the nodes are dense enough (grid_check() in R/ecm.R). When the user has not set the number of nodes,
+    # the grid is refined and the fit run again from the current estimates, which is fast
     chk <- grid_check(run, fit, adapt, grid_at)
-    # 適應式是預設選的、卻不夠準時（作答幾乎是階梯函數，事後不像常態），固定的格點也跑一次，留下加密後變化比較小的那個
+    # When the adaptive grid was chosen by default but is not accurate enough (the responses are almost a step
+    # function, and the posterior is not like a normal), the fixed grid is also run once, and the one that changes
+    # less after refinement is kept
     if (auto && (!isTRUE(abs(chk$change) <= 0.1) || any(diff(fit$phases$objective[!fit$phases$stale]) < -0.1))) {
       auto <- FALSE
       fixed <- tryCatch(ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, first_init, accelerate, FALSE, max_phases, NULL, newton,
         cm_steps, collapse, analytic = analytic, m_step = m_step), error = function(e) NULL)
-      # 兩邊都差超過 1（斜率跑到無窮大）：變化的大小看停在哪裡，差不到一倍就用固定的，標準誤才看得出沒有極大點
+      # Both are off by more than 1 (a slope has run to infinity): the size of the change depends on where it stopped.
+      # If they differ by less than a factor of two the fixed grid is used; only then do the standard errors show that
+      # there is no maximum
       slack <- if (isTRUE(abs(chk$change) > 1)) 2 else 1
       if (isTRUE(abs(fixed$grid_check$change) < slack * abs(chk$change)) || (!is.null(fixed) && !is.finite(chk$change %||% NA))) {
-        # 適應式剛試過、比較差，警告裡不要再建議它
+        # The adaptive grid has just been tried and was worse, so the warning should not recommend it again
         if (!is.null(fixed$grid_check)) fixed$grid_check$can_adapt <- FALSE
         fixed$rival_starts <- rivals
         return(fixed)
@@ -161,7 +183,8 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
       break
     }
     from <- fit$values
-    # 換上新格點之前，先在目前的值上看它夠不夠密；不夠就直接再加密，中間的格點不必跑完
+    # Before changing to the new grid, first check at the current values whether it is dense enough; if not, refine
+    # again at once, so that the grids in between need not be run to the end
     while (!is.null(finer)) {
       run$setup <- swap_grid(run$setup, finer)
       if (is.null(col)) setup <- run$setup else setup <- swap_grid(setup, finer)
@@ -174,8 +197,9 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   fit$adaptive <- adaptive
   if (!is.null(px)) fit$expanded <- list(phases = first$phases, n_steps = sum(first$phases$n_steps))
   if (!is.null(col)) {
-    # 壓縮過的模型留在 fit$collapse（cond_se()、cond_check_ecm() 用它算目標函數）；
-    # fit$cm、fit$plan、fit$setup 換回完整的，cond_scores() 這類以人為單位的函數照常用
+    # The collapsed model stays in fit$collapse (cond_se() and cond_check_ecm() use it to compute the objective);
+    # fit$cm, fit$plan and fit$setup are set back to the full ones, so that functions with persons as units, such as
+    # cond_scores(), work as usual
     fit$collapse <- list(cm = fit$cm, plan = fit$plan, setup = fit$setup)
     fit$n_patterns <- col$setup$n_units
     setup <- expand_setup(setup, fit$setup)
@@ -189,21 +213,23 @@ ecm_fit <- function(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, a
   fit$zero_sd <- zero_sd_vectors(cm, plan, setup, fit$values)
   fit$grid_gap <- fit$grid_check$change
   if (length(fit$not_stationary) > 0 || length(fit$unbounded) > 0 || length(fit$zero_sd$zero) > 0 || isTRUE(fit$grid_check$collapsed) || !is.finite(utils::tail(fit$objective, 1))) fit$converged <- FALSE
-  # 迭代次數用完了
+  # The iterations are used up
   fit$out_of_steps <- !isTRUE(fit$converged) && max_iter > 1
-  # 加密之後差超過 1：斜率跑到無窮大時作答函數變成兩個節點之間的一階，對數概似是錯的
+  # A difference of more than 1 after refinement: when a slope runs to infinity the response function becomes a
+  # step between two nodes, and the log-likelihood is wrong
   fit$bad_grid <- max_iter > 1 && !isTRUE(fit$grid_check$collapsed) && isTRUE(abs(fit$grid_gap %||% 0) > 1)
   if (fit$bad_grid) fit$converged <- FALSE
   fit$used_all <- sum(fit$iterations) >= max_iter
   fit
 }
 
-# 有類別的警告，程式可以用 withCallingHandlers() 只接其中一種
+# Warnings with a class, so that a program can catch only one kind with withCallingHandlers()
 warn_as <- function(class, ...) {
   warning(structure(class = c(class, "warning", "condition"), list(message = paste0("jaba: ", ...), call = NULL)))
 }
 
-# 跑完之後要告訴使用者的事：停的地方不是極大點、停在範圍的邊上、節點太疏、目標函數沒有上界
+# What the user has to be told after the run: the stopping point is not a maximum, it is on the edge of the
+# range, the nodes are too sparse, the objective has no upper bound
 ecm_report <- function(fit) {
   some <- \(x) paste(c(utils::head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
   chk <- fit$grid_check
@@ -218,8 +244,10 @@ ecm_report <- function(fit) {
       "Try other starting values with `init`")
   }
   no_top <- length(fit$unbounded) > 0 || length(fit$zero_sd$zero) > 0
-  # laplace() 的 CM 步在太疏的格點上不準，先加節點。停下來的點用檢查的門檻（ecm_leave_saddle() 的 0.001）比，
-  # 步數用完時和下面說格點太疏的警告用同樣的門檻：少跑幾步的人要的是步數
+  # The CM steps of laplace() are inaccurate on a grid that is too coarse, so add nodes first. A point where it
+  # stopped is compared with the threshold of the check (0.001 in ecm_leave_saddle()); when the steps are used up,
+  # the threshold is the same as for the warning below that the grid is too coarse: what a user
+  # who ran only a few steps needs is more steps
   coarse <- \(gap) !is.null(fit$setup$laplace) && (isTRUE(any(chk$spacing > 1.5)) || isTRUE(abs(chk$change %||% 0) > gap))
   more_nodes <- paste0("The grid is too coarse for these steps: use more `n_nodes`", if (isTRUE(chk$can_adapt)) " or adaptive = TRUE")
   if (length(fit$not_stationary) > 0 && !no_top) {
@@ -239,7 +267,7 @@ ecm_report <- function(fit) {
       "not a maximum (converged = FALSE). ", scale_advice(fit))
   }
   report_zero_sd(fit)
-  # 值已經沒有意義，格點與範圍的警告不用再說
+  # The values no longer mean anything, so the warnings about the grid and the range need not be given
   if (no_top) return(invisible())
   if (isTRUE(fit$out_of_steps) && !told && !isTRUE(fit$identical_classes)) {
     moving <- union(fit$drifting, union(fit$toward_boundary, still_moving(fit)))
@@ -257,13 +285,13 @@ ecm_report <- function(fit) {
       })
     }
   }
-  # 曲線的標準差是 0：report_zero_sd() 已經說過
+  # The standard deviation of a curve is 0: report_zero_sd() has already said so
   at_limits <- fit$at_limits[!coordinate_vars(fit$at_limits) %in% fit$zero_sd$flat]
   if (length(at_limits) > 0) {
     warn_as("jaba_boundary", "on the limit of the range: ", some(at_limits),
       ". There is no standard error for these elements", if (identical(fit$prior, "ml")) ". prior = \"map\" with a weak prior keeps them inside")
   }
-  # 停在使用者給的 bounds 上的元素就是要停在那裡
+  # Elements that stopped at bounds given by the user are meant to stop there
   away <- setdiff(union(fit$running_away, fit$running_together), c(fit$at_limits, fit$drifting, fit$at_bounds))
   away <- away[!coordinate_vars(away) %in% fit$zero_sd$flat]
   zero <- intersect(away, fit$at_zero)
@@ -305,7 +333,8 @@ ecm_report <- function(fit) {
     return(invisible())
   }
   say <- \(...) warn_as("jaba_coarse_grid", ...)
-  # 分位數模型：格點上的目標函數是鋸齒狀的，ECM 停在哪個齒上看起始值，加密也還是鋸齒
+  # Quantile models: the objective on the grid is jagged, which tooth ECM stops on depends on the starting values,
+  # and it is still jagged after refinement
   no_grid <- if (data_kinks(fit)) paste(", or gibbs(), which needs no grid for", ald_name(fit)) else ""
   wide <- chk$spacing[is.finite(chk$spacing) & chk$spacing > 1.5 | is.infinite(chk$spacing)]
   if (length(wide) > 0) {
@@ -329,7 +358,7 @@ ecm_report <- function(fit) {
   invisible()
 }
 
-# 標準差縮到 0 時要換的先驗
+# The prior to change to when a standard deviation shrinks to 0
 scale_advice <- function(fit) {
   cm <- fit$cm
   ml <- if (identical(fit$prior, "ml")) " and prior = \"map\"" else ""
@@ -342,10 +371,10 @@ scale_advice <- function(fit) {
     if (length(width) > 0) width[1] else "variance", if (nzchar(ml)) paste0(",", sub("^ and", " and use", ml)) else "")
 }
 
-# 已經是 MAP 時的建議：哪個參數的先驗要窄一點
+# Advice when it is already MAP: which parameter needs a tighter prior
 tighter <- function(who) sprintf("Give `%s` a tighter prior", coordinate_vars(who)[1])
 
-# 比同一個變數的其他元素大很多的正參數（斜率跑到無窮大）
+# Positive parameters much larger than the other elements of the same variable (a slope has run to infinity)
 steep_elements <- function(fit) {
   as.character(unlist(lapply(fit$plan[fit$setup$params], \(b) {
     x <- as.numeric(fit$values[[b$var]])
@@ -354,21 +383,24 @@ steep_elements <- function(fit) {
   })))
 }
 
-# ---- 節點數與格點的檢查 -------------------------------------------------------------
+# ---- Checks of the number of nodes and the grid -------------------------------------
 
-# 固定格點的預設節點數。一維 61：間距 pi / sqrt(Q + 1/2) 是先驗標準差的 0.4 倍，事後標準差大於 0.27 就夠密。
-# 有折點的概似（ALD、min(t1 - b1, t2 - b2)）收斂慢，要更多。適應式格點照每個人的事後分配放，21 就夠
+# Default number of nodes of the fixed grid. One dimension 61: the distance pi / sqrt(Q + 1/2) is 0.4 times the
+# prior standard deviation, dense enough when the posterior standard deviation is above 0.27.
+# Likelihoods with kinks (ALD, min(t1 - b1, t2 - b2)) converge slowly and need more. An adaptive grid is placed
+# by the posterior distribution of each person, and 15 are enough
 default_nodes <- function(D, moves = FALSE, kinks = FALSE) {
   if (D <= 1) return(if (kinks) 121L else if (moves) 15L else 61L)
   if (kinks) return(c(21L, 9L)[min(D, 3) - 1])
   c(9L, 5L)[min(D, 3) - 1]
 }
 
-# 自動加密的上限（每個維度）
+# Upper limit of the automatic refinement (per dimension)
 most_nodes <- function(D, kinks = FALSE) c(241L, if (kinks) 61L else 31L, 11L)[min(max(D, 1), 3)]
 
-# 每個積分變數的節點數。n_nodes 是 NULL（用 default）、一個數，或有名字的向量 c(theta = 21, zeta = 3)，
-# 沒有寫到的變數用 default。default 是有名字的向量，model 是模型裡 quadrature(n_points = ) 寫的數（太疏時照樣加密）
+# Number of nodes of each integration variable. n_nodes is NULL (use default), one number, or a named vector
+# c(theta = 21, zeta = 3); variables that are not named use default. default is a named vector, and model holds
+# the numbers written in quadrature(n_points = ) in the model (still refined when too coarse)
 node_counts <- function(n_nodes, default, model = NULL) {
   base <- default
   default[names(model)] <- as.integer(model)
@@ -403,15 +435,18 @@ check_node_names <- function(n_nodes, latent) {
       sprintf("The quadrature() variables are %s", paste0("`", latent, "`", collapse = ", "))), call. = FALSE)
 }
 
-# 一個區塊讀到的宣告在積分變數上有沒有折點（R/symbolic.R）
+# Whether the declarations that a block reads have kinks in the integration variable (R/symbolic.R)
 has_kinks <- function(cm, decls, latent) length(kink_names(cm, decls, latent)) > 0
 
-# ALD 的密度在參數上也有折點，不管有沒有積分變數
+# The density of the ALD also has kinks in the parameters, with or without an integration variable
 reads_ald <- function(cm, decls) any(vapply(decls, \(k) identical(cm$families[[k]]$type, "ald"), logical(1)))
 
-# 格點夠不夠密。節點在標準化的 z 上，間距是 pi / sqrt(Q + 1/2)。每個人的事後分配也在 z 上算標準差（好幾維時是
-# 給定其他維度的條件標準差），間距除以它就是「間距是幾個事後標準差」：1.5 以內積分準，2 以上標準誤不可信。
-# 再用密一倍的格點在同樣的參數值算一次目標函數，看差多少。run 是實際在跑的模型（合併過的或原來的）
+# Whether the grid is dense enough. The nodes are on the standardised z, at a distance of pi / sqrt(Q + 1/2).
+# The standard deviation of the posterior distribution of each person is also computed on z (with several
+# dimensions, the conditional standard deviation given the other dimensions). The distance divided by it is "how
+# many posterior standard deviations the distance is": up to 1.5 the integral is accurate, from 2 on the
+# standard errors cannot be trusted. Then the objective is computed once more at the same parameter values on a
+# grid twice as dense, to see how much it differs. run is the model that is actually run (collapsed or original)
 grid_check <- function(run, fit, adapt, grid_at) {
   setup <- fit$setup
   n_nodes <- setup$n_nodes
@@ -426,18 +461,20 @@ grid_check <- function(run, fit, adapt, grid_at) {
     s <- sds[, match(p$cols, setup$cont_cols), drop = FALSE]
     low <- which(s == min(s), arr.ind = TRUE)[1, ]
     spacing[[p$var]] <- pi / sqrt(n_nodes[[p$var]] + 0.5) / min(s)
-    # 給定其他變數後正好是常態、格點又跟著每個人走的：3 個節點就是精確的積分
+    # Exactly normal given the other variables, and the grid follows each person: 3 nodes already give the exact
+    # integral
     if (isTRUE(setup$adaptive) && p$var %in% setup$exact_vars) spacing[[p$var]] <- 0
-    # 合併過的列是類，回報那一類的代表人
+    # The rows after the collapse are classes; report the representative person of the class
     unit[[p$var]] <- as.integer(unname(if (!is.null(setup$rep)) setup$rep[low[[1]]] else
       if (is.null(p$unit_elems)) low[[1]] else p$unit_elems[low[[1]], low[[2]]]))
-    # 格點很疏時標準差本身也算不準（事後機率擠在一個節點上），一次最多加密一倍
+    # On a very coarse grid the standard deviation itself is inaccurate (the posterior probability crowds on one
+    # node), so the grid is at most doubled at a time
     need[[p$var]] <- as.integer(min(2 * ceiling((pi / (1.4 * min(s)))^2 / 2) + 1, 2 * n_nodes[[p$var]] + 1))
   }
   spacing <- unlist(spacing)
   collapsed <- if (!isTRUE(setup$adaptive)) grid_collapsed(run$cm, setup, fit$values)
   D <- length(setup$cont_cols)
-  # n_nodes 是有名字的向量，finer 也是
+  # n_nodes is a named vector, and so is finer
   finer <- finer_nodes(n_nodes, D)
   value_with <- function(n) {
     tryCatch({
@@ -452,7 +489,8 @@ grid_check <- function(run, fit, adapt, grid_at) {
   if (is.null(collapsed)) {
     now <- utils::tail(fit$objective, 1)
     change <- value_with(finer) - now
-    # 斜率極大的題目，概似在兩個節點之間跳一階：節點加密一倍可能碰巧不變。多一個節點時位置錯開半格，再比一次
+    # For items with an extremely large slope the likelihood jumps by a step between two nodes: doubling the nodes
+    # may by chance change nothing. With one more node the positions shift by half a distance, so compare once more
     if (D == 1 && !isTRUE(setup$adaptive)) {
       again <- value_with(finer + 1L) - now
       if (isTRUE(abs(again) > abs(change))) {
@@ -461,7 +499,8 @@ grid_check <- function(run, fit, adapt, grid_at) {
       }
     }
   }
-  # 有折點時誤差大約和節點數成反比，換到 finer 只去掉一部分：換算成整個誤差
+  # With kinks the error is roughly inversely proportional to the number of nodes, and a change to finer removes
+  # only part of it: convert to the whole error
   if (isTRUE(setup$kinks) && D > 1) change <- change * max(finer / (finer - n_nodes))
   list(n_nodes = n_nodes, spacing = spacing, unit = unlist(unit), need = unlist(need), finer = finer,
     change = change,
@@ -471,7 +510,7 @@ grid_check <- function(run, fit, adapt, grid_at) {
 
 finer_nodes <- function(n, D) if (D == 1) 2L * n + 1L else n + 2L * as.integer(ceiling(n / 4))
 
-# 給 grid_check() 用：在 values 上算一次目標函數與權重，不跑 ECM
+# For grid_check(): computes the objective and the weights once at values, without running ECM
 grid_state <- function(run, values, adapt) {
   s <- run$setup
   if (isTRUE(s$adaptive)) s <- adapt(run$cm, s, values)
@@ -479,12 +518,14 @@ grid_state <- function(run, values, adapt) {
   s$stack_init <- values
   at <- ecm_objective(run$cm, s, values)
   w <- if (is.null(s$freq)) at$weights else at$weights / s$freq
-  # 和 ecm_run() 的結果一樣，展開回每個人
+  # The same as the result of ecm_run(), expanded back to every person
   if (!is.null(s$pattern)) w <- w[s$pattern, , drop = FALSE]
   list(setup = s, values = values, objective = at$value, weights = w)
 }
 
-# 每個單位在 z 上的（條件）事後標準差：單位 × 連續維度。有列舉的離散變數時分開看每個類別，取事後機率夠大的類別裡最小的
+# (Conditional) posterior standard deviation of each unit on z: units × continuous dimensions. With enumerated
+# discrete variables each class is looked at separately, and the smallest among the classes with a large enough
+# posterior probability is taken
 grid_posterior_sd <- function(Z, W, cont, disc) {
   n <- nrow(W)
   D <- length(cont)
@@ -498,7 +539,7 @@ grid_posterior_sd <- function(Z, W, cont, disc) {
     if (D == 1) {
       out[, 1] <- sqrt(pmax(w %*% X^2 - m^2, 0))
     } else {
-      # 共變數的反矩陣的對角：給定其他維度的條件精確度
+      # Diagonal of the inverse of the covariance: conditional precision given the other dimensions
       C <- array(0, c(n, D, D))
       for (i in seq_len(D)) for (j in seq_len(i)) C[, i, j] <- C[, j, i] <- drop(w %*% (X[, i] * X[, j])) - m[, i] * m[, j]
       for (i in seq_len(n)) {
@@ -515,9 +556,11 @@ grid_posterior_sd <- function(Z, W, cont, disc) {
   Reduce(pmin, lapply(split(seq_len(nrow(Z)), key), one))
 }
 
-# 所有人共用的格點要不要搬：先驗的標準差是放格點時的 2.5 倍以上、0.4 倍以下，或平均移動超過兩個標準差，
-# 就搬到估計值的位置。標準差小到節點之間量不到時（格點上目標函數沒有上界，估計值不能用），從起始值、
-# 標準差八分之一的格點重來
+# Must the grid shared by all persons move? If the prior standard deviation is at least 2.5 times or at most 0.4
+# times the one used to place the grid, or the mean moved by more than two standard deviations, the grid moves to the
+# estimates. If the standard deviation is too small to be measured between the nodes (the objective on the grid has
+# no upper bound, and the estimates are useless), start again from the starting values, with a grid for one eighth of
+# the standard deviation
 grid_replace <- function(cm, plan, setup, values, base, init) {
   if (!isTRUE(setup$prior_varies) || is.null(setup$grid_z)) return(NULL)
   moved <- small <- FALSE
@@ -549,8 +592,9 @@ grid_replace <- function(cm, plan, setup, values, base, init) {
   }
 }
 
-# 固定格點上要估的先驗標準差縮到比節點間距還小：先驗密度集中在一個節點上，目標函數隨標準差趨近 0 沒有上界。
-# 回傳那個變數的名字，沒有就是 NULL
+# On a fixed grid an estimated prior standard deviation shrank below the distance between nodes: the prior density
+# sits on one node, and the objective has no upper bound as the standard deviation goes to 0. Returns the name of the
+# variable, or NULL
 grid_collapsed <- function(cm, setup, values) {
   if (!isTRUE(setup$prior_varies)) return(NULL)
   for (p in setup$parts) {
@@ -562,8 +606,9 @@ grid_collapsed <- function(cm, setup, values) {
   NULL
 }
 
-# 適應式格點只有一維會自動加密，到 63 個節點為止。二維不加密：斜率很大的 ML 解加密後會被假的階梯解吸走，
-# 改由 cond_se() 在密的格點上比標準誤（warn_grid_se()）
+# Only a one-dimensional adaptive grid is refined automatically, up to 63 nodes. In two dimensions it is not
+# refined: ML solutions with very large slopes would be drawn to false step solutions after refinement. Instead
+# cond_se() compares the standard errors on a dense grid (warn_grid_se())
 grid_limit <- function(setup) {
   D <- length(setup$cont_cols)
   if (!isTRUE(setup$adaptive)) most_nodes(D, isTRUE(setup$kinks)) else if (D == 1) 63L else 0L
@@ -571,21 +616,22 @@ grid_limit <- function(setup) {
 
 grid_can_grow <- function(setup) any(!setup$n_nodes_user & setup$n_nodes < grid_limit(setup))
 
-# 要加密到幾個節點；夠密、使用者指定了節點數、或已經到上限時回傳 NULL
+# The number of nodes to refine to; returns NULL when the grid is dense enough, when the user has set the number
+# of nodes, or when the upper limit is already reached
 grid_more <- function(setup, chk) {
   if (is.null(chk) || chk$collapsed || !grid_can_grow(setup)) return(NULL)
   top <- grid_limit(setup)
-  # 適應式的節點少，加密很便宜，所以要求嚴一點
+  # An adaptive grid has few nodes and refining it is cheap, so the demand is a little stricter
   wide <- !(chk$spacing <= 1.5) | isTRUE(abs(chk$change) > if (isTRUE(setup$adaptive)) 1e-3 else 0.1)
   grow <- wide & !setup$n_nodes_user & chk$n_nodes < top
   if (!any(grow)) return(NULL)
   n <- chk$n_nodes
-  # 模型裡寫的 points 太少時，至少用這個模型的預設
+  # When the points written in the model are too few, use at least the default of this model
   n[grow] <- pmin(top, pmax(chk$need, chk$finer, setup$n_nodes_base %||% 0L))[grow]
   n
 }
 
-# 同一個模型換成另一個 setup 的格點。合併過的 setup 只留代表的單位
+# The same model with the grid of another setup. A collapsed setup keeps only the representative units
 swap_grid <- function(setup, grid) {
   for (w in c("nodes", "z_nodes", "log_prior_nodes", "grid_z", "logw", "n_nodes", "bifactor", "grid_base")) setup[w] <- grid[w]
   if (!is.null(setup$node_array)) {
@@ -594,8 +640,9 @@ swap_grid <- function(setup, grid) {
   setup
 }
 
-# ECM 沒有用 ALD 的常態混合：有 ALD 子宣告的常態區塊改用數值牛頓步。
-# 有積分變數時改用密的固定格點並檢查（default_nodes()、grid_check()）；沒有時目標函數本身有折點，牛頓步可能停在折點上
+# ECM does not use the normal mixture of the ALD: normal blocks with ALD child declarations use numerical Newton
+# steps instead. With an integration variable a dense fixed grid is used and checked (default_nodes(),
+# grid_check()); without one the objective itself has kinks, and the Newton step may stop at a kink
 ald_blocks_numeric <- function(plan, cm = NULL) {
   plan <- curve_blocks_numeric(plan)
   has_ald <- vapply(plan, \(b) any(vapply(b$children, \(ch) identical(ch$type, "ald"), logical(1))), logical(1))
@@ -607,11 +654,12 @@ ald_blocks_numeric <- function(plan, cm = NULL) {
   plan
 }
 
-# 一個階段的 ECM（固定的節點）
-# 適應式積分：每個人的格點移到目前的事後平均與共變數，再跑一個階段。
-# 每個階段內單調；參數不再變動（或到 max_phases）就停。不是適應式時只有一個階段
+# Adaptive quadrature: the grid of each person moves to the current posterior mean and covariance, then another
+# stage is run. Monotone within each stage; stops when the parameters no longer change (or at max_phases).
+# Without adaptation there is only one stage
 ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, accelerate, newton, cm_steps, still = 1e-5, near_zero = list()) {
-  # near_zero：最好是 0 的標準差（變數名 -> 元素），縮到很小之後固定，等其他參數停了再看一次
+  # near_zero: standard deviations that are best at 0 (variable name -> elements); fixed after they have shrunk to
+  # a very small value, and looked at again when the other parameters have stopped
   full <- list(cm = cm, plan = plan)
   tol_u <- setup$laplace$tol
   hold <- function(values) {
@@ -624,14 +672,15 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
       cm$fixed[[v]] <<- now
       plan[[v]]$free <<- is.na(as.vector(now))
     }
-    # 積分變數的標準差很小時，log det(H) 隨 u 變得很快：u 要解得更準，目標函數才不會上下跳 1e-5
+    # When the standard deviation of the integration variable is very small, log det(H) changes very fast with u: u
+    # has to be solved more accurately, otherwise the objective jumps up and down by 1e-5
     setup$laplace$tol <<- if (length(near_zero) > 0) 1e-16 else tol_u
   }
   if (length(near_zero) > 0) hold(init)
   phases <- list()
   begins <- numeric()
   n_before <- n_zero <- climbed <- n_shrink <- 0
-  # max_iter 是所有階段合計
+  # max_iter is the total over all stages
   left <- max_iter
   repeat {
     if (isTRUE(setup$adaptive)) {
@@ -644,7 +693,8 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     phases[[length(phases) + 1]] <- list(objective = utils::tail(fit$objective, 1), iterations = fit$iterations,
       n_steps = fit$n_steps, n_accepted = fit$n_accepted, stale = fit$stale)
     if (!isTRUE(setup$adaptive)) break
-    # 標準差連著三個階段都是 0：回不來了，重放格點只是在捨入誤差裡打轉
+    # The standard deviation is 0 in three stages in a row: it cannot come back, and placing the grid again only
+    # moves around within the rounding error
     n_zero <- if (length(fit$unbounded) > 0) n_zero + 1 else 0
     if (n_zero == 3) break
     sized <- with_units(plan[setup$params], setup$unit)
@@ -654,7 +704,7 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
     diff_u <- ifelse(same_inf, 0, abs(u_new - u_old))
     change <- if (length(diff_u) == 0) 0 else max(diff_u)
     n_full <- sum(!vapply(phases, `[[`, logical(1), "stale"))
-    # 也看這個階段讓目標函數增加多少：不到 tol 就是已經停了
+    # Also looks at how much this stage increases the objective: less than tol means that it has already stopped
     gain <- utils::tail(fit$objective, 1) - fit$objective[1]
     settled <- isTRUE(gain < tol) || (change < still && isTRUE(gain < 1e-4))
     if (!is.null(setup$laplace) && n_shrink < 8 && left >= 1 && isTRUE(gain < 0.1) && (length(near_zero) == 0 || !fit$stale && settled)) {
@@ -668,15 +718,19 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
         next
       }
     }
-    # 格點一直過時（起始值很遠，每走幾步就要重放）：只要還在往上就繼續，最後由 max_iter 停
+    # The grid keeps going stale (the starting values are far away, and it has to be placed again every few steps):
+    # go on as long as the objective still rises, in the end max_iter stops it
     np <- length(phases)
     stuck <- np >= 20 * max_phases && !isTRUE(phases[[np]]$objective - phases[[np - 20]]$objective > 1e-3)
-    # 重放格點之後一直比更早的階段低：斜率跑到幾億，15 個節點接不住，再重放也沒有用
-    # 比的是剛放好格點時的值；一個階段走到最後時格點可能已經不準
+    # After the grid is placed again it stays lower than in earlier stages: a slope has run to several hundred
+    # million, 15 nodes cannot catch it, and placing the grid again does not help
+    # The values compared are those right after the grid was placed; at the end of a stage the grid may already be
+    # inaccurate
     lost <- np > 6 && isTRUE(max(begins[seq(np - 2, np)]) < max(begins[seq_len(np - 3)]) - 1)
     if (lost) fit$converged <- FALSE
     done <- !fit$stale && settled
-    # 格點放好之後每個階段還是往同一個方向走一點（3 個節點的變數，標準差小的時候）：在會跟著走的格點上直接走牛頓步
+    # With the grid placed well, every stage still moves a little in the same direction (variables with 3 nodes,
+    # when the standard deviation is small): take Newton steps directly on a grid that moves along
     if (!lost && !done && !stuck && !fit$stale && climbed < 3 && change > 1e-3 && n_full - n_before >= 3 && newton && accelerate && left >= 1) {
       climbed <- climbed + 1
       up <- tryCatch(climb_moving(cm, plan, setup, fit$values), error = function(e) NULL)
@@ -692,12 +746,14 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
       break
     }
     init <- fit$values
-    # 每個階段只走得了幾步、離最大值還遠：在觀察資料的目標函數上走幾步牛頓，每次求值都重放格點
+    # Each stage can take only a few steps and the maximum is still far away: take a few Newton steps on the
+    # observed-data objective, placing the grid again at every evaluation
     if (np %in% (8 * 2^(0:6)) && newton && accelerate && fit$stale && isTRUE(begins[np] >= max(begins) - 1)) {
       init <- tryCatch(climb_moving(cm, plan, setup, init), error = function(e) NULL) %||% init
     }
   }
-  # 最後一個階段參數還動了多少：格點放在階段開始的位置，動得多時格點不在估計值上
+  # How much the parameters still moved in the last stage: the grid is placed at the start of the stage, so after
+  # a large move it is not at the estimates
   fit$grid_lag <- if (isTRUE(setup$adaptive)) change else 0
   if (length(near_zero) > 0) fit[c("near_zero", "cm", "plan")] <- c(list(near_zero), full)
   fit$phases <- do.call(rbind, lapply(phases, as.data.frame))
@@ -705,9 +761,12 @@ ecm_phases <- function(cm, plan, setup, init, adapt, max_phases, max_iter, tol, 
   fit
 }
 
-# 適應式格點過時了沒有：每個人的事後平均相對這個階段開始時移動超過半個標準差，或標準差變了 1.5 倍以上。
-# 格點固定、先驗的變異數卻一直縮小時，數值積分會失真（先驗密度集中在某個節點上，目標函數沒有上界），
-# 所以要在走遠之前換格點。只用在會移動的格點：列舉的離散變數與固定格點不換
+# Whether the adaptive grid has gone stale: the posterior mean of a person has moved by more than half a
+# standard deviation from the start of this stage, or the standard deviation has changed by a factor of 1.5 or
+# more. When the grid is fixed while the prior variance keeps shrinking, the numerical integral is distorted
+# (the prior density concentrates on one node and the objective has no upper bound), so the grid has to be
+# changed before going far. Used only for grids that move: enumerated discrete variables and fixed grids are not
+# changed
 grid_stale <- function(setup, weights, shift = 0.5, ratio = 1.5) {
   arr <- setup$node_array
   if (!isTRUE(setup$adaptive) || is.null(arr) || is.null(weights) || length(dim(arr)) != 3 ||
@@ -733,7 +792,8 @@ grid_stale <- function(setup, weights, shift = 0.5, ratio = 1.5) {
   }
 }
 
-# 參數重合的類別：類別 k、l 的參數相同時，每個單位的後驗比 w_ik / w_il 都相同。回傳各組的類別編號
+# Classes with coinciding parameters: when classes k and l have the same parameters, the posterior ratio
+# w_ik / w_il is the same for every unit. Returns the class numbers of each group
 same_class_groups <- function(w, tol = 1e-4) {
   avg <- colMeans(w)
   ok <- which(avg > 1e-8)
@@ -758,26 +818,32 @@ climb_moving <- function(cm, plan, setup, values) {
   blocks <- with_units(plan[setup$params], setup$unit)
   m <- marginal_frame(cm, setup, blocks, values, with_jacobian = FALSE)
   if (m$p == 0 || m$p > 200) return(NULL)
-  # 曲率在停住的格點上算（Louis 的公式），梯度與目標函數每次都重放格點
+  # The curvature is computed on the grid held still (the formula of Louis); the gradient and the objective place
+  # the grid again every time
   m$hessian <- \(u) frozen_hessian(cm, setup, blocks, m, u, m$lp(u)$setup)
   if (m$p <= 40 && narrow_latent(cm, setup, values)) m <- plain_differences(m, unlist(lapply(blocks, free_is_linear))[!is.na(unlist(m$index))])
   out <- newton_climb(m, n = 6, max_eval = 1000)
   if (!is.null(out)) attr(out, "at") <- NULL
   out
 }
+
+# ECM of one stage (fixed nodes)
 ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = TRUE, cm_steps = 1) {
   prior <- if (setup$use_prior) "map" else "ml"
-  # 積分變數在所有節點上的值只由格點決定，整個 ECM 階段共用（一次求值所有節點）
+  # The values of the integration variable at all nodes are decided only by the grid and are shared by the whole
+  # ECM stage (one evaluation for all nodes)
   if (!is.null(setup$latent) || isTRUE(setup$joint)) {
-    # 整欄堆疊（列 × 節點）要用時才建（stacked_of()），全走仿射快速路徑的模型不配置
+    # The full-column stack (rows × nodes) is built only when it is needed (stacked_of()); models that take only the
+    # affine fast path do not allocate it
     setup$stack_cache <- new.env(parent = emptyenv())
     setup$stack_init <- init
   }
-  # 沒有範圍的參數用自己的單位（R/scale.R）
-  # ecm_phases() 固定在 0 旁邊的標準差沒有步驟，它的先驗仍然在目標函數裡
+  # Parameters without a range use their own unit (R/scale.R)
+  # A standard deviation that ecm_phases() holds next to 0 has no step; its prior is still in the objective
   moves <- Filter(\(b) any(b$free %||% TRUE), plan[setup$params])
   blocks <- laplace_blocks(with_units(lapply(moves, ecm_filter_block, setup = setup), setup$unit), setup)
-  # 每一列在目標函數裡剛好算一次；不是的話寧可停下來，也不給漏掉資料的估計值
+  # Every row counts exactly once in the objective; if not, it is better to stop than to give estimates that leave
+  # out data
   used <- ecm_rows_used(cm, setup)
   if (any(abs(used$used - used$times) > 1e-6 * used$times)) {
     k <- which.max(abs(used$used - used$times))
@@ -787,15 +853,15 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   trial_env <- new.env(parent = emptyenv())
   trial_env$active <- FALSE
   setup$trial_env <- trial_env
-  # 怎麼走都不變的元素（diff_pair()），整個階段共用
+  # Elements for which no move changes anything (diff_pair()), shared by the whole stage
   setup$sizes <- new.env(parent = emptyenv())
-  # 一個狀態：值、目標函數、節點權重（下一次 E 步直接用）
+  # A state: values, objective, node weights (used directly by the next E step)
   evaluate <- function(values) {
     o <- ecm_objective(cm, setup, values)
     list(values = o$values %||% values, objective = o$value, weights = o$weights, x = o$x)
   }
   cm_list <- ecm_steps(cm, setup, blocks, cm_steps)
-  # 一輪 ECM：用狀態裡的權重做 E 步，依計畫順序跑 CM 步
+  # One round of ECM: the E step uses the weights in the state, then the CM steps run in the order of the plan
   step <- function(state, trial = FALSE) {
     trial_env$active <- trial
     laplace_use(setup, state)
@@ -807,7 +873,8 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   toward_boundary <- character()
   n_leave <- 0
   climbs <- 0
-  # 走得慢時（截距與斜率幾乎完全相關、變異數很小），在觀察資料的目標函數上走幾步牛頓。第 25、50、100、... 次迭代試一次
+  # When progress is slow (intercept and slope almost perfectly correlated, a very small variance), take a few
+  # Newton steps on the observed-data objective. Tried once at iterations 25, 50, 100, ...
   climb <- function(state) {
     if (!newton || !accelerate || isTRUE(setup$kinks) || !is.null(setup$laplace) || !is.null(setup$bifactor)) return(NULL)
     fixed <- setup
@@ -816,7 +883,7 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     if (m$p == 0 || m$p > 200) return(NULL)
     values <- newton_climb(m, n = 4, max_eval = 1000)
     if (is.null(values)) return(NULL)
-    # 格點涵蓋不到那裡時少走一點
+    # When the grid does not cover that place, move less far
     u0 <- ecm_pack(blocks, state$values)
     u1 <- ecm_pack(blocks, values)
     ok <- is.finite(u0) & is.finite(u1)
@@ -832,7 +899,8 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
       j <- tryCatch(climb(state), error = function(e) NULL)
       if (!is.null(j)) return(j)
     }
-    # 一個元素往無窮遠漂時不會停下來，其他停在界上的元素不等到停了才看
+    # While one element drifts to infinity the run does not stop, so the other elements that stopped at a bound are
+    # looked at now, without waiting for the run to stop
     if (n_leave < 6) {
       n_leave <<- n_leave + 1
       j <- leave_bound(cm, setup, blocks, state, evaluate, 0.01)$state
@@ -845,7 +913,8 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     }
     j
   }
-  # 目標函數不再變動時看一階條件。還有元素能往上走就從那裡繼續，走不動就不算收斂
+  # When the objective no longer changes, look at the first-order condition. If some element can still go up,
+  # continue from there; if it cannot move, this does not count as converged
   settle <- function(state) {
     zero <- laplace_try_zero(cm, setup, blocks, state, evaluate)
     if (!is.null(zero)) return(list(state = zero, names = character()))
@@ -858,8 +927,10 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   }
   start <- evaluate(init)
   stale <- grid_stale(setup, start$weights)
-  # laplace() 且積分變數的標準差很小時，u 動一點，節點就接不住，目標函數大幅下降。從那裡重放格點會離開極大點，
-  # 所以只走一部分，走到節點還接得住、目標函數不下降的地方。都不行時留在原來的點
+  # With laplace() and a very small standard deviation of the integration variable, a small move of u takes it out
+  # of reach of the nodes and the objective drops a lot. Placing the grid again from there would leave the
+  # maximum, so go only part of the way, to where the nodes still reach and the objective does not go down. If
+  # nothing works, stay at the original point
   keep_near <- if (!is.null(setup$laplace)) function(old, new) {
     if (!stale(new) || isTRUE(new$objective >= old$objective)) return(NULL)
     u0 <- ecm_pack(blocks, old$values)
@@ -871,7 +942,8 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     }
     old
   }
-  # 標準差（尺度）縮到幾乎是 0。目標函數往下掉時是捨入誤差；還在往上時，縮到 scale_floor() 以下又繼續縮就不會回來了
+  # A standard deviation (scale) has shrunk to almost 0. When the objective falls this is rounding error; when it
+  # still rises, one that is below scale_floor() and keeps shrinking will not come back
   degenerate <- function(old, new) {
     if (length(sunk_scales(cm, setup, new$values)) > 0) return(TRUE)
     if (went_down(old, new)) return(length(zero_scales(cm, setup, old$values, old$weights)) > 0)
@@ -885,7 +957,8 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     ecm_plain(start, step, max_iter, tol, \(v) ecm_pack(blocks, v), jump, stale, settle, degenerate)
   }
   final <- run$state
-  # 壓縮過：權重除掉人數。以類為單位算完平均與標準差，最後才展開回每個人
+  # Collapsed: divide the weights by the number of persons. The means and standard deviations are computed with
+  # classes as units, and expanded back to every person only at the end
   weights <- if (is.null(setup$freq)) final$weights else final$weights / setup$freq
   out <- list(
     weights = weights,
@@ -913,8 +986,9 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   if (isTRUE(setup$discrete)) {
     out$posterior <- weights
     colnames(out$posterior) <- setup$nodes[, 1]
-    # 每個人的類別事後機率都一樣：各類的參數相同，資料分不出類別。等類別的起始值讓 ECM 每一步都保持
-    # 對稱，停在這一點而且回報收斂（梯度是 0，但不是極大點）
+    # All persons have the same posterior class probabilities: the classes have the same parameters and the data
+    # cannot tell them apart. Starting values with equal classes make ECM stay symmetric at every step, so it stops
+    # at this point and reports convergence (the gradient is 0, but it is not a maximum)
     spread <- if (nrow(weights) > 1 && ncol(weights) > 1) max(apply(weights, 2, \(x) max(x) - min(x))) else NA_real_
     out$identical_classes <- is.finite(spread) && spread < 1e-8
     if (out$identical_classes) {
@@ -923,8 +997,10 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
         "symmetric point when it starts from equal classes, and it is not a maximum. Give `init` with different ",
         "values per class (for example a high and a low probability). The fit has converged = FALSE.", call. = FALSE)
     } else if (ncol(weights) > 2 && nrow(weights) > 1) {
-      # 只有一部分的類別重合（例如三類裡的兩類）。有些模式本來就分不出某些類別（例如 DINA 的 Q 矩陣分不開
-      # 兩種組型），和估計值無關：把參數打散後仍然重合的不算。打散量用固定數列，不動使用者的亂數
+      # Only some of the classes coincide (for example two out of three). Some models cannot tell certain classes
+      # apart by design (for example when the Q matrix of DINA does not separate two patterns), whatever the estimates
+      # are: classes that still coincide after the parameters are scattered do not count. The scatter uses a fixed
+      # sequence and does not touch the user's random numbers
       same <- same_class_groups(weights)
       if (length(same) > 0) {
         u <- ecm_pack(blocks, final$values)
@@ -960,8 +1036,10 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
   structure(out, class = "jaba_cond_ecm")
 }
 
-# 一輪 ECM 的 CM 步，照執行順序排好。每個步驟是函數 f(values, weights)，回傳新的值。
-# 同一題的斜率與截距（切點）合成一組，一步解完整的牛頓方程（cm_newton_group()），排在組裡第一個區塊的位置。
+# The CM steps of one ECM round in the order of execution. Each step is a function f(values, weights) that returns
+# new values.
+# The slope and the intercept (cutpoints) of an item form one group that solves the full Newton equations in one step
+# (cm_newton_group()), at the place of the first block of the group.
 ecm_steps <- function(cm, setup, blocks, cm_steps = 1) {
   groups <- Filter(\(g) g$D > 1, mh_groups(cm, blocks[setdiff(names(blocks), names(setup$m_step))]))
   grouped <- unlist(lapply(groups, `[[`, "vars"))
@@ -969,7 +1047,7 @@ ecm_steps <- function(cm, setup, blocks, cm_steps = 1) {
   steps <- list()
   add <- function(run) steps[[length(steps) + 1]] <<- run
   add_group <- function(g) {
-    # 現在就取值：迴圈的 g 之後會換
+    # Take the value now: g of the loop changes later
     force(g)
     add(\(values, weights) cm_newton_group(cm, setup, g, values, weights, curvature, cm_steps))
   }
@@ -992,9 +1070,10 @@ ecm_steps <- function(cm, setup, blocks, cm_steps = 1) {
   steps
 }
 
-# 使用者寫的 M 步。f(x, target, values, posterior) 回傳變數的新值。target(x) 是每個元素的期望對數密度（含先驗），
-# posterior 是 E 步的結果：nodes（人 × 節點 × 維度）與 weights（人 × 節點，每列加起來是 1）。
-# EM 要求期望對數密度不下降，下降就停下來說是哪個變數
+# M step written by the user. f(x, target, values, posterior) returns the new value of the variable. target(x)
+# is the expected log density of each element (including the prior), and posterior is the result of the E step:
+# nodes (persons × nodes × dimensions) and weights (persons × nodes, each row sums to 1).
+# EM requires that the expected log density does not go down; if it does, stop and say which variable it is
 own_m_step <- function(cm, setup, b, f) {
   force(b)
   force(f)
@@ -1030,11 +1109,14 @@ check_m_step <- function(cm, plan, m_step) {
   }
 }
 
-# 收斂的第二個條件（一階條件）。權重固定時，期望目標的導數就是邊際目標的導數（EM 的恆等式），所以只要在每個
-# 區塊多算幾次期望目標。每個元素的缺口是「一步牛頓能讓目標增加多少」，和參數的單位無關。
-# 在界上的元素，無界尺度的導數一定是 0：改在原尺度往界內試幾個點（單邊的條件）。
-# 回傳 gap（有名字的向量）與 values（每個元素各自往上走之後的值）。只看有逐元素期望目標的區塊，
-# 其他的（Dirichlet、共變數矩陣）是精確的最大值
+# Second condition for convergence (the first-order condition). With fixed weights, the derivative of the
+# expected target is the derivative of the marginal target (the EM identity), so a few more evaluations of the
+# expected target in each block are enough. The gap of each element is "how much one Newton step can increase
+# the target", which does not depend on the unit of the parameter. For elements at a bound the derivative on the
+# unbounded scale is always 0: try a few points inside the bound on the original scale instead (a one-sided
+# condition). Returns gap (a named vector) and values (the values after each element has gone up by itself).
+# Looks only at blocks with an elementwise expected target; the others (Dirichlet, covariance matrices) are
+# exact maxima
 first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
   values <- state$values
   gap <- numeric()
@@ -1054,7 +1136,7 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
     }
     f0 <- f(x)
     out <- numeric(n)
-    # 試 e 這些元素的新值，留下變高的
+    # Tries new values for the elements e and keeps those that go up
     try_at <- function(e, x_new) {
       x1 <- replace(x, e, x_new)
       f1 <- f(x1)
@@ -1075,7 +1157,7 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
         d <- diff_pair(\(w) f(replace(x, inside, back(inside, w)))[unit[inside]], u[inside], f0[unit[inside]], h)
         step <- newton_move(d$grad, d$hess, u[inside], sup_at(b$support, inside), cap = 1)
         gain <- abs(d$grad * step) / 2
-        # 兩邊都比較低（含 lasso 的尖點）就是極大
+        # When both sides are lower (including the kink of the lasso) it is a maximum
         gain[!is.finite(gain) | pmax(d$fp, d$fm) <= f0[unit[inside]]] <- 0
         out[inside] <- gain
         if (any(gain > 1e-6)) {
@@ -1106,10 +1188,13 @@ first_order_gap <- function(cm, setup, blocks, state, h = 1e-4) {
   list(gap = gap, values = values)
 }
 
-# 一次只看一個元素的條件不夠的地方：a * (theta - b) 的 a 在下界 0 時，b 怎麼動概似都不變，而 b 在錯的一邊時 a 也不想
-# 離開 0。所以在界上的元素讓別的參數失去斜率時，試著一起動：在界上的往裡面走一點，那些參數在這裡重新找最大值，
-# 目標函數變高就從那裡繼續。先一起試，沒有變高再一個一個試。走多遠看同一個區塊其他元素離界的距離，和單位無關。
-# 回傳 list(state, names)，沒有更好的點就是 NULL
+# Where the condition on one element at a time is not enough: when the a of a * (theta - b) is at its lower
+# bound 0, no move of b changes the likelihood, and when b is on the wrong side a does not want to leave 0
+# either. So when elements at a bound take away the slope of other parameters, try to move them together: the
+# elements at the bound go a little inwards, those parameters search for their maximum again there, and if the
+# objective is higher, continue from there. First try all together, and if it is not higher, one by one. How far
+# to go depends on the size of the parameter, see below. Returns list(state, names), or NULL when there is no better
+# point
 leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone = 30) {
   usable <- Filter(\(b) b$update %in% grid_updates && length(b$mvn_children) == 0 && b$n_elem > 0, blocks)
   is_open <- \(b) all(sup_open(b$support))
@@ -1123,7 +1208,8 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
       has <- is.finite(s)
       if (!any(has)) next
       far <- abs(x - s)
-      # 大小看資料與模型（R/scale.R），不看其他元素現在的值：有一題的斜率很大時，其他題還是在範圍裡
+      # The size follows the data and the model (R/scale.R), not the current values of the other elements: when one
+      # item has a very large slope, the other items are still inside the range
       ref <- pmax(sizes[[b$var]], stats::median(abs(start - s)[has]))
       ref <- pmin(ref, abs(rep_len(sup_side(b$support, 3 - side), b$n_elem) - s) / 2)
       e <- which(has & far < 1e-3 * ref & rep_len(b$free %||% TRUE, b$n_elem))
@@ -1138,7 +1224,7 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
     for (i in seq_len(nrow(edge))) values[[edge$var[i]]][edge$elem[i]] <- edge$bound[i] + frac * edge$ref[i]
     values
   }
-  # 在界上時概似完全不看的元素（先驗不算）
+  # Elements that the likelihood does not look at at all when at the bound (the prior does not count)
   near <- put(state$values, edges, 0)
   no_prior <- setup
   no_prior$use_prior <- FALSE
@@ -1156,7 +1242,8 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
   }, usable)
   if (length(lost) == 0) return(NULL)
   setup$sizes <- new.env(parent = emptyenv())
-  # a * (theta - b) 的 a 縮到 0 時 b 可以跑到 1e15（兩者的乘積不變）。那裡差分量不到，從原來的大小出發
+  # When the a of a * (theta - b) shrinks to 0, b can run to 1e15 (their product does not change). Differences
+  # cannot measure anything there, so start from the original size
   from <- state$values
   for (b in lost) {
     x <- as.numeric(from[[b$var]])
@@ -1184,7 +1271,8 @@ leave_bound <- function(cm, setup, blocks, state, evaluate, min_gain, max_alone 
   list(state = best, names = unique(unlist(lapply(seq_len(nrow(edges)), \(i) block_names(blocks[[edges$var[i]]])[edges$elem[i]]))))
 }
 
-# 每個在目標函數裡的宣告，它的每一列算了幾次。積分變數的子宣告依單位加總，讀不到單位的列會被漏掉
+# How many times each row of every declaration in the objective is counted. The child declarations of the
+# integration variable are summed by unit, and rows that read no unit would be left out
 ecm_rows_used <- function(cm, setup) {
   decls <- unique(c(setup$latent_decls, vapply(setup$prior_list, `[[`, integer(1), "decl"),
     if (isTRUE(setup$discrete)) setup$latent_prior, setup$other_decls))
@@ -1213,7 +1301,8 @@ ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(s
   tries <- 0
   history <- list()
   for (it in seq_len(max_iter)) {
-    # 目標函數一直不是有限的數：起始值太離譜，跑再久也一樣
+    # The objective is never a finite number: the starting values are too far off, and a longer run will not change
+    # that
     if (it > 10 && !any(is.finite(trace))) break
     new <- step(state)
     trace <- c(trace, new$objective)
@@ -1226,7 +1315,8 @@ ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(s
         history <- list()
       }
     }
-    # 標準差縮到幾乎是 0：目標函數只剩下捨入誤差或沒有上界，停在前一點
+    # A standard deviation has shrunk to almost 0: the objective has only rounding error left or no upper bound, so
+    # stop at the previous point
     if ((it %% 5 == 0 || went_down(state, new)) && degenerate(state, new)) {
       trace <- trace[-length(trace)]
       break
@@ -1252,10 +1342,11 @@ ecm_plain <- function(state, step, max_iter, tol, pack, jump = NULL, stale = \(s
     stale = moved, history = history, not_stationary = not_stationary)
 }
 
-# SQUAREM（Varadhan 與 Roland，2008，S3 步長）。
-# s0 是 x，s1 是 F(x)。每一輪先算 s2 = F(F(x))，在無界尺度上外插出 xa，
-# 再跑一步 F(xa)。F(xa) 的目標函數不低於 s2 才採用，否則保留兩步普通的 ECM。
-# 軌跡記的是 s1 的目標函數，所以不會下降。
+# SQUAREM (Varadhan and Roland, 2008, S3 step length).
+# s0 is x, s1 is F(x). Each round first computes s2 = F(F(x)), extrapolates to xa on the unbounded scale,
+# and then runs one more step F(xa). F(xa) is accepted only when its objective is not lower than that of s2;
+# otherwise the two ordinary ECM steps are kept.
+# The trace records the objective of s1, so it does not go down.
 ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, stale = \(state) FALSE,
                         settle = \(state) NULL, degenerate = \(old, new) FALSE, keep_near = NULL) {
   not_stationary <- character()
@@ -1285,7 +1376,8 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
     u0 <- ecm_pack(blocks, s0$values)
     u1 <- ecm_pack(blocks, s1$values)
     u2 <- ecm_pack(blocks, s2$values)
-    # 落在支撐邊界上的元素（無界尺度是 ±Inf）不外插，直接用 s2 的值
+    # Elements on the boundary of the support (±Inf on the unbounded scale) are not extrapolated, they take the
+    # value of s2 directly
     ok <- is.finite(u0) & is.finite(u1) & is.finite(u2)
     d1 <- (u1 - u0)[ok]
     d2 <- (u2 - 2 * u1 + u0)[ok]
@@ -1294,13 +1386,14 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
     moved <- stale(s2)
     if (!moved && any(ok) && is.finite(s_d1) && is.finite(s_d2) && s_d2 > 0) {
       alpha <- min(-sqrt(s_d1 / s_d2), -1)
-      # 外插到格點涵蓋不到的地方時，那裡的目標函數不可信：縮短外插（alpha = -1 就是 s2），最多四次
+      # When the extrapolation reaches a place that the grid does not cover, the objective there cannot be trusted:
+      # shorten the extrapolation (alpha = -1 is s2), at most four times
       for (try in 1:5) {
         ua <- u2
         ua[ok] <- u0[ok] - 2 * alpha * d1 + alpha^2 * d2
         sa <- tryCatch({
           xa <- evaluate(ecm_unpack(blocks, ua, s0$values))
-          # 目標函數不是有限的點沒有權重可以走下一步
+          # A point where the objective is not finite has no weights for the next step
           if (is.finite(xa$objective)) list(x = xa, fx = if (stale(xa)) NULL else step(xa, trial = TRUE))
         }, error = function(e) NULL)
         if (!is.null(sa) && !is.null(sa$fx)) n_steps <- n_steps + 1L
@@ -1353,7 +1446,8 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
       if (moved) break
     }
   }
-  # 只走得了一部分、又幾乎沒有變高：就是停住了，看一階條件
+  # Only part of the way was possible, with almost no gain: this means that it has stopped, so look at the
+  # first-order condition
   if (moved && !is.null(near) && s1$objective - trace[1] < tol) {
     left <- settle(s1)
     converged <- is.null(left)
@@ -1364,7 +1458,8 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, jump = NULL, 
     stale = moved, history = history, not_stationary = not_stationary)
 }
 
-# 區塊的值和無界尺度向量之間的轉換（SQUAREM、cond_se、marginal_frame 與 cond_check_ecm 共用）
+# Conversion between the values of the blocks and the vector on the unbounded scale (shared by SQUAREM, cond_se,
+# marginal_frame and cond_check_ecm)
 ecm_pack <- function(blocks, values, ordered_free = FALSE) {
   as.numeric(unlist(lapply(blocks, \(b) block_to_free(b, values[[b$var]], ordered_free = ordered_free)), use.names = FALSE))
 }
@@ -1380,7 +1475,7 @@ ecm_unpack <- function(blocks, u, values, ordered_free = FALSE) {
   values
 }
 
-# ---- 設定：積分變數、節點、目標函數包含哪些宣告 ---------------------------------
+# ---- Setup: integration variables, nodes, which declarations the objective contains ---
 
 ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE) {
   no_variational(cm)
@@ -1391,8 +1486,10 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   setup <- list(latent = NULL, params = cm$est_vars, latent_decls = integer(), weighted_decls = integer(),
     discrete = FALSE, shape_cache = new.env(parent = emptyenv()))
   for (v in latent) stop_truncated_latent(cm, v, defining_decl(cm, v)[1])
-  # 好幾個變數一起積分（SEM 的 eta1、eta2），或一維常態的先驗依參數而定：聯合積分，通用的適應式格點
-  # 好幾個積分變數、enumerate() 與 quadrature() 混用、屬性矩陣（聯合離散區塊）走聯合積分
+  # Several variables integrated together (eta1 and eta2 in SEM), or a one-dimensional normal whose prior depends
+  # on parameters: joint integration, with the general adaptive grid
+  # Several integration variables, a mix of enumerate() and quadrature(), and attribute matrices (joint discrete
+  # blocks) go through joint integration
   joint_vars <- c(latent, enumerated)
   bf <- if (length(latent) == 2 && length(enumerated) == 0) bifactor_shape(cm, plan, latent) else NULL
   if (!is.null(bf)) {
@@ -1409,8 +1506,9 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     enumerated <- character()
   }
   if (length(enumerated) == 1) {
-    # 列舉積分（|> enumerate()）：節點是離散變數的每個值，節點的先驗權重是它的先驗
-    # （依參數而定，每次算目標函數時重算）
+    # Integration by enumeration (|> enumerate()): the nodes are the values of the discrete variable, and the prior
+    # weight of a node is its prior (it depends on the parameters and is recomputed every time the objective is
+    # computed)
     lb <- plan[[enumerated]]
     if (lb$update != "discrete") {
       stop(sprintf("jaba: `%s` is marked enumerate() but is not a categorical or Bernoulli variable", enumerated),
@@ -1434,19 +1532,20 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     stoch <- setdiff(stoch, lb$prior_decl)
   }
   if (length(latent) == 1 && plan[[latent]]$update == "mvnormal") {
-    # 多變量常態：先驗平均與共變數要是常數，節點是乘積 Gauss–Hermite 格點 m + A z（A A' = 共變數）
+    # Multivariate normal: the prior mean and covariance must be constant, and the nodes are the product
+    # Gauss–Hermite grid m + A z (A A' = covariance)
     lb <- plan[[latent]]
     if (length(lb$mvn_children) > 0) {
       stop(sprintf("jaba: multi_normal() declarations reading the integrated variable `%s` are not supported", latent),
         call. = FALSE)
     }
     pr <- mvn_prior(cm, lb$prior_decl, cm$values)
-    # 平均與共變數的式子有沒有讀到未固定的估計變數
+    # Whether the expressions of the mean and the covariance read estimated variables that are not fixed
     prior_args <- jaba.graph::ir_dist_args(cm$ir$decls[[lb$prior_decl]])
     reads_param <- expr_reads_free_est(cm, prior_args)
     constant <- !reads_param && pr$shared && nrow(unique(pr$mean)) == 1
     D <- lb$dim
-    # 乘積格點建之前先檢查記憶體（n^D 列的格點本身就可能很大）
+    # Check the memory before the product grid is built (the grid itself, with n^D rows, may be very large)
     setup$kinks <- has_kinks(cm, child_decls(lb), latent)
     nn <- node_counts(n_nodes, stats::setNames(default_nodes(D, kinks = setup$kinks), latent), model_points(cm, latent))
     setup$n_nodes <- nn$n
@@ -1457,7 +1556,8 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     gh <- gauss_hermite(n_gh)
     grid <- as.matrix(expand.grid(rep(list(gh$nodes), D)))
     logw <- rowSums(log(as.matrix(expand.grid(rep(list(gh$weights), D)))))
-    # 格點放在起始值的先驗上：中心是平均的平均，A A' 是第一個人的共變數
+    # The grid is placed on the prior at the starting values: the centre is the mean of the means, and A A' is the
+    # covariance of the first person
     m0 <- colMeans(pr$mean)
     cov0 <- solve(pr$prec[[1]])
     A <- t(chol(cov0))
@@ -1470,9 +1570,10 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     setup$latent_prior <- lb$prior_decl
     setup$latent_prior_elem <- seq_len(lb$n_units)
     if (!constant) {
-      # 先驗依參數而定（例如 Phi 要估）：格點固定，節點的先驗權重改成目前參數下的多變量常態密度
-      # 除以格點的基準密度 N(m0, cov0)。這樣邊際目標仍是同一個積分的數值近似，
-      # Phi 的 M 步（節點權重下的二階動差）就是精確的，ECM 保持單調
+      # The prior depends on parameters (for example Phi is estimated): the grid is fixed, and the prior weight of a
+      # node becomes the multivariate normal density at the current parameters divided by the base density of the
+      # grid, N(m0, cov0). The marginal target is then still a numerical approximation of the same integral, the M
+      # step of Phi (second moments under the node weights) is exact, and ECM stays monotone
       setup$prior_varies <- TRUE
       setup$latent_prior <- lb$prior_decl
       setup$latent_prior_elem <- seq_len(lb$n_units)
@@ -1500,7 +1601,8 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
     }
     a <- decl_args(cm, lb$prior_decl, cm$values)
     constant <- constant_normal_prior(cm, lb)
-    # 積分只要先驗是常態；條件分配是不是常態（PG 可以抽）不重要，次序反應的 theta 在 Gibbs 是 MH 區塊
+    # Integration only needs a normal prior; whether the conditional distribution is normal (can be drawn with PG)
+    # does not matter: theta of ordinal responses is an MH block in Gibbs
     normal_prior <- cm$ir$decls[[lb$prior_decl]]$dist == "dnorm" && !cm$ir$decls[[lb$prior_decl]]$truncated
     if (!normal_prior || !constant) {
       stop(sprintf("jaba: `%s` needs a normal prior with a constant mean and sd for quadrature", latent),
@@ -1544,8 +1646,9 @@ ecm_setup <- function(cm, plan, prior, n_nodes, adaptive = NULL, analytic = TRUE
   laplace_setup(cm, plan, setup)
 }
 
-# 積分是一個單位（人）接一個單位做的，所以子宣告的每一列要剛好讀一個單位。讀到兩個以上時（theta[p1] - theta[p2]、
-# theta[1:N]、兩個人的類別），概似不能拆成單位的乘積，這些列會被漏掉：在計算之前就停
+# The integration is done unit by unit (person by person), so each row of a child declaration must read exactly
+# one unit. With two or more (theta[p1] - theta[p2], theta[1:N], the classes of two persons) the likelihood
+# cannot be split into a product over units, and these rows would be left out: stop before computing anything
 check_unit_rows <- function(cm, setup) {
   for (ch in setup$latent_children) {
     bad <- which(is.na(ch$elem))
@@ -1554,7 +1657,7 @@ check_unit_rows <- function(cm, setup) {
     vars <- intersect(setup$latent, all.vars(d$rhs))
     v <- vars[vapply(vars, \(w) anyDuplicated(var_reads(cm, w)$row[cm$ir$row_decl[var_reads(cm, w)$row] == ch$decl]) > 0, logical(1))][1]
     if (is.na(v)) v <- vars[1]
-    # 整個變數寫成 theta[1:N]：多半是想要每一列讀自己的那個元素
+    # The whole variable is written as theta[1:N]: most likely each row was meant to read its own element
     whole <- all(vapply(index_calls(d$rhs, v), \(e) length(e) == 3 && !any(all.vars(e[[3]]) %in% d$index_names), logical(1)))
     stop(sprintf("jaba: %d of %d rows of `%s` read more than one element of `%s`, which is integrated one element at a time. ",
       length(bad), d$n_rows, d$target, v),
@@ -1567,7 +1670,9 @@ check_unit_rows <- function(cm, setup) {
   invisible()
 }
 
-# 只保留目標函數裡實際出現的子宣告（例如 prior = "ml" 時拿掉超先驗的子宣告，使 E 步與 CM 步目標完全一致）
+# Keeps only the child declarations that really appear in the objective (for example, with prior = "ml" the
+# child declarations of the hyperpriors are removed, so that the E step and the CM steps have exactly the same
+# target)
 ecm_filter_block <- function(b, setup) {
   if (is.null(setup$active_decls)) return(b)
   b$children <- Filter(\(ch) ch$decl %in% setup$active_decls, b$children)
@@ -1575,17 +1680,18 @@ ecm_filter_block <- function(b, setup) {
   b
 }
 
-# 區塊子宣告的編號
+# Numbers of the child declarations of a block
 child_decls <- function(lb) vapply(lb$children, `[[`, integer(1), "decl")
 
-# 一維常態先驗的平均或標準差隨人或參數而變（多群組、潛在迴歸）。條件分配不必是常態：
-# 多類別題的 theta 在 Gibbs 是 MH 區塊，積分時走同一條路
+# The mean or standard deviation of a one-dimensional normal prior varies with persons or parameters (multiple
+# groups, latent regression). The conditional distribution need not be normal: theta of polytomous items is an MH
+# block in Gibbs and takes the same path when it is integrated
 varying_normal_prior <- function(cm, lb) {
   d <- cm$ir$decls[[lb$prior_decl]]
   lb$update %in% c("normal", "mh") && d$dist == "dnorm" && !d$truncated && !constant_normal_prior(cm, lb)
 }
 
-# 先驗是常數的一維常態，而且概似沒有折點：格點可以跟著每個人走
+# One-dimensional normal with a constant prior, and a likelihood without kinks: the grid can follow each person
 default_adaptive <- function(cm, plan) {
   if (moving_grid(cm, plan)) TRUE
 }
@@ -1596,7 +1702,8 @@ moving_grid <- function(cm, plan) {
   lb$update %in% c("normal", "mh") && length(lb$mvn_children) == 0 && !has_kinks(cm, child_decls(lb), lb$var) && constant_normal_prior(cm, lb)
 }
 
-# 一維常態先驗的平均與標準差是不是常數：式子沒有讀到要估的變數，而且每個人的值相同
+# Are the mean and standard deviation of a one-dimensional normal prior constant? The expression reads no variable that is
+# estimated, and the value is the same for every person
 constant_normal_prior <- function(cm, lb) {
   d <- cm$ir$decls[[lb$prior_decl]]
   if (d$dist != "dnorm" || isTRUE(d$truncated)) return(FALSE)
@@ -1606,12 +1713,14 @@ constant_normal_prior <- function(cm, lb) {
   length(unique(a$mean)) == 1L && length(unique(a$sd)) == 1L
 }
 
-# ---- 聯合積分：同一組單位（人）上的好幾個變數 ----------------------------------------
+# ---- Joint integration: several variables on the same set of units (persons) -------------
 
-# 每個積分變數的元素對到單位：一維常態的第 i 個元素是第 i 個人，多變量常態用區塊的 unit_elems。
-# 每個讀到積分變數的宣告，每一列對到一個人（讀好幾個積分變數時要是同一個人）。
-# 先驗宣告（含讀到其他積分變數的，例如 eta2 ~ normal(beta * eta1, ...)）放進 prior_list，
-# 每個節點的先驗權重是它們的對數密度總和，隨參數變動
+# Maps the elements of each integration variable to units: element i of a one-dimensional normal is person i, a
+# multivariate normal uses the unit_elems of the block.
+# In every declaration that reads integration variables, each row belongs to one person (the same person when it
+# reads several of them). The prior declarations (including those that read other integration variables, for
+# example eta2 ~ normal(beta * eta1, ...)) go into prior_list; the prior weight of each node is the sum of their
+# log densities and changes with the parameters
 joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL, analytic = TRUE) {
   parts <- list()
   col <- 0
@@ -1649,7 +1758,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
       levels = lb$levels, block = lb)
     col <- col + ncol(ue)
   }
-  # 每個宣告每一列的人
+  # The person of each row of each declaration
   row_unit <- list()
   put <- function(k, units) {
     key <- as.character(k)
@@ -1680,7 +1789,8 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
   if (length(cont_cols) > 0) {
     setup$kinks <- has_kinks(cm, c(kids, priors), names(Filter(\(p) !p$discrete, parts)))
     moves <- !isFALSE(adaptive) && length(disc_cols) == 0 && !setup$kinks
-    # 給定其他積分變數是常態的變數（速度）排在最後：格點跟著每個人走時 3 個節點就精確
+    # Variables that are normal given the other integration variables (speed) come last: with a grid that follows
+    # each person, 3 nodes are exact
     exact <- if (moves && analytic) normal_given_rest(cm, parts, c(kids, priors)) else character()
     vars <- names(Filter(\(p) !p$discrete, parts))
     if (length(exact) == length(vars)) exact <- exact[-1]
@@ -1703,14 +1813,15 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
   setup$latent_children <- lapply(kids, \(k) list(decl = k, elem = row_unit[[as.character(k)]]))
   setup$latent_decls <- kids
   setup$weighted_decls <- c(kids, priors)
-  # 格點：連續的維度是標準 Gauss–Hermite z，離散的維度是各個值。連續部分的權重是 GH 權重
+  # Grid: the continuous dimensions are standard Gauss–Hermite z, the discrete dimensions are the values
+  # themselves. The weights of the continuous part are the GH weights
   axes <- vector("list", D)
   wax <- vector("list", D)
   for (p in parts) for (j in seq_along(p$cols)) {
     axes[[p$cols[j]]] <- if (p$discrete) p$levels else gh[[p$var]]$nodes
     wax[[p$cols[j]]] <- if (p$discrete) rep(1, length(p$levels)) else gh[[p$var]]$weights
   }
-  # 乘積格點建之前先檢查記憶體
+  # Check the memory before the product grid is built
   ecm_memory_check(cm, n_units, prod(as.numeric(lengths(axes))), D, kids)
   setup$grid_z <- as.matrix(expand.grid(axes))
   setup$logw <- rowSums(log(as.matrix(expand.grid(wax))))
@@ -1723,8 +1834,10 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
   fixed_joint_nodes(cm, setup)
 }
 
-# 不做適應時的固定節點：連續部分放在起始值的先驗上（一維常態：平均與標準差的平均，
-# 多變量常態：第一個人的平均與共變數），節點先驗權重 = GH 權重 − 基準密度（先驗宣告另外加）
+# Fixed nodes when there is no adaptation: the continuous part is placed on the prior at the starting values
+# (one-dimensional normal: mean of the means and of the standard deviations; multivariate normal: mean and
+# covariance of the first person), and the prior weight of a node = GH weight − base density (the prior
+# declarations are added separately)
 fixed_joint_nodes <- function(cm, setup) {
   X <- setup$grid_z
   log_base <- numeric(nrow(X))
@@ -1750,7 +1863,7 @@ fixed_joint_nodes <- function(cm, setup) {
   setup
 }
 
-# 每個人的對數聯合密度（子宣告加先驗宣告，依人加總）
+# Log joint density of each person (child declarations plus prior declarations, summed by person)
 unit_logjoint <- function(cm, setup, values) {
   n <- setup$n_units
   out <- numeric(n)
@@ -1761,7 +1874,7 @@ unit_logjoint <- function(cm, setup, values) {
   out
 }
 
-# 聯合積分變數的值（人 × 維度）
+# Values of the joint integration variables (persons × dimensions)
 get_joint <- function(setup, values) {
   X <- matrix(0, setup$n_units, length(unlist(lapply(setup$parts, `[[`, "cols"))))
   for (p in setup$parts) X[, p$cols] <- matrix(values[[p$var]][as.vector(p$unit_elems)], setup$n_units)
@@ -1770,7 +1883,8 @@ get_joint <- function(setup, values) {
 
 set_joint <- function(setup, values, X) {
   if (!is.null(setup$scatter)) {
-    # 合併過（R/collapse.R）：留下的列可能來自同一類裡不同的人，這些人都要有這一類的值
+    # Collapsed (R/collapse.R): the rows that are kept may come from different persons of the same class, and all
+    # these persons must have the value of the class
     values[[setup$latent]][setup$scatter$elem] <- X[setup$scatter$unit, 1]
     return(values)
   }
@@ -1778,7 +1892,7 @@ set_joint <- function(setup, values, X) {
   values
 }
 
-# 每個維度的先驗標準差（給定其他維度；各單位取最大的）
+# Prior standard deviation of each dimension (given the other dimensions; the largest over the units)
 latent_prior_sd <- function(cm, setup, values) {
   out <- numeric(ncol(setup$grid_z))
   for (p in setup$parts) {
@@ -1791,11 +1905,15 @@ latent_prior_sd <- function(cm, setup, values) {
   out
 }
 
-# 通用的適應式積分：每個人的條件眾數用數值牛頓法（梯度與 Hessian 用中央差分，所有人一起算），
-# 曲率取眾數的負 Hessian。和 adapt_setup() 一樣把格點放成 mu_i + A_i z。
-# 整個計算在 X / S 上做，S 是每個人、每個維度的條件標準差（從先驗的標準差開始，之後由曲率更新）：
-# 差分的步長、曲率的下限、停止的門檻都是相對於 S，所以和資料的單位無關
-# target：換掉每個人的目標（X 是人 × 維度），測試用來和數值的作法比
+# General adaptive quadrature: the conditional mode of each person is found by a numerical Newton's method
+# (gradient and Hessian from central differences, all persons computed together), and the curvature is the
+# negative Hessian at the mode. The grid is placed at mu_i + A_i z, as in adapt_setup().
+# The whole computation is done on X / S, where S is the conditional standard deviation of each person and
+# dimension (starting from the prior standard deviation, then updated by the curvature): the step length of the
+# differences, the lower limit of the curvature and the stopping threshold are all relative to S, so they do not
+# depend on the units of the data
+# target: replaces the target of each person (X is persons × dimensions), used by the tests to compare with the
+# numerical method
 adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, target = NULL) {
   X <- get_joint(setup, values)
   n <- nrow(X)
@@ -1827,7 +1945,8 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     }
     list(f = f0, g = g, H = H)
   }
-  # 負 Hessian 的反矩陣。用特徵值算，尺度差很多時（標準差快到 0）也算得出來
+  # Inverse of the negative Hessian. Computed from the eigenvalues, so it also works when the scales differ a lot
+  # (a standard deviation close to 0)
   inv_neg_hess <- function(H, i) {
     M <- -matrix(H[i, , ], D)
     M <- (M + t(M)) / 2
@@ -1837,7 +1956,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
   for (it in seq_len(max_newton)) {
     d <- derivs(X)
     curv <- vapply(seq_len(D), \(j) -d$H[, j, j], numeric(n))
-    # 步長太大，走到密度是 0 的地方：縮小再算
+    # The step was too long and went to a place with density 0: make it smaller and compute again
     d$g[!is.finite(d$g)] <- 0
     d$H[!is.finite(d$H)] <- 0
     step <- if (D == 1) {
@@ -1845,7 +1964,7 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     } else {
       matrix(t(vapply(seq_len(n), \(i) inv_neg_hess(d$H, i) %*% d$g[i, ], numeric(D))), n)
     }
-    # 每個人各自做步長減半，只接受不下降的步
+    # Step halving is done separately for each person, and only steps that do not go down are accepted
     todo <- rep(TRUE, n)
     for (halving in 1:30) {
       Xn <- X
@@ -1861,7 +1980,8 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
     S[] <- ifelse(is.finite(curv), pmin(S0, S / sqrt(pmax(curv, 1e-6))), S / 30)
     if (max(abs(step)) < 1e-8 && max(abs(log(S / old))) < 1) break
   }
-  # 差分走到密度是 0 的地方（兩個向度的相關快到 1）：那個人的步長縮小再算
+  # The differences reach a place with density 0 (the correlation of two dimensions is close to 1): make the step
+  # length of that person smaller and compute again
   for (try in 1:8) {
     d <- derivs(X)
     bad <- rowSums(!is.finite(d$H)) > 0
@@ -1875,29 +1995,35 @@ adapt_setup_numeric <- function(cm, setup, values, max_newton = 50, h = 1e-3, ta
   arr <- array(0, c(n, Q, D))
   log_base <- matrix(0, n, Q)
   if (D == 1) {
-    # 一維：每個人的尺度就是曲率的平方根倒數，不用逐人分解矩陣
-    # 概似不是對數凹的時候（猜測參數）眾數的曲率可能太小，尺度最多是先驗標準差的兩倍
+    # One dimension: the scale of each person is the inverse square root of the curvature, no matrix has to be
+    # factorised person by person
+    # When the likelihood is not log-concave (guessing parameters) the curvature at the mode may be too small, so
+    # the scale is at most twice the prior standard deviation
     scale <- pmin(S[, 1] / sqrt(pmax(-d$H[, 1, 1], 1e-6)), scale_cap(cm, setup, values))
     arr[, , 1] <- X[, 1] + outer(scale, Z[, 1])
     log_base[] <- outer(-log(scale) - 0.5 * log(2 * pi), 0.5 * Z[, 1]^2, "-")
   } else for (i in seq_len(n)) {
-    # o 是維度的順序：排在後面的維度在給定前面的維度時的條件分配上放節點
-    # 先在 S 的尺度上分解再乘回去：標準差小到 1e-160 時，平方在浮點數裡就是 0
+    # o is the order of the dimensions: the later dimensions have their nodes on the conditional distribution given
+    # the earlier ones
+    # Factorise on the scale of S first and multiply back: with a standard deviation as small as 1e-160 the square
+    # is 0 in floating point
     A <- matrix(0, D, D)
     A[o, o] <- S[i, o] * lower_root(inv_neg_hess(d$H, i)[o, o])
     arr[i, , ] <- sweep(Z %*% t(A), 2, X[i, ], "+")
     log_base[i, ] <- -sum(log(diag(A))) - D / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)
   }
-  # 標準差小到浮點數的精度不夠（1e-308 以下）：密度只剩捨入誤差，目標函數當成 -Inf，和標準差是 0 時一樣
+  # A standard deviation too small for floating point (below 1e-308): only rounding error is left of the density,
+  # and the objective is taken as -Inf, the same as when the standard deviation is 0
   if (any(S0 < .Machine$double.xmin)) log_base[] <- Inf
   placed_setup(cm, setup, values, arr, log_base)
 }
 
-# 節點與基準密度放進 setup
+# Puts the nodes and the base density into setup
 placed_setup <- function(cm, setup, values, arr, log_base) {
   setup$node_array <- arr
   setup$log_prior_nodes <- rep(setup$logw, each = nrow(log_base)) - log_base
-  # 先驗是常數時，節點上的先驗密度先算好，每次 E 步不必重算
+  # When the prior is constant, the prior density at the nodes is computed in advance and need not be recomputed
+  # in every E step
   setup$prior_varies <- !isTRUE(setup$prior_known)
   if (isTRUE(setup$prior_known)) {
     a <- decl_args(cm, setup$prior_list[[1]]$decl, values)
@@ -1910,8 +2036,9 @@ placed_setup <- function(cm, setup, values, arr, log_base) {
   setup
 }
 
-# V 的 Cholesky 因子（下三角）。積分變數的標準差快到 0 時 V 幾乎退化，補到剛好可以分解；
-# 這種擬合由 zero_scales()、sunk_scales() 停下來
+# Cholesky factor of V (lower triangular). When the standard deviation of an integration variable is close to 0,
+# V is almost degenerate and is padded until it can just be factorised;
+# such fits are stopped by zero_scales() and sunk_scales()
 lower_root <- function(V) {
   A <- tryCatch(t(chol(V)), error = function(e) NULL)
   if (!is.null(A)) return(A)
@@ -1925,7 +2052,8 @@ lower_root <- function(V) {
   diag(s)
 }
 
-# 一維適應式格點的尺度上限：先驗標準差的兩倍，每個單位一個值
+# Upper limit of the scale of a one-dimensional adaptive grid: twice the prior standard deviation, one value per
+# unit
 scale_cap <- function(cm, setup, values) {
   p <- setup$prior_list[[1]]
   sd <- rep_len(decl_args(cm, p$decl, values)$sd, length(p$unit))
@@ -1934,14 +2062,15 @@ scale_cap <- function(cm, setup, values) {
   out
 }
 
-# 標準常態的 Gauss-Hermite 節點與權重
+# Gauss-Hermite nodes and weights for the standard normal
 gauss_hermite <- function(n) statmod::gauss.quad.prob(n, "normal")
 
-# 每個人在每個節點的對數概似（積分變數各元素 × 節點）
+# Log-likelihood of each person at each node (elements of the integration variable × nodes)
 node_loglik <- function(cm, setup, values) {
   n <- latent_n(setup, values)
   if (affine_available(setup)) {
-    # 仿射快速路徑（R/affine.R），不適用的子宣告逐一退回整欄求值或逐節點迴圈
+    # Affine fast path (R/affine.R); child declarations for which it does not apply go back, one by one, to
+    # full-column evaluation or to the loop over the nodes
     out <- matrix(0, n, nrow(setup$nodes))
     for (ch in setup$latent_children) {
       ll <- affine_loglik(cm, setup, ch$decl, values, ch$elem)
@@ -1975,7 +2104,8 @@ node_loglik <- function(cm, setup, values) {
   out
 }
 
-# 一個子宣告的單位 × 節點對數概似（整欄求值，不行時逐節點）
+# Log-likelihood of one child declaration by units × nodes (full-column evaluation, or node by node when that is
+# not possible)
 child_loglik_nodes <- function(cm, setup, ch, values, n) {
   rows <- !is.na(ch$elem)
   if (!is.null(stacked_of(setup))) {
@@ -1990,7 +2120,8 @@ child_loglik_nodes <- function(cm, setup, ch, values, n) {
   out
 }
 
-# 積分變數設成第 q 個節點（每個元素或每個單位都設成同一個節點）。setup$nodes 是節點 × 維度
+# Sets the integration variable to node q (every element or every unit to the same node). setup$nodes is
+# nodes × dimensions
 set_node <- function(setup, values, q) {
   if (isTRUE(setup$joint)) return(set_joint(setup, values, matrix(setup$node_array[, q, ], setup$n_units)))
   if (!is.null(setup$scatter)) {
@@ -2005,16 +2136,18 @@ set_node <- function(setup, values, q) {
   values
 }
 
-# 每個人在每個節點的積分變數值（人 × 節點 × 維度）
+# Value of the integration variable of each person at each node (persons × nodes × dimensions)
 node_values <- function(setup, n) {
   if (!is.null(setup$node_array)) return(setup$node_array)
   array(rep(setup$nodes, each = n), c(n, nrow(setup$nodes), ncol(setup$nodes)))
 }
 
-# 適應式積分（Pinheiro 與 Bates 1995 的作法）：每個人的格點改成 mu_i + A_i z，
-# mu_i 是目前參數下積分變數的條件眾數，A_i A_i' 是那裡負 Hessian 的反矩陣。
-# 眾數用多變量常態區塊的條件分配迭代（logit 用 Pólya–Gamma 期望，是單調的 MM 步），
-# 曲率用真正的 Hessian（logit：size p (1 - p)）。節點的先驗權重改成先驗密度除以 N(mu_i, S_i)
+# Adaptive quadrature (the method of Pinheiro and Bates 1995): the grid of each person becomes mu_i + A_i z,
+# where mu_i is the conditional mode of the integration variable at the current parameters and A_i A_i' is the
+# inverse of the negative Hessian there. The mode is found by iterating the conditional distribution of the
+# multivariate normal block (logit uses the Pólya–Gamma expectation, a monotone MM step), and the curvature uses
+# the true Hessian (logit: size p (1 - p)). The prior weight of a node becomes the prior density divided by
+# N(mu_i, S_i)
 adapt_setup <- function(cm, setup, values, max_newton = 100) {
   lb <- setup$latent_block
   U <- lb$unit_elems
@@ -2057,7 +2190,7 @@ adapt_setup <- function(cm, setup, values, max_newton = 100) {
   for (i in seq_len(n)) {
     A <- inverse_root(part$Q[, , i])
     arr[i, , ] <- sweep(Z %*% t(A), 2, x[i, ], "+")
-    # N(mu_i, S_i) 在 mu_i + A z 的對數密度：-log|A| - D/2 log(2 pi) - z'z / 2
+    # Log density of N(mu_i, S_i) at mu_i + A z: -log|A| - D/2 log(2 pi) - z'z / 2
     log_base[i, ] <- -sum(log(diag(A))) - D / 2 * log(2 * pi) - 0.5 * rowSums(Z^2)
   }
   setup$node_array <- arr
@@ -2066,7 +2199,7 @@ adapt_setup <- function(cm, setup, values, max_newton = 100) {
   setup
 }
 
-# 積分變數每個單位的事後平均（單位 × 維度）
+# Posterior mean of the integration variable for each unit (units × dimensions)
 latent_posterior_mean <- function(setup, weights) {
   eta <- node_values(setup, nrow(weights))
   matrix(vapply(seq_len(dim(eta)[3]), \(j) rowSums(weights * eta[, , j]), numeric(nrow(weights))), nrow(weights))
@@ -2074,7 +2207,7 @@ latent_posterior_mean <- function(setup, weights) {
 
 latent_n <- function(setup, values) setup$n_units %||% length(values[[setup$latent]])
 
-# 離散積分變數每個元素在每個值的對數先驗（元素 × 值）
+# Log prior of each element of a discrete integration variable at each value (elements × values)
 latent_log_prior <- function(cm, setup, values) {
   if (isTRUE(setup$joint)) {
     if (affine_available(setup)) {
@@ -2122,11 +2255,11 @@ latent_log_prior <- function(cm, setup, values) {
   out
 }
 
-# 邊際目標函數與節點權重
+# Marginal objective and node weights
 ecm_objective <- function(cm, setup, values) {
   if (!is.null(setup$laplace)) return(laplace_objective(cm, setup, values))
   other <- sum(vapply(setup$other_decls, \(k) sum(decl_loglik(cm, k, values)), numeric(1)))
-  # ordered()：不遞增的切點在參數空間外
+  # ordered(): cutpoints that are not increasing are outside the parameter space
   for (v in names(cm$ordered)) {
     other <- other + sum(order_penalty(cm, list(var = v, n_elem = length(values[[v]])), values[[v]]))
   }
@@ -2142,13 +2275,14 @@ ecm_objective <- function(cm, setup, values) {
   post <- .node_posterior(joint, TRUE)
   log_marginal <- post$log_marginal
   weights <- post$weights
-  # 反應組型壓縮（R/collapse.R）：每列是一個組型，乘上人數。
-  # CM 步的加總都是「列的量 × 節點權重」，權重乘上人數就等於對每個人加總
+  # Collapse of response patterns (R/collapse.R): each row is one pattern, multiplied by the number of persons.
+  # The sums in the CM steps are all "quantity of the row × node weight", so multiplying the weights by the number
+  # of persons is the same as summing over every person
   if (!is.null(setup$freq)) return(list(value = sum(setup$freq * log_marginal) + other, weights = weights * setup$freq))
   list(value = sum(log_marginal) + other, weights = weights)
 }
 
-# ---- CM 步：常態區塊 ------------------------------------------------------------
+# ---- CM step: normal blocks -----------------------------------------------------
 
 pg_mean <- function(size, eta) {
   out <- size * tanh(eta / 2) / (2 * eta)
@@ -2163,7 +2297,8 @@ probit_latent_mean <- function(y, eta) {
   ifelse(y > 0.5, eta + ratio_pos, eta - ratio_neg)
 }
 
-# 擴充變數在目前值的期望值（logit：PG 平均，probit：截斷常態平均）
+# Expected value of the augmentation variables at the current values (logit: PG mean, probit: truncated normal
+# mean)
 expected_aug <- function(cm, k, values) {
   fam <- cm$families[[k]]
   eta <- eval_decl(cm, k, fam$eta, values)
@@ -2172,19 +2307,21 @@ expected_aug <- function(cm, k, values) {
   NULL
 }
 
-# 合併過的列代表好幾列（R/collapse.R）：每列的次數，除以它那一類的人數。沒有合併時是 NULL
+# After a collapse one row stands for several (R/collapse.R): frequency of each row, divided by the number of
+# persons in its class. NULL when nothing was collapsed
 row_freq <- function(setup, k) setup$row_freq[[as.character(k)]]
 
-# 每列的量（向量，或列 × 節點的矩陣）乘上次數
+# Quantity of each row (a vector, or a matrix of rows × nodes) multiplied by the frequency
 freq_rows <- function(setup, k, x) {
   f <- row_freq(setup, k)
   if (is.null(f)) x else x * f
 }
 
-# 子宣告 k 每一列在第 q 個節點的權重
+# Weight of each row of child declaration k at node q
 node_weight <- function(setup, weights, k, q) freq_rows(setup, k, weights[latent_elem(setup, k), q])
 
-# 子宣告每一列讀的積分變數元素（離散積分變數的先驗宣告：每列定義的元素）
+# The element of the integration variable that each row of a child declaration reads (for the prior declaration
+# of a discrete integration variable: the element that each row defines)
 latent_elem <- function(setup, k) {
   if (isTRUE(setup$joint)) return(setup$row_unit[[as.character(k)]])
   if (isTRUE(setup$prior_varies) && k == setup$latent_prior) return(setup$latent_prior_elem)
@@ -2208,9 +2345,11 @@ expected_prior_normal_part <- function(cm, setup, b, values, weights) {
   list(prec = prec, num = num)
 }
 
-# 貝氏 lasso 的 CM 步（MAP）：子宣告給出期望目標的二次下界 -prec x^2 / 2 + num x（PG 與 probit 是 EM 的
-# 下界，常態是精確的），加上 Laplace 先驗 -|x - mu| / s，逐元素的精確最大值是軟門檻
-# x = mu + S(num / prec - mu, 1 / (s prec))。下界在目前值相切，所以目標不會下降。ML 時不用先驗，同 cm_normal()
+# CM step of the Bayesian lasso (MAP): the child declarations give a quadratic lower bound of the expected
+# target, -prec x^2 / 2 + num x (for PG and probit it is the lower bound of EM, for the normal it is exact).
+# With the Laplace prior -|x - mu| / s added, the exact elementwise maximum is the soft threshold
+# x = mu + S(num / prec - mu, 1 / (s prec)). The lower bound touches at the current value, so the target does
+# not go down. Under ML the prior is not used, as in cm_normal()
 cm_lasso <- function(cm, setup, b, values, weights) {
   if (!setup$use_prior) return(cm_normal(cm, setup, b, values, weights, with_prior = FALSE))
   part <- cm_normal(cm, setup, b, values, weights, with_prior = FALSE, part_only = TRUE)
@@ -2224,8 +2363,9 @@ cm_lasso <- function(cm, setup, b, values, weights) {
 
 cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prior, part_only = FALSE) {
   part <- if (b$prior_decl %in% setup$weighted_decls) {
-    # 先驗讀到積分變數（EMVS：lam ~ normal(0, sqrt(gam v1 + (1 - gam) v0))，gam 列舉）：先驗是模型的一部分，
-    # ML 也要算，而且對節點取期望，精確度是 E[1 / sd^2]
+    # The prior reads the integration variable (EMVS: lam ~ normal(0, sqrt(gam v1 + (1 - gam) v0)), gam enumerated):
+    # the prior is part of the model, so ML needs it too, with the expectation over the nodes; the precision is
+    # E[1 / sd^2]
     expected_prior_normal_part(cm, setup, b, values, weights)
   } else if (with_prior) {
     prior_normal_part(cm, b, values)
@@ -2264,7 +2404,9 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
       part$num <- part$num + p$num
     }
   }
-  # multi_normal 子宣告（平均讀到這個區塊）：反應就是積分變數且右側不含積分變數時，期望貢獻只要事後平均；否則對節點加權
+  # multi_normal child declarations (the mean reads this block): when the response is the integration variable and
+  # the right-hand side contains no integration variable, the expected contribution needs only the posterior mean;
+  # otherwise it is weighted over the nodes
   part <- add_mvn_mean_parts(cm, b, values, part, part_fun = \(child) {
     if (!child$decl %in% setup$weighted_decls) return(mvn_mean_part(cm, b, child, values))
     rhs_vars <- unlist(lapply(jaba.graph::ir_dist_args(cm$ir$decls[[child$decl]]), all.vars))
@@ -2285,7 +2427,7 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
   if (part_only) return(part)
   if (!is.null(part$Q)) {
     x0 <- as.numeric(values[[b$var]])
-    # fix() 固定的元素當成已知
+    # Elements fixed with fix() are taken as known
     free <- rep_len(b$free %||% TRUE, length(x0))
     x <- x0
     x[free] <- tryCatch(solve(part$Q[free, free, drop = FALSE], part$num[free] - part$Q[free, !free, drop = FALSE] %*% x0[!free]),
@@ -2300,14 +2442,16 @@ cm_normal <- function(cm, setup, b, values, weights, with_prior = setup$use_prio
   }
   x <- part$num / part$prec
   x <- pmin(pmax(x, sup_side(b$support, 1)), sup_side(b$support, 2))
-  # 資料沒有提供資訊的元素（例如 a = 0 時的 b）保留原值，目標函數不會因此下降
+  # Elements for which the data give no information (for example b when a = 0) keep their original value, so they
+  # do not lower the objective
   x <- ifelse(is.finite(x) & part$prec > 0, x, values[[b$var]])
   values[[b$var]][] <- x
   values
 }
 
-# 有範圍的二次式 -x'Qx / 2 + num'x 的最大值：逐座標的精確最大值，每一步都不下降。
-# 直接把無限制的解夾進範圍不是最大值，有時還比原來低
+# Maximum of the quadratic -x'Qx / 2 + num'x with a range: exact maximum coordinate by coordinate, no step goes
+# down. Clamping the unconstrained solution into the range does not give the maximum, and is sometimes even
+# lower than before
 box_qp <- function(Q, num, x, lo, hi, max_sweep = 500) {
   x <- pmin(pmax(x, lo), hi)
   for (it in seq_len(max_sweep)) {
@@ -2320,10 +2464,11 @@ box_qp <- function(Q, num, x, lo, hi, max_sweep = 500) {
   x
 }
 
-# ---- CM 步：精確度區塊（Gamma 共軛，期望目標的精確最大值）-------------------------
+# ---- CM step: precision blocks (Gamma conjugate, exact maximum of the expected target) ---
 
-# 期望目標在 x 上是 (shape - 1) log x - rate x（map）或 shape log x - rate x（ml），
-# 子宣告的 shape、rate 用節點權重取期望。眾數是 (shape - 1) / rate 或 shape / rate
+# The expected target in x is (shape - 1) log x - rate x (map) or shape log x - rate x (ml);
+# the shape and rate of the child declarations are expectations under the node weights. The mode is
+# (shape - 1) / rate or shape / rate
 cm_gamma <- function(cm, setup, b, values, weights) {
   part <- if (b$prior_decl %in% setup$weighted_decls) {
     k <- b$prior_decl
@@ -2369,19 +2514,21 @@ cm_gamma <- function(cm, setup, b, values, weights) {
       part$rate <- part$rate + sum_by(x[rows] / 2 * precision_coef(cm, b$var, child, values), child$elem[rows], b$n_elem)
     }
   }
-  # gamma：x 的期望目標是 (shape - 1) log x - rate x（ml 時 shape log x - rate x）
-  # invgamma：-(shape + 1) log x - rate / x（ml 時 -shape log x - rate / x）
+  # gamma: the expected target of x is (shape - 1) log x - rate x (under ml shape log x - rate x)
+  # invgamma: -(shape + 1) log x - rate / x (under ml -shape log x - rate / x)
   prior_term <- if (has_prior) 1 else 0
   x <- if (b$update == "gamma") (part$shape - prior_term) / part$rate else part$rate / (part$shape + prior_term)
-  # 眾數不在 (0, Inf) 內（資料太少）時保留原值，目標函數不會因此下降
+  # When the mode is not inside (0, Inf) (too few data) the original value is kept, so the objective does not go
+  # down because of it
   x <- ifelse(is.finite(x) & x > 0, x, values[[b$var]])
   values[[b$var]][] <- x
   values
 }
 
-# ---- CM 步：Dirichlet 與 Beta 區塊（期望目標的精確最大值）-------------------------
+# ---- CM step: Dirichlet and Beta blocks (exact maximum of the expected target) -----------
 
-# 子宣告的期望部分：積分變數的子宣告（含離散積分變數的先驗）在每個節點算一次，乘上節點權重
+# Expected part of the child declarations: the child declarations of the integration variable (including the
+# prior of a discrete integration variable) are computed once at each node and multiplied by the node weights
 expected_parts <- function(cm, setup, b, values, weights, part_fun) {
   total <- NULL
   for (child in b$children) {
@@ -2401,7 +2548,8 @@ expected_parts <- function(cm, setup, b, values, weights, part_fun) {
   total
 }
 
-# Dirichlet：期望目標是 Σ (alpha_k - 1 + n_k) log w_k（ml 時 Σ n_k log w_k），眾數 w_k ∝ 分子
+# Dirichlet: the expected target is Σ (alpha_k - 1 + n_k) log w_k (under ml Σ n_k log w_k), the mode is
+# w_k ∝ the numerator
 cm_dirichlet <- function(cm, setup, b, values, weights) {
   counts <- expected_parts(cm, setup, b, values, weights, \(cm, b, child, values, weight) {
     list(n = child_dirichlet_part(cm, b, child, values, weight))
@@ -2419,11 +2567,11 @@ cm_dirichlet <- function(cm, setup, b, values, weights) {
   } else {
     0
   }
-  # fix() 固定的機率向量不在 rows 裡，先驗也沒有它們的列
+  # Probability vectors fixed with fix() are not in rows, and the prior has no rows for them either
   fixed <- setdiff(seq_len(b$n_elem), unlist(simplex_rows(b)))
   prior_term <- replace(rep_len(prior_term, b$n_elem), fixed, 0)
   num <- counts + prior_term
-  # alpha < 1 而且次數不夠：密度在 0 那一側沒有上界，沒有眾數
+  # alpha < 1 and the counts are too small: the density has no upper bound on the side of 0, so there is no mode
   if (any(prior_term < 0 & num <= 0)) {
     k <- which.min(num)
     stop(sprintf(paste0("jaba: the posterior of `%s` has no mode. Its dirichlet prior has alpha = %.3g, below 1, for component %d, ",
@@ -2435,7 +2583,8 @@ cm_dirichlet <- function(cm, setup, b, values, weights) {
   values
 }
 
-# Beta：期望目標是 (a - 1 + s) log p + (b - 1 + f) log(1 - p)（ml 時不含先驗），眾數是 (a - 1 + s) / (a + b - 2 + s + f)
+# Beta: the expected target is (a - 1 + s) log p + (b - 1 + f) log(1 - p) (without the prior under ml), the mode
+# is (a - 1 + s) / (a + b - 2 + s + f)
 cm_beta <- function(cm, setup, b, values, weights) {
   part <- expected_parts(cm, setup, b, values, weights, child_beta_part) %||%
     list(a = numeric(b$n_elem), b = numeric(b$n_elem))
@@ -2468,9 +2617,10 @@ cm_beta <- function(cm, setup, b, values, weights) {
   values
 }
 
-# ---- CM 步：多變量常態與共變數矩陣 ------------------------------------------------
+# ---- CM step: multivariate normal and covariance matrices -------------------------------
 
-# 多變量常態參數（沒有積分時的事後眾數）：和 cm_normal() 同樣的二次下界，每個單位解 Q x = b
+# Multivariate normal parameters (the posterior mode when they are not integrated out): the same quadratic lower
+# bound as cm_normal(), each unit solves Q x = b
 cm_mvnormal <- function(cm, setup, b, values, weights) {
   parts <- function(child) {
     on_latent <- child$decl %in% setup$weighted_decls
@@ -2498,9 +2648,10 @@ cm_mvnormal <- function(cm, setup, b, values, weights) {
   values
 }
 
-# 共變數矩陣的眾數。逆 Wishart：scale / (df + p + 1)（ml：S / n）。
-# Wishart（精確度）：(df - p - 1) scale（ml：n S^-1）
-# 積分變數的先驗宣告是子宣告時（ECM 估 Phi），S 與 n 用節點權重取期望
+# Mode of a covariance matrix. Inverse Wishart: scale / (df + p + 1) (ml: S / n).
+# Wishart (precision): (df - p - 1) scale (ml: n S^-1)
+# When the prior declaration of an integration variable is the child declaration (ECM estimates Phi), S and n
+# are expectations under the node weights
 cm_mat <- function(cm, setup, b, values, weights) {
   part <- expected_parts(cm, setup, b, values, weights, \(...) child_mat_part(...)[c("S", "n")])
   if (is.null(part)) return(values)
@@ -2520,9 +2671,10 @@ cm_mat <- function(cm, setup, b, values, weights) {
   values
 }
 
-# ---- CM 步：其他區塊（逐元素牛頓法，只接受上升的步） -------------------------------
+# ---- CM step: other blocks (elementwise Newton's method, only steps that go up are accepted) ---
 
-# 先驗對區塊（或單位）期望目標的貢獻：若先驗本身讀到積分變數（如 EMVS），ML/MAP 都要對節點權重取期望
+# Contribution of the prior to the expected target of a block (or unit): when the prior itself reads the
+# integration variable (as in EMVS), both ML and MAP need the expectation under the node weights
 expected_prior_target <- function(cm, setup, k, values, weights, group, n_out) {
   if (k %in% setup$weighted_decls) {
     out <- numeric(n_out)
@@ -2549,7 +2701,8 @@ expected_group_prior <- function(cm, setup, g, values, weights) {
   out
 }
 
-# 區塊每個元素的期望目標（積分變數的子宣告用節點權重平均）
+# Expected target of each element of a block (child declarations of the integration variable are averaged with
+# the node weights)
 expected_block_target <- function(cm, setup, b, values, weights) {
   out <- order_penalty(cm, b, values[[b$var]]) +
     expected_prior_target(cm, setup, b$prior_decl, values, weights, cm$elem_of_row[[b$prior_decl]], b$n_elem)
@@ -2583,15 +2736,17 @@ expected_block_target <- function(cm, setup, b, values, weights) {
   out + laplace_target(cm, setup, b, values, "elem", b$n_elem)
 }
 
-# 權重乘上對數概似。權重是 0 的節點不算：機率在數值上到了 0 或 1 時那裡的對數概似是 -Inf，
-# 0 * -Inf 是 NaN，整個區塊的期望值就壞了（CM 步完全不動，卻看起來像收斂）
+# Weight times log-likelihood. Nodes with weight 0 do not count: when a probability is numerically 0 or 1 the
+# log-likelihood there is -Inf, 0 * -Inf is NaN, and the expectation of the whole block is spoiled (the CM step
+# does not move at all, yet it looks like convergence)
 weighted_ll <- function(w, ll) {
   out <- w * ll
   if (anyNA(out)) out[w == 0] <- 0
   out
 }
 
-# 期望值算不出來的區塊不會更新。只警告一次，不要讓它看起來像收斂
+# A block whose expectation cannot be computed is not updated. Warn only once, so that it does not look like
+# convergence
 warn_not_number <- function(cm, v, f, setup = NULL) {
   if (isTRUE(setup$trial_env$active)) return(invisible())
   key <- paste0("nan_", v)
@@ -2601,7 +2756,8 @@ warn_not_number <- function(cm, v, f, setup = NULL) {
     call. = FALSE)
 }
 
-# 一組區塊的步長上限（step_limit()）：每個單位整條步乘上同一個倍數，方向不變
+# Limit of the step length of a group of blocks (step_limit()): the whole step of each unit is multiplied by the
+# same factor, the direction does not change
 group_step_scale <- function(g, step, u) {
   k <- numeric(length(step)) + 1
   for (i in seq_along(g$vars)) {
@@ -2695,7 +2851,8 @@ print.jaba_cond_ecm <- function(x, ...) {
 }
 
 
-# 沒收斂時最後幾次迭代還在動的元素：移動量和元素自己的大小比，留下最大的 0.3 倍以上，由大到小
+# Without convergence, the elements that still moved in the last iterations: the move is compared with the size
+# of the element itself; those with more than 0.3 times the largest are kept, from large to small
 still_moving <- function(fit) {
   U <- do.call(cbind, fit$history)
   if (NCOL(U) < 2) return(character())
@@ -2707,9 +2864,11 @@ still_moving <- function(fit) {
   nm[o[r[o] > 0.3 * max(r)]]
 }
 
-# 沒收斂時，最後 20 次迭代在無界尺度上一直往同一方向移動、而且步伐沒有等比縮小的元素。
-# 線性收斂時步伐會等比縮小。步伐幾乎不縮小，通常是 ML 解落在邊界（例如某題的猜測機率趨近 0），
-# EM 在邊界附近是次線性收斂，加一個弱先驗（prior = "map"）就會離開邊界
+# Without convergence, the elements that kept moving in the same direction on the unbounded scale over the last
+# 20 iterations, and whose steps did not shrink geometrically.
+# Under linear convergence the steps shrink geometrically. Steps that hardly shrink usually mean that the ML
+# solution lies on the boundary (for example the guessing probability of an item goes to 0). Near the boundary
+# EM converges sublinearly; a weak prior (prior = "map") takes it away from the boundary
 drifting_elements <- function(blocks, history) {
   if (length(history) < 21) return(character())
   U <- do.call(cbind, history)
@@ -2718,7 +2877,8 @@ drifting_elements <- function(blocks, history) {
   first <- abs(rowSums(steps[, 1:10, drop = FALSE]))
   last <- abs(rowSums(steps[, 11:20, drop = FALSE]))
   total <- first + last
-  # 停在界上的元素在無界尺度上是 -Inf，差是 NaN，不參加比較
+  # An element stopped at a bound is -Inf on the unbounded scale and its difference is NaN; it does not take part
+  # in the comparison
   top <- max(0, total[is.finite(total)])
   keep <- (monotone & last >= 0.8 * first & total >= 0.1 * top & total > 1e-6 & is.finite(total)) %in% TRUE
   nm <- unlist(lapply(blocks, block_free_names))
@@ -2726,7 +2886,8 @@ drifting_elements <- function(blocks, history) {
 }
 
 
-# bounds：使用者給的盒狀限制，和區塊原本的支撐取交集（CM 步本來就依支撐夾值）
+# bounds: box constraints given by the user, intersected with the original support of the block (the CM steps
+# clamp to the support anyway)
 apply_bounds <- function(plan, bounds, values, edge = FALSE) {
   if (is.null(bounds)) return(plan)
   for (v in names(bounds)) {
@@ -2738,7 +2899,7 @@ apply_bounds <- function(plan, bounds, values, edge = FALSE) {
     }
     r <- bounds[[v]]
     if (length(r) != 2 || !(r[1] < r[2])) stop(sprintf("jaba: bounds$%s must be c(lower, upper)", v), call. = FALSE)
-    # fix() 固定的元素不受 bounds 限制
+    # Elements fixed with fix() are not restricted by bounds
     free <- rep_len(b$free %||% TRUE, b$n_elem)
     x <- values[[v]][free]
     if (if (edge) any(x < r[1] | x > r[2]) else any(x <= r[1] | x >= r[2])) {
@@ -2762,7 +2923,7 @@ apply_bounds <- function(plan, bounds, values, edge = FALSE) {
   plan
 }
 
-# 在 bounds 外面的元素移到裡面（back_inside()）
+# Moves elements outside bounds to the inside (back_inside())
 move_inside <- function(cm, plan, bounds, values, edge = FALSE) {
   size <- param_sizes(cm)$size
   for (v in intersect(names(bounds), names(plan))) {
@@ -2787,7 +2948,8 @@ elements_at_bounds <- function(blocks, values) {
 }
 
 
-# 停在宣告的範圍邊上的元素（截斷的先驗、變異數 0、機率 0 或 1），使用者沒有另外給 bounds 的那些區塊
+# Elements that stopped on the edge of the declared range (truncated prior, variance 0, probability 0 or 1), for
+# the blocks to which the user gave no separate bounds
 elements_at_limits <- function(blocks, values) {
   as.character(unlist(lapply(blocks, \(b) {
     if (isTRUE(b$bounded) || !b$update %in% grid_updates || !is.null(b$ordered_tr) || all(sup_open(b$support))) return(NULL)
@@ -2798,8 +2960,9 @@ elements_at_limits <- function(blocks, values) {
   })))
 }
 
-# 有範圍的區塊裡一直往邊界漂移的元素，直接設到漂移方向那一側的範圍（外插到極限）。
-# 只有目標函數沒有下降時才接受，所以仍是 GEM，單調性不變
+# In blocks with a range, elements that keep drifting towards the boundary are set directly to the end of the
+# range on the side of the drift (extrapolated to the limit).
+# Accepted only when the objective has not gone down, so it is still GEM and the monotonicity does not change
 jump_to_bounds <- function(blocks, state, history, evaluate) {
   if (!any(vapply(blocks, \(b) isTRUE(b$bounded), logical(1)))) return(NULL)
   drift <- drifting_elements(blocks, history)
@@ -2827,12 +2990,15 @@ jump_to_bounds <- function(blocks, state, history, evaluate) {
 }
 
 
-# ECME 式的步驟：EM 在漂移方向上只會慢慢爬（似然差距約以 1/k 縮小）。
-# 在漂移元素構成的子空間，對觀察資料目標函數本身取牛頓方向（數值梯度與 Hessian），
-# 再沿這個方向做步長加倍的線搜尋：指數尾巴上每加倍一次差距就縮小一截，幾次求值就走完。
-# 只接受目標函數上升的結果，所以仍是 GEM，單調性不變。
-# Hessian 要 2 * k^2 次求值，k 是漂移元素的個數。超過 1000 次就不做：這麼多元素一起動是整體走得慢，不是有元素往邊界去。
-# 潛在變數也用聯合眾數估時 k 可以上千，做一次要幾百萬次求值
+# A step in the style of ECME: EM climbs only slowly along the direction of the drift (the gap in the likelihood
+# shrinks roughly as 1/k). In the subspace of the drifting elements, take the Newton direction of the
+# observed-data objective itself (numerical gradient and Hessian), then do a line search along this direction
+# that doubles the step length: on an exponential tail every doubling takes away another part of the gap, and a
+# few evaluations are enough. Only results with a higher objective are accepted, so it is still GEM and the
+# monotonicity does not change. The Hessian needs 2 * k^2 evaluations, where k is the number of drifting
+# elements. Not done above 1000: when so many elements move together the whole run is slow, and it is not that
+# some element goes to the boundary. When the latent variables are also estimated by the joint mode k can be
+# above a thousand, and doing this once would take millions of evaluations
 newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_double = 12) {
   drift <- drifting_elements(blocks, history)
   if (length(drift) == 0) return(NULL)
@@ -2862,7 +3028,7 @@ newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_doub
       f(x0 - E[, i] + E[, j])$objective + f(x0 - E[, i] - E[, j])$objective) / (4 * h^2)
   }
   ev <- eigen(-(H + t(H)) / 2, symmetric = TRUE)
-  # 曲率不對的方向取絕對值，太小的給下限
+  # Directions with the wrong curvature take the absolute value, and values that are too small get a lower limit
   lam <- pmax(abs(ev$values), 1e-8 * max(abs(ev$values), 1e-8))
   d <- drop(ev$vectors %*% (crossprod(ev$vectors, g) / lam))
   if (!all(is.finite(d)) || sum(d * g) <= 0) d <- g
@@ -2891,14 +3057,15 @@ newton_on_drift <- function(blocks, state, history, evaluate, h = 1e-2, max_doub
 }
 
 
-# 單位區塊的期望目標（每個單位一個值）。有一次求值所有節點的路徑時用它
+# Expected target of a unit block (one value per unit). Uses the path that evaluates all nodes at once when
+# there is one
 expected_unit_target <- function(cm, setup, b, values, weights) {
   out <- order_penalty(cm, b, values[[b$var]]) +
     expected_prior_target(cm, setup, b$prior_decl, values, weights, b$unit[cm$elem_of_row[[b$prior_decl]]], b$n_unit)
   out + expected_children_target(cm, setup, b, values, weights)
 }
 
-# 上面的子宣告部分
+# The part of the child declarations in the above
 expected_children_target <- function(cm, setup, b, values, weights) {
   out <- numeric(b$n_unit)
   for (ch in b$children) {
@@ -2928,7 +3095,8 @@ expected_children_target <- function(cm, setup, b, values, weights) {
   out + laplace_target(cm, setup, b, values, "unit_row", b$n_unit)
 }
 
-# 一組區塊（共用單位）每個單位的期望目標：各區塊的先驗加上子宣告（只算一次）
+# Expected target of each unit for a group of blocks (sharing units): the priors of the blocks plus the child
+# declarations (computed only once)
 expected_group_target <- function(cm, setup, g, values, u, weights) {
   values <- group_set(g, values, u)
   out <- expected_group_prior(cm, setup, g, values, weights)
@@ -2939,8 +3107,10 @@ expected_group_target <- function(cm, setup, g, values, u, weights) {
   out
 }
 
-# 子宣告都是類別概似（部分給分、名目 logit、GRM）時的牛頓 CM 步：期望值、梯度、Hessian 走過資料一次算完，
-# 試走一步再走一次。Hessian 每次都是新的，不必沿用舊的。不適用時回傳 NULL
+# Newton CM step when all child declarations are categorical likelihoods (partial credit, nominal logit, GRM):
+# the expectation, the gradient and the Hessian are computed in one pass through the data,
+# and trying a step takes one more pass. The Hessian is new every time, an old one need not be reused. Returns
+# NULL when not applicable
 cm_newton_fused <- function(cm, setup, g, values, weights, n_steps = 1, h = 1e-6) {
   weighted <- g$decls %in% setup$weighted_decls
   if (!all(weighted) || !all(vapply(g$decls, \(k) has_score(cm, k), logical(1)))) return(NULL)
@@ -2973,7 +3143,7 @@ cm_newton_fused <- function(cm, setup, g, values, weights, n_steps = 1, h = 1e-6
     H <- array(0, c(g$n_unit, D, D))
     for (r in seq_len(nrow(low))) H[, low[r, 1], low[r, 2]] <- H[, low[r, 2], low[r, 1]] <- now[, 1 + D + r]
     if (has_prior) {
-      # 先驗的導數只有參數那麼多個元素，用差分
+      # The derivatives of the prior have only as many elements as there are parameters, so differences are used
       h2 <- 1e-3
       f <- function(u) expected_group_prior(cm, setup, g, group_set(g, values, u), weights)
       p0 <- f(u)
@@ -2989,7 +3159,8 @@ cm_newton_fused <- function(cm, setup, g, values, weights, n_steps = 1, h = 1e-6
     G[!is.finite(G)] <- 0
     L <- curvature_chol(g, H, absolute = TRUE)
     step <- solve_upper(L, solve_lower(L, G))
-    # 預期的增量比捨入誤差還小的單位已經到頂，不用再試
+    # Units whose expected gain is smaller than the rounding error are already at the top and need not be tried
+    # again
     left <- rowSums(step * G) > 1e-14 * (1 + abs(f0))
     left[is.na(left)] <- FALSE
     step <- step[at]
@@ -3015,10 +3186,12 @@ cm_newton_fused <- function(cm, setup, g, values, weights, n_steps = 1, h = 1e-6
 }
 
 
-# 一組區塊的 CM 步：每個單位對自己的所有元素走聯合牛頓步，只接受上升的步。
-# 梯度用中央差分（2 D 次求值，順便得到對角的二階差分）。非對角的二階差分要再 D (D - 1) / 2 次，
-# 所以 Hessian 存在 cache 裡，前三次每次更新，之後每 5 次更新一次（弦牛頓法）。
-# 不管 Hessian 新舊，梯度都是目前的，而且步要讓期望目標上升，所以固定點與單調性不變
+# CM step for a group of blocks: each unit takes a joint Newton step over all its own elements, and only steps
+# that go up are accepted. The gradient uses central differences (2 D evaluations, which also give the second
+# differences of the diagonal). The off-diagonal second differences need another D (D - 1) / 2 evaluations, so
+# the Hessian is kept in cache: updated every time for the first three times, and every 5 times after that
+# (chord Newton method). Whether the Hessian is new or old, the gradient is the current one and the step must
+# raise the expected target, so the fixed point and the monotonicity do not change
 cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h = 1e-4) {
   fused <- cm_newton_fused(cm, setup, g, values, weights, n_steps)
   if (!is.null(fused)) return(fused)
@@ -3034,7 +3207,7 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
     G <- matrix(0, g$n_unit, D)
     fresh <- n <= 3 || n %% 5 == 0
     H <- if (fresh) array(0, c(g$n_unit, D, D)) else old$H
-    # 二階差分的步長大一點，捨入誤差才小
+    # A somewhat larger step length for the second differences keeps the rounding error small
     h2 <- 1e-3
     bump <- lapply(seq_len(D), \(k) g$tab$pos == k)
     if (fresh) d <- lapply(bump, \(b) diff_pair(f, u, f0, h2, setup$sizes, key, b, g$tab$unit))
@@ -3050,7 +3223,8 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
       }
     }
     if (fresh) {
-      # 沒有第 k 個位置的單位沒有動，目標就是 f0。步長放大過的元素不算非對角的項
+      # Units without a position k have not moved, so their target is f0. Elements whose step length was enlarged do
+      # not count for the off-diagonal terms
       used <- lapply(seq_len(D), \(k) bump[[k]] & d[[k]]$step == h2)
       plus <- lapply(seq_len(D), \(k) replace(f0, g$tab$unit[used[[k]]], d[[k]]$fp[used[[k]]]))
       for (i in seq_len(D)) for (j in seq_len(i - 1)) {
@@ -3068,7 +3242,8 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
     step <- step * group_step_scale(g, step, u)
     for (halving in 1:24) {
       if (!any(left)) break
-      # 牛頓方向走不動的單位，最後幾次改走照對角曲率縮放的梯度
+      # Units that cannot move in the Newton direction take, in the last few tries, the gradient scaled by the
+      # diagonal curvature
       if (halving == 17) {
         r <- left[g$tab$unit]
         diag_h <- vapply(seq_len(nrow(at)), \(i) H[at[i, 1], at[i, 2], at[i, 2]], numeric(1))
@@ -3093,7 +3268,8 @@ cm_newton_group <- function(cm, setup, g, values, weights, cache, n_steps = 1, h
   group_set(g, values, u)
 }
 
-# 單位區塊的 CM 步：逐座標（每個單位的第 h 個元素）一維牛頓，只接受上升
+# CM step of a unit block: one-dimensional Newton coordinate by coordinate (element h of each unit), only upward
+# steps are accepted
 cm_newton_unit <- function(cm, setup, b, values, weights, n_steps, h) {
   u <- elem_to_free(b, values[[b$var]])
   f <- function(u) {

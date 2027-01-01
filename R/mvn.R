@@ -1,20 +1,21 @@
-# 多變量常態區塊與共變數矩陣的共軛區塊（CFA、SEM、多維 theta）-------------------------
+# Multivariate normal blocks and conjugate blocks of covariance matrices (CFA, SEM, multidimensional theta) ------
 #
-# - mvnormal：先驗是 dmnorm 的變數（每一列定義一個 D 維向量，叫一個單位）。每個讀到它的
-#   宣告是 logit、probit 或常態，而且每一列只讀同一個單位的元素，線性預測式在這個單位上是
-#   仿射：eta = c0 + c' x_i（c 可以有好幾個非零，交叉負荷、多維 IRT 都可以）。條件分配是
-#   每個單位各自的多變量常態：Q_i = P0 + Σ h c c'，b_i = P0 m_i + Σ c t。
-# - invwishart：先驗是 dinvwish(df, scale = Ψ)，每個讀到它的宣告都是 dmnorm(cov = Φ)，平均不含 Φ。
-#   條件分配 IW(df + n, Ψ + Σ (x - m)(x - m)')。
-# - wishart：先驗是 dwish(df, scale = S)，每個讀到它的宣告都是 dmnorm(prec = P)。
-#   條件分配 W(df + n, (S^-1 + Σ (x - m)(x - m)')^-1)。
+# - mvnormal: a variable whose prior is dmnorm (each row defines a D-dimensional vector, called a unit). Every
+#   declaration that reads it is logit, probit or normal, each of its rows reads only elements of the same unit, and the
+#   linear predictor is affine in this unit: eta = c0 + c' x_i (c can have several nonzero entries; cross-loadings and
+#   multidimensional IRT are both allowed). The conditional distribution is
+#   a separate multivariate normal for each unit: Q_i = P0 + Σ h c c', b_i = P0 m_i + Σ c t.
+# - invwishart: the prior is dinvwish(df, scale = Ψ), every declaration that reads it is dmnorm(cov = Φ), and the mean
+#   does not contain Φ. Conditional distribution IW(df + n, Ψ + Σ (x - m)(x - m)').
+# - wishart: the prior is dwish(df, scale = S), and every declaration that reads it is dmnorm(prec = P).
+#   Conditional distribution W(df + n, (S^-1 + Σ (x - m)(x - m)')^-1).
 
 vec_dists <- c("ddirch", "dmnorm", "dinvwish", "dwish")
 mat_dists <- c("dinvwish", "dwish")
 
-# ---- 求值 -----------------------------------------------------------------------
+# ---- Evaluation -----------------------------------------------------------------
 
-# 宣告 k 第 i 列（或不含索引變數時所有列共用）的矩陣式子
+# A matrix expression at row i of declaration k (or shared by all rows when it contains no index variable)
 eval_mat <- function(cm, k, expr, values, i = 1) {
   d <- cm$ir$decls[[k]]
   env <- eval_env(cm, values)
@@ -27,7 +28,7 @@ eval_mat <- function(cm, k, expr, values, i = 1) {
 
 mat_depends_on_row <- function(cm, k, expr) any(all.vars(expr) %in% cm$ir$decls[[k]]$index_names)
 
-# dmnorm 宣告的平均（n_rows × D）與每列的精確度矩陣（共用時只算一次）
+# The mean of a dmnorm declaration (n_rows × D) and the precision matrix of each row (computed only once when shared)
 mvn_prior <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   args <- jaba.graph::ir_dist_args(d)
@@ -51,7 +52,7 @@ mvn_prior <- function(cm, k, values) {
   list(mean = mean, prec = prec, shared = shared)
 }
 
-# fix() 只固定了某些列的一部分：每一列哪些元素自由（列 × D）。沒有這種列時是 NULL
+# fix() fixed only a part of some rows: which elements of each row are free (rows × D). NULL when there is no such row
 mvn_free <- function(cm, k) {
   fx <- cm$fixed[[cm$ir$decls[[k]]$target]]
   if (is.null(fx)) return(NULL)
@@ -59,7 +60,8 @@ mvn_free <- function(cm, k) {
   if (all(free)) NULL else free
 }
 
-# 這種列的先驗是自由元素的邊際分配：精確度矩陣是「子共變異矩陣的反矩陣」，固定元素的列與行是 0
+# The prior of such a row is the marginal distribution of the free elements: the precision matrix is "the inverse of the
+# sub-covariance matrix", and the rows and columns of the fixed elements are 0
 mvn_margin_prec <- function(free, shared, cov_of) {
   margin <- function(m, f) {
     P <- matrix(0, length(f), length(f))
@@ -73,7 +75,8 @@ mvn_margin_prec <- function(free, shared, cov_of) {
   lapply(first, \(i) margin(m, free[i, ]))[match(key, key[first])]
 }
 
-# 共變數矩陣的反矩陣。幾乎是奇異的時候 solve() 停下來，或結果兩邊不對稱：改從 Cholesky 算
+# Inverse of a covariance matrix. When it is nearly singular, solve() stops or the result is not symmetric: compute from
+# the Cholesky factor instead
 inverse_cov <- function(m) {
   P <- tryCatch(solve(m), error = identity)
   if (!inherits(P, "error") && !isTRUE(max(abs(P - t(P))) > 1e-10 * max(abs(P)))) return(P)
@@ -81,8 +84,10 @@ inverse_cov <- function(m) {
   other %||% if (inherits(P, "error")) stop(P) else P
 }
 
-# 下三角的 A，A A' 是精確度矩陣 Q 的反矩陣。共變數矩陣幾乎是奇異的（變異數是 0、相關是 1 或 -1）時，反矩陣的捨入誤差
-# 比最小的變異數大：chol() 停下來，或給一個錯的標準差，格點上的目標函數就錯了。那時從 Q 自己的 Cholesky 算
+# Lower triangular A such that A A' is the inverse of the precision matrix Q. When the covariance matrix is nearly
+# singular (a variance of 0, a correlation of 1 or -1), the rounding error of the inverse is larger than the smallest
+# variance: chol() stops or gives a wrong standard deviation, and the objective on the grid is wrong. Then compute from
+# the Cholesky factor of Q itself
 inverse_root <- function(Q) {
   A <- tryCatch(t(chol(solve(Q))), error = function(e) NULL)
   if (!is.null(A) && max(abs(crossprod(A, Q %*% A) - diag(nrow(Q)))) < 1e-7) return(A)
@@ -100,7 +105,7 @@ inverse_root <- function(Q) {
 
 mvn_prec_of <- function(pr, i) if (pr$shared) pr$prec[[1]] else pr$prec[[i]]
 
-# 向量值宣告每一列的值（n_rows × D）
+# The values of each row of a vector-valued declaration (n_rows × D)
 row_values <- function(cm, k, values) {
   e <- cm$row_elems[[k]]
   matrix(values[[cm$ir$decls[[k]]$target]][unlist(e)], nrow = length(e), byrow = TRUE)
@@ -131,7 +136,7 @@ mvn_loglik <- function(cm, k, values) {
   }, numeric(1))
 }
 
-# 矩陣先驗的參數（df、scale）與左邊的矩陣
+# The parameters of a matrix prior (df, scale) and the matrix on the left-hand side
 mat_prior <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   args <- jaba.graph::ir_dist_args(d)
@@ -161,7 +166,7 @@ dwish_log <- function(x, df, scale) {
 
 rinvwish <- function(df, psi) solve(stats::rWishart(1, df, solve(psi))[, , 1])
 
-# 向量值宣告的對數密度與抽樣（vec_decl_loglik()、vec_decl_simulate() 會呼叫）
+# Log density and draws of vector-valued declarations (called by vec_decl_loglik() and vec_decl_simulate())
 mvn_decl_loglik <- function(cm, k, values) {
   d <- cm$ir$decls[[k]]
   if (d$dist == "dmnorm") return(mvn_loglik(cm, k, values))
@@ -202,13 +207,13 @@ mvn_initial <- function(cm, k, values) {
   as.numeric(x)
 }
 
-# ---- 規劃 ------------------------------------------------------------------------
+# ---- Planning --------------------------------------------------------------------
 
-# 單位（dmnorm 的列）× 維度的元素索引
+# Element indices, units (rows of the dmnorm) × dimensions
 unit_elems <- function(cm, k) do.call(rbind, cm$row_elems[[k]])
 
-# 讀到 v 的子宣告（skip 除外），每一列讀的是哪個單位。unit_of：v 的每個元素屬於哪個單位（矩陣的列，通常是人）。
-# 一列資料只能讀一個單位
+# The child declarations that read v (except skip), and which unit each row reads. unit_of: the unit of every element
+# of v (the row of a matrix, usually a person). One row of data can read only one unit
 unit_children <- function(cm, v, unit_of, skip = integer()) {
   ir <- cm$ir
   reads <- var_reads(cm, v)
@@ -228,13 +233,14 @@ unit_children <- function(cm, v, unit_of, skip = integer()) {
 
 mvn_children <- function(cm, v, prior_decl) {
   U <- unit_elems(cm, prior_decl)
-  # 整列固定的不是單位（NA），讀到它的列和這個區塊無關
+  # A wholly fixed row is not a unit (NA); the rows that read it have nothing to do with this block
   unit_of <- rep(NA_integer_, length(cm$values[[v]]))
   unit_of[as.vector(U)] <- as.vector(row(U))
   unit_children(cm, v, unit_of)
 }
 
-# 每一列的 c0 與 c（列 × D）：v 設成 0，再逐維設成 1（單位很大時是 affine_step()）
+# c0 and c (rows × D) of each row: set v to 0, then set it to 1 one dimension at a time (affine_step() when the unit is
+# very large)
 mvn_coef <- function(cm, b, child, values) {
   fam <- cm$families[[child$decl]]
   U <- b$unit_elems
@@ -262,9 +268,10 @@ plan_mvn_block <- function(cm, v, prior_decl) {
     n_units = nrow(U), dim = ncol(U), children = children, update = "mvnormal", support = c(-Inf, Inf))
   ok <- all(vapply(children, \(ch) is_mvn_affine(cm, b, ch), logical(1)))
   if (!ok) {
-    # 子宣告不是共軛的形式（次序反應、部分給分等）：Gibbs 對每個單位的向量逐維做 MH
-    # （同 plan_unit_block() 的單位區塊），ECM 照樣用乘積格點積分（R/affine.R 的快速路徑自己檢查仿射）
-    # 整列固定的元素不會被提議，放在哪個單位都一樣
+    # A child declaration does not have a conjugate form (ordinal responses, partial credit and so on): Gibbs does MH one
+    # dimension at a time on the vector of each unit (like the unit blocks of plan_unit_block()); ECM still integrates on the
+    # product grid (the fast path of R/affine.R checks affinity itself)
+    # Elements of wholly fixed rows are never proposed, so it does not matter in which unit they are put
     unit <- rep(1L, b$n_elem)
     unit[as.vector(U)] <- as.vector(row(U))
     pos <- integer(b$n_elem)
@@ -281,7 +288,8 @@ plan_mvn_block <- function(cm, v, prior_decl) {
   b
 }
 
-# 共變數（精確度）矩陣：每個讀到它的宣告都是 dmnorm(cov = v)（或 prec = v），平均不含 v
+# Covariance (precision) matrix: every declaration that reads it is dmnorm(cov = v) (or prec = v), and the mean does not
+# contain v
 plan_mat_block <- function(cm, v, prior_decl) {
   ir <- cm$ir
   dist <- ir$decls[[prior_decl]]$dist
@@ -297,7 +305,8 @@ plan_mat_block <- function(cm, v, prior_decl) {
     if (d$type != "stoch" || d$dist != "dmnorm") fail()
     args <- jaba.graph::ir_dist_args(d)
     if (any(all.vars(args$mean) == v)) fail()
-    # jaba.graph 把 multi_normal(prec = P) 寫成 dmnorm(cov = inverse(P))：比對子宣告的精確度矩陣
+    # jaba.graph writes multi_normal(prec = P) as dmnorm(cov = inverse(P)): compare the precision matrix of the child
+    # declaration
     expr <- if (!is.null(args$cov)) args$cov else args$prec
     if (mat_depends_on_row(cm, k, expr)) fail()
     is_cov <- !is.null(args$cov)
@@ -316,9 +325,9 @@ plan_mat_block <- function(cm, v, prior_decl) {
 
 # ---- Gibbs ---------------------------------------------------------------------
 
-# 子宣告對各單位精確度（D × D × 單位）與線性項（單位 × D）的貢獻。
-# h、t：logit 是 ω、κ - ω c0；probit 是 1、z - c0；常態是 1 / s²、(y - c0) / s²
-# push：每列在右邊多加的量（laplace_row_slope()）
+# The contribution of a child declaration to the precision (D × D × units) and the linear term (units × D) of each unit.
+# h, t: for logit ω, κ - ω c0; for probit 1, z - c0; for normal 1 / s², (y - c0) / s²
+# push: an amount added to the right-hand side for each row (laplace_row_slope())
 child_mvn_part <- function(cm, b, child, values, aug_k, weight = 1, push = 0) {
   fam <- cm$families[[child$decl]]
   rows <- !is.na(child$unit)
@@ -385,7 +394,8 @@ mvn_conditional <- function(cm, b, values, aug, with_prior = TRUE, part_fun = NU
   mvn_hold(cm, b, values, list(Q = Q, num = num))
 }
 
-# 有固定元素的單位：給定它們的條件分配。固定元素的列與行換成單位矩陣，平均是固定值，所以抽樣與求解都不動它們
+# Units with fixed elements: the conditional distribution given them. The rows and columns of the fixed elements are
+# replaced by the identity matrix and the mean by the fixed values, so neither drawing nor solving moves them
 mvn_hold <- function(cm, b, values, part) {
   free <- mvn_free(cm, b$prior_decl)
   if (is.null(free)) return(part)
@@ -410,8 +420,9 @@ mvn_draw <- function(cm, b, values, aug) {
   enforce_fixed(cm, values)
 }
 
-# 每個單位抽 N(Q_i^-1 num_i, Q_i^-1)，回傳單位 × D。
-# 一般情形一次交給 C++（libjaba 的 rmvn_prec，R 的亂數），形狀不對時退回 R 版
+# Draws N(Q_i^-1 num_i, Q_i^-1) for each unit and returns units × D.
+# In the usual case all at once in C++ (rmvn_prec of libjaba, random numbers of R); falls back to the R version when the
+# shapes are not right
 mvn_draw_units <- function(Q, num) {
   dq <- dim(Q)
   ok <- length(dq) == 3 && dq[1] == dq[2] && dq[1] >= 1 && dq[3] >= 1 && is.matrix(num) &&
@@ -420,7 +431,7 @@ mvn_draw_units <- function(Q, num) {
   .mvn_draw_prec(dbl(Q), dbl(num))
 }
 
-# R 版：同一個演算法、同樣的亂數順序（每個單位 D 個 rnorm()）
+# R version: the same algorithm with the same order of random numbers (D values of rnorm() per unit)
 mvn_draw_units_r <- function(Q, num) {
   D <- ncol(num)
   t(vapply(seq_len(nrow(num)), \(i) {
@@ -430,9 +441,11 @@ mvn_draw_units_r <- function(Q, num) {
   }, numeric(D)))
 }
 
-# 共變數矩陣：Σ (x - m)(x - m)' 與個數。
-# 一列只有一部分自由時（fix()），先驗是自由元素的邊際分配，不是共軛的形式。把其他元素當成缺失的資料補上：
-# draw = TRUE 從給定自由元素的條件分配抽（Gibbs），FALSE 用條件期望（EM 的 E 步）。兩者的目標都是邊際分配
+# Covariance matrix: Σ (x - m)(x - m)' and the count.
+# When only a part of a row is free (fix()), the prior is the marginal distribution of the free elements, which is not
+# a conjugate form. The other elements are filled in as missing data:
+# draw = TRUE draws them from the conditional distribution given the free elements (Gibbs), FALSE uses the conditional
+# expectation (the E step of EM). The target of both is the marginal distribution
 child_mat_part <- function(cm, b, child, values, weight = 1, draw = FALSE) {
   d <- cm$ir$decls[[child$decl]]
   args <- jaba.graph::ir_dist_args(d)
@@ -466,7 +479,7 @@ mat_conditional <- function(cm, b, values) {
   a <- mat_prior(cm, b$prior_decl, values)
   S <- matrix(0, b$dim, b$dim)
   n <- 0
-  # 補上的殘差（cond_check_conditionals() 用）
+  # The filled-in residuals (used by cond_check_conditionals())
   fill <- list()
   for (child in b$children) {
     p <- child_mat_part(cm, b, child, values, draw = TRUE)
@@ -485,7 +498,7 @@ mat_draw <- function(cm, b, values) {
   values
 }
 
-# ---- 無界尺度：對稱正定矩陣用 Cholesky 的對數對角（SQUAREM、cond_check_ecm()） ----------
+# ---- Unbounded scale: log Cholesky diagonal for symmetric positive definite matrices (SQUAREM, cond_check_ecm()) ----
 
 chol_to_free <- function(x) {
   L <- t(chol(x))
@@ -501,9 +514,9 @@ chol_from_free <- function(u, p) {
 }
 
 
-# ---- 平均讀到參數的 multi_normal 子宣告（常態區塊的聯合抽樣） ------------------------
+# ---- multi_normal child declarations whose mean reads parameters (joint draw of normal blocks) ----
 
-# 讀到 v 的 dmnorm 宣告（v 只出現在平均裡）
+# The dmnorm declarations that read v (v appears only in the mean)
 mvn_mean_children <- function(cm, v) {
   ir <- cm$ir
   decls <- unique(ir$row_decl[var_reads(cm, v)$row])
@@ -522,7 +535,7 @@ mvn_mean_children <- function(cm, v) {
   out
 }
 
-# 平均 = c0 + C x：c0 是 列 × D，C 是 列 × D × 元素（v 設成 0 與單位向量）
+# Mean = c0 + C x: c0 is rows × D, C is rows × D × elements (v set to 0 and to unit vectors)
 mvn_mean_coef <- function(cm, v, child, values) {
   x <- values
   values[[v]][] <- 0
@@ -543,8 +556,9 @@ is_mvn_mean_affine <- function(cm, v, child) {
   !reads_any(da$cov %||% da$prec, v) && affine_in(da$mean, v)
 }
 
-# 一個 multi_normal 子宣告對常態區塊的貢獻：Q += sum C_i' P_i C_i，num += sum C_i' P_i (z_i - c0_i)。
-# z：子宣告每一列的值（列 × D）；weight：每列的權重（ECM 的節點權重）
+# The contribution of one multi_normal child declaration to a normal block: Q += sum C_i' P_i C_i,
+# num += sum C_i' P_i (z_i - c0_i).
+# z: the values of each row of the child declaration (rows × D); weight: the weight of each row (the node weights of ECM)
 mvn_mean_part <- function(cm, b, child, values, z = row_values(cm, child$decl, values), weight = 1) {
   co <- mvn_mean_coef(cm, b$var, child, values)
   pr <- mvn_prior(cm, child$decl, values)

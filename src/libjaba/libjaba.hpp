@@ -1,6 +1,7 @@
-// libjaba：jaba 生態系共用的 C++ 核心（header-only）。
-// 核心標頭只依賴標準函式庫；亂數與常態分配函數由後端提供（R 用 libjaba/backend_r.hpp）。
-// libjaba/mvn.hpp 另外需要 Armadillo，要用時先 include RcppArmadillo.h 或 armadillo。
+// libjaba: the C++ core shared by the jaba ecosystem (header-only).
+// The core headers depend only on the standard library; random numbers and normal distribution functions come from a
+// backend (R uses libjaba/backend_r.hpp).
+// libjaba/mvn.hpp also needs Armadillo: include RcppArmadillo.h or armadillo before using it.
 #ifndef LIBJABA_HPP
 #define LIBJABA_HPP
 

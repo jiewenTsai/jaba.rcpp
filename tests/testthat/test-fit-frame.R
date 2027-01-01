@@ -1,4 +1,5 @@
-# ECM 結果的自由座標（R/fit_frame.R）：值、梯度、每人的概似都和手寫的比
+# Free coordinates of an ECM result (R/fit_frame.R): values, gradients and the likelihood of each person against
+# computations by hand
 
 num_grad <- function(f, v, h = 1e-5) {
   vapply(seq_along(v), \(i) {
@@ -13,7 +14,7 @@ test_that("2PL: the frame gives the hand-written marginal log-likelihood", {
   fr <- fit_frame(fit)
   expect_equal(fr$p, 8)
   expect_equal(fr$names, c(sprintf("a[%d]", 1:4), sprintf("b[%d]", 1:4)))
-  # a 有下界 0，座標是 log a
+  # a has the lower bound 0, and its coordinate is log a
   expect_equal(fr$v0, c(log(fit$values$a), fit$values$b), ignore_attr = TRUE)
   expect_equal(fr$index, list(a = 1:4, b = 5:8), ignore_attr = TRUE)
   v <- fr$v0 + seq(-0.2, 0.2, length.out = 8)
@@ -21,7 +22,7 @@ test_that("2PL: the frame gives the hand-written marginal log-likelihood", {
   b <- v[5:8]
   expect_equal(fr$x(v), c(a, b))
   expect_equal(fr$back(fr$at(v)), v)
-  # 每人的邊際概似：41 個 Gauss-Hermite 節點
+  # Marginal likelihood of each person: 41 Gauss-Hermite nodes
   gh <- ref_gh(41)
   Y <- matrix(d$y, d$N, d$J)
   ll <- vapply(seq_len(d$N), \(i) {
@@ -29,13 +30,13 @@ test_that("2PL: the frame gives the hand-written marginal log-likelihood", {
     log(sum(gh$w * L))
   }, numeric(1))
   expect_equal(fr$unit_loglik(v), ll, tolerance = 1e-10)
-  # map 的目標函數加上先驗：a ~ N(1, 0.5) 截在 0 以上，b ~ N(0, 1.5)
+  # The objective of map adds the priors: a ~ N(1, 0.5) truncated to above 0, b ~ N(0, 1.5)
   prior <- fr$rest(v)
   expect_equal(fr$objective(v), sum(ll) + prior, tolerance = 1e-10)
   hand <- sum(stats::dnorm(b, 0, 1.5, log = TRUE)) +
     sum(stats::dnorm(a, 1, 0.5, log = TRUE) - stats::pnorm(0, 1, 0.5, lower.tail = FALSE, log.p = TRUE))
   expect_equal(prior, hand, tolerance = 1e-8)
-  # 鏈鎖律：da / d log a = a，db / db = 1
+  # Chain rule: da / d log a = a, db / db = 1
   expect_equal(unname(fr$jacobian(v)), diag(c(a, rep(1, 4))), tolerance = 1e-7)
   expect_equal(unname(fr$gradient(v)), num_grad(fr$objective, v), tolerance = 1e-6)
   expect_lt(max(abs(fr$gradient())), 1e-2)
@@ -44,7 +45,7 @@ test_that("2PL: the frame gives the hand-written marginal log-likelihood", {
     unname(fr$gradient(fr$v0 + e) - fr$gradient(fr$v0 - e)) / 2e-4
   }, numeric(8))
   expect_equal(unname(fr$hessian()), H, tolerance = 1e-3)
-  # 不合併人時相同
+  # The same without merging persons
   full <- fit_frame(fit, collapse = FALSE)
   expect_equal(full$objective(v), fr$objective(v), tolerance = 1e-10)
   expect_equal(full$gradient(v), fr$gradient(v), tolerance = 1e-6)
@@ -138,12 +139,12 @@ test_that("a posterior draw goes back into the values of the model", {
   expect_identical(names(v), names(cm$values))
   index <- draw_index(cm, colnames(draws))
   expect_equal(values_from_draw(cm, draws, 1, index), values_from_draw(cm, draws, 1))
-  # 只有一部分變數
+  # Only some of the variables
   expect_equal(values_from_draw(cm, draws[, "a[2]", drop = FALSE], 2)$b, cm$values$b)
   expect_error(values_from_draw(cm, cbind(q = 1), 1), "no column of the draws")
   g <- cond_gibbs(cm, n_iter = 4, n_burn = 2)
   expect_equal(as.numeric(values_from_draw(g$cm, g, 4)$b), unname(g$draws[4, c("b[1]", "b[2]", "b[3]")]))
-  # 最後一次抽樣就是鏈的終點
+  # The last draw is the end point of the chain
   expect_equal(values_from_draw(g$cm, g, 4)[cm$est_vars], g$values[cm$est_vars])
 })
 

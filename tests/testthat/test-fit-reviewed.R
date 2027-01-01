@@ -1,4 +1,4 @@
-# 獨立核對找到的情形（2026-12-28）：每一項和手算的答案比
+# Cases found by an independent review (2026-12-28): each one against an answer computed by hand
 
 quiet <- function(e) suppressWarnings(suppressMessages(e))
 set.seed(1)
@@ -15,7 +15,7 @@ rasch <- jaba.graph::jaba_model({
 })
 base <- quiet(jaba.graph::fit(jaba.graph::jaba_graph(rasch, long) |> jaba.graph::integrate_out(theta), ecm("ml")))
 
-# 逐點加權：E(f(theta) | 這個人的作答)
+# Weights point by point: E(f(theta) | the responses of this person)
 nodes <- seq(-7, 7, length.out = 401)
 by_hand <- function(b, d, f, persons = seq_len(d$N)) {
   vapply(persons, \(i) {
@@ -176,17 +176,17 @@ test_that("results that were stopped by mistake", {
   own <- function(g, ...) jaba.graph::fit(g, ecm(...))
   g <- jaba.graph::jaba_graph(rasch, long)
   expect_equal(quiet(coef(own(jaba.graph::integrate_out(g, theta), objective = "ml"))), coef(base))
-  # 整數和小數是同一批資料
+  # Integers and decimals are the same data
   d <- long
   d$y <- as.numeric(d$y)
   expect_equal(diff(quiet(AIC(base, jaba.graph::fit(jaba.graph::jaba_graph(rasch, d) |> jaba.graph::integrate_out(theta), ecm("ml"))))$AIC), 0)
-  # 積掉以後再抽樣：每個人的平均和標準差
+  # Draws after integrating out: mean and standard deviation of each person
   f <- quiet(jaba.graph::fit(jaba.graph::integrate_out(g, theta), gibbs(draws = 400, warmup = 200, chains = 1)))
   s <- predict(f, type = "theta")
   expect_equal(s$mean, predict(quiet(jaba.graph::fit(jaba.graph::integrate_out(g, theta), ecm())), type = "theta")$mean, tolerance = .1)
   expect_gt(quiet(jaba.graph::reliability(f)), .3)
   expect_error(predict(f), "Run: predict(fit(g, gibbs(", fixed = TRUE)
-  # 固定幾個人
+  # A few persons fixed
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N) |> fix(known)

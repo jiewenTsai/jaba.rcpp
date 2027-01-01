@@ -1,6 +1,7 @@
-# 給 loo 套件的逐單位對數概似：邊際的（R/marginal_loglik.R）或條件的，以及單位怎麼數（nobs()）
+# Pointwise log-likelihood per unit for the loo package: marginal (R/marginal_loglik.R) or conditional, and how the
+# units are counted (nobs())
 
-# 抽樣 × 單位的對數概似
+# Log-likelihood, draws × units
 unit_draws <- function(fit, type, n_draws, n_nodes = NULL) {
   if (type == "marginal") return(keep_seed(marginal_draws(fit, n_draws, n_nodes))$loglik)
   cm <- fit$cm
@@ -23,7 +24,8 @@ unit_draws <- function(fit, type, n_draws, n_nodes = NULL) {
   matrix(t(matrix(ll, map$n)), length(rows), dimnames = list(NULL, map$names))
 }
 
-# 每一列資料屬於哪個單位：第一個積分變數的人；不讀潛在變數的列自成一個單位
+# The unit each data row belongs to: the person of the first integrated variable; a row that reads no latent variable
+# is a unit of its own
 unit_rows <- function(cm, plan, latent) {
   target <- vapply(cm$ir$decls, `[[`, "", "target")
   decls <- user_data_decls(cm)
@@ -53,12 +55,13 @@ unit_rows <- function(cm, plan, latent) {
   list(decls = decls, unit = unlist(unit), n = last, names = c(if (n > 0) as.character(unit_column(cm, whole[1], n)), unlist(names)))
 }
 
-# 幾個人（潛在變數的單位）下面沒有任何資料。單位數和其他變數不同的變數（人在學校裡的學校）不看
+# How many persons (units of the latent variable) have no data at all. A variable whose number of units differs from
+# the others (the school in persons within schools) is not looked at
 units_without_data <- function(cm, plan, latent) {
   if (length(latent) == 0L) return(0L)
   layouts <- lapply(latent, \(v) person_layout(cm, plan, v))
   n <- min(vapply(layouts, nrow, 1L))
-  # 從資料列往上，一層一層找讀到的元素。未知數的先驗那一列也往上
+  # From the data rows upwards, find the elements read, level by level. The prior row of an unknown goes up as well
   target <- vapply(cm$ir$decls, `[[`, "", "target")
   got <- lapply(cm$values, \(x) logical(length(x)))
   front <- which(cm$ir$row_decl %in% user_data_decls(cm))
@@ -85,7 +88,7 @@ units_without_data <- function(cm, plan, latent) {
   sum(!has)
 }
 
-# 變數 v 的元素排成 人 × 每人幾個
+# The elements of variable v arranged as persons x number per person
 person_layout <- function(cm, plan, v) {
   x <- cm$values[[v]]
   e <- plan[[v]]$unit_elems

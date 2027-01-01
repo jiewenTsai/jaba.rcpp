@@ -1,4 +1,5 @@
-# 折點、跳躍、每個元素不同的界、沒走到的分支。對照值都是手寫的密度加梯形積分或 optim
+# Kinks, jumps, different bounds for each element, branches that are not reached. The reference values are densities
+# written by hand with trapezoidal integration, or optim
 
 bb_data <- function(N = 30, J = 6, seed = 3) {
   set.seed(seed)
@@ -11,7 +12,7 @@ bb_data <- function(N = 30, J = 6, seed = 3) {
 
 bb_z <- seq(-9, 9, length.out = 1801)
 
-# 每個 theta 值一欄，每個人一列的對數概似，積掉標準常態
+# Log-likelihood with one column per theta value and one row per person, with the standard normal integrated out
 bb_integrate <- function(d, row_loglik, z = bb_z) {
   L <- vapply(z, \(t) drop(rowsum(row_loglik(t), d$person)) + stats::dnorm(t, log = TRUE), numeric(d$N))
   top <- apply(L, 1, max)
@@ -54,7 +55,7 @@ test_that("a predictor that bends outside the probed range is not collapsed as a
     b <- fit$values$b
     expect_true(fit$converged)
     expect_equal(as.numeric(logLik(fit)), bb_integrate(d, \(t) bb_bern(d, f[[2]](t, b[d$item]))), tolerance = 1e-4)
-    # 適應式格點不用在折點上
+    # The adaptive grid is not used at kinks
     expect_false(isTRUE(fit$setup$adaptive))
     expect_equal(unname(fit$n_nodes), 121)
   }
@@ -102,7 +103,7 @@ test_that("bounds with one value per element hold in every CM step", {
   })
   inside <- \(b) all(b >= d$lo - 1e-8 & b <= d$hi + 1e-8)
   ref <- best(\(b) bb_rasch(d, b) + sum(stats::dnorm(b, 0, 2, log = TRUE)))
-  # 有些元素要停在自己的界上，這個測試才有意義
+  # This test has meaning only if some elements stop at their own bound
   expect_gt(sum(abs(ref - d$lo) < 1e-6 | abs(ref - d$hi) < 1e-6), 0)
   for (x in list(list(m_normal, "map", ref), list(m_normal, "ml", best(\(b) bb_rasch(d, b))),
     list(m_t, "map", best(\(b) bb_rasch(d, b) + sum(stats::dt(b, 4, log = TRUE)))),
@@ -224,7 +225,7 @@ test_that("two latent variables in min() use the dense fixed grid, and points ar
   fit <- cond_ecm(cond_model(mk(NULL), d))
   expect_false(isTRUE(fit$setup$adaptive))
   expect_gte(min(fit$n_nodes), 21)
-  # 折點上的誤差隨節點數慢慢變小：21 個節點在 0.1 以內
+  # At a kink the error shrinks slowly with the number of nodes: with 21 nodes it is within 0.1
   expect_lt(abs(as.numeric(logLik(fit)) - hand(fit$values)), 0.1)
   at15 <- cond_ecm(cond_model(mk(15), d))
   expect_equal(unname(at15$n_nodes), c(15, 15))
@@ -256,7 +257,7 @@ test_that("a jump in an integrated variable stops, a continuous ifelse() does no
     quote(ifelse(theta[person] > 0, 0.5, theta[person]) - b[item]))) {
     expect_error(cond_ecm(cond_model(mk(e), d)), "jumps at some value of `theta`.*gibbs\\(\\)")
   }
-  # 接得起來的只是折點，寫法換個樣子也一樣
+  # Pieces that join are only a kink, also when written in another form
   joins <- \(e) !jaba.rcpp:::jumps(cond_model(mk(quote(theta[person] - b[item])), d), e, "theta")
   for (e in expression(ifelse(theta[person] > 1.2, 1.2, theta[person]), ifelse(b[item] <= theta[person], theta[person] - b[item], 0),
     ifelse(2 * theta[person] < 3, 5 * theta[person] - 1, 6.5), pmax(theta[person], 0), ifelse(b[item] > 0, theta[person], 0))) {
@@ -266,7 +267,7 @@ test_that("a jump in an integrated variable stops, a continuous ifelse() does no
     ifelse(theta[person] == 1, 1, theta[person]), exp(ifelse(theta[person] > 1, theta[person]^2, theta[person] + 1)))) {
     expect_false(joins(e), label = deparse1(e))
   }
-  # 兩個維度一起動時差不變，要一次動一個
+  # When both dimensions move together the difference does not change, so they must be moved one at a time
   m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ multi_normal(m0, cov = S0, dim = N) |> quadrature()
@@ -357,7 +358,7 @@ test_that("the default start of a correlation lies inside its range", {
   expect_lt(abs(cond_start(cm)$r), 1)
   fit <- cond_ecm(cm)
   expect_true(fit$converged)
-  # 從 0 出發到同一個地方
+  # Starting from 0 leads to the same place
   same <- cond_ecm(cm, init = cm$values)
   expect_equal(fit$values$r, same$values$r, tolerance = 1e-3)
   expect_equal(utils::tail(fit$objective, 1), utils::tail(same$objective, 1), tolerance = 1e-6)

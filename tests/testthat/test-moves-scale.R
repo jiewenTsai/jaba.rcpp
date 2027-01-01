@@ -1,4 +1,5 @@
-# 群移動的偵測和單位無關：資料乘上 S 倍，移動相同，事後也只差 S 倍
+# Finding the group moves does not depend on the unit: with the data times S, the moves are the same and the posterior
+# differs only by the factor S
 
 shift_model <- jaba.graph::jaba_model({
   beta ~ normal(0, S)
@@ -11,7 +12,7 @@ shift_data <- function(S) {
   person <- rep(1:N, 4)
   list(y = S * (rnorm(80) + 1.5 + rnorm(N)[person]), person = person, N = N, S = S)
 }
-# beta 的事後：每人平均的變異數是 S^2 (1 + 1/4)，先驗 N(0, S^2)
+# Posterior of beta: the variance of the person means is S^2 (1 + 1/4), the prior N(0, S^2)
 shift_exact <- function(d) {
   m <- tapply(d$y, d$person, mean) / d$S
   prec <- length(m) / 1.25 + 1

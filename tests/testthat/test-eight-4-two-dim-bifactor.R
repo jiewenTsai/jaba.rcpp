@@ -1,5 +1,7 @@
-# 第 4 類：兩個相關的能力（每維一題定斜率 1，共變數自由）與 bifactor。對照是手寫的二維乘積格點。
-# 標準誤、多個起點、兩種 Gibbs 對手寫後驗、Geweke、格點太粗要說
+# Type 4: two correlated abilities (one item per dimension with slope 1, covariance free) and bifactor. The reference is a
+# two-dimensional product grid written by hand.
+# Standard errors, several starts, two Gibbs samplers against a posterior written by hand, Geweke, and a report when the
+# grid is too coarse
 source(test_path("test-eight-tools.R"), local = TRUE)
 
 two_dim <- jaba.graph::jaba_model({
@@ -17,7 +19,7 @@ bifactor <- jaba.graph::jaba_model({
   s ~ normal(0, 1, dim = c(N, 2)) |> quadrature()
   y ~ bernoulli(logit = ag[item] * g[person] + as[item] * s[person, fac[item]] + d[item], observed = TRUE)
 })
-# Phi 由 Cholesky 因子的 log 對角線與下三角決定
+# Phi is given by the log diagonal and the lower triangle of its Cholesky factor
 phi_of <- \(u) tcrossprod(matrix(c(exp(u[1]), u[2], 0, exp(u[3])), 2))
 
 plane_case <- function(type, N, per, seed) {
@@ -28,7 +30,7 @@ plane_case <- function(type, N, per, seed) {
   mk <- as.numeric(i %in% c(1, per + 1))
   free <- which(mk == 0)
   dt <- rep(seq(-1, 1, length.out = per), 2)
-  # 節點間距 0.5：斜率 3 以內的誤差在 1e-5 以下
+  # Node spacing 0.5: for slopes up to 3 the error is below 1e-5
   g <- eight_rule(0.5, 7)
   Q <- length(g$x)
   g1 <- rep(g$x, Q)
@@ -40,7 +42,7 @@ plane_case <- function(type, N, per, seed) {
     pt <- eight_patterns(Y)
     lw <- rep(g$lw, Q) + rep(g$lw, each = Q)
     nf <- length(free)
-    # x：自由的斜率、截距、Phi 的三個元素
+    # x: free slopes, intercepts, the three elements of Phi
     f <- function(x) {
       R <- tryCatch(t(chol(matrix(x[nf + J + c(1, 2, 2, 3)], 2))), error = \(e) NULL)
       if (is.null(R)) return(-Inf)
@@ -65,7 +67,8 @@ plane_case <- function(type, N, per, seed) {
     Y <- matrix(rbinom(N * J, 1, plogis(outer(rnorm(N), rep(1.3, J)) + s[, fac] + rep(dt, each = N))), N)
     pt <- eight_patterns(Y)
     M <- nrow(pt$Y)
-    # x：一般因素的斜率、特定因素的斜率、截距。先積特定因素，再積一般因素
+    # x: slopes of the general factor, slopes of the specific factors, intercepts. The specific factors are integrated out
+    # first, then the general factor
     f <- function(x) {
       if (any(x[seq_len(2 * J)] < 0)) return(-Inf)
       L <- 0
@@ -88,13 +91,13 @@ plane_case <- function(type, N, per, seed) {
 test_that("two correlated abilities: maximum and standard errors (hand-written two-dimensional grid)", {
   k <- plane_case("two_dim", N = 300, per = 4, seed = 61)
   expect_no_warning(fit <- cond_ecm(k$cm, prior = "ml", tol = 1e-9))
-  # 標準誤最後一段是格點的誤差，0.5% 以內
+  # The last part of the difference in the standard errors is grid error, within 0.5%
   top <- expect_eight_top(fit, k$f, k$pick, "two_dim", tol_se = 5e-3)
   expect_equal(top, eight_climb(\(u) k$f(k$nat(u)), k$start)$value, tolerance = 1e-8)
 })
 
 test_that("bifactor: the hand-written maximum is where the fit stays, with the hand-written standard errors", {
-  # 從手寫的最大值出發。從預設起點出發要三分鐘，見下一個測試
+  # Starts from the maximum found by hand. From the default start it takes three minutes, see the next test
   k <- plane_case("bifactor", N = 600, per = 4, seed = 61)
   best <- k$nat(eight_climb(\(u) k$f(k$nat(u)), k$start)$u)
   init <- utils::modifyList(k$cm$values, list(ag = best[1:8], as = best[9:16], d = best[17:24]))
@@ -122,8 +125,9 @@ test_that("two correlated abilities: a grid that is too coarse is reported", {
   }
 })
 
-# bifactor 有 18 個參數，8000 個重要性樣本不夠準。這裡存 eight_posterior(n = 25000, seed = 2) 的結果，
-# 資料是 plane_case("bifactor", N = 150, per = 3, seed = 63)。有效樣本數 5865
+# The bifactor model has 18 parameters, and 8000 importance samples are not accurate enough. Saved here is the result of
+# eight_posterior(n = 25000, seed = 2) for the data plane_case("bifactor", N = 150, per = 3, seed = 63). The effective
+# sample size is 5865
 bifactor_reference <- function(names) {
   mean <- c(1.034, 0.844, 1.346, 0.898, 1.567, 1.191, 1.536, 0.770, 0.995, 0.926, 1.089, 1.097, -0.927, -0.317, 0.854, -1.045, -0.282, 0.886)
   sd <- c(0.390, 0.296, 0.514, 0.327, 0.597, 0.416, 0.706, 0.349, 0.438, 0.431, 0.488, 0.504, 0.322, 0.216, 0.282, 0.263, 0.276, 0.278)
@@ -154,7 +158,7 @@ test_that("two correlated abilities and bifactor: collapse = TRUE has the hand-w
 
 test_that("Geweke: two correlated abilities and bifactor reproduce the prior", {
   skip_on_cran()
-  # 二次動差的 z 檢定要四階動差存在，見 test-mvn.R
+  # The z test of the second moment needs a fourth moment, see test-mvn.R
   plane <- jaba.graph::jaba_model({
     a ~ normal(1, 0.5, dim = J)
     d ~ normal(0, 1, dim = J)

@@ -1,6 +1,6 @@
-# 擬合結果的圖：估計值與區間、軌跡、一組擬合。用 base graphics。
+# Plots of a fit: estimates with intervals, traces, a set of fits. Uses base graphics.
 
-# 照名稱挑元素：變數名稱（全部元素）、元素名稱，或變數裡沒有的就停下來
+# Pick elements by name: variable names (all elements) or element names; stop when the variables do not have it
 pick_elements <- function(names, pars) {
   if (is.null(pars)) return(seq_along(names))
   block <- sub("\\[.*$", "", names)
@@ -12,7 +12,7 @@ pick_elements <- function(names, pars) {
   which(block %in% pars | names %in% pars)
 }
 
-# 幾格圖排成幾列幾欄，畫完還原
+# How many rows and columns the panels are arranged in; restored after drawing
 with_panels <- function(n, draw) {
   cols <- min(3, ceiling(sqrt(n)))
   old <- graphics::par(mfrow = c(ceiling(n / cols), cols), mar = c(4, 4, 2, 1), mgp = c(2.2, 0.7, 0), las = 1)
@@ -22,10 +22,10 @@ with_panels <- function(n, draw) {
 
 plot_ink <- c(line = "#2B6CB0", band = "#90CDF4", grey = "#A0AEC0", second = "#C05621", third = "#2F855A", fourth = "#6B46C1")
 
-# 一個變數一格：點與區間。tab 有 par、estimate、lower、upper
+# One panel per variable: points and intervals. tab has par, estimate, lower, upper
 plot_intervals <- function(tab, note) {
   block <- sub("\\[.*$", "", tab$par)
-  # 沒有索引的參數放在同一格
+  # Parameters without an index go into the same panel
   single <- !grepl("\\[", tab$par)
   panel <- ifelse(single, "parameters", block)
   groups <- unique(panel)
@@ -112,7 +112,7 @@ plot.jaba_cond_gibbs <- function(x, type = c("coef", "trace"), pars = NULL, leve
   type <- match.arg(type)
   D <- x$draws
   if (is.null(pars)) {
-    # 不畫每個人的潛在變數
+    # The latent variables of each person are not drawn
     person <- unlist(x$cm$latent)
     pars <- setdiff(unique(sub("\\[.*$", "", colnames(D))), person)
     if (length(pars) == 0) pars <- NULL
@@ -129,7 +129,7 @@ plot.jaba_cond_gibbs <- function(x, type = c("coef", "trace"), pars = NULL, leve
     i <- i[1:9]
   }
   chain <- x$chain %||% rep(1L, nrow(D))
-  # 有存預燒期時接在前面，編號到 0 為止
+  # When the burn-in was stored it is put in front, numbered so that it ends at 0
   burn <- 0L
   if (!is.null(x$burn)) {
     chain <- c(x$burn_chain %||% rep(1L, nrow(x$burn)), chain)

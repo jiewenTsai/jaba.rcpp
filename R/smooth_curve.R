@@ -1,7 +1,9 @@
-# smooth_curve() 接在 cond_ecm() 與 cond_gibbs() 後面 ------------------------------------------
+# smooth_curve() after cond_ecm() and cond_gibbs() ---------------------------------------------
 #
-# 每個預設 k 的基底都有 18 欄，欄數一樣不代表是同一條曲線。這裡拿模型裡乘在 slope 與 w 上的資料和基底對：
-# line 換回 x、再算一次 wiggle，要和資料裡的矩陣相同。資料少了幾列或多了新的 x 都不影響。
+# Every basis with the default k has 18 columns, so the same number of columns does not mean the same curve. Here the data
+# multiplied by slope and w in the model are compared with the basis:
+# line is turned back into x, wiggle is computed once more, and it must equal the matrix in the data. Data with a few rows
+# fewer or with new values of x make no difference.
 
 #' @importFrom jaba.graph smooth_curve
 #' @export
@@ -31,8 +33,10 @@ smooth_curve.jaba_cond_ecm <- function(fit, basis, slope = "slope", w = "w", at 
   out
 }
 
-# 斜率與標準差裡沒有標準誤的。共變數矩陣在那裡是 0，直接用的話帶子會把它當成已知。
-# 使用者用 fix() 固定的真的是已知；標準差剛好是 0 的時候 cond_ecm() 已經說過帶子不含彎曲
+# Those of the slope and the standard deviations that have no standard error. The covariance matrix is 0 there; used as it
+# is, the band would take them as known.
+# Those fixed by the user with fix() really are known; when a standard deviation is exactly 0, cond_ecm() has already said
+# that the band does not include the bending
 no_band <- function(fit, se, slope, w) {
   k <- fit$plan[[w]]$prior_decl
   sds <- if (is.null(k)) character() else intersect(all.vars(fit$cm$families[[k]]$scale), names(se$se))
@@ -44,13 +48,13 @@ no_band <- function(fit, se, slope, w) {
   }, union(intersect(slope, names(se$se)), sds))
 }
 
-# 模型裡和 v 相乘的資料（slope * line、sum(wiggle[i, ] * w)、wiggle %*% w）的名稱
+# The names of the data multiplied by v in the model (slope * line, sum(wiggle[i, ] * w), wiggle %*% w)
 multiplied_by <- function(code, v) {
   root <- function(e) {
     while (is.call(e) && (identical(e[[1]], as.name("(")) || identical(e[[1]], as.name("[")))) e <- e[[2]]
     if (is.name(e)) as.character(e) else ""
   }
-  # 索引裡的變數不是因子
+  # Variables inside an index are not factors
   factors <- function(e) {
     if (is.name(e)) return(as.character(e))
     if (!is.call(e)) return(character())
@@ -70,7 +74,8 @@ multiplied_by <- function(code, v) {
   unique(out)
 }
 
-# 向量 v 乘上的資料矩陣（wiggle），以及和它一樣長、乘在其他參數上的資料（line）。放在計畫裡，抽樣的結果也帶著
+# The data matrix multiplied by the vector v (wiggle), and the data of the same length multiplied by other parameters
+# (line). Kept in the plan, so the results of the sampler carry it too
 basis_data <- function(cm, v) {
   if (is.null(cm$code)) return(NULL)
   data_of <- function(v) {
@@ -97,7 +102,7 @@ check_basis <- function(data, basis, slope, w) {
     wrong[1], wrong[2], wrong[3]), call. = FALSE)
 }
 
-# line 換回 x，再算一次 wiggle
+# Turn line back into x and compute wiggle once more
 same_curve <- function(basis, line, wiggle) {
   x <- line * basis$scale + basis$centre
   tol <- 1e-6 * diff(basis$range)
@@ -112,7 +117,8 @@ same_curve <- function(basis, line, wiggle) {
   isTRUE(max(abs(stats::predict(basis, x, by = by)$wiggle - wiggle)) < 1e-6)
 }
 
-# M 的每一列都是基底的某一列：投影到一個固定的方向再比，不必兩兩比較
+# Every row of M is some row of the basis: project on a fixed direction and then compare, so there is no need to compare
+# all pairs
 rows_of_basis <- function(M, wiggle) {
   r <- cos(seq_len(ncol(M)))
   a <- drop(M %*% r)

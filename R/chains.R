@@ -1,6 +1,7 @@
-# 幾條鏈、起始值、稀釋、逐次平均、進度與接著跑 ---------------------------------------------
+# Several chains, starting values, thinning, running means, progress and continuation ---------
 
-# 設定檢查過、補上預設值。o 是使用者給的設定（沒給的沒有或是 NULL）
+# Checks the settings and fills in the defaults. o holds the settings given by the user (those not given are
+# absent or NULL)
 gibbs_settings <- function(cm, o, n_iter = NULL, n_burn = NULL) {
   whole <- function(x, name, least) {
     if (!is.numeric(x) || length(x) != 1 || !is.finite(x) || x < least || x != round(x)) {
@@ -19,7 +20,7 @@ gibbs_settings <- function(cm, o, n_iter = NULL, n_burn = NULL) {
   s
 }
 
-# 後驗的標準差、R-hat 至少要兩次抽樣
+# The posterior standard deviation and R-hat need at least two draws
 check_kept <- function(n_iter, thin) {
   kept <- n_iter %/% thin
   if (kept < 2) {
@@ -43,7 +44,7 @@ check_count <- function(chains) {
   as.integer(chains)
 }
 
-# 每條鏈跑一次 run(init, k)，再合起來
+# Runs run(init, k) once for each chain, then combines them
 run_chains <- function(cm, init, chains, run, random = TRUE, plan = NULL) {
   chains <- check_count(chains)
   first <- chain_inits(cm, init, chains, random, plan)
@@ -57,17 +58,19 @@ gibbs_chains <- function(cm, plan, s, init, chains) {
   if (is.null(init) || is.list(init) && !is.null(names(init)) || identical(init, "random")) {
     from$values <- flat_start(cm, plan, if (is.list(init)) names(init))
   }
-  # flat() 先驗的起始值由資料決定。給了一部分起始值時，其他的也是
+  # The starting values of flat() priors are determined by the data. When only some starting values are given, so
+  # are the others
   if (!identical(from$values, cm$values) && !inherits(init, c("jaba_cond_ecm", "jaba_cond_gibbs"))) {
     if (is.list(init)) init <- utils::modifyList(from$values[cm$est_vars], init) else if (is.null(init) && chains == 1L) init <- from$values[cm$est_vars]
   }
   run_chains(from, init, chains, \(init, k) gibbs_run(cm, plan, s, init, c(k, chains)), plan = plan)
 }
 
-# ---- 起始值 -----------------------------------------------------------------------------
+# ---- Starting values --------------------------------------------------------------------
 
-# 回傳函數：第 k 條鏈的起始值（NULL 是模型自己的起始值）。
-# 亂數在每條鏈開始之前才用。random = FALSE：沒給 init 時每條鏈都從同一點出發（collapse = TRUE 從眾數出發）
+# Returns a function: the starting values of chain k (NULL is the model's own starting values).
+# Random numbers are used only just before each chain starts. random = FALSE: without init every chain starts
+# from the same point (collapse = TRUE starts from the mode)
 chain_inits <- function(cm, init, chains, random = TRUE, plan = NULL) {
   spread <- if (is.null(init) && chains > 1L && random || identical(init, "random")) start_spread(cm, plan %||% cond_plan(cm), cm$values)
   if (is.null(init)) {
@@ -89,12 +92,14 @@ chain_inits <- function(cm, init, chains, random = TRUE, plan = NULL) {
   \(k) init
 }
 
-# 每條鏈一組：沒有名稱的 list，每個元素是 list
+# One set per chain: a list without names in which every element is a list
 is_per_chain <- function(init) {
   is.list(init) && is.null(names(init)) && length(init) > 0L && all(vapply(init, is.list, logical(1)))
 }
 
-# 模型的起始值在無界尺度上加擾動。沒有範圍的變數擾動多少看 spread（start_spread()），和資料的單位無關。類別變數與機率向量在不讓密度變成 0 時也換掉
+# Adds a perturbation on the unbounded scale to the starting values of the model. For variables without a range
+# the size of the perturbation follows spread (start_spread()) and does not depend on the units of the data.
+# Categorical variables and probability vectors are replaced too, as long as this does not make the density 0
 random_start <- function(cm, spread = list(), sd = 0.5) {
   tidy <- function(values) {
     values <- enforce_fixed(cm, values)
@@ -108,7 +113,8 @@ random_start <- function(cm, spread = list(), sd = 0.5) {
   cm$values
 }
 
-# 從另一次擬合出發。只有一條鏈時就是那個點，好幾條時加上標準誤大小的擾動
+# Starts from another fit. With only one chain it is that point; with several, a perturbation of the size of the
+# standard error is added
 fit_starts <- function(cm, fit, chains) {
   check_same_model(cm, fit$cm)
   if (inherits(fit, "jaba_cond_gibbs")) {
@@ -143,7 +149,7 @@ fit_starts <- function(cm, fit, chains) {
       s <- elem_support(cm, defining_decl(cm, v))
       x <- as.vector(at[[v]])
       u <- to_free(x, s)
-      # 無界尺度上的標準誤：dx/du 除掉
+      # Standard error on the unbounded scale: divided by dx/du
       size <- spread[[v]] / exp(log_jacobian(u, s))
       size[!is.finite(size)] <- 0
       u[!is.finite(u)] <- 0
@@ -155,17 +161,17 @@ fit_starts <- function(cm, fit, chains) {
   }
 }
 
-# `init = ` 收的擬合
+# The fits that `init = ` accepts
 fit_classes <- c("jaba_cond_ecm", "jaba_cond_gibbs")
 
-# init 是擬合時取出它的估計值（cond_ecm()），其他原樣傳回
+# When init is a fit, takes out its estimates (cond_ecm()); anything else is returned as it is
 fit_values <- function(cm, init) {
   if (!inherits(init, fit_classes)) return(init)
   check_same_model(cm, init$cm)
   init$values[intersect(names(init$values), cm$est_vars)]
 }
 
-# 起點的擬合要是同一個模型、同一份資料
+# The fit used as the starting point must be of the same model and the same data
 check_same_model <- function(cm, other) {
   a <- cm$source
   b <- other$source
@@ -182,8 +188,9 @@ check_same_model <- function(cm, other) {
     call. = FALSE)
 }
 
-# ---- 逐次平均（keep_mean） -----------------------------------------------------------------
-# 每條鏈的個數、平均與離均差平方和（Welford）。每次掃描都算，不受 thin 影響
+# ---- Running means (keep_mean) --------------------------------------------------------------
+# Count, mean and sum of squared deviations of each chain (Welford). Computed at every sweep, not affected by
+# thin
 
 mean_start <- function(cm, vars, values) {
   lapply(stats::setNames(vars, vars), \(v) list(n = 0, mean = numeric(length(values[[v]])), ss = numeric(length(values[[v]]))))
@@ -201,7 +208,7 @@ mean_add <- function(acc, values) {
   acc
 }
 
-# 兩條鏈的合起來
+# Two chains combined
 mean_pool <- function(a, b) {
   n <- a$n + b$n
   d <- b$mean - a$mean
@@ -215,10 +222,12 @@ mean_result <- function(cm, acc) {
   })
 }
 
-# ---- 合併 -------------------------------------------------------------------------------
+# ---- Combining --------------------------------------------------------------------------
 
-# 幾條鏈合成一個結果：draws 一條接一條，chain 記每列是哪一條。其餘欄位用第一條的，
-# 逐人的 eap 與 psd、mean 把各鏈合起來（psd 是鏈內變異的平均加上鏈間 eap 的變異）
+# Combines several chains into one result: draws holds one chain after another, chain records which chain each
+# row belongs to. The other fields are those of the first chain; the eap and psd by person, and mean, are
+# combined over the chains (psd^2 is the mean of the within-chain variances plus the between-chain variance
+# of eap)
 gibbs_combine <- function(fits) {
   out <- fits[[1]]
   n <- vapply(fits, \(f) nrow(f$draws), integer(1))
@@ -249,15 +258,15 @@ gibbs_combine <- function(fits) {
   out
 }
 
-# collapse = TRUE 沒有自己的 thin：抽完再取
+# collapse = TRUE has no thin of its own: thinned after all draws are made
 thin_draws <- function(fit, thin) {
   if (thin > 1) fit$draws <- fit$draws[seq(thin, nrow(fit$draws), by = thin), , drop = FALSE]
   fit
 }
 
-# ---- 進度 -------------------------------------------------------------------------------
+# ---- Progress ---------------------------------------------------------------------------
 
-# 每秒最多印一次，寫在同一行（標準錯誤）。短的跑不印
+# Prints at most once per second, on the same line (standard error). Short runs print nothing
 progress_printer <- function(which, total, burn) {
   t0 <- last <- proc.time()[[3]]
   shown <- FALSE
@@ -277,10 +286,11 @@ progress_line <- function(which, i, total, burn, left) {
     if (left >= 90) sprintf("%.0f min", left / 60) else sprintf("%.0f s", left))
 }
 
-# ---- 接著跑 -----------------------------------------------------------------------------
+# ---- Continuation -----------------------------------------------------------------------
 
-# gibbs(init = 前一次的抽樣)：每條鏈從停下來的地方接著跑，新的抽樣接在後面。沒有新的燒入期，步長不變。
-# 一條鏈、亂數沒有斷時，和一次跑比較長的結果相同
+# gibbs(init = earlier draws): each chain continues from where it stopped, and the new draws are appended. There
+# is no new burn-in, and the step sizes do not change.
+# With one chain and an unbroken random number stream, the result is the same as that of one longer run
 continue_draws <- function(fit, n_iter, progress = interactive()) {
   r <- fit$resume
   if (is.null(r)) {
@@ -304,7 +314,7 @@ continue_draws <- function(fit, n_iter, progress = interactive()) {
   out
 }
 
-# 沿 axis 由小到大排
+# Sorts along axis from small to large
 sort_along <- function(x, axis = NULL) {
   dims <- dim(x) %||% length(x)
   if (length(dims) == 1) return(sort(x))

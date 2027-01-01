@@ -1,6 +1,8 @@
-# cond_ecm() 停在太低的地方：係數從錯的正負號出發、標準差是 0 時先驗平均裡的參數停在半路、theta 的標準差一直往 0 縮
+# cond_ecm() stops too low: a coefficient starts from the wrong sign, the parameters in the prior mean stop halfway when
+# the standard deviation is 0, the standard deviation of theta keeps shrinking toward 0
 
-# 2PL 加上每題的作答時間。theta 的方向由正的斜率決定，lam 是時間對 theta 的係數
+# 2PL plus the response time of each item. The direction of theta is set by the positive slopes, lam is the coefficient of
+# time on theta
 times_data <- function(lam, seed = 1, N = 40, J = 4) {
   set.seed(seed)
   th <- rnorm(N)
@@ -19,7 +21,7 @@ m_times <- jaba.graph::jaba_model({
   y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
   r ~ lognormal(xi + lam * theta[person], sig, observed = TRUE)
 })
-# 對數後驗，theta 在很密的格點上加總掉
+# Log posterior, with theta summed out on a very fine grid
 times_objective <- function(d, v) {
   t <- seq(-8, 8, length.out = 401)
   eta <- outer(v$a[d$item], t) - v$b[d$item]
@@ -40,7 +42,7 @@ test_that("a coefficient that is negative in the data: the default start reaches
   expect_lt(fit$values$lam, -0.4)
   expect_equal(last(fit), last(other), tolerance = 1e-7)
   expect_equal(last(fit), times_objective(d, lapply(fit$values, as.numeric)), tolerance = 1e-6)
-  # 正的係數、ML
+  # A positive coefficient, ML
   up <- cond_model(m_times, times_data(0.7))
   expect_gt(cond_ecm(up)$values$lam, 0.4)
   expect_lt(cond_ecm(cond_model(m_times, times_data(-0.7, N = 200)), prior = "ml")$values$lam, -0.4)
@@ -76,7 +78,7 @@ test_that("only a sign that the model fixes is changed", {
     init <- cond_start(cm, plan)
     list(from = init, to = start_signs(cm, plan, replace(ecm_setup(cm, plan, "map", NULL, TRUE), "adaptive", TRUE), init, ...))
   }
-  # 一題一個係數，正負都有：每個元素自己決定
+  # One coefficient per item, positive and negative: each element decides for itself
   lam <- c(0.8, -0.8, 0.7, -0.6)
   m <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
@@ -91,10 +93,10 @@ test_that("only a sign that the model fixes is changed", {
   s <- start(cond_model(m, times_data(lam, N = 150)))
   expect_equal(sign(as.numeric(s$to$lam)), sign(lam))
   expect_equal(abs(s$to$lam), abs(s$from$lam))
-  # 模型裡的元素不動：skip 是使用者自己給起始值或 bounds 的
+  # Elements in the model that do not move: skip are those for which the user gave starting values or bounds
   s <- start(cond_model(m_times, times_data(-0.7)), skip = "lam")
   expect_identical(s$to, s$from)
-  # 所有負荷都可以變號時，兩邊是鏡像：起始值不變
+  # When all loadings can flip their sign, the two sides are mirror images: the starting values do not change
   m <- jaba.graph::jaba_model({
     lo ~ normal(0, 1, dim = J)
     b ~ normal(0, 2, dim = J)
@@ -126,7 +128,8 @@ test_that("an SD of exactly 0: the parameters of the prior mean still reach the 
   fit <- suppressMessages(cond_ecm(cm))
   expect_true(fit$converged)
   expect_equal(as.numeric(fit$values$s), 0)
-  # s = 0：u 就是 m * z，不用 laplace() 的模型是同一個目標函數（差 half_normal(1) 在 0 的對數密度）
+  # s = 0: u is then m * z, and the model without laplace() has the same objective (apart from the log density of
+  # half_normal(1) at 0)
   same <- cond_ecm(cond_model(jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = J)
@@ -140,7 +143,7 @@ test_that("an SD of exactly 0: the parameters of the prior mean still reach the 
   expect_equal(unname(se["m"]), unname(cond_se(same)$se_vector["m"]), tolerance = 0.02)
 })
 
-# 組別有差別、同一組的人一樣：theta 的標準差最好是 0
+# The groups differ and persons in the same group are alike: the best standard deviation of theta is 0
 test_that("laplace(): the SD of theta is best at 0", {
   N <- 30
   J <- 3
@@ -159,7 +162,7 @@ test_that("laplace(): the SD of theta is best at 0", {
       theta ~ normal(X %*% u, ts, dim = N) |> quadrature()
       y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
     }), d))
-    # 標準差是 0：theta 就是 u，自己算 Laplace 近似
+    # The standard deviation is 0: theta is then u, and the Laplace approximation is computed here
     f <- function(x) {
       a <- exp(x[1:J])
       b <- x[J + 1:J]
@@ -184,7 +187,8 @@ test_that("laplace(): the SD of theta is best at 0", {
   expect_lt(x$top - last(x$fit), 5e-4)
 })
 
-# 兩個常態的共變數，係數一正一負。從 (+, +) 出發時，換錯的那個也會高一點點
+# Two normal covariates, one coefficient positive and one negative. When starting from (+, +), flipping the sign of the
+# wrong one also gives a slightly higher value
 test_that("two coefficients with opposite signs: the better change is taken, not the first one", {
   two <- jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
@@ -243,7 +247,7 @@ test_that("a long vector of coefficients starts with the sign of every element",
   expect_equal(sign(as.numeric(to$lam)), sign(lam))
 })
 
-# 兩個 laplace() 向量，theta 的標準差最好是 0
+# Two laplace() vectors, and the best standard deviation of theta is 0
 sd0_model <- function(seed) {
   set.seed(910000 + seed)
   pick <- function(...) c(...)[[sample.int(length(c(...)), 1)]]
@@ -281,7 +285,7 @@ test_that("the SD of theta is best at 0 with two laplace() vectors: the fit stay
     fit <- cond_ecm(cm)
     expect_true(fit$converged)
     expect_lt(abs(last(fit) - tops[[seed]]), 2e-4)
-    # 標準差停在 0 旁邊，仍然是估計出來的參數
+    # The standard deviation stops next to 0 and is still an estimated parameter
     expect_gt(fit$values$ts, 0)
     expect_lt(fit$values$ts, 0.02)
     expect_null(fit$cm$fixed$ts)

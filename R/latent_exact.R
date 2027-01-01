@@ -1,11 +1,15 @@
-# 給定其他積分變數後，條件分配正好是常態的積分變數（作答時間模型的速度）----------------------
+# Integrated variables that are exactly normal given the other integrated variables (speed in response time models) ------
 #
-# 條件是：讀到它的每一列（含先驗）都是常態，平均對所有積分變數是仿射，標準差不讀積分變數。
-# 這時適應式格點把它排在最後：尺度矩陣是下三角，節點正好放在條件平均與條件標準差上，3 個節點就是精確的
-# 積分（對數邊際概似 2 個就夠，標準誤要 3 個）。cond_ecm(analytic = FALSE) 不用這條規則
+# The condition: every row that reads it (the prior included) is normal, its mean is affine in all integrated
+# variables, and its standard deviation does not read an integrated variable.
+# The adaptive grid then puts it last: the scale matrix is lower triangular, the nodes lie exactly on the conditional
+# mean and the conditional standard deviation, and 3 nodes give the exact integral (2 are enough for the log marginal
+# likelihood, the standard errors need 3). cond_ecm(analytic = FALSE) does not use this rule
 
-# 哪些一維常態的積分變數，在給定參數與其他積分變數時是常態，平均是其他積分變數的線性函數，變異數是常數：
-# 讀到它的每一列（含先驗）都是常態，平均對所有積分變數是仿射，標準差不讀積分變數。decls 是所有子宣告與先驗
+# Which one-dimensional normal integrated variables are normal given the parameters and the other integrated
+# variables, with a mean that is a linear function of the other integrated variables and a constant variance:
+# every row that reads it (the prior included) is normal, its mean is affine in all integrated variables, and its
+# standard deviation does not read an integrated variable. decls holds all child declarations and priors
 normal_given_rest <- function(cm, parts, decls) {
   latent <- names(parts)
   scalar <- vapply(parts, \(p) !p$discrete && p$block$update %in% c("normal", "mh") && ncol(p$unit_elems) == 1, logical(1))

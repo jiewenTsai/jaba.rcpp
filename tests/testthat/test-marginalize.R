@@ -1,4 +1,4 @@
-# 幾個區塊一起抽、把潛在變數積分掉、cut（R/marginalize.R、R/plan.R）
+# Several blocks drawn together, latent variables integrated out, cut (R/marginalize.R, R/plan.R)
 
 model_speed <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
@@ -21,7 +21,7 @@ test_that("joint and marginalized draws match the augmented joint density", {
     plan_joint(cm, joint = list(c("lam", "rho")), marginalize = list(lam = "zeta", theta = "zeta")))
   set.seed(1)
   for (p in plans) expect_lt(max(cond_check_conditionals(cm, p)), tol_constant_spread)
-  # 每人一個 theta 與一個 zeta：純量運算；題目參數與 zeta：矩陣
+  # One theta and one zeta per person: scalar operations; item parameters and zeta: matrices
   expect_false(is.null(attr(plans[[3]], "groups")[[1]]$match))
   expect_null(attr(plans[[4]], "groups")[[1]]$match)
   expect_output(print(plans[[5]]), "marginalized: lam + rho with zeta summed out, then zeta", fixed = TRUE)
@@ -40,7 +40,7 @@ test_that("a normal model has its closed-form posterior, and every group is draw
   Q <- crossprod(A) / 0.25 + diag(15)
   mu <- solve(Q, crossprod(A, d$y) / 0.25)
   V <- solve(Q)
-  # 一次抽全部參數，所以抽樣互相獨立
+  # All parameters are drawn at once, so the draws are independent of each other
   for (p in list(plan_joint(cm, joint = list(c("lam", "tau"))), plan_joint(cm, marginalize = list(lam = "tau")))) {
     set.seed(4)
     f <- cond_gibbs(cm, p, n_iter = 20000, n_burn = 1, moves = FALSE)
@@ -48,7 +48,7 @@ test_that("a normal model has its closed-form posterior, and every group is draw
     expect_lt(max(abs(stats::cov(f$draws) - V)), 0.02)
     expect_lt(abs(stats::cor(f$draws[-1, 1], f$draws[-20000, 1])), 0.03)
   }
-  # 兩組各抽各的：每個變數每次掃描都有動
+  # Two groups, each drawn by itself: every variable moves in every sweep
   cm <- cond_model(model_speed, sim_2pl(N = 25, J = 4))
   p <- plan_joint(cm, joint = list(c("lam", "rho")), marginalize = list(lam = "zeta", theta = "zeta"))
   f <- cond_gibbs(cm, p, n_iter = 20, n_burn = 5, moves = FALSE)
@@ -68,7 +68,7 @@ test_that("limits and fixed elements hold in a joint draw", {
   f <- cond_gibbs(cm, plan_joint(cm, joint = list(c("lam", "g", "h"))), n_iter = 200, n_burn = 10, moves = FALSE)
   expect_true(all(f$draws[, "g"] == 0.3))
   expect_gte(min(f$draws[, 1:3]), 0)
-  # 和逐一抽樣相同的後驗
+  # The same posterior as with one at a time
   one <- summary(cond_gibbs(cm, n_iter = 8000, n_burn = 100))
   all <- summary(cond_gibbs(cm, plan_joint(cm, joint = list(c("lam", "g", "h"))), n_iter = 8000, n_burn = 100))
   z <- (one$mean - all$mean) / sqrt(one$sd^2 / one$ess + all$sd^2 / all$ess)
@@ -80,13 +80,13 @@ test_that("cut: the times do not change the abilities", {
   cm <- cond_model(model_rt, d)
   p <- cond_plan(cm, cut = list(theta = "log_t"))
   expect_output(print(p), "cut: theta is drawn without the declaration of log_t", fixed = TRUE)
-  # 讀到 theta 的那個宣告裡，其他區塊合成一步
+  # In the declaration that reads theta, the other blocks are put together into one step
   expect_output(print(p), "marginalized: beta with tau summed out, then tau", fixed = TRUE)
   set.seed(1)
   expect_lt(max(cond_check_conditionals(cm, p)), tol_constant_spread)
   moved <- lapply(jaba.rcpp:::group_moves(cm, p), \(m) c(m$t, names(m$coef)))
   expect_false("theta" %in% unlist(moved))
-  # theta 與 b 的分配就是只用作答的那個模型的後驗
+  # The distribution of theta and b is the posterior of the model that uses only the responses
   only_y <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
@@ -118,7 +118,7 @@ test_that("with a cut, the parameters that read the cut variable go with its new
   expect_lt(match("theta", steps), match("rho", steps))
   set.seed(2)
   f <- cond_gibbs(cm, p, n_iter = 20000, n_burn = 10)$draws
-  # 直接抽：theta 只用 x，rho 給定同一個 theta
+  # Direct draws: theta uses only x, and rho is drawn given that same theta
   prec <- 1 + 1 / 0.49
   T <- t(matrix(stats::rnorm(15 * 20000, d$x / 0.49 / prec, 1 / sqrt(prec)), 15))
   q <- 1 + rowSums(T^2) / 0.09
@@ -139,7 +139,8 @@ test_that("requests that are not possible are refused with the names", {
   cm <- cond_model(model_prec, sim_2pl(N = 20, J = 3))
   expect_error(plan_joint(cm, joint = list(c("tau", "beta"))), "`tau` is a gamma block", fixed = TRUE)
   cm <- cond_model(model_2pl, sim_2pl(N = 20, J = 3))
-  # 這個 cut 會警告 a、b 一個接一個抽；這裡只看 collapse = TRUE 不收
+  # With this cut there is a warning that a and b are drawn one after the other; here only the refusal of collapse =
+  # TRUE matters
   plan <- suppressWarnings(cond_plan(cm, cut = list(theta = "y")))
   expect_error(cond_gibbs(cm, plan, collapse = TRUE), "not used with collapse = TRUE")
 })

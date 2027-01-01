@@ -1,4 +1,4 @@
-# 題目參數的聯合步驟（R/item_step.R）
+# Joint step for the item parameters (R/item_step.R)
 
 item_names <- function(p) vapply(Filter(\(g) g$kind == "item", attr(p, "groups")), `[[`, "", "name")
 
@@ -14,9 +14,9 @@ test_that("the plan pairs the slope and the difficulty or intercept of an item",
   p <- cond_plan(cond_model(m, d))
   expect_equal(item_names(p), "a + d")
   expect_output(print(p), "together: a + d (one proposal per item", fixed = TRUE)
-  # 沒有鑑別度
+  # A model without slopes
   expect_length(item_names(cond_plan(cond_model(model_rt, d))), 0)
-  # mh = "rw" 只有指定的那一組（helper-checks.R 的 plan_joint()）
+  # mh = "rw" has only the given group (plan_joint() of helper-checks.R)
   steps <- \(p, ...) sweep_steps(cond_model(model_2pl, d), p, ...)$update
   p <- cond_plan(cond_model(model_2pl, d))
   expect_true("item" %in% steps(p))
@@ -45,7 +45,7 @@ test_that("the target of the item step is the joint density without augmentation
   for (m in models) expect_lt(cond_check_conditionals(cond_model(m, d))[["a + b"]], tol_constant_spread)
 })
 
-# 能力已知時，每題的 (a, b) 是二維積分，格點算得出來
+# When ability is known, (a, b) of each item is a two-dimensional integral that a grid can compute
 grid_moments <- function(y, x, link) {
   a <- seq(0.01, 6, length.out = 500)
   b <- seq(-12, 6, length.out = 700)

@@ -1,4 +1,4 @@
-# CML 的檢查要真的比較兩個算式：正確時只剩捨入誤差，算錯時看得出來
+# The check of CML must really compare two formulas: when right, only rounding error is left; when wrong, it shows
 
 test_that("cond_check_conditionals() compares the conditional likelihood with the full model", {
   rasch <- jaba.graph::jaba_model({
@@ -8,13 +8,13 @@ test_that("cond_check_conditionals() compares the conditional likelihood with th
   })
   d <- sim_2pl(N = 60, J = 5, seed = 5)
   d$log_t <- NULL
-  # 缺漏的題目
+  # Missing items
   keep <- c(TRUE, rep(c(TRUE, TRUE, FALSE), length.out = length(d$y) - 1))
   for (w in c("y", "person", "item")) d[[w]] <- d[[w]][keep]
   cm <- cond_model(rasch, d, cml = "theta")
   set.seed(1)
   expect_lt(max(cond_check_conditionals(cm)), 1e-8)
-  # 充分統計量少算一個人：以前也回報 0
+  # The sufficient statistic misses one person: this also used to report 0
   bad <- cm
   bad$cml$m[2, 1] <- bad$cml$m[2, 1] - 1
   expect_gt(max(cond_check_conditionals(bad)), 0.01)

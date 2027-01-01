@@ -1,4 +1,5 @@
-# 向量切片 g[1:L] 和逐列的量一起出現時，每一列都要讀整段，不能沿著列循環
+# When a vector slice g[1:L] appears together with quantities that change by row, each row must read the whole slice; it
+# must not be recycled along the rows
 
 test_that("vector slices are read row by row, whatever the number of rows", {
   for (N in c(6, 7)) {

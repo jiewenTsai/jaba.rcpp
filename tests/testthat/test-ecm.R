@@ -64,11 +64,12 @@ test_that("ECM with a hierarchical precision (MAP, no quadrature) is monotone", 
 })
 
 test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
-  # 斜率全從 0 出發時正負對稱，ECM 每一步都保持對稱，停在斜率是 0 的鞍點還回報收斂
+  # When all slopes start at 0 the sign is symmetric. Every ECM step keeps the symmetry, so it stops at the saddle point
+  # with slopes of 0 and still reports convergence
   d <- sim_poly(N = 400, J = 3, K = 3, type = "gpcm")
   d$zero <- matrix(c(0, NA, NA), 3, 3, byrow = TRUE)
   cm <- cond_model(model_nrm, d)
-  # 預設的起始值不是 0；要從鞍點出發得自己給
+  # The default starting values are not 0; to start at the saddle point they must be given
   zero <- cm$values
   expect_true(all(cond_start(cm)$sl[2:3, ] != 0) || all(cond_start(cm)$sl[, 2:3] != 0))
   stuck <- cond_ecm(cm, saddle = FALSE, init = zero)
@@ -79,16 +80,17 @@ test_that("ECM leaves a saddle point: NRM slopes that start at 0", {
   expect_equal(fit$left_saddle, 1L)
   expect_true(fit$converged)
   expect_gt(tail(fit$objective, 1), tail(stuck$objective, 1) + 10)
-  # 兩個鏡像的眾數一樣高，取斜率為正的：能力估計和總分同方向
+  # The two mirrored modes are equally high, and the one with positive slopes is taken: the ability estimates go in the same
+  # direction as the total score
   expect_true(all(as.numeric(fit$values$sl)[4:9] > 0.3))
   expect_gt(cor(as.numeric(fit$eap), as.numeric(tapply(d$y, d$person, sum))), 0.9)
-  # 新的解是眾數：再檢查一次沒有往上彎的方向
+  # The new solution is a mode: checking again finds no direction that bends upwards
   expect_null(ecm_downhill(fit)$downhill)
-  # ML 也一樣
+  # The same for ML
   ml <- cond_ecm(cm, prior = "ml", init = zero)
   expect_equal(ml$left_saddle, 1L)
   expect_true(all(as.numeric(ml$values$sl)[4:9] > 0.3))
-  # 從鏡像的眾數附近出發的人，留在那個眾數（那不是鞍點）
+  # A run that starts near the mirrored mode stays at that mode (it is not a saddle point)
   init <- fit$values
   init$sl <- -init$sl
   mirror <- cond_ecm(cm, init = init)
@@ -104,7 +106,7 @@ test_that("the saddle check leaves other fits alone", {
   expect_equal(on$left_saddle, 0L)
   expect_identical(on$values, off$values)
   expect_identical(on$objective, off$objective)
-  # 參數停在界上時不檢查（反向計分的題目，斜率在下界 0）
+  # No check when a parameter stops at a bound (a reverse-scored item, whose slope is at its lower bound 0)
   d <- sim_2pl(N = 300, J = 6, seed = 3)
   d$y[d$item == 1] <- 1L - d$y[d$item == 1]
   bound <- cond_ecm(cond_model(model_2pl, d))
@@ -120,7 +122,7 @@ test_that("ECM leaves the saddle of a higher-order DINA model (higher-order slop
   expect_equal(fit$left_saddle, 1L)
   expect_true(all(fit$values$lam > 0.5))
   expect_gt(tail(fit$objective, 1), tail(stuck$objective, 1) + 10)
-  # 預設的起始值不在鞍點上，結果一樣
+  # The default starting values are not at the saddle point, and the result is the same
   expect_equal(tail(cond_ecm(cm)$objective, 1), tail(fit$objective, 1), tolerance = 1e-6)
 })
 
@@ -185,8 +187,9 @@ test_that("what is given in the wrong place stops with what to write", {
 })
 
 test_that("ECM moves when a probability reaches 0 or 1 at some nodes", {
-  # 互補 log-log 連結寫成一般的式子：能力很高的節點上 1 - p 在數值上是 0，對數概似是 -Inf。
-  # 以前這些節點的權重 0 乘上 -Inf 變成 NaN，CM 步不動，卻回報收斂
+  # The complementary log-log link written as an ordinary expression: at nodes of very high ability 1 - p is numerically 0,
+  # and the log-likelihood is -Inf. The weight 0 of these nodes times -Inf used to become NaN; the CM step did not move, and
+  # yet it reported convergence
   set.seed(1)
   N <- 300
   J <- 5
@@ -200,7 +203,7 @@ test_that("ECM moves when a probability reaches 0 or 1 at some nodes", {
   })
   cm <- cond_model(model, d)
   fit <- cond_ecm(cm, prior = "ml")
-  # 不合併、不加速的路徑要到同一個解
+  # The path without merging and without acceleration must reach the same solution
   plain <- cond_ecm(cm, prior = "ml", collapse = FALSE, accelerate = FALSE)
   expect_lt(max(abs(fit$values$b - plain$values$b)), 1e-3)
   expect_true(fit$converged)

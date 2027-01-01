@@ -1,4 +1,5 @@
-# 檢查 ECM 的結果：單調、梯度、用 optim() 再找一次、別的起始值、界上的導數、格點、壓縮
+# Checks of an ECM result: monotone, gradient, another search with optim(), other starting values, derivatives at the
+# bounds, grid, collapse
 
 #' Checks of an ECM fit
 #'
@@ -79,7 +80,7 @@ cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
   col <- function(j, type) vapply(rows, \(r) as.vector(r[[j]], typeof(type)), type)
   out <- data.frame(check = col(1, ""), worst = col(2, 0), limit = col(3, 0), passed = col(4, NA), detail = col(5, ""))
   if (kinks) {
-    # 折點上的導數沒有意義
+    # A derivative at a kink has no meaning
     at <- out$check %in% c("gradient", "optim_gain")
     out$passed[at] <- NA
     out$detail[at] <- "not judged: the likelihood has kinks"
@@ -90,7 +91,8 @@ cond_check_ecm <- function(fit, n_start = 3, seed = NULL) {
   out
 }
 
-# 從隨機的起始值再跑：模型自己的起始值在自由尺度上打散。目標函數比原來高多少
+# Runs again from random starting values: the model's own starting values, scattered on the free scale. How much higher
+# the objective gets than before
 other_starts <- function(fit, n_start) {
   cm <- fit$cm
   top <- utils::tail(fit$objective, 1)
@@ -135,9 +137,10 @@ check_cml_values <- function(fit) {
 check_ecm_values <- function(fit) {
   cm <- fit$collapse$cm %||% fit$cm
   setup <- fit$collapse$setup %||% fit$setup
-  # 差分與 optim() 在每個參數自己的單位上做
+  # Differences and optim() work in the unit of each parameter
   blocks <- with_units(fit$plan[setup$params], setup$unit)
-  # 停在範圍上的元素（bounds，無界尺度是 ±Inf）固定不動，只檢查其他元素
+  # Elements that stopped at the end of their range (bounds, ±Inf on the unbounded scale) stay fixed; only the other
+  # elements are checked
   space <- free_space(blocks, fit$values)
   u_hat <- space$u
   free <- space$free
@@ -182,7 +185,7 @@ check_ecm_values <- function(fit) {
       }
       return(ab)
     }
-    # 共變數矩陣在 log-Cholesky 尺度上沒有邊界；特徵值接近 0 才算在邊界
+    # A covariance matrix has no boundary on the log-Cholesky scale; only an eigenvalue near 0 counts as on the boundary
     if (b$update %in% c("invwishart", "wishart")) {
       ev <- eigen(matrix(x, b$dim), symmetric = TRUE, only.values = TRUE)$values
       return(rep(min(ev) < 1e-8, block_n_free(b)))
@@ -255,8 +258,9 @@ cond_marginal_loglik <- function(fit, n_draws = 200, n_nodes = NULL) {
   structure(out$loglik, draw = out$draw, n_nodes = out$n_nodes, error = out$error)
 }
 
-# 停在界上的元素往範圍裡面走的單邊導數（原尺度），取最大的。Dirichlet 的 0 是把一點機率分給那一類。
-# 沒有元素在界上時回傳 0
+# One-sided derivatives (original scale) of the elements that stopped at a bound, going into the range; the largest one.
+# For a 0 in a Dirichlet, a little probability is given to that category.
+# Returns 0 when no element is at a bound
 bound_gradient <- function(blocks, values, value_at) {
   f0 <- value_at(values)
   slope <- function(v, x, h) {
@@ -290,7 +294,7 @@ bound_gradient <- function(blocks, values, value_at) {
   if (length(out) == 0) 0 else max(out)
 }
 
-# NA（沒有做的檢查）不算失敗
+# NA (a check that was not done) is not a failure
 check_passed <- function(x) {
   if (is.null(x[["passed"]])) attr(x, "passed") else all(x[["passed"]] %in% c(TRUE, NA))
 }
@@ -309,7 +313,7 @@ print.jaba_cond_check <- function(x, digits = 3, n = 40, ...) {
   invisible(x)
 }
 
-# 檢查的名稱也可以用 $ 取，得到它的 worst
+# The name of a check also works with $ and gives its worst
 `$.jaba_cond_check` <- function(x, name) {
   if (name %in% names(x)) return(x[[name]])
   if (all(c("check", "worst") %in% names(x)) && name %in% x[["check"]]) return(x[["worst"]][match(name, x[["check"]])])

@@ -1,4 +1,4 @@
-# 多類別題目：PCM、GPCM、TPPCM、GRM、NRM
+# Items with several categories: PCM, GPCM, TPPCM, GRM, NRM
 
 test_that("category log-probabilities equal the hand formulas and sum to one", {
   set.seed(2)
@@ -23,7 +23,7 @@ test_that("category log-probabilities equal the hand formulas and sum to one", {
     expect_equal(as.vector(ordinal_chosen(dist, eta, cut, dd, x)),
       ordinal_logp(dist, eta, cut, dd)[cbind(seq_len(n), x)], tolerance = 1e-12)
   }
-  # 不遞增的切點：中間類別的機率是 0
+  # Cutpoints that do not increase: the probability of the middle category is 0
   expect_equal(as.vector(ordinal_chosen("dordlogit", 0, matrix(c(1, -1, 2), 1), 1, 2)), -Inf)
 })
 
@@ -55,7 +55,7 @@ test_that("fix() keeps elements at their values and ordered() starts increasing"
   }), list(y = 1)), "tie")
 })
 
-# 外部參考：TAM、mirt（61 個節點時 mirt 和本套件的積分相同）
+# External references: TAM, mirt (with 61 nodes, the integrals of mirt and this package are the same)
 poly_fit <- function(which, n_nodes = 61) {
   d <- sim_poly(N = 400, type = if (which == "nrm") "tppcm" else which)
   cm <- cond_model(get(paste0("model_", which)), d)
@@ -72,7 +72,8 @@ test_that("PCM, GPCM and GRM ECM equal TAM and mirt", {
   pcm <- poly_fit("pcm")
   tam <- TAM::tam.mml(pcm$d$wide, verbose = FALSE, control = list(conv = 1e-7, maxiter = 3000))
   expect_true(pcm$fit$converged)
-  # TAM 用 21 個等距節點，只比到 0.01，並要求本套件的似然不低於 TAM
+  # TAM uses 21 equally spaced nodes, so compare only to 0.01, and require that the likelihood of this package is not lower
+  # than that of TAM
   expect_close(tail(pcm$fit$objective, 1), tam$ic$deviance / -2, 0.01)
   for (w in c("gpcm", "grm")) {
     p <- poly_fit(w)
@@ -115,12 +116,13 @@ test_that("one Newton step per CM step (generalized EM) reaches the same ML opti
   expect_equal(tail(f1$objective, 1), tail(f10$objective, 1), tolerance = 1e-8)
   expect_equal(f1$values$cc, f10$values$cc, tolerance = 1e-4)
   expect_equal(f1$values$a, f10$values$a, tolerance = 1e-4)
-  # 每一步都不讓目標函數下降（GEM 的單調性）
+  # No step lowers the objective (monotonicity of GEM)
   expect_true(all(diff(f1$objective) > -1e-8))
 })
 
 test_that("the joint CM step makes the NRM converge like the equivalent TPPCM", {
-  # 兩者是同一個概似。逐座標更新時，斜率與截距互相牽動，NRM 要多好幾倍的迭代
+  # The two are the same likelihood. When the coordinates are updated one by one, slopes and intercepts pull on each other,
+  # and the NRM needs several times as many iterations
   d <- sim_poly(N = 500, J = 5, type = "tppcm")
   cm <- cond_model(model_nrm, d)
   init <- cm$values

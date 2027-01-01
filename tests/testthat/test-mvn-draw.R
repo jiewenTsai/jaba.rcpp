@@ -1,4 +1,4 @@
-# 多變量常態區塊的抽樣（C++ 的 .mvn_draw_prec() 與 R 版）
+# Draws of multivariate normal blocks (.mvn_draw_prec() in C++ and the R version)
 
 rand_prec <- function(D, s) {
   A <- matrix(sin(seq_len(D * D) * 1.7 + s), D) + diag(D)
@@ -15,7 +15,7 @@ test_that("the C++ draw equals the R version with the same seed", {
   set.seed(1)
   b <- mvn_draw_units_r(Q, num)
   expect_equal(a, b, tolerance = 1e-12)
-  # 一維、單一單位
+  # One dimension, a single unit
   set.seed(2)
   a <- mvn_draw_units(array(2, c(1, 1, 1)), matrix(1, 1, 1))
   set.seed(2)
@@ -37,7 +37,7 @@ test_that("draws with a shared precision match the target mean and covariance", 
 })
 
 test_that("draws with a per-unit precision match each unit's target", {
-  # 每個單位不同的 Q_i：標準化 U_i (x_i - mu_i) 要是 iid N(0, I)
+  # A different Q_i for each unit: the standardized U_i (x_i - mu_i) must be iid N(0, I)
   D <- 3
   n <- 40000
   Q <- array(0, c(D, D, n))
@@ -54,7 +54,7 @@ test_that("draws with a per-unit precision match each unit's target", {
   }, numeric(D)))
   expect_lt(max(abs(colMeans(z))) * sqrt(n), 5)
   expect_lt(max(abs(stats::cov(z) - diag(D))) * sqrt(n), 6)
-  # 三組不同的 Q，各 15000 個單位：組內樣本平均與共變數對目標
+  # Three groups with different Q, 15000 units each: sample means and covariances within the groups against the target
   m <- 15000
   Qs <- lapply(1:3, \(s) rand_prec(2, s))
   bs <- list(c(1, 0), c(-2, 1), c(0.5, 3))

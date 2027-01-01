@@ -1,10 +1,15 @@
-# Gibbs 引擎：MH 區塊、擴充變數、常態區塊 ------------------------------------------
+# Gibbs engine: MH blocks, augmentation variables, normal blocks --------------------
 
-# 照計畫的步驟抽樣，順序見 gibbs_steps()。MH 區塊的目標已經把擴充變數積掉，擴充變數在 MH 之後才抽、不進 MH：
-# 兩步合起來是（區塊，擴充變數）的合法聯合核，所以一次掃描保持後驗不變。MH 在無界尺度上做，含 Jacobian。
-# mh = "newton"：同一單位的元素（可以跨區塊）一起從 N(u + P^-1 g(u), P^-1) 提議，g 是差分的梯度，P 是負 Hessian，在燒入期學好後固定；
-# 每五次掃描改用隨機漫步，條件分配離常態很遠的單位才不會卡住；燒入期不到 200 次時只用隨機漫步。init 沒給時的起點見 R/chains.R。
-# collapse = TRUE 是另一個抽樣器（R/gibbs_grid.R 開頭）。回傳 jaba_cond_gibbs；多條鏈時 values、accept 等是第一條鏈的
+# Draws in the steps of the plan; gibbs_steps() has the order. The target of an MH block already has the augmentation
+# variables integrated out. They are drawn after the MH step and do not enter it: the two steps together are a valid
+# joint kernel of (block, augmentation variables), so a sweep leaves the posterior invariant. MH works on the
+# unbounded scale, with the Jacobian.
+# mh = "newton": the elements of one unit (also from several blocks) are proposed together from N(u + P^-1 g(u),
+# P^-1), where g is a gradient by differences and P the negative Hessian, learned in the warmup and then fixed;
+# every fifth sweep uses a random walk instead, so that units whose conditional is far from normal do not get stuck;
+# with a warmup below 200 sweeps only the random walk is used. For the start without init see R/chains.R.
+# collapse = TRUE is another sampler (see the top of R/gibbs_grid.R). Returns jaba_cond_gibbs; with several chains values,
+# accept and the like are those of the first chain
 cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
                        init = NULL, monitor = setdiff(cm$est_vars, cm$cml$excluded), rng = c("stream", "r"),
                        mh = c("newton", "rw"), moves = TRUE, collapse = FALSE, n_nodes = NULL, n_weights = NULL,
@@ -20,7 +25,7 @@ cond_gibbs <- function(cm, plan = cond_plan(cm), n_iter = 2000, n_burn = 1000,
   gibbs_chains(cm, plan, gibbs_settings(cm, o, n_iter, n_burn), init, chains)
 }
 
-# collapse = TRUE：起點與格點來自 ECM
+# collapse = TRUE: the starting point and the grid come from ECM
 gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
   check_engine(cm, "ecm")
   if (length(attr(plan, "cut")) > 0) stop("jaba: `cut` is not used with collapse = TRUE; use collapse = FALSE", call. = FALSE)
@@ -29,13 +34,14 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
   }
   if (isTRUE(o$keep_burn)) stop("jaba: `keep_burn` is not available with collapse = TRUE", call. = FALSE)
   thin <- o$thin %||% 1
-  # n_iter = 0 只跑燒入期，不留抽樣值
+  # n_iter = 0 runs only the burn-in and keeps no draws
   if (n_iter > 0) check_kept(n_iter, thin)
   fit <- run_chains(cm, init, chains, random = FALSE, run = \(init, k) {
     if (!is.null(init)) init <- init[intersect(names(init), setdiff(names(init), cm$latent$quadrature))]
     thin_draws(gibbs_grid(cm, plan, n_iter, n_burn, o$monitor, o$n_nodes, n_weights = o$n_weights, init = init), thin)
   })
-  # 走不動時摘要會差很多，不能只等使用者自己去看診斷
+  # When the chain does not move the summaries are far off, so it is not enough to wait until the user looks at
+  # the diagnostics
   if (NROW(fit$draws) >= 500) {
     d <- draws_diagnostics(fit$draws, fit$chain)
     ess <- pmin(d$ess_bulk, d$ess_tail)
@@ -48,8 +54,8 @@ gibbs_collapsed <- function(cm, plan, n_iter, n_burn, init, chains, o) {
   fit
 }
 
-# 一條鏈。s 是 gibbs_settings() 的結果。which 是第幾條鏈與總數（只用來印進度）。
-# resume：接著跑的鏈（continue_draws()），不再有燒入期
+# One chain. s is the result of gibbs_settings(). which holds the number of the chain and the total (only for
+# printing the progress). resume: a chain that is continued (continue_draws()), without another burn-in
 gibbs_run <- function(cm, plan, s, init = NULL, which = c(1, 1), resume = NULL) {
   old <- options(jaba.rng = s$rng)
   on.exit(options(old), add = TRUE)
@@ -74,7 +80,7 @@ gibbs_run <- function(cm, plan, s, init = NULL, which = c(1, 1), resume = NULL) 
   state$steps <- gibbs_steps(cm, plan)
   state$rescale <- keep_seed(rescale_pairs(cm, own))
   col_names <- unlist(lapply(s$monitor, \(v) elem_names(v, length(state$values[[v]]), cm)))
-  # 接著跑時 thin 照原來的節奏數
+  # When continuing, thin keeps counting in the original rhythm
   n_keep <- (done + n_iter) %/% s$thin - done %/% s$thin
   draws <- matrix(NA_real_, n_keep, length(col_names), dimnames = list(NULL, col_names))
   burn <- if (isTRUE(s$keep_burn) && n_burn >= s$thin) matrix(NA_real_, n_burn %/% s$thin, length(col_names), dimnames = list(NULL, col_names))
@@ -119,7 +125,8 @@ gibbs_run <- function(cm, plan, s, init = NULL, which = c(1, 1), resume = NULL) 
   out
 }
 
-# 哪個宣告的對數密度不是數字（na）或不是有限的數，寫成一句話。都正常時是 NULL
+# Which declaration has a log density that is not a number (na) or not a finite number, written as one sentence.
+# NULL when all are fine
 bad_density <- function(cm, values, na_only) {
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
@@ -131,7 +138,8 @@ bad_density <- function(cm, values, na_only) {
   NULL
 }
 
-# 起始值上的密度是 NaN：之後的每個提議都會被拒絕，鏈停在原地。-Inf 可以：下一個有限的提議一定會接受
+# The density at the starting values is NaN: every later proposal is rejected and the chain stays where it is.
+# -Inf is fine: the next finite proposal is always accepted
 check_density <- function(cm, values) {
   if (!is.null(cm$cml)) return(invisible())
   why <- keep_seed(bad_density(cm, values, na_only = TRUE))
@@ -149,7 +157,8 @@ check_state <- function(cm, state, it) {
   }
 }
 
-# 試了很多次、一次也沒接受的元素：停下來，不把常數當成抽樣結果
+# Elements that were tried many times and never accepted: stop, do not take a constant for the result of
+# sampling
 check_moved <- function(cm, plan, state, min_tries = 200) {
   for (v in names(state$tries)) {
     tries <- state$tries[[v]]
@@ -167,7 +176,8 @@ check_moved <- function(cm, plan, state, min_tries = 200) {
   }
 }
 
-# 平行亂數流的種子：由 R 的亂數決定，所以 set.seed() 照樣能重現
+# Seed of the parallel random number stream: decided by the random numbers of R, so set.seed() still reproduces
+# the results
 stream_seed <- function() floor(stats::runif(1) * 2^31)
 
 
@@ -181,23 +191,26 @@ gibbs_state <- function(cm, plan, values) {
     batch_accepted = zeros, batch_tries = zeros)
 }
 
-# 一次掃描：照 state$steps（沒有時現排）一步一步更新狀態
+# One sweep: updates the state step by step in the order of state$steps (made here if it is absent)
 gibbs_sweep <- function(cm, plan, state) {
   for (s in state$steps %||% gibbs_steps(cm, plan)) state <- s$run(state)
-  # 擴充變數與「這次掃描已經更新過的區塊」只在一次掃描內有效
+  # The augmentation variables and "the blocks already updated in this sweep" are valid only within one sweep
   state$aug <- NULL
   state$done <- NULL
   state
 }
 
-# 一次掃描的步驟，照執行順序排好。每個步驟是 list(name, update, vars, run)，run(state) 回傳新的狀態。
-# 順序：離散 → Dirichlet 與 Beta → MH（先整組的 Newton 提議，再逐區塊）
-# → 擴充變數 → 常態類 → 精確度、變異數與共變數矩陣 → 連動群組 → 群移動。
+# The steps of one sweep in the order of execution. Each step is list(name, update, vars, run); run(state) returns
+# the new state.
+# Order: discrete -> Dirichlet and beta -> MH (first Newton proposals for whole groups, then block by block)
+# -> augmentation variables -> normal ones -> precisions, variances and covariance matrices -> linked groups -> group
+# moves.
 gibbs_steps <- function(cm, plan) {
   own <- curve_own(plan)
   groups <- plan_groups(plan, own)
   normal_groups <- Filter(\(g) g$kind == "normal", groups)
-  # 合併步驟已經抽過的區塊不再有自己的步驟（題目步驟是額外的一步，a 與 b 照抽）
+  # Blocks already drawn by a combined step no longer have a step of their own (the item step is an extra step, a
+  # and b are still drawn)
   grouped <- unlist(lapply(normal_groups, \(g) c(g$vars, g$out)))
   steps <- list()
   add <- function(name, update, run, vars = name) {
@@ -221,7 +234,8 @@ gibbs_steps <- function(cm, plan) {
   is_unit_mh <- \(b) b$update == "mvnormal" && isFALSE(b$conjugate)
   mh <- Filter(\(b) is.null(b$own) && (b$update == "mh" || is_unit_mh(b)), own)
   if (length(mh) > 0) {
-    # 每 5 次掃描有一次改用隨機漫步（固定的排程，不看狀態，所以不影響不變分配）
+    # One sweep in every 5 uses the random walk instead (a fixed schedule that does not look at the state, so it
+    # does not affect the invariant distribution)
     add("(joint proposals)", "newton", vars = names(mh), run = function(state) {
       newton <- if ((state$it %||% 1) %% 5 == 0) list() else Filter(\(g) !is.null(g$L), state$groups)
       for (g in newton) state <- newton_step(cm, g, state)
@@ -254,13 +268,14 @@ gibbs_steps <- function(cm, plan) {
       state
     })
   }
-  # 有 cut 時先抽 cut 的區塊：讀到它的參數（迴歸係數）要配合這一次的值，
-  # 否則下一步的變異數看到的是舊係數配新的能力，會偏大
+  # With a cut, draw the cut blocks first: the parameters that read them (regression coefficients) must match the
+  # values of this sweep, otherwise the variance in the next step sees old coefficients with new abilities and
+  # comes out too large
   for (b in own[order(vapply(own, \(b) is.null(b$cut), logical(1)))]) {
     local({
       b <- b
       if (b$var %in% grouped) {
-        # 整組一次抽，放在第一個變數的位置
+        # The whole group is drawn at once, at the position of the first variable
         lapply(Filter(\(g) identical(g$vars[1], b$var), normal_groups), \(g) {
           add(g$name, if (is.null(g$out)) "joint" else "marginal", vars = c(g$vars, g$out), run = function(state) {
             state$values <- group_draw(cm, plan, g, state$values, state$aug)
@@ -299,7 +314,7 @@ gibbs_steps <- function(cm, plan) {
   }
   if (isTRUE(attr(plan, "resolved"))) lapply(keep_seed(rescale_pairs(cm, own)), \(r) {
     add(r$name, "rescale", vars = c(r$scale, r$latent), run = function(state) {
-      # moves = FALSE 時不做
+      # Not done when moves = FALSE
       if (!is.null(state$moves) && !rescale_skip(state, r)) state$values <- rescale_draw(cm, r, state$values)
       state
     })
@@ -318,12 +333,13 @@ gibbs_steps <- function(cm, plan) {
   steps
 }
 
-# ---- 精確度與變異數區塊（Gamma、逆 Gamma 共軛）-----------------------------------------------------
+# ---- Precision and variance blocks (Gamma, inverse Gamma conjugate) --------------------------------
 
-# 精確度區塊（gamma）的條件分配是 Gamma(shape, rate)。變異數區塊（invgamma）的條件分配是
-# InvGamma(shape, rate)，也就是 1 / x ~ Gamma(shape, rate)。兩者的子宣告貢獻相同：
-# 每列 shape 加 1/2，rate 加 r^2 / (2 sd^2)，sd 是區塊設成 1 時的值（r 是反應減平均）。
-# weight：每列權重（ECM 是節點的事後權重）
+# The conditional distribution of a precision block (gamma) is Gamma(shape, rate). That of a variance block
+# (invgamma) is InvGamma(shape, rate), that is, 1 / x ~ Gamma(shape, rate). The contributions of the child
+# declarations are the same for both: each row adds 1/2 to shape and r^2 / (2 sd^2) to rate, where sd is the
+# value with the block set to 1 (r is the response minus the mean). weight: weight of each row (for ECM the
+# posterior weights of the nodes)
 child_gamma_part <- function(cm, b, child, values, weight = 1) {
   child <- child_at(cm, child, values)
   if (is.null(child$elem)) stop("jaba: precision/variance block does not support multi-element rows", call. = FALSE)
@@ -338,14 +354,14 @@ child_gamma_part <- function(cm, b, child, values, weight = 1) {
   list(shape = sum_by(w / 2, e, b$n_elem), rate = sum_by(w * c1 * r^2 / 2, e, b$n_elem))
 }
 
-# 先驗的部分，依元素排好。gamma：DSL 的 gamma(alpha, beta) 在 IR 是 shape、scale = 1 / beta，
-# 所以 rate = beta。invgamma：DSL 的 inv_gamma(alpha, beta) 在 IR 是 shape、rate = 1 / beta，
-# 1 / x 的 Gamma rate 是 beta
+# The part of the prior, in the order of the elements. gamma: gamma(alpha, beta) of the DSL is shape,
+# scale = 1 / beta in the IR, so rate = beta. invgamma: inv_gamma(alpha, beta) of the DSL is shape,
+# rate = 1 / beta in the IR, and the Gamma rate of 1 / x is beta
 prior_gamma_part <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  # 固定的元素沒有先驗列：放 1，抽完由 enforce_fixed() 放回原值
+  # Fixed elements have no prior row: put 1, and enforce_fixed() puts back the original value after the draw
   shape <- rep(1, b$n_elem)
   rate <- rep(1, b$n_elem)
   shape[e] <- a$shape
@@ -370,9 +386,10 @@ gamma_draw <- function(cm, b, values) {
   enforce_fixed(cm, values)
 }
 
-# ---- 擴充變數 -----------------------------------------------------------------
+# ---- Augmentation variables ---------------------------------------------------
 
-# 需要擴充的宣告：常態類區塊的 logit、probit 或 ALD 子宣告，與它自己的 ALD 先驗
+# Declarations that need augmentation: the logit, probit or ALD child declarations of the normal kinds of
+# blocks, and the ALD prior of the block itself
 augmented_decls <- function(plan) {
   kids <- unlist(lapply(plan, \(b) {
     if (!b$update %in% c("normal", "lasso", "mvnormal", "coef", "curve") || isFALSE(b$conjugate)) return(NULL)
@@ -384,7 +401,7 @@ augmented_decls <- function(plan) {
 
 augment <- function(cm, plan, values) {
   decls <- augmented_decls(plan)
-  # 先去掉 C++ 給的 n × 1 維度，之後每個常態區塊的 as.vector() 就不必複製
+  # Drop the n × 1 dimensions given by C++ first, then as.vector() in each normal block need not copy
   out <- lapply(decls, \(k) {
     fam <- cm$families[[k]]
     eta <- eval_decl(cm, k, fam$eta, values)
@@ -402,8 +419,8 @@ augment <- function(cm, plan, values) {
   stats::setNames(out, as.character(decls))
 }
 
-# ALD(mu, sigma, tau) = mu + shift v + sqrt(k2 sigma v) z，v ~ Exp(平均 sigma)，z ~ N(0, 1)，
-# shift = (1 - 2 tau) / (tau (1 - tau))，k2 = 2 / (tau (1 - tau))（Kozumi & Kobayashi, 2011）
+# ALD(mu, sigma, tau) = mu + shift v + sqrt(k2 sigma v) z, v ~ Exp(mean sigma), z ~ N(0, 1),
+# shift = (1 - 2 tau) / (tau (1 - tau)), k2 = 2 / (tau (1 - tau)) (Kozumi & Kobayashi, 2011)
 ald_terms <- function(cm, k, values) {
   fam <- cm$families[[k]]
   n <- cm$ir$decls[[k]]$n_rows
@@ -412,17 +429,18 @@ ald_terms <- function(cm, k, values) {
     shift = (1 - 2 * tau) / (tau * (1 - tau)), k2 = 2 / (tau * (1 - tau)))
 }
 
-# 給定殘差 r，1 / v ~ 逆高斯(平均 sqrt(g / d), shape = g)，d = r^2 / (k2 sigma)，g = 2 / sigma + shift^2 / (k2 sigma)
+# Given the residual r, 1 / v ~ inverse Gaussian(mean sqrt(g / d), shape = g), d = r^2 / (k2 sigma),
+# g = 2 / sigma + shift^2 / (k2 sigma)
 ald_draw_v <- function(r, a) {
   g <- 2 / a$sigma + a$shift^2 / (a$k2 * a$sigma)
   d <- pmax(abs(r), 1e-10 * a$sigma)^2 / (a$k2 * a$sigma)
   1 / as.vector(.draw_invgauss(sqrt(g / d), g))
 }
 
-# ---- 常態區塊 -----------------------------------------------------------------
+# ---- Normal blocks ------------------------------------------------------------
 
-# 一個 child 對區塊的精確度與線性項的貢獻（逐元素加總）。
-# weight：每列的權重（Gibbs 是 1，ECM 是節點的事後權重）
+# Contribution of one child to the precision and the linear term of the block (summed by element).
+# weight: weight of each row (1 for Gibbs, the posterior weights of the nodes for ECM)
 child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
   child <- child_at(cm, child, values)
   k <- child$decl
@@ -438,8 +456,8 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
   v0 <- at(0)
   v1 <- at(t)
   fixed <- \(x) list(x = dbl(x), rows = length(x), cols = 1L)
-  # C++ 迴圈的種類與每列的常數：logit 是 size，常態是變異數，ALD 化成平均平移後的常態。
-  # 沒讀到區塊的列（elem 是 NA）在加總時略過
+  # Kind of the C++ loop and the constant of each row: size for logit, the variance for the normal; the ALD is
+  # turned into a normal with a shifted mean. Rows that do not read the block (elem is NA) are skipped in the sums
   if (fam$type == "logit") {
     kind <- 0L
     a1 <- row_arg(cm, k, fam$size, values)
@@ -462,7 +480,7 @@ child_normal_part <- function(cm, b, child, values, aug_k, weight = 1) {
   p
 }
 
-# 讀到區塊的列。每列都讀到時給 NULL，pick() 就不複製
+# Rows that read the block. NULL when every row reads it, so that pick() does not copy
 used_rows <- function(elem) if (anyNA(elem)) which(!is.na(elem)) else NULL
 pick <- function(x, rows) if (is.null(rows)) x else x[rows]
 
@@ -474,12 +492,13 @@ sum_by <- function(x, group, n) {
   out
 }
 
-# 先驗 N(mean, sd) 的部分，依元素排好
+# The part of the prior N(mean, sd), in the order of the elements
 prior_normal_part <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
   e <- cm$elem_of_row[[k]]
-  # 固定的元素沒有先驗列：精確度放 1，之後由 enforce_fixed() 放回原值
+  # Fixed elements have no prior row: put 1 for the precision, and enforce_fixed() puts back the original value
+  # later
   prec <- rep(1, b$n_elem)
   num <- numeric(b$n_elem)
   prec[e] <- 1 / a$sd^2
@@ -487,9 +506,10 @@ prior_normal_part <- function(cm, b, values) {
   list(prec = prec, num = num)
 }
 
-# ---- 貝氏 lasso（Park & Casella, 2008）---------------------------------------------------
-# Laplace(mu, s) = 常態 N(mu, tau2) 對 tau2 ~ Exp(rate = 1 / (2 s^2)) 的混合。給定 x，
-# 1 / tau2 ~ 逆高斯(mean = 1 / (s |x - mu|), shape = 1 / s^2)。tau2 放在抽樣器狀態裡，不是模型變數
+# ---- Bayesian lasso (Park & Casella, 2008) -----------------------------------------------
+# Laplace(mu, s) = mixture of the normal N(mu, tau2) over tau2 ~ Exp(rate = 1 / (2 s^2)). Given x,
+# 1 / tau2 ~ inverse Gaussian(mean = 1 / (s |x - mu|), shape = 1 / s^2). tau2 is kept in the state of the
+# sampler, it is not a variable of the model
 laplace_args <- function(cm, b, values) {
   k <- b$prior_decl
   a <- decl_args(cm, k, values)
@@ -512,14 +532,14 @@ lasso_draw <- function(cm, b, state, aug) {
   state
 }
 
-# lasso 的尺度變數 | 係數：1 / tau2 ~ 逆高斯(1 / (s |x - mu|), 1 / s^2)
+# Scale variables of the lasso | coefficients: 1 / tau2 ~ inverse Gaussian(1 / (s |x - mu|), 1 / s^2)
 lasso_tau2_draw <- function(cm, b, values) {
   la <- laplace_args(cm, b, values)
   d <- pmax(abs(values[[b$var]] - la$mu), 1e-12 * la$s)
   1 / .draw_invgauss(1 / (la$s * d), rep_len(1 / la$s^2, b$n_elem))
 }
 
-# 區塊的條件常態：先驗加上每個子宣告的部分
+# Conditional normal of the block: the prior plus the part of each child declaration
 normal_conditional <- function(cm, b, values, aug, with_prior = TRUE) {
   part <- if (with_prior && is_ald_prior(cm, b)) prior_ald_part(cm, b, values, aug) else
     if (with_prior) prior_normal_part(cm, b, values) else list(prec = numeric(b$n_elem), num = numeric(b$n_elem))
@@ -531,7 +551,7 @@ normal_conditional <- function(cm, b, values, aug, with_prior = TRUE) {
   add_mvn_mean_parts(cm, b, values, part)
 }
 
-# multi_normal 子宣告把元素連在一起：精確度變成完整矩陣 part$Q
+# multi_normal child declarations link the elements: the precision becomes a full matrix part$Q
 add_mvn_mean_parts <- function(cm, b, values, part, part_fun = NULL) {
   if (length(b$mvn_children) == 0) return(part)
   Q <- diag(part$prec, b$n_elem)
@@ -547,7 +567,8 @@ add_mvn_mean_parts <- function(cm, b, values, part, part_fun = NULL) {
 normal_draw <- function(cm, b, values, aug) {
   part <- normal_conditional(cm, b, values, aug)
   if (!is.null(part$Q)) {
-    # 元素之間相關：固定的元素當成已知，其他的從給定它們的條件分配抽
+    # The elements are correlated: fixed elements are taken as known, the others are drawn from the conditional
+    # distribution given them
     values[[b$var]][] <- draw_given(part$Q, part$num, as.vector(values[[b$var]]), rep_len(b$free %||% TRUE, b$n_elem),
       rep(-Inf, b$n_elem), rep(Inf, b$n_elem))
     return(values)
@@ -562,9 +583,10 @@ normal_draw <- function(cm, b, values, aug) {
   values
 }
 
-# ---- MH 區塊 ------------------------------------------------------------------
+# ---- MH blocks ----------------------------------------------------------------
 
-# 區塊每個元素的對數條件密度（不含擴充變數）：先驗加上子宣告各列的對數密度
+# Log conditional density of each element of the block (without augmentation variables): the prior plus the log
+# densities of the rows of the child declarations
 block_logtarget <- function(cm, b, values) {
   k <- b$prior_decl
   out <- order_penalty(cm, b, values[[b$var]])
@@ -572,14 +594,15 @@ block_logtarget <- function(cm, b, values) {
   out[e] <- out[e] + decl_loglik(cm, k, values)
   for (child in b$children) {
     child <- child_at(cm, child, values)
-    # 沒讀到區塊的列（編號是 NA）略過
+    # Rows that do not read the block (the number is NA) are skipped
     out <- out + loglik_by(cm, child$decl, values, child$elem, b$n_elem)
   }
   out
 }
 
-# 支撐 (lower, upper) 和無界尺度之間的轉換（直接委派 jaba.graph 0.6.0 統一雙射原語）。
-# s 是兩個數，或每個元素一列的矩陣（各元素的界不同，見 elem_support()）
+# Conversion between the support (lower, upper) and the unbounded scale (delegated directly to the unified
+# bijection primitives of jaba.graph 0.6.0). s is two numbers, or a matrix with one row per element (the
+# elements have different bounds, see elem_support())
 to_free <- function(x, s) if (is.matrix(s)) map_elem(jaba.graph::ir_to_free, x, s) else jaba.graph::ir_to_free(x, s)
 
 from_free <- function(u, s) if (is.matrix(s)) map_elem(jaba.graph::ir_from_free, u, s) else jaba.graph::ir_from_free(u, s)
@@ -589,7 +612,7 @@ log_jacobian <- function(u, s) if (is.matrix(s)) map_elem(jaba.graph::ir_log_jac
 
 in_open_support <- function(x, s) if (is.matrix(s)) is.finite(x) & is.finite(to_free(x, s)) else jaba.graph::ir_in_open_support(x, s)
 
-# 每個元素用自己的界。界相同的元素一起算
+# Each element uses its own bounds. Elements with the same bounds are computed together
 map_elem <- function(f, x, s) {
   if (length(x) != nrow(s)) stop("jaba: internal error, one row of bounds per element is needed", call. = FALSE)
   key <- match(s[, 1], s[, 1]) + (match(s[, 2], s[, 2]) - 1) * nrow(s)
@@ -597,12 +620,13 @@ map_elem <- function(f, x, s) {
   x
 }
 
-# 支撐的一部分元素、其中一側、哪些元素沒有範圍
+# Some of the elements of a support, one of its sides, which elements have no range
 sup_at <- function(s, e) if (is.matrix(s)) s[e, , drop = FALSE] else s
 sup_side <- function(s, side) if (is.matrix(s)) s[, side] else s[side]
 sup_open <- function(s) if (is.null(s)) TRUE else is.infinite(sup_side(s, 1)) & is.infinite(sup_side(s, 2))
 
-# 每個元素自己的界（下界與上界是資料向量時各不相同）。都一樣時就是 block_support()。讀到未知數的界不算
+# Own bounds of each element (they differ when the lower and upper bounds are data vectors). When all are the
+# same this is block_support(). Bounds that read unknowns do not count
 elem_support <- function(cm, k) {
   s <- block_support(cm, k)
   d <- cm$ir$decls[[k]]
@@ -625,8 +649,9 @@ elem_support <- function(cm, k) {
   out
 }
 
-# ECM 與它的標準誤逐元素夾在界內，所以區塊的支撐換成每個元素自己的界。
-# Gibbs 用最寬的界：提議超出自己的界時密度是 0，不會被接受
+# ECM and its standard errors clamp element by element inside the bounds, so the support of the block is
+# replaced by the own bounds of each element. Gibbs uses the widest bounds: a proposal outside its own bounds
+# has density 0 and is not accepted
 elem_boxes <- function(cm, plan) {
   for (v in names(plan)) {
     b <- plan[[v]]
@@ -634,7 +659,7 @@ elem_boxes <- function(cm, plan) {
     s <- elem_support(cm, b$prior_decl)
     if (!is.matrix(s)) next
     plan[[v]]$support <- s
-    # 次序的無界尺度只認得一個共同的下界
+    # The unbounded scale of an ordering knows only one common lower bound
     plan[[v]]$ordered_tr <- NULL
   }
   plan
@@ -666,9 +691,9 @@ mh_step <- function(cm, b, state) {
   state
 }
 
-# 單位區塊的 MH：每次只提議每個單位的第 h 個元素，依單位的目標比接受。
-# 單位的目標只看自己的元素，所以拒絕的單位沿用舊目標、接受的單位換成新目標，
-# 下一個位置不必重算目前的目標
+# MH for a unit block: each time only element h of each unit is proposed, and it is accepted by the target ratio
+# of the unit. The target of a unit looks only at its own elements, so a unit that rejects keeps the old target
+# and a unit that accepts takes the new one, and the next position need not compute the current target again
 mh_unit_step <- function(cm, b, state) {
   v <- b$var
   cur <- NULL

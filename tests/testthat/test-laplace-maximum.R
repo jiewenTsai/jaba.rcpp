@@ -1,7 +1,9 @@
-# cond_ecm() 的 laplace()：停下來的點是不是印出來的目標函數的極大點。裁判是這裡自己寫的 Laplace 近似，不用 jaba 的程式
+# laplace() in cond_ecm(): is the point where it stops a maximum of the objective that is printed? The judge is a Laplace
+# approximation written here, without any code of jaba
 
-# 每一列的預測式是 alpha t + beta + Z u，t ~ N(0, 1) 是每個人的積分變數，u ~ N(0, sd^2)。
-# 能力的平均讀 u 時寫成 theta = u + t，u 的係數就是斜率。回傳積掉 t 與 u 之後的對數概似
+# The predictor of each row is alpha t + beta + Z u, with t ~ N(0, 1) the integrated variable of each person and
+# u ~ N(0, sd^2). When the mean of ability reads u, write theta = u + t, and the coefficient of u is the slope.
+# Returns the log-likelihood after t and u are integrated out
 hand_laplace <- function(y, person, alpha, beta, Z, sd, link = "logit") {
   rows <- switch(link,
     logit = \(e) list(l = plogis((2 * y - 1) * e, log.p = TRUE), s = y - plogis(e), w = plogis(e) * plogis(-e)),
@@ -39,7 +41,8 @@ hand_laplace <- function(y, person, alpha, beta, Z, sd, link = "logit") {
   o$value - as.numeric(determinant(o$H)$modulus) / 2
 }
 
-# x 是估計值，f 是手寫的對數後驗。回傳一步牛頓能增加多少、換算成標準誤的步長、與標準誤
+# x is the estimate, f the log posterior written by hand. Returns how much one Newton step would gain, the step length in
+# standard errors, and the standard errors
 hand_check <- function(f, x) {
   p <- length(x)
   e <- \(i, h) replace(numeric(p), i, h)
@@ -131,7 +134,7 @@ test_that("a coefficient in the prior mean of the vector, and coefficients drawn
   d <- rater_data()
   d$x <- c(-1, 0.4, 1.3, -0.2, 0.6, -1.1)
   Z <- -outer(d$rater, 1:6, `==`) * 1
-  # u = g x + e：g 換到預測式裡
+  # u = g x + e: g moves into the predictor
   cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     g ~ normal(0, 1)
@@ -165,7 +168,7 @@ test_that("the end point is compared with the objective itself, not with the ste
   }), rater_data())
   expect_no_warning(good <- cond_ecm(cm))
   full <- jaba.rcpp:::laplace_tilt
-  # 拿掉 log det(H) 的導數：停的地方低一點，要說出來
+  # Without the derivative of log det(H) it stops a little lower, and must say so
   local_mocked_bindings(laplace_tilt = function(cm, setup, values, weights, V, g_plain) {
     out <- full(cm, setup, values, weights, V, g_plain)
     out$tilt <- weights
@@ -191,7 +194,7 @@ test_that("on a fixed grid that is too coarse the advice is more nodes", {
     theta ~ normal(0, 1, dim = N) |> quadrature()
     y ~ normal(a[item] * (theta[person] - b[item]) - u[rater], sig, observed = TRUE)
   }), d)
-  # 21 個節點停在還能上升的地方，17 個用完了步數
+  # With 21 nodes it stops where it could still go up, with 17 it uses up all steps
   for (n in c(21, 17)) {
     notes <- character()
     low <- withCallingHandlers(cond_ecm(cm, n_nodes = n, adaptive = FALSE, max_iter = 200), warning = \(w) {
@@ -203,7 +206,7 @@ test_that("on a fixed grid that is too coarse the advice is more nodes", {
     expect_match(notes, "too coarse for these steps: use more `n_nodes` or adaptive = TRUE", fixed = TRUE)
     expect_no_match(notes, "init", fixed = TRUE)
   }
-  # 照著做就收斂
+  # Doing what it says leads to convergence
   expect_no_warning(good <- cond_ecm(cm))
   expect_true(good$converged)
   expect_no_warning(fine <- cond_ecm(cm, n_nodes = 121, adaptive = FALSE), class = "jaba_not_converged")
@@ -256,7 +259,7 @@ test_that("the extra term of normal rows is the sum over the nodes", {
   k <- setup$laplace$on_latent
   laplace_use(setup, list(x = ecm_objective(fit$cm, setup, values)$x))
   now <- setup$laplace$now$x
-  # 換一個斜率與標準差：CM 步就是這樣用的
+  # Another slope and standard deviation: this is how the CM step uses it
   values$a[] <- values$a + 0.3
   values$sig[] <- 1.1 * values$sig
   unit <- latent_elem(setup, k)

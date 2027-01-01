@@ -1,4 +1,4 @@
-# 給定輔助變數的精確抽樣（R/exact_steps.R）
+# Exact draws given auxiliary variables (R/exact_steps.R)
 
 test_that("coefficient vectors, half-t scales and asymmetric Laplace parts are drawn exactly", {
   set.seed(1)
@@ -24,7 +24,7 @@ test_that("coefficient vectors, half-t scales and asymmetric Laplace parts are d
     cm <- cond_model(list(m1, m2, m3)[[i]], d)
     p <- cond_plan(cm)
     expect_equal(vapply(p, `[[`, "", "exact")[names(kinds[[i]])], kinds[[i]])
-    # ECM 仍然看到 mh
+    # ECM still sees mh
     expect_true(all(vapply(p, `[[`, "", "update") == "mh"))
     expect_lt(max(cond_check_conditionals(cm, p)), tol_constant_spread)
   }
@@ -69,7 +69,7 @@ test_that("the scale of an asymmetric Laplace sample has the posterior of a grid
 
 test_that("Geweke: regression of a latent quantile, with the rescaling step", {
   skip_on_cran()
-  # y 的雜訊大、v 的先驗窄：鏈走得快，檢定才有檢定力
+  # y has a lot of noise and v a narrow prior: the chain moves fast, and only then does the test have power
   m <- jaba.graph::jaba_model({
     g ~ normal(0, 0.5)
     v ~ inv_gamma(10, 4)
@@ -89,10 +89,10 @@ test_that("Geweke: regression of a latent quantile, with the rescaling step", {
 
 test_that("random draws at the edges of the parameter space", {
   set.seed(1)
-  # 平均是形狀的一百萬倍：形狀 / x 接近自由度 1 的卡方
+  # The mean is a million times the shape: shape / x is close to a chi-squared with 1 degree of freedom
   x <- 1 / jaba.rcpp:::.draw_invgauss(rep(1e6, 2e5), rep(1, 2e5))
   expect_equal(unname(stats::quantile(x, c(0.1, 0.5, 0.9))), stats::qchisq(c(0.1, 0.5, 0.9), 1), tolerance = 0.03)
-  # 離平均 8 個標準差以外的截斷常態
+  # Truncated normal more than 8 standard deviations from the mean
   z <- jaba.rcpp:::.draw_tgauss(rep(1, 1e5), rep(0, 1e5), rep(8, 1e5), rep(Inf, 1e5))
   expect_gte(min(z), 8)
   expect_equal(mean(z), 8.12137, tolerance = 1e-4)

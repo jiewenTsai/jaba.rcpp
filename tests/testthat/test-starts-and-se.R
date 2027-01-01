@@ -1,6 +1,7 @@
-# 起始值在範圍裡、係數寫成 exp(lu)、離群值，以及離 0 很遠的共變數與小標準差的標準誤
+# Starting values inside the range, coefficients written as exp(lu), outliers, and standard errors for covariates far from
+# 0 and for small standard deviations
 
-# 隨機截距模型的精確對數概似（每組一個共同的隨機效應）
+# Exact log-likelihood of the random intercept model (one common random effect per group)
 ri_loglik <- function(y, g, mean, sd_u, sd_e) {
   sum(vapply(split(y - mean, g), \(r) {
     n <- length(r)
@@ -54,7 +55,7 @@ test_that("bounds work with starting values that come from the data", {
   expect_true(fit$converged)
   expect_equal(as.numeric(fit$values$d[c(1, 4)]), c(-1, 1), tolerance = 1e-6)
   expect_true(all(abs(fit$values$d[2:3]) < 1))
-  # 使用者自己的起始值在外面時照樣停
+  # It still stops when the user's own starting values are outside
   bad <- cm$values
   bad$d[] <- 2
   expect_error(cond_ecm(cm, bounds = list(d = c(-1, 1)), init = bad), "strictly inside")
@@ -79,7 +80,7 @@ test_that("a random effect written as exp(lu) * z does not vanish in small or la
     best <- ri_best(y / S, g, x) - 120 * log(S)
     expect_true(fit$converged)
     expect_equal(utils::tail(fit$objective, 1), best, tolerance = 1e-3 / abs(best))
-    # 從標準差幾乎是 0 的地方出發也回得來
+    # It also comes back when it starts from a standard deviation of almost 0
     at0 <- cm$values
     at0$lu[] <- log(S) - 30
     at0$se[] <- S
@@ -186,7 +187,7 @@ test_that("an element that runs to infinity gets no standard error, and neither 
   se <- quietly(cond_se(fit))$se
   expect_true(all(is.na(c(se$a[5], se$b[5]))))
   expect_true(all(se$a[1:4] > 0.1))
-  # 每個人都答錯的題目
+  # An item that everybody got wrong
   Y[, 5] <- 0
   d$y <- c(Y)
   m <- jaba.graph::jaba_model({
@@ -226,7 +227,7 @@ test_that("a standard deviation near 0 has the objective of the model without th
   }
   exact <- ri_loglik(y, g, 1 + 0.5 * x, 1, 1)
   for (l1 in c(-20, -300, -400, -600)) expect_equal(value(l1), exact, tolerance = 1e-6)
-  # 精度不夠的時候不能給一個比較高的值
+  # When the precision is not enough, it must not give a higher value
   expect_identical(value(-740), -Inf)
 })
 
@@ -234,7 +235,7 @@ test_that("a slope variance with its maximum at 0 converges", {
   set.seed(9)
   g <- rep(1:30, each = 8)
   x <- rnorm(240)
-  # 每組的斜率比獨立的誤差還接近：變異數的極大點在 0
+  # The slopes of the groups are closer to each other than with independent errors: the maximum of the variance is at 0
   e <- rnorm(240)
   for (k in 1:30) e[g == k] <- stats::residuals(stats::lm(e[g == k] ~ x[g == k]))
   y <- 2 + 0.6 * x + rnorm(30)[g] + e

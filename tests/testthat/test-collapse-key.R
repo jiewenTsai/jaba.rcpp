@@ -1,5 +1,6 @@
-# 合併的鍵由資料決定：起始值相同的幾個純量係數、共變數不同的列，不能被合併。
-# 對照值是手寫的 Gauss-Hermite 積分
+# The key for merging comes from the data: several scalar coefficients with equal starting values, in rows with different
+# covariates, must not be merged.
+# The reference values are a Gauss-Hermite integration written by hand
 
 test_that("an LLTM with equal starting values keeps items with different covariates apart", {
   set.seed(77)
@@ -26,7 +27,7 @@ test_that("an LLTM with equal starting values keeps items with different covaria
   p <- unlist(f$values[c("d0", "d1", "d2")])
   expect_equal(utils::tail(f$objective, 1), direct(p), tolerance = 1e-9)
   expect_equal(unname(p), best$par, tolerance = 1e-4)
-  # 仍然有合併：同一組共變數的題目共用總分
+  # There is still merging: items with the same covariates share the total score
   expect_lt(f$n_patterns, N)
   f <- cond_ecm(cond_model(m, d), prior = "map", n_nodes = 41, tol = 1e-9)
   p <- unlist(f$values[c("d0", "d1", "d2")])
@@ -56,7 +57,7 @@ test_that("a latent regression on two 0/1 covariates keeps the four groups apart
     mu <- p[J + 1] * z1 + p[J + 2] * z2
     ref_log_marginal(sapply(gh$x, \(t) rowSums(plogis((2 * Y - 1) * outer(mu + t, b, "-"), log.p = TRUE))), gh$w)
   }
-  # 類的個數不是人數的因數時，也沒有 R 的警告
+  # No warning from R either when the number of classes does not divide the number of persons
   expect_no_warning(f <- cond_ecm(cond_model(m, d), prior = "ml", tol = 1e-9))
   p <- unlist(f$values[c("b", "g1", "g2")])
   expect_equal(utils::tail(f$objective, 1), direct(p), tolerance = 1e-7)

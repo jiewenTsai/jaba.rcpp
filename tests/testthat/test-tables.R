@@ -1,4 +1,4 @@
-# 寬表與 knitr 的表
+# Wide tables and knitr tables
 
 test_that("one row per item, for ECM and Gibbs", {
   s <- birt_ref("data")$cross

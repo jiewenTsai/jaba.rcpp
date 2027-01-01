@@ -1,13 +1,20 @@
-# ECM 的起始值 --------------------------------------------------------------------------
+# Starting values of ECM ----------------------------------------------------------------
 #
-# 多群組或縱貫資料的部分給分模型，各群的能力差很多，靠共同題目一群一群連起來。從難度全是 0 出發，
-# EM 每一步只把資訊傳到相鄰的群，要走幾千步。條件概似不需要能力的分配，所以先用它得到難度：
-#   1. CML 給難度的相對位置（斜率是要估的參數時當成 1）
-#   2. 每個人的能力取平坦先驗下的事後平均，只看作答型態與總分。能力先驗平均是常數的那些人決定原點
-#   3. 難度固定，先估先驗的參數（各群平均、變異），再交給 ECM 一起估
+# In partial credit models for multiple-group or longitudinal data, the abilities of the groups differ a lot and the
+# groups are linked one after another by common items. Starting with all difficulties at 0, each EM step passes the
+# information only to the neighbouring group, which takes thousands of steps. The conditional likelihood does not need
+# the ability distribution, so it is used first to get the difficulties:
+#   1. CML gives the relative positions of the difficulties (slopes that are parameters to be estimated are taken as 1)
+#   2. The ability of each person is the posterior mean under a flat prior, which depends only on the response pattern and
+#      the total score. The persons whose prior mean of ability is constant decide the origin
+#   3. With the difficulties fixed, first estimate the parameters of the prior (means and variances of the groups), then
+#      leave the joint estimation to ECM
 
-# ECM 沒給 init 時的起始值，依序：start_scale()（離資料的單位很遠的才換）、start_cml()（檔案開頭的三步）、不適用時 start_data()、最後 start_classes()。
-# 哪一步失敗就用前一步的值。回傳的形狀同 cm$values。係數的正負另外由 start_signs() 在 ecm_fit() 裡決定
+# Starting values of ECM without init, in this order: start_scale() (replaces only what is far from the units of the
+# data), start_cml() (the three steps at the top of the file), start_data() where that does not apply, and last
+# start_classes().
+# A step that fails leaves the values of the step before. The result has the shape of cm$values. The signs of the
+# coefficients are decided separately by start_signs() in ecm_fit()
 cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
   first <- if (is.null(cm$cml)) tryCatch(start_scale(cm, plan), error = function(e) NULL)
   if (!is.null(first)) cm$values <- first
@@ -16,8 +23,10 @@ cond_start <- function(cm, plan = cond_plan(cm), collapse = TRUE) {
   start_classes(cm, plan, out %||% cm$values)
 }
 
-# 類別的參數（p[item, z[person]] 的 p）從各類相同的值出發時，每個人屬於各類的機率都一樣，EM 永遠停在那裡。
-# 哪一軸是類別看式子的索引。各類在無界尺度上排開，從低到高，再加一點隨元素變化的差別。使用者給了起始值的不動
+# When the parameters of the classes (the p of p[item, z[person]]) start from the same value in every class, each
+# person has the same probability of belonging to each class, and EM stays there forever.
+# The index in the expression shows which axis is the class. The classes are spread on the unbounded scale from low to
+# high, plus a small difference that changes with the element. Those with starting values from the user are not touched
 start_classes <- function(cm, plan, values) {
   at <- list()
   walk <- function(e) {
@@ -39,9 +48,9 @@ start_classes <- function(cm, plan, values) {
     K <- dims[at[[v]]]
     cell <- apply(where[, -at[[v]], drop = FALSE], 1, paste, collapse = ",")
     if (K < 2 || any(tapply(as.vector(x), cell, \(y) diff(range(y))) > 1e-8)) next
-    # 尺度參數（下界是 0、沒有上界）各類差一點就好
+    # For scale parameters (lower bound 0, no upper bound) a small difference between the classes is enough
     far <- if (identical(as.numeric(b$support), c(0, Inf))) 0.2 else 1
-    # 各類從低到高排開，再照題目的順序稍微傾斜。和 pyjaba 的起點相同
+    # Spread the classes from low to high, then tilt them slightly in the order of the items. Same starting point as pyjaba
     place <- match(cell, unique(cell))
     tilt <- if (max(place) > 1L) 2 * (place - 1) / (max(place) - 1) - 1 else 0
     move <- far * (0.75 * (2 * class - K - 1) / (K - 1) + 0.15 * tilt)
@@ -51,9 +60,11 @@ start_classes <- function(cm, plan, values) {
   enforce_fixed(cm, values)
 }
 
-# 截距與殘差變異數從資料開始：積分變數放在先驗平均，截距取使期望目標最大的值（常態的列是平均，logit 的列是
-# 答對率的 logit），再由殘差估標準差。從 0 出發時，資料的平均離 0 很遠的話（log 時間約 4），
-# EM 要先讓潛在變數吸收平均，再一步一步還給截距，格點也要跟著移動幾十次
+# Intercepts and residual variances start from the data: the integrated variables are put at their prior mean, each
+# intercept takes the value that maximises the expected objective (the mean for normal rows, the logit of the proportion
+# correct for logit rows), and the standard deviations are then estimated from the residuals. Starting from 0, when
+# the mean of the data is far from 0 (about 4 for log times), EM first lets the latent variable absorb the mean and
+# then gives it back to the intercept step by step, and the grid has to move along dozens of times
 start_data <- function(cm, plan, n_pass = 5) {
   latent <- cm$latent$quadrature
   if (length(latent) == 0 || length(cm$latent$sum) > 0 || !is.null(cm$cml)) return(NULL)
@@ -64,27 +75,31 @@ start_data <- function(cm, plan, n_pass = 5) {
     ok && all(child_decls(b) %in% observed) && !any(vapply(b$children, \(ch) isTRUE(ch$dynamic) || isTRUE(ch$multi), logical(1)))
   }
   gauss <- \(k) identical(cm$families[[k]]$type, "gauss")
-  # 截距：線性預測式對它的係數不含積分變數（斜率的係數含有，不算），而且它自己在模型的線性部分裡
+  # Intercepts: their coefficient in the linear predictor contains no integrated variable (that of a slope does, so
+  # slopes do not count), and they are themselves in the linear part of the model
   shift <- Filter(\(b) usable(b, c("normal", "mh")) && all(is.infinite(b$support)) && all(vapply(child_decls(b), \(k) {
     lf <- jaba.graph::ir_linear_form(cm$families[[k]]$eta, b$var, env = cm$input_env)
     lf$ok && lf$single_elem && !any(latent %in% all.vars(lf$c1))
   }, logical(1))), plan)
-  # 尺度：只出現在常態列的標準差裡
+  # Scales: appear only in the standard deviation of normal rows
   scale <- Filter(\(b) usable(b, c("gamma", "invgamma", "mh")) && identical(b$support, c(0, Inf)) && is.null(b$unit) &&
     all(vapply(child_decls(b), \(k) gauss(k) && !b$var %in% all.vars(cm$families[[k]]$eta), logical(1))), plan)
-  # 其他分配（Poisson、Weibull、gamma）的截距與共變數係數：先當成沒有隨機效應估幾步
+  # Intercepts and covariate coefficients of other distributions (Poisson, Weibull, gamma): first estimate a few steps as if
+  # there were no random effects
   loads <- param_sizes(cm)$loads
   rate <- Filter(\(b) usable(b, "mh") && all(is.infinite(b$support)) && !any(loads[[b$var]]) &&
     all(vapply(child_decls(b), \(k) cm$ir$decls[[k]]$dist %in% c("dpois", "dgamma", "dweib", "dnegbin", "dexp"), logical(1))), plan)
   rate <- with_units(rate, param_units(cm, plan, cm$values))
-  # t、logistic、非對稱 Laplace 的位置參數：同樣先當成沒有隨機效應。差分的步長用 0.1 個單位，尖點就被磨平
+  # Location parameters of t, logistic and asymmetric Laplace: likewise first as if there were no random effects. The
+  # step of the differences is 0.1 units, which smooths the kink
   heavy <- \(k) !is.null(location_scale[[cm$ir$decls[[k]]$dist]]) && !gauss(k)
   place <- Filter(\(b) usable(b, c("normal", "mh", "ald")) && all(is.infinite(b$support)) && is.null(b$unit) && !any(loads[[b$var]]) &&
     all(vapply(child_decls(b), \(k) heavy(k) && b$var %in% all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])[[location_scale[[cm$ir$decls[[k]]$dist]][1]]]),
       logical(1))), plan)
   place <- with_units(place, param_units(cm, plan, cm$values))
   shift <- shift[setdiff(names(shift), names(place))]
-  # 積分變數的先驗平均裡的參數（u ~ normal(mu, su)）：每個單位先取資料自己的估計，平均再對它們取最大
+  # Parameters in the prior mean of an integrated variable (u ~ normal(mu, su)): first take for each unit the estimate from
+  # its own data, then maximise over the mean given these
   means <- Filter(\(v) {
     lb <- plan[[v]]
     prior <- cm$ir$decls[[lb$prior_decl]]
@@ -97,7 +112,7 @@ start_data <- function(cm, plan, n_pass = 5) {
   center <- center[lengths(center) > 0]
   if (length(shift) + length(scale) + length(rate) + length(place) + length(means) == 0) return(NULL)
   values <- cm$values
-  # 平坦先驗的參數沒有條件常態可以用，走牛頓步
+  # Parameters with a flat prior have no conditional normal to use, so take Newton steps
   units <- param_units(cm, plan, cm$values)
   climb <- \(b) as.numeric(cm_newton(cm, setup, with_units(list(b), units)[[1]], values, NULL, n_steps = 20)[[b$var]])
   for (pass in seq_len(n_pass)) {
@@ -155,15 +170,22 @@ start_data <- function(cm, plan, n_pass = 5) {
   if (all(is.finite(unlist(values[cm$est_vars])))) values
 }
 
-# 隨機效應的係數（lam * theta[person] 的 lam）從正的值出發。別的斜率限定是正的（a ~ lognormal()）時，theta 的方向已經定了，
-# lam 的正負不能靠 theta 變號來換：ECM 從錯的一邊走不過 0（那裡 theta 解釋不了任何一種資料，標準差縮到 0），停在一個真的、
-# 但是低很多的極大點。所以先在起始值上算兩邊的目標函數，取高的那一邊。
-# 所有係數一起變號時一樣高的是鏡像（沒有別的東西定方向），ECM 走得過 0，起始值不動。
-# 不是鏡像時：
-#   1. 其他的都放在 0，每個元素單獨比正負（theta 的方向由別的列決定時，這一步不受其他元素的符號影響，多長的向量都可以）
-#   2. 從最高的一組出發，比過所有「只換一個」的，取最高的，直到沒有更高的；再比兩個一起換的
-# 不能看到比較高的就接受：兩個共變數一正一負時，換錯的那個也會高一點點
-# 起點最高的不一定終點最高：和最高的差 rival_within 以內的另外幾組放在屬性 rivals，擬合之後也各跑一次（higher_rival()）
+# The coefficients of random effects (the lam of lam * theta[person]) start from positive values. When another slope is
+# restricted to be positive (a ~ lognormal()), the direction of theta is already decided, and the sign of lam cannot be
+# changed by flipping the sign of theta: from the wrong side ECM cannot get across 0 (there theta cannot explain any
+# kind of data and its standard deviation shrinks to 0), and it stops at a maximum that is real but much lower. So first
+# compute the objective of both sides at the starting values and take the higher side.
+# When flipping the signs of all coefficients together gives the same height, it is a mirror image (nothing else
+# decides the direction); ECM can get across 0, and the starting values are not touched.
+# When it is not a mirror image:
+#   1. With the others all at 0, compare the two signs of each element by itself (when other rows decide the direction of
+#      theta, this step is not affected by the signs of the other elements, and the vector can have any length)
+#   2. Starting from the highest set, compare all sets that "change only one" and take the highest, until none is higher;
+#      then compare those that change two together
+# A higher one must not be accepted as soon as it is seen: with one positive and one negative covariate, flipping the
+# wrong one is also a little higher
+# The highest start need not have the highest end: a few other sets within rival_within of the highest are kept in the
+# attribute rivals, and each of them is also run once after the fit (higher_rival())
 start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 66, max_rivals = 2) {
   if (is.null(setup$latent) || isTRUE(setup$discrete) || isTRUE(setup$kinks)) return(init)
   on <- param_sizes(cm)$saddle
@@ -178,12 +200,12 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 6
   top <- value(init)
   if (!is.finite(top)) return(init)
   slack <- 1e-6 * (1 + abs(top))
-  # 積分變數先驗平均裡的係數也要一起變號
+  # The coefficients in the prior mean of the integrated variables have to flip their sign along
   means <- unlist(lapply(setdiff(cm$latent$quadrature, cm$latent$sum), \(v) all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[plan[[v]]$prior_decl]])$mean)))
   mirror <- init
   for (v in union(names(at), Filter(open, intersect(means, setup$params)))) mirror[[v]][] <- -mirror[[v]]
   if (abs(value(enforce_fixed(cm, mirror)) - top) <= slack) return(init)
-  # 一組正負號是 1、-1（或 0）的向量，每個元素一個
+  # A set of signs is a vector of 1 and -1 (or 0), one per element
   var <- rep(names(at), lengths(at))
   elem <- unlist(at, use.names = FALSE)
   n <- length(elem)
@@ -193,7 +215,7 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 6
     values
   }
   now <- rep(1, n)
-  # 比過的每一組，最後挑出和最高的差不多的
+  # Every set that was compared; at the end those close to the highest are picked out
   seen <- list(signs = list(now), value = top)
   try_all <- function(signs) {
     f <- vapply(signs, \(s) value(with_signs(s)), numeric(1))
@@ -215,12 +237,12 @@ start_signs <- function(cm, plan, setup, init, skip = character(), max_pairs = 6
   turn <- \(e) replace(now, e, -now[e])
   while (try_all(lapply(seq_len(n), turn)) || try_all(lapply(pairs, turn))) NULL
   out <- with_signs(now)
-  # 一樣高的是鏡像，結果也一樣
+  # Equal height means a mirror image, and the result is the same too
   close <- order(-seen$value)
   close <- close[seen$value[close] > top - rival_within & seen$value[close] < top - slack]
   close <- close[c(TRUE, -diff(seen$value[close]) > slack)[seq_along(close)]]
   if (length(close) == 0) return(out)
-  # 只有先驗不一樣（資料沒有用到的元素，像固定成 1 的負荷）的不必跑
+  # Those that differ only in the prior (elements not used by the data, such as a loading fixed at 1) need not be run
   setup$other_decls <- Filter(\(k) !cm$ir$decls[[k]]$target %in% cm$est_vars, setup$other_decls)
   data <- value(out)
   rivals <- list()
@@ -243,7 +265,7 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   cm1$cml <- cml
   free <- lapply(cml$item_vars, \(v) free_mask(cm, v, length(cm$values[[v]])))
   names(free) <- cml$item_vars
-  # 只處理難度直接以加法進入、支撐是整條實數線的情況
+  # Handles only the case where the difficulties enter directly by addition and their support is the whole real line
   if (!all(sup_open(do.call(rbind, cml$support)))) return(NULL)
   sizes <- vapply(free, sum, numeric(1))
   unpack <- function(u) {
@@ -257,12 +279,13 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   }
   u <- unlist(lapply(cml$item_vars, \(v) cm$values[[v]][free[[v]]]))
   f <- function(u) cml_loglik(cml, unpack(u))
-  # 條件概似只決定相對位置，也可能有步驟沒有人通過：加很小的對角線
+  # The conditional likelihood decides only the relative positions, and there may be steps that nobody passed: add a very
+  # small diagonal
   fit <- cml_newton(cm1, u, unpack, f, "ml", 30, ridge0 = 1e-6)
   if (is.null(fit) || !all(is.finite(fit$u))) return(NULL)
   values <- unpack(pmax(pmin(fit$u, 15), -15))
 
-  # 原點：整組難度能不能一起平移
+  # Origin: whether the whole set of difficulties can be shifted together
   delta <- cml_delta(cml, values)
   th <- score_eap(cml, delta)
   a <- decl_args(cm, lb$prior_decl, cm$values)
@@ -286,7 +309,8 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   }
   values[[latent]][is.finite(th)] <- th[is.finite(th)]
 
-  # 難度（與斜率）固定，只估能力先驗讀到的參數。固定的平均先放開，估完再整組平移回來
+  # With the difficulties (and slopes) fixed, estimate only the parameters read by the ability prior. A fixed mean is
+  # released first, and after the estimation everything is shifted back together
   px <- location_relax(cm, plan)
   cm2 <- px$cm %||% cm
   plan2 <- px$plan %||% plan
@@ -300,12 +324,16 @@ start_cml <- function(cm, plan, collapse = TRUE) {
   if (is.null(px)) fit$values else px$back(fit$values)
 }
 
-# 參數擴展（PX-EM，Liu、Rubin 與 Wu，1998）的位置版：能力先驗的平均裡有一個元素用 fix() 固定時，
-# 能力、難度、所有平均一起平移不改變概似，但固定住那個元素後 EM 沿這個方向每步只走一點點。
-# 所以 ML 先在放開固定的模型上跑，收斂後平移回固定值。回傳放開後的模型、計畫，以及平移的函數。
-# 平移不改變概似從式子看（R/invariance.R），看不出來就回傳 NULL
+# The location version of parameter expansion (PX-EM; Liu, Rubin and Wu, 1998): when one element in the mean of the
+# ability prior is fixed by fix(), shifting the abilities, the difficulties and all means together does not change the
+# likelihood, but with that element fixed EM moves only a little per step in this direction.
+# So ML first runs on the model with the fixed element released, and after convergence is shifted back to the fixed value.
+# Returns the released model, its plan, and the function that does the shift.
+# Whether the shift leaves the likelihood unchanged is read from the expressions (R/invariance.R); NULL when this
+# cannot be seen
 #
-# 檢查與放開後的計畫都要走過所有的列，而 cond_start() 與 cond_ecm() 各用一次，所以記住上次的結果
+# The check and the plan of the released model both go through all rows, and cond_start() and cond_ecm() each use them
+# once, so the last result is remembered
 location_relax <- function(cm, plan) {
   key <- list(plan = plan, fixed = cm$fixed, values = cm$values)
   hit <- cm$memo$relax
@@ -328,7 +356,7 @@ location_relax_impl <- function(cm, plan) {
   if (length(at) != 1 || mu %in% names(cm$ordered)) return(NULL)
   children <- vapply(lb$children, `[[`, integer(1), "decl")
   decls <- cm$ir$decls
-  # 能力先驗的平均跟著 mu 平移，標準差不變
+  # The mean of the ability prior shifts along with mu, and the standard deviation does not change
   args <- jaba.graph::ir_dist_args(prior)
   if (!mean_follows(cm, args$mean, mu) || reads_any(args$sd, mu)) return(NULL)
   observed <- which(vapply(decls, \(d) d$type == "stoch" && !d$target %in% cm$est_vars, logical(1)))
@@ -352,7 +380,8 @@ location_relax_impl <- function(cm, plan) {
   NULL
 }
 
-# 宣告 k 的每一列：引數 arg 讀不讀得到還沒固定的未知數。看讀取表，不代值
+# Each row of declaration k: whether argument arg reads an unknown that is not fixed. Looks at the read table and plugs
+# in no values
 rows_with_unknowns <- function(cm, k, arg) {
   out <- logical(cm$ir$decls[[k]]$n_rows)
   for (w in intersect(all.vars(jaba.graph::ir_dist_args(cm$ir$decls[[k]])[[arg]]), cm$est_vars)) {
@@ -363,7 +392,8 @@ rows_with_unknowns <- function(cm, k, arg) {
   out
 }
 
-# 每個人在平坦（標準差 5 的常態）先驗下的能力事後平均。Rasch 家族只看作答型態與總分
+# The posterior mean of each person's ability under a flat prior (normal with standard deviation 5). In the Rasch
+# family it depends only on the response pattern and the total score
 score_eap <- function(cml, delta, grid = seq(-15, 15, by = 0.25)) {
   tau <- cbind(0, t(apply(delta, 1, cumsum)))
   if (cml$L == 1) tau <- cbind(0, delta)

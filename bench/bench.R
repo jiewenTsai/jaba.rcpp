@@ -1,6 +1,8 @@
-# 時間與記憶體基準。一個案例跑一個 Rscript，用 /usr/bin/time -l 量整個行程的最大常駐記憶體：
-#   bench/run.sh <lib 路徑> <輸出 tsv>
-# 這個腳本印一列：案例、秒數、R 堆積的最大用量（MB，gc 的 max used）、迭代或抽樣次數、目標值
+# Time and memory benchmark. One Rscript per case, with /usr/bin/time -l for the maximum resident memory of the whole
+# process:
+#   bench/run.sh <lib path> <output tsv>
+# This script prints one row: case, seconds, maximum use of the R heap (MB, max used of gc), number of iterations or
+# draws, objective value
 args <- commandArgs(TRUE)
 case <- args[1]
 suppressPackageStartupMessages({
@@ -31,7 +33,7 @@ sim_rasch <- function(N, J) {
   y <- as.integer(stats::runif(N * J) < stats::plogis(rep(stats::rnorm(N), J) - rep(seq(-1.5, 1.5, length.out = J), each = N)))
   list(y = y, person = rep(seq_len(N), J), item = rep(seq_len(J), each = N), N = N, J = J, fixb = c(0, rep(NA, J - 1)))
 }
-# helper-models.R 的模型已經標好要積分掉的變數；抽樣器用的這一份沒有標
+# The model in helper-models.R already marks the variables to integrate out; this copy, for the sampler, does not
 m_2pl <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)

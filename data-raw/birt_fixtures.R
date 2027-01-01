@@ -1,9 +1,11 @@
-# 對照用的數值：birtRcpp 0.3.0 在模擬資料上的結果，存成 tests/testthat/fixtures/birt_*.rds。
-# birtRcpp 停用後，測試讀這些檔案，不再裝它。執行：Rscript data-raw/birt_fixtures.R（在套件資料夾裡，約五分鐘）。
-# 讀法與模型寫法在 tests/testthat/helper-birt.R。
+# Reference values: results of birtRcpp 0.3.0 on simulated data, saved as tests/testthat/fixtures/birt_*.rds.
+# Now that birtRcpp is retired, the tests read these files and no longer install it.
+# Run: Rscript data-raw/birt_fixtures.R (in the package folder, about five minutes).
+# How to read them and how the models are written: tests/testthat/helper-birt.R.
 #
-# 參數名稱照 jaba 的寫法：a、b、lam（log 時間的截距）、s2（log 時間的變異數，分位數模型是 ALD 的尺度）、
-# b1（能力對 x 的迴歸）、b2（速度對 x）、cc（速度對能力）、v（速度的殘差變異數）、rho（時間對能力，cross 模型）。
+# Parameter names follow jaba: a, b, lam (intercept of log time), s2 (variance of log time; the scale of the ALD in the
+# quantile models), b1 (regression of ability on x), b2 (speed on x), cc (speed on ability), v (residual variance of
+# speed), rho (time on ability, cross model).
 
 suppressPackageStartupMessages(library(birtRcpp))
 stopifnot(packageVersion("birtRcpp") == "0.3.0")
@@ -22,7 +24,7 @@ make <- function(w, n = 200, k = 6, seed = 11, p = 1) {
 }
 sims <- sapply(models, make, simplify = FALSE)
 
-# ---- 資料 ----------------------------------------------------------------------
+# ---- Data ----------------------------------------------------------------------
 plain <- function(s) {
   true <- unclass(attr(s, "true_para"))
   list(Y = matrix(as.integer(s$Y), nrow(s$Y)), lt = if (!is.null(s$log_t)) unname(as.matrix(s$log_t)),
@@ -31,8 +33,8 @@ plain <- function(s) {
 save(lapply(sims, plain), "data")
 
 # ---- ECM ----------------------------------------------------------------------
-# birtRcpp 的參數換成 jaba 的名稱
-# 速度變異數固定時沒有 v（latent 模型不能固定）
+# From the parameters of birtRcpp to the names of jaba
+# There is no v when the speed variance is fixed (the latent model cannot fix it)
 values_of <- function(p, w, fixed = FALSE) {
   g <- function(...) for (n in c(...)) if (length(p[[n]]) > 0) return(as.numeric(p[[n]]))
   x <- switch(w,
@@ -68,17 +70,18 @@ for (w in models) for (type in c("2pl", "1pl")) {
   fits[[key]] <- quiet(ecm(sims[[w]], model = w, itemtype = type, prior = "map", control = ecm_control(tol = 1e-12, max_iter = 5000)))
   ecm_out[[key]] <- record(fits[[key]], w)
 }
-# 很多題：41 個節點不夠，用 161 個。資料由 helper-birt.R 的 birt_long() 重做
+# Many items: 41 nodes are not enough, use 161. The data are made again by birt_long() in helper-birt.R
 long <- quiet(ecm(make("null", 500, 100), model = "null", control = ecm_control(nodes = 161, tol = 1e-10)))
 ecm_out$long <- record(long, "null")
-# test-ecm.R 的 2PL：sim_2pl(N = 300, J = 5, seed = 5)
+# The 2PL of test-ecm.R: sim_2pl(N = 300, J = 5, seed = 5)
 source("tests/testthat/helper-models.R")
 d5 <- sim_2pl(N = 300, J = 5, seed = 5)
 ecm_out$sim_2pl <- record(ecm(input_data(matrix(d5$y, d5$N, d5$J)), model = "irt", control = ecm_control(nodes = 41, tol = 1e-12)), "irt")
 save(ecm_out, "ecm")
 
-# ---- 分位數模型的 ECM -------------------------------------------------------------
-# max_score 是工作概似在解上的最大梯度：離 0 遠的擬合沒有收斂到底，converged 不夠
+# ---- ECM of the quantile models ---------------------------------------------------
+# max_score is the largest gradient of the working likelihood at the solution: a fit far from 0 has not converged all
+# the way, and converged is not enough
 qr <- list()
 for (w in c("latent", "cross")) for (q in c(0.25, 0.5, 0.75, 0.9)) for (s in list(c("2pl", "free"), c("2pl", "fixed"), c("1pl", "free"))) {
   if (w == "latent" && s[2] == "fixed") next
@@ -87,7 +90,7 @@ for (w in c("latent", "cross")) for (q in c(0.25, 0.5, 0.75, 0.9)) for (s in lis
 }
 save(qr, "quantile")
 
-# ---- 分數、檢定 -------------------------------------------------------------------
+# ---- Scores, tests ----------------------------------------------------------------
 tests <- list()
 free <- sapply(models, \(w) fits[[paste0(w, "_2pl_free")]], simplify = FALSE)
 tests$estfun <- lapply(free, \(f) round(unname(B$estfun.rtirt(f)), 6))
@@ -109,7 +112,7 @@ set.seed(1)
 tests$cluster <- list(cluster = rep(1:100, each = 2), z = rep(rnorm(100), each = 2))
 tests$cluster$result <- one(free$null, tests$cluster$z, cluster = tests$cluster$cluster)
 
-# 多一項的 LM 檢定：第 2 題有 DIF
+# LM test of one more term: item 2 has DIF
 set.seed(2)
 N <- 600
 K <- 6
@@ -131,7 +134,7 @@ tests$independence <- lapply(free[-1], \(f) {
   x <- quiet(ci_test(f))
   list(items = data.frame(item = x$item, delta = x$delta, statistic = x$statistic, p.value = x$p.value), overall = attr(x, "overall"))
 })
-# 同一份資料（null）上的 null 與 cross
+# null and cross on the same data (null)
 on_null <- quiet(ecm(sims$null, model = "cross", control = ecm_control(tol = 1e-12, max_iter = 5000)))
 tests$anova <- list(cross_on_null = record(on_null, "cross"), table = as.data.frame(unclass(anova(free$null, on_null))))
 tests$preknowledge <- lapply(free[c("null", "latent")], \(f) as.data.frame(preknowledge_test(f, compromised = 1:2)))
@@ -142,7 +145,7 @@ tests$recovery <- lapply(free, \(f) {
 save(tests, "tests")
 
 # ---- Gibbs --------------------------------------------------------------------
-# 抽樣值的欄換成 jaba 的名稱（cor、var_speed 換成 cc、v）
+# The columns of the draws get the names of jaba (cor, var_speed become cc, v)
 draws_of <- function(M, w) {
   names <- colnames(M)
   names <- sub("item0*", "", names)
@@ -167,12 +170,13 @@ for (w in models) {
   M <- signif(B$post_draws(f, 200), 6)
   xn <- colnames(f$post$settings$X)
   ll <- t(vapply(seq_len(nrow(M)), \(i) B$marg_ll_draw(f, B$draw_pars(M[i, ], f$data$items, xn)), numeric(200)))
-  # 每人的邊際對數概似乘上 1e5 存成整數：irt 存全部 200 次，其他存前 40 次
+  # The marginal log-likelihood of each person times 1e5, saved as an integer: irt saves all 200 draws, the others the
+  # first 40
   keep <- if (w == "irt") seq_len(nrow(M)) else 1:40
   gibbs_out$marginal[[w]] <- list(draws = signif(draws_of(M, w), 8), loglik_1e5 = matrix(as.integer(round(ll[keep, ] * 1e5)), length(keep)),
     deviance = -2 * rowSums(ll), indices = as.data.frame(fit_indices(f)))
 }
-# 長的鏈：後驗平均、標準差、有效樣本數，先驗是 rtirt_priors()
+# Long chains: posterior means, standard deviations, effective sample sizes; the priors are rtirt_priors()
 runs <- c(lapply(models, \(w) list(w, list())), list(list("irt", list(itemtype = "1pl")), list("null", list(itemtype = "1pl")),
   list("null", list(speed_var = "fixed")), list("cross", list(speed_var = "fixed")), list("latent", list(quantile = 0.25)),
   list("cross", list(quantile = 0.25))))
@@ -192,7 +196,7 @@ for (r in runs) {
 }
 save(gibbs_out, "gibbs")
 
-# ---- 變分貝氏 -------------------------------------------------------------------
+# ---- Variational Bayes ------------------------------------------------------------
 vi_of <- function(m, ...) {
   v <- vi(m, ...)
   list(elbo = utils::tail(v$elbo, 1), iterations = v$iterations, converged = v$converged, summary = data.frame(v$summary, row.names = NULL))

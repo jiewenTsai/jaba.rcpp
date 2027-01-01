@@ -1,15 +1,15 @@
-# 表格與檢查的印法：數字到小數三位，最多 40 列。物件裡的數字不四捨五入。
+# How tables and checks are printed: numbers to three decimals, at most 40 rows. Numbers in the object are not rounded.
 
 p_columns <- c("p", "p.value", "p.holm", "Pr(>Chisq)")
 small_columns <- c("worst", "limit", "tolerance")
 
-# 結果表。title 印在表的上面，note 印在下面
+# A table of results. title is printed above the table, note below it
 as_cond_table <- function(x, title = NULL, note = NULL) {
   x <- as.data.frame(x, stringsAsFactors = FALSE)
   structure(x, class = c("jaba_cond_table", "data.frame"), title = title, note = note)
 }
 
-# 一欄的文字
+# The text of one column
 format_column <- function(x, name = "", digits = 3) {
   if (!is.numeric(x)) return(ifelse(is.na(x), "", as.character(x)))
   limit <- 10^-digits
@@ -27,7 +27,8 @@ format_column <- function(x, name = "", digits = 3) {
   out
 }
 
-# 表的文字，一列一行。數字靠右，文字靠左。列名是文字時放在第一欄
+# The text of a table, one line per row. Numbers are right-aligned, text left-aligned. Row names that are text go into the
+# first column
 format_cond_table <- function(x, digits = 3, n = 40) {
   rows <- attr(x, "row.names")
   shown <- seq_len(min(nrow(x), n))
@@ -71,7 +72,8 @@ print.jaba_cond_table <- function(x, digits = 3, n = 40, ...) {
   invisible(x)
 }
 
-# 打錯字時最像的名字，沒有夠像的回傳 NULL。大小寫與標點不算差別
+# The most similar name for a typing error; NULL when none is similar enough. Case and punctuation do not count as a
+# difference
 closest_name <- function(name, choices) {
   if (length(choices) == 0) return(NULL)
   squash <- \(x) gsub("[^a-z0-9]", "", tolower(x))
@@ -81,7 +83,7 @@ closest_name <- function(name, choices) {
   choices[near[which.min(abs(nchar(choices[near]) - nchar(name)))]]
 }
 
-# 接在錯誤訊息後面的一句話：" Did you mean `theta`?"，沒有夠像的是 ""
+# A sentence to append to an error message: " Did you mean `theta`?", or "" when none is similar enough
 did_you_mean <- function(name, choices) {
   near <- closest_name(name, choices)
   if (is.null(near)) "" else sprintf(" Did you mean `%s`?", near)

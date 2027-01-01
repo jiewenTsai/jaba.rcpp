@@ -1,4 +1,4 @@
-# 測試用的小模型與資料（2PL、probit、對數常態反應時間）
+# Small models and data for the tests (2PL, probit, lognormal response times)
 sim_2pl <- function(N = 60, J = 5, seed = 1) {
   set.seed(seed)
   theta <- stats::rnorm(N)
@@ -43,7 +43,8 @@ model_rt <- jaba.graph::jaba_model({
 tol_constant_spread <- 1e-8
 z_max <- 4.5
 
-# 精確度加 Gamma 先驗：tau 是每題反應時間的精確度，phi 是 beta 的精確度（階層）
+# Gamma priors for precisions: tau is the precision of the response times of each item, phi the precision of beta
+# (hierarchical)
 model_prec <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   phi ~ gamma(3, 2)
@@ -54,7 +55,7 @@ model_prec <- jaba.graph::jaba_model({
   log_t ~ normal(beta[item] - 0.3 * theta[person], 1 / sqrt(tau[item]), observed = TRUE)
 })
 
-# 同上，theta 用積分（ECM 的邊際 ML），沒有 phi 的階層
+# The same, with theta integrated out (marginal ML by ECM) and without the hierarchy of phi
 model_prec_q <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   beta ~ normal(0, 1, dim = J)
@@ -64,7 +65,7 @@ model_prec_q <- jaba.graph::jaba_model({
   log_t ~ normal(beta[item] - 0.3 * theta[person], 1 / sqrt(tau[item]), observed = TRUE)
 })
 
-# 變異數加逆 Gamma 先驗（jaba.graph 的 DSL 要有 inv_gamma()，0.4.0 之後的 feat/inv-gamma 分支）
+# Inverse Gamma prior for variances (the DSL of jaba.graph must have inv_gamma(): branch feat/inv-gamma, after 0.4.0)
 has_inv_gamma <- "inv_gamma" %in% names(jaba.graph::dsl_dists)
 
 model_var <- jaba.graph::jaba_model({
@@ -86,9 +87,9 @@ model_var_q <- jaba.graph::jaba_model({
   log_t ~ normal(beta[item] - 0.3 * theta[person], sqrt(s2[item]), observed = TRUE)
 })
 
-# ---- 離散類別：LCA、GMM、二元屬性 --------------------------------------------------
+# ---- Discrete classes: LCA, GMM, binary attributes --------------------------------------
 
-# 潛在類別資料：K 類，每類各題答對機率不同
+# Latent class data: K classes, each with its own probabilities of a correct answer to the items
 sim_lca <- function(N = 200, J = 6, w = c(0.6, 0.4), seed = 1) {
   set.seed(seed)
   K <- length(w)
@@ -109,7 +110,7 @@ model_lca <- jaba.graph::jaba_model({
   y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
 })
 
-# 一維高斯混合：類別平均不同，共同變異數
+# One-dimensional Gaussian mixture: different class means, common variance
 sim_gmm <- function(N = 300, mu = c(-2, 2), w = c(0.5, 0.5), sd = 1, seed = 1) {
   set.seed(seed)
   z <- sample(length(mu), N, replace = TRUE, prob = w)
@@ -124,17 +125,17 @@ model_gmm <- jaba.graph::jaba_model({
   x ~ normal(mu[z], sqrt(s2), observed = TRUE)
 })
 
-# 二元屬性（DINA 的骨架）：al[i, j] 是第 i 人有沒有第 j 個屬性，題目 j 只看屬性 j，
-# 猜測 0.2，有屬性時 0.8
+# Binary attributes (the skeleton of DINA): al[i, j] is whether person i has attribute j; item j depends only on
+# attribute j, guessing 0.2, and 0.8 with the attribute
 model_attr <- jaba.graph::jaba_model({
   pa ~ beta(2, 2, dim = J)
   al ~ bernoulli(pa, dim = c(N, J))
   y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)
 })
 
-# ---- 多變量常態：CFA、多維 IRT -------------------------------------------------------
+# ---- Multivariate normal: CFA, multidimensional IRT ------------------------------------
 
-# 兩因素 CFA 資料：每題一個因素，因素相關 0.5
+# Two-factor CFA data: one factor per item, factor correlation 0.5
 sim_cfa <- function(N = 300, J = 6, seed = 1) {
   set.seed(seed)
   fac <- rep(1:2, each = J / 2)
@@ -158,7 +159,7 @@ model_cfa <- jaba.graph::jaba_model({
   y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
 })
 
-# 二維 2PL，因素相關固定（ECM 用乘積格點積分）
+# Two-dimensional 2PL with a fixed factor correlation (ECM integrates on a product grid)
 model_mirt_q <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
@@ -166,7 +167,7 @@ model_mirt_q <- jaba.graph::jaba_model({
   y ~ bernoulli(logit = a[item] * theta[person, fac[item]] - b[item], observed = TRUE)
 })
 
-# 精確度矩陣加 Wishart，logit 反應
+# Wishart for the precision matrix, logit responses
 model_wish <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   P ~ wishart(nu = 4, Sigma = I2)
@@ -174,7 +175,7 @@ model_wish <- jaba.graph::jaba_model({
   y ~ bernoulli(logit = theta[person, fac[item]] - b[item], observed = TRUE)
 })
 
-# CFA 加積分：每個因素的第一題負荷固定為 1（mk），Phi 由 ECM 估
+# CFA with integration: the loading of the first item of each factor is fixed at 1 (mk), Phi is estimated by ECM
 model_cfa_q <- jaba.graph::jaba_model({
   lam ~ normal(1, 1, dim = J)
   nu ~ normal(0, 5, dim = J)
@@ -185,9 +186,9 @@ model_cfa_q <- jaba.graph::jaba_model({
     observed = TRUE)
 })
 
-# ---- 成長曲線與 SEM ------------------------------------------------------------------
+# ---- Growth curves and SEM ---------------------------------------------------------------
 
-# 線性成長：個人截距與斜率 ~ MVN((2, 0.5), Phi)，四個時間點
+# Linear growth: person intercept and slope ~ MVN((2, 0.5), Phi), four time points
 sim_growth <- function(N = 200, Tn = 4, seed = 1) {
   set.seed(seed)
   time <- seq_len(Tn) - 1
@@ -215,7 +216,7 @@ model_growth_q <- jaba.graph::jaba_model({
   y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
 })
 
-# 潛在迴歸 eta2 = beta eta1 + zeta，各三題，每個因素第一題負荷固定 1
+# Latent regression eta2 = beta eta1 + zeta, three items each, the loading of the first item of each factor fixed at 1
 sim_sem <- function(N = 300, seed = 2) {
   set.seed(seed)
   e1 <- stats::rnorm(N)
@@ -243,7 +244,7 @@ model_sem <- jaba.graph::jaba_model({
     (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item]), observed = TRUE)
 })
 
-# SEM 加聯合積分：eta1、eta2 一起積（每個人一個二維格點）
+# SEM with joint integration: eta1 and eta2 are integrated together (one two-dimensional grid per person)
 model_sem_q <- jaba.graph::jaba_model({
   lam ~ normal(1, 1, dim = J)
   nu ~ normal(0, 5, dim = J)
@@ -257,7 +258,7 @@ model_sem_q <- jaba.graph::jaba_model({
     (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item]), observed = TRUE)
 })
 
-# ---- 認知診斷：DINA（golden g347 的寫法） ----------------------------------------------
+# ---- Cognitive diagnosis: DINA (written as in golden g347) --------------------------------
 
 sim_dina <- function(N = 200, K = 2, seed = 1) {
   set.seed(seed)
@@ -287,7 +288,7 @@ dina_init <- function(cm) {
   init
 }
 
-# G-DINA（logit 連結，K = 2）：主效果與交互作用都是 logit 仿射
+# G-DINA (logit link, K = 2): main effects and interaction are both affine in the logit
 sim_gdina <- function(N = 500, seed = 7) {
   set.seed(seed)
   Q <- rbind(c(1, 0), c(0, 1), c(1, 1), c(1, 1), c(1, 0), c(0, 1), c(1, 1), c(1, 0))
@@ -310,7 +311,7 @@ model_gdina <- jaba.graph::jaba_model({
     b12[item] * Q[item, 1] * Q[item, 2] * alpha[person, 1] * alpha[person, 2], observed = TRUE)
 })
 
-# 高階 DINA：屬性的先驗是 logit = lam_k theta_i - bk_k，theta 用積分
+# Higher-order DINA: the prior of the attributes is logit = lam_k theta_i - bk_k, with theta integrated out
 sim_hodina <- function(N = 600, seed = 11) {
   set.seed(seed)
   K <- 3
@@ -336,13 +337,14 @@ model_hodina <- jaba.graph::jaba_model({
   y ~ bernoulli(p = mastery * plogis(one_minus_slip[item]) + (1 - mastery) * plogis(guess[item]), observed = TRUE)
 })
 
-# ---- 多類別題目：PCM、GPCM、TPPCM、GRM、NRM ---------------------------------------
-# type：pcm（共同斜率）、gpcm（每題一個斜率）、tppcm（每個步驟一個斜率）、grm（累積 logit）
+# ---- Polytomous items: PCM, GPCM, TPPCM, GRM, NRM ------------------------------------
+# type: pcm (common slope), gpcm (one slope per item), tppcm (one slope per step), grm (cumulative logit)
 sim_poly <- function(N = 500, J = 5, K = 4, type = "pcm", seed = 21) {
   set.seed(seed)
   L <- K - 1
   th <- stats::rnorm(N)
-  # 步驟拉開，每一類都會出現（空類別的 ML 在邊界上，外部套件也會重新編碼）
+  # The steps are spread out so that every category occurs (with an empty category the ML is on the boundary, and external
+  # packages recode the categories)
   steps <- t(apply(matrix(stats::rnorm(J * L, 0, 0.5), J), 1, sort)) + matrix(seq(-1.2, 1.2, length.out = L), J, L, byrow = TRUE)
   disc <- switch(type,
     pcm = matrix(1.2, J, L),
@@ -382,7 +384,8 @@ model_gpcm <- jaba.graph::jaba_model({
   y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item], observed = TRUE)
 })
 
-# 步驟斜率限制為正（birt、sirt::xxirt 的作法）。不加下界時，某個斜率經過 0 會讓對應的步驟發散
+# The step slopes are restricted to be positive (as in birt and sirt::xxirt). Without the lower bound, a slope that passes
+# through 0 makes its step diverge
 model_tppcm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = c(J, L), lower = 0)
   d ~ normal(0, 2, dim = c(J, L))
@@ -397,7 +400,7 @@ model_grm <- jaba.graph::jaba_model({
   y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ], observed = TRUE)
 })
 
-# NRM（Bock）：log P(y = k) = sl[item, k] theta + ic[item, k] - logsumexp，第一類固定為 0
+# NRM (Bock): log P(y = k) = sl[item, k] theta + ic[item, k] - logsumexp, the first category fixed at 0
 model_nrm <- jaba.graph::jaba_model({
   sl ~ normal(0, 2, dim = c(J, K)) |> fix(zero)
   ic ~ normal(0, 3, dim = c(J, K)) |> fix(zero)
@@ -405,5 +408,5 @@ model_nrm <- jaba.graph::jaba_model({
   y ~ categorical(logit = sl[item, ] * theta[person] + ic[item, ], observed = TRUE)
 })
 
-# 絕對誤差的比較（testthat 3e 的 tolerance 是相對的）
+# Comparison of absolute errors (the tolerance of testthat 3e is relative)
 expect_close <- function(x, y, tol) expect_lt(max(abs(as.vector(x) - as.vector(y))), tol)

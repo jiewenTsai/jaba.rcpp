@@ -1,7 +1,11 @@
-# 格點夠不夠密（從 R/gibbs_grid.R 搬來，套件裡沒有人呼叫）。fit 自己的檢查是 grid_check()，結果在 fit$grid_gap。
-# ECM 的解：目標與梯度在較密的格點上再算一次，用梯度的差走一個 Newton 步，shift 是每個自由參數會移動幾個標準誤。
-# collapse = TRUE 的抽樣：挑一些抽樣值在較密的格點上重算邊際後驗再加權；格點夠密時權重幾乎相等（ess 接近 1），shift 是
-# 加權平均的移動，單位是事後標準差。n_nodes 沒給時是原來的兩倍加一（好幾維的 ECM 解每維約多一半，finer_nodes()）
+# Is the grid fine enough? (Moved here from R/gibbs_grid.R; nothing in the package calls it.) The check of a fit itself is
+# grid_check(), with the result in fit$grid_gap.
+# A solution of ECM: objective and gradient are computed again on a finer grid, and the difference of the gradients
+# gives one Newton step; shift is how many standard errors each free parameter would move.
+# Draws of collapse = TRUE: for some draws the marginal posterior is computed again on a finer grid, and they are
+# weighted; on a fine enough grid the weights are almost equal (ess close to 1), and shift is the move of the
+# weighted mean in posterior standard deviations. Without n_nodes it is twice the old number plus one (for an ECM
+# solution with several dimensions about half as many more per dimension, finer_nodes())
 cond_check_grid <- function(fit, n_nodes = NULL) {
   if (inherits(fit, "jaba_cond_ecm")) return(check_grid_ecm(fit, n_nodes))
   if (inherits(fit, "jaba_cond_gibbs")) return(check_grid_draws(fit, n_nodes))
@@ -39,7 +43,8 @@ check_grid_ecm <- function(fit, n_nodes = NULL) {
     shift = shift, max_shift = if (length(shift) > 0) max(abs(shift)) else 0)
 }
 
-# 抽樣值（第一條鏈，最多 200 個）換回自由尺度，兩個格點上的邊際後驗都重算：抽樣器不必替這個檢查留東西
+# The draws (first chain, at most 200) go back to the free scale, and the marginal posterior is computed again on
+# both grids, so the sampler need not keep anything for this check
 check_grid_draws <- function(fit, n_nodes = NULL) {
   if (is.null(fit$start)) stop("jaba: cond_check_grid() needs the result of cond_gibbs(collapse = TRUE)", call. = FALSE)
   coarse <- fit$start$n_nodes
@@ -75,10 +80,10 @@ check_grid_draws <- function(fit, n_nodes = NULL) {
   w <- numeric(length(r))
   w[ok] <- exp(r[ok] - max(r[ok]))
   sd <- apply(fit$draws, 2, stats::sd)
-  # 固定的元素不動：抽樣的標準差只有捨入誤差
+  # Fixed elements do not move: the standard deviation of their draws is only rounding error
   still <- sd <= 1e-12 * (1 + abs(fit$draws[1, ]))
   shift <- ifelse(still, 0, (colSums(w * x) / sum(w) - colMeans(x)) / pmax(sd, 1e-12))
-  # 每個變數的節點數相同時各寫一個數
+  # One number each when all variables have the same number of nodes
   one <- \(n) if (length(unique(n)) == 1) unname(n[1]) else n
   coarse <- one(coarse %||% round(fit$n_nodes^(1 / ncol((fit$start$collapse$setup %||% fit$start$setup)$nodes))))
   counts <- if (length(coarse) == 1 && length(one(n_nodes)) == 1) c(coarse = coarse, fine = one(n_nodes)) else list(coarse = coarse, fine = n_nodes)

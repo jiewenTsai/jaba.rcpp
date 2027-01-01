@@ -1,4 +1,5 @@
-# 每次抽樣的邊際對數概似：birtRcpp 的同一批抽樣值、直接積分、只有一個值的特例
+# Marginal log-likelihood of each draw: the same draws as in birtRcpp, direct integration, the special case of a single
+# value
 
 test_that("the draws of birtRcpp give its log-likelihood of every person", {
   ref <- birt_ref("gibbs")$marginal

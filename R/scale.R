@@ -1,26 +1,33 @@
-# 每個參數自己的單位 ----------------------------------------------------------------------
+# The own unit of each parameter ---------------------------------------------------------
 #
-# 資料換單位（y 乘上 1e6、x 乘上 1e-6）時，參數跟著換。差分的步長、步長的上限、外插的長度與停止的條件都要跟著
-# 換，結果才一樣。param_sizes() 從資料與式子推出每個元素的典型大小：常態列的平均式裡，相加的每一項和 y 的標準差
-# 一樣大，連結函數裡的每一項大約是 1；係數的大小是那一項的大小除以它乘上的東西。先驗只在式子推不出來時用。
-# ECM 裡沒有範圍的參數用 x / size 當無界尺度（with_units()）。有範圍的參數在 log 或 logit 尺度上，本來就沒有單位。
-# size 取 2 的次方：乘除都是精確的，大小約為 1 的參數和不換單位時完全一樣。
+# When the data change unit (y times 1e6, x times 1e-6), the parameters change along. The step of the differences, the
+# limit of the step, the length of the extrapolation and the stopping conditions must all change along for the result
+# to be the same. param_sizes() derives the typical size of each element from the data and the expressions: in the mean
+# of a normal row, each added term is as large as the standard deviation of y; each term inside a link function is
+# about 1; the size of a coefficient is the size of its term divided by what it is multiplied by. The prior is used only
+# when the expressions do not give a size.
+# In ECM, parameters without a range use x / size as the unbounded scale (with_units()). Parameters with a range are on
+# the log or logit scale, which has no unit in the first place.
+# size is a power of 2: multiplying and dividing are exact, and parameters of size about 1 are exactly as without a change
+# of unit.
 
 location_scale <- list(dnorm = c("mean", "sd"), dlnorm = c("meanlog", "sdlog"), dt = c("mu", "sigma"), dlogis = c("location", "scale"),
   dald = c("mu", "sigma"), dshash = c("mu", "sigma"))
 
-# 引數裡的大小是 1（log 或 logit 尺度）的函數
+# Functions whose argument has size 1 (log or logit scale)
 unit_free_funs <- c("exp", "ilogit", "expit", "plogis", "phi", "iprobit", "pnorm", "tanh", "log1p", "expm1", "sin", "cos", "atan", "logit",
   "probit", "qlogis", "qnorm", "log1mexp", "inv_cloglog", "icloglog")
-# 其中在 0 的值是 0 的
+# Those among them whose value at 0 is 0
 zero_at_zero <- c("tanh", "sin", "atan", "log1p", "expm1")
 
-# 回傳 size（每個變數一條向量，推不出來的是 NA）、loads（係數乘上另一個要估的變數）、saddle（是 0 時整個係數就是 0 的那些）、
-# alive（(a + d * x) * theta 的 d：a 不是 0，所以 d 從 0 出發也走得開）、start（標準差與寫成式子的係數，例如 exp(lu) * z 的 exp(lu)，從哪裡開始）
+# Returns size (one vector per variable, NA where it cannot be derived), loads (a coefficient multiplied by another
+# variable to be estimated), saddle (those for which the whole coefficient is 0 when they are 0), alive (the d of
+# (a + d * x) * theta: a is not 0, so d can get away even when it starts from 0), and start (standard deviations and
+# coefficients written as an expression, such as the exp(lu) of exp(lu) * z: where they start)
 param_sizes <- function(cm) {
   hit <- cm$memo$sizes
   if (!is.null(hit) && identical(hit$values, cm$values)) return(hit$out)
-  # 走不完的式子：用起始值自己的大小，擬合照樣能跑
+  # Expressions that cannot be walked to the end: use the size of the starting values themselves; the fit can still run
   out <- tryCatch(keep_seed(param_sizes_impl(cm)), error = function(e) {
     if (isTRUE(getOption("jaba.debug"))) stop(e)
     list(size = lapply(cm$values[cm$est_vars], \(x) pmax(1, abs(as.numeric(x)))), loads = lapply(cm$values[cm$est_vars], \(x) logical(length(x))),
@@ -40,7 +47,7 @@ param_sizes_impl <- function(cm) {
   latent <- cm$latent$quadrature
   classes <- cm$latent$sum
   fixed_size <- character()
-  # 被積分的變數：先驗的標準差是常數時就用它
+  # Integrated variables: use the standard deviation of the prior when it is constant
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch" || !d$target %in% latent) next
@@ -53,7 +60,7 @@ param_sizes_impl <- function(cm) {
     reads <- any(all.vars(d$rhs) %in% est)
     if (is.null(s) || !all(is.finite(s) & s > 0)) next
     n <- length_of[[d$target]]
-    # 合併相同的人之後，s 是一類一個，不一定是 n 的因數
+    # After identical persons are collapsed, s has one value per merged class, and its length need not divide n
     size[[d$target]][] <- rep_len(if (d$dist == "dmnorm") rep(s, each = n / length(s)) else s, n)
     if (!reads || d$dist != "dmnorm") fixed_size <- c(fixed_size, d$target)
   }
@@ -62,13 +69,13 @@ param_sizes_impl <- function(cm) {
   is_leaf <- function(e) is.name(e) || (is.call(e) && identical(e[[1]], as.name("[")) && is.name(e[[2]]) && as.character(e[[2]]) %in% est)
   leaf_ids <- function(k, e) {
     v <- as.character(if (is.name(e)) e else e[[2]])
-    # 類別變數當索引：每一列可能讀任何一個元素
+    # A class variable as an index: each row may read any of the elements
     if (!is.name(e) && any(all.vars(as.call(as.list(e)[-2])) %in% est)) return(list(var = v, ids = NULL))
     vals <- values
     vals[[v]][] <- seq_along(vals[[v]])
     list(var = v, ids = tryCatch(eval_decl_mat(cm, k, e, vals), error = function(e) NULL))
   }
-  # 一個式子的典型大小（每列一個，或列 × 欄）
+  # The typical size of an expression (one per row, or rows × columns)
   typical <- function(k, e) {
     if (!has_est(e)) return(abs(value_of(k, e) %||% NA_real_))
     if (is_leaf(e)) {
@@ -105,7 +112,8 @@ param_sizes_impl <- function(cm) {
     out <- abs(value_of(k, e) %||% NA_real_)
     ifelse(is.finite(out) & out > 0, out, NA_real_)
   }
-  # 列 × 欄和每列一個相乘：短的一邊逐列循環（欄優先存放，直接循環就是逐列）
+  # Multiply rows × columns by one per row: the shorter side is recycled row by row (storage is column-major, so plain
+  # recycling goes row by row)
   times <- function(x, y) {
     if (length(x) < length(y)) return(times(y, x))
     if (length(y) == 1 || length(x) == length(y)) {
@@ -116,14 +124,18 @@ param_sizes_impl <- function(cm) {
     x * rep_len(as.numeric(y), length(x))
   }
   row_norm <- function(x) if (is.matrix(x) && ncol(x) > 1) matrix(sqrt(rowSums(x^2, na.rm = TRUE)), nrow(x)) else x
-  # 走過式子，記下每個葉子的大小。S 是這個式子的大小；load：這一段乘上別的要估的變數；plain：從根到這裡只有加減；
-  # zero：從乘號到這裡的函數在 0 的值都是 0（exp() 不是）
+  # Walk through the expression and record the size of each leaf. S is the size of this expression; load: this part is
+  # multiplied by another variable to be estimated; plain: only additions and subtractions from the root to here;
+  # zero: all functions from the multiplication sign to here have the value 0 at 0 (exp() does not)
   notes <- list()
   bare <- function(e) if (is.call(e) && identical(e[[1]], as.name("("))) bare(e[[2]]) else e
   factors <- list()
-  # 相乘的每一項都假設別的項不動，一起換就會換過頭：a * b * d 和 a^3 每一輪離得更遠。
-  # with 是和這個葉子相乘的那些項的總次數（自己是 1 次），在 log 尺度上只走 1 / (1 + with) 步，一輪就到。
-  # 兩個不同的變數相乘（a * b）不會離得更遠，照原來的走；by 是相乘的那些項讀到的變數
+  # Each factor of a product assumes that the others do not move, so changing them together overshoots: a * b * d and a^3
+  # get further away in every round.
+  # with is the total degree of the factors multiplied with this leaf (itself has degree 1); moving only a step of
+  # 1 / (1 + with) on the log scale gets there in one round.
+  # A product of two different variables (a * b) does not get further away and keeps its original step; by holds the
+  # variables read by the factors multiplied with it
   degree <- function(k, e) {
     if (!has_est(e)) return(0)
     if (is_leaf(e)) return(if (as.character(if (is.name(e)) e else e[[2]]) %in% fixed_size) 0 else 1)
@@ -169,7 +181,7 @@ param_sizes_impl <- function(cm) {
     }
     fn <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
     a <- as.list(e)[-1]
-    # 索引裡的變數沒有單位
+    # Variables inside an index have no unit
     if (fn == "[") return(invisible())
     if (fn == "(") return(walk(k, a[[1]], S, load, plain, zero, with, by))
     if (fn %in% c("+", "-", "sum")) return(for (x in a) walk(k, x, S, load, plain && fn != "sum", zero, with, by))
@@ -182,7 +194,7 @@ param_sizes_impl <- function(cm) {
         other <- a[[3 - i]]
         to <- times(S, 1 / typical(k, other))
         now <- is_load(a[[i]], other)
-        # 係數寫成式子：大小由整個式子決定
+        # A coefficient written as an expression: its size is decided by the whole expression
         if (now && any(all.vars(other) %in% latent) && !is_leaf(bare(a[[i]])) && NCOL(to) == 1) {
           factors[[paste(k, paste(deparse(a[[i]]), collapse = ""))]] <<- list(decl = k, arg = a[[i]], latent = TRUE, factor = TRUE, to = as.numeric(to))
           x <- value_of(k, a[[i]])
@@ -194,13 +206,13 @@ param_sizes_impl <- function(cm) {
       return(invisible())
     }
     if (fn == "/") {
-      # 分母的大小是「分子 / 這一段的大小」
+      # The size of the denominator is "numerator / the size of this part"
       walk(k, a[[1]], times(S, typical(k, a[[2]])), load, FALSE, zero, with + degree(k, a[[2]]), c(by, all.vars(a[[2]])))
       return(walk(k, a[[2]], times(typical(k, a[[1]]), 1 / S), load, FALSE, FALSE, with + degree(k, a[[1]]), c(by, all.vars(a[[1]]))))
     }
     if (fn == "sqrt") return(walk(k, a[[1]], times(2 * S, typical(k, e)), load, FALSE, zero, with, by))
     if (fn %in% c("^", "pow") && length(a) == 2 && !has_est(a[[2]])) {
-      # x^p 的大小是 S：x 是 S^(1 / p)
+      # The size of x^p is S: x is S^(1 / p)
       p <- value_of(k, a[[2]])
       if (is.null(p) || !all(is.finite(p) & p != 0)) return(invisible())
       base <- times(0 * S + 1, 0 * p + 1)
@@ -210,7 +222,8 @@ param_sizes_impl <- function(cm) {
     if (fn %in% unit_free_funs) return(walk(k, a[[1]], 1, load, plain, zero && fn %in% zero_at_zero))
     invisible()
   }
-  # 兩個要估的變數相乘時，元素少的那一邊是係數。被積分的變數不是係數
+  # When two variables to be estimated are multiplied, the side with fewer elements is the coefficient. Integrated variables
+  # are not coefficients
   is_load <- function(e, other) {
     mine <- setdiff(intersect(all.vars(e), est), classes)
     yours <- setdiff(intersect(all.vars(other), est), classes)
@@ -273,7 +286,7 @@ param_sizes_impl <- function(cm) {
     }
     if (!collect(notes) && pass > 2) break
   }
-  # 剩下的：先驗的標準差，再不行是起始值的大小
+  # The remaining ones: the standard deviation of the prior, or failing that the size of the starting value
   for (k in seq_along(cm$ir$decls)) {
     d <- cm$ir$decls[[k]]
     if (d$type != "stoch" || !d$target %in% est || d$dist %in% c("dmnorm", "ddirch", mat_dists)) next
@@ -283,7 +296,7 @@ param_sizes_impl <- function(cm) {
     nm <- location_scale[[d$dist]][2]
     s <- if (length(nm) == 1 && !is.na(nm)) tryCatch(eval_decl(cm, k, jaba.graph::ir_dist_args(d)[[nm]], values), error = function(e) NULL)
     s <- if (is.null(s)) rep(NA_real_, length(e)) else rep_len(s, length(e))
-    # 很寬的先驗沒有說出大小
+    # A very wide prior does not tell the size
     s[!is.finite(s) | s <= 0 | s > 100] <- 1
     size[[d$target]][e[miss]] <- pmax(s, abs(values[[d$target]][e]))[miss]
   }
@@ -291,11 +304,13 @@ param_sizes_impl <- function(cm) {
   list(size = size, loads = loads, saddle = saddle, alive = Map(\(a, d) a & !d, alive, dead), start = c(start, factors))
 }
 
-# 每一列的 y 有多大：標準差。標準差參數有好幾個元素時（每題一個），各題的單位可以不同，所以一題一題算
+# How large the y of each row is: the standard deviation. When the standard deviation parameter has several elements (one
+# per item), the items can have different units, so it is computed item by item
 row_sizes <- function(cm, k, y, est, latent, classes) {
   d <- cm$ir$decls[[k]]
   nm <- location_scale[[sub("^d_cens_", "", d$dist)]]
-  # t、logistic、非對稱 Laplace 容得下離群值，標準差卻全由離群值決定：兩者差很多時看中間一半的資料
+  # t, logistic and asymmetric Laplace tolerate outliers, but the standard deviation is decided entirely by the outliers:
+  # when the two differ a lot, look at the middle half of the data
   tails <- isTRUE(sub("^d_cens_", "", d$dist) %in% c("dt", "dlogis", "dald"))
   spread <- function(x) {
     x <- x[is.finite(x)]
@@ -314,7 +329,7 @@ row_sizes <- function(cm, k, y, est, latent, classes) {
   if (length(vars) == 0 || any(all.vars(arg) %in% c(latent, classes))) return(out)
   key <- NULL
   for (v in vars) {
-    # 每個元素換成不同的數，式子的值就說出這一列讀哪幾個元素
+    # Replace each element by a different number; the value of the expression then tells which elements this row reads
     vals <- cm$values
     vals[[v]][] <- 1 + seq_along(vals[[v]]) / length(vals[[v]])
     a <- tryCatch(eval_decl_short(cm, k, arg, vals), error = function(e) 1)
@@ -323,14 +338,15 @@ row_sizes <- function(cm, k, y, est, latent, classes) {
     key <- cbind(key, rep_len(signif(a / b, 10), length(y)))
   }
   g <- match(do.call(paste, as.data.frame(key)), unique(do.call(paste, as.data.frame(key))))
-  # 組太多時（每列一個標準差）分不出單位
+  # With too many groups (one standard deviation per row) the units cannot be told apart
   if (max(g) == 1 || max(g) > length(y) / 3) return(out)
   s <- vapply(split(y, g), spread, numeric(1))
   s[is.na(s)] <- all_of
   unname(s[g])
 }
 
-# 起始值：離資料的單位很遠的才換。係數不從 0 出發（隨機效應的係數或標準差是 0 時，0 是鞍點）
+# Starting values: changed only when very far from the unit of the data. Coefficients do not start from 0 (when the
+# coefficient or standard deviation of a random effect is 0, 0 is a saddle point)
 start_scale <- function(cm, plan, values = cm$values) {
   p <- param_sizes(cm)
   skip <- c(cm$latent$quadrature, cm$latent$sum, names(cm$ordered), names(cm$source$inits))
@@ -340,13 +356,13 @@ start_scale <- function(cm, plan, values = cm$values) {
     s <- p$size[[v]]
     on <- p$saddle[[v]]
     if (!any(on) || length(x) != length(s)) next
-    # 兩邊都有界的（相關係數）：不超過範圍的四分之一
+    # Those with bounds on both sides (correlations): at most a quarter of the range
     range <- plan[[v]]$support %||% c(-Inf, Inf)
     s <- pmin(s, (sup_side(range, 2) - sup_side(range, 1)) / 4)
     none <- on & abs(x) < 1e-6 * s
     zero <- none & !p$alive[[v]]
     out <- on & !none & far(abs(x), s)
-    # 大小各差一點，兩個一起被估的係數才不會永遠相同
+    # The sizes differ a little from each other, so that two coefficients estimated together do not stay equal forever
     x[zero] <- (s * (0.7 + 0.1 * cos(2.4 * seq_along(x))))[zero]
     x[out] <- (sign(x) * s / 2)[out]
     if (any(zero | out)) values[[v]][] <- back_inside(x, plan[[v]]$support, s)
@@ -358,15 +374,18 @@ start_scale <- function(cm, plan, values = cm$values) {
     to <- a$to * if (isTRUE(a$latent)) 0.5 else 1
     v <- scale_leaf(cm, a$arg, skip)
     if (is.null(v)) next
-    # 起始值在平的一段上（pmax(s, 20) 的 s = 1）：s 動一動沒有作用，ECM 也離不開，所以差得不多也要換
+    # The starting value lies on a flat stretch (s = 1 in pmax(s, 20)): moving s a little has no effect and ECM cannot leave
+    # either, so it is changed even when the difference is small
     stuck <- bends(a$arg, v) && flat_at(cm, a$decl, a$arg, plan[[v]], now, values)
-    # 係數的式子可以變號（a + d * x），少數幾列靠近 0 不算太小：看一半以上的列
+    # The expression of a coefficient can change sign (a + d * x), and a few rows near 0 do not count as too small: look at
+    # whether more than half of the rows are
     off_size <- if (isTRUE(a$factor)) mean(far(abs(now), to, 8)) > 0.5 else any(far(abs(now), to, 30))
     if (!stuck && !isTRUE(off_size)) next
     new <- solve_scale(cm, a$decl, a$arg, plan[[v]], to, values)
     if (is.null(new)) next
     if (stuck) {
-      # 式子到不了更接近資料的大小（資料的標準差比 20 小）時不換
+      # Do not change when the expression cannot get closer to the size of the data (the standard deviation of the data is below
+      # 20)
       then <- tryCatch(eval_decl(cm, a$decl, a$arg, new), error = function(e) NULL)
       off <- \(x) stats::median(abs(log(abs(x) / to)), na.rm = TRUE)
       if (is.null(then) || !isTRUE(off(then) < off(now) - 0.05)) next
@@ -378,7 +397,7 @@ start_scale <- function(cm, plan, values = cm$values) {
   if (all(is.finite(unlist(values[cm$est_vars])))) values else cm$values
 }
 
-# 起始值在平的一段上：變數動一點點（1%），式子的值都不變
+# The starting value lies on a flat stretch: when the variable moves a little (1%), no value of the expression changes
 flat_at <- function(cm, k, arg, b, now, values) {
   if (is.null(b)) return(FALSE)
   x <- values[[b$var]]
@@ -389,8 +408,10 @@ flat_at <- function(cm, k, arg, b, now, values) {
   all(vapply(c(-1, 1), \(s) isTRUE(all.equal(tryCatch(eval_decl(cm, k, arg, move(s)), error = function(e) NULL), now, tolerance = 1e-12)), logical(1)))
 }
 
-# 跑出範圍的元素（相關係數在 (-1, 1)）放回範圍裡面，離那一邊十分之一寬（另一邊沒有界時是元素大小的十分之一）。
-# 不換回原來的值：係數是 0 可能是鞍點。edge = TRUE：停在界上也可以
+# Elements that went out of range (a correlation in (-1, 1)) are put back inside the range, a tenth of the width away from
+# that side (a tenth of the size of the element when the other side has no bound).
+# Not put back to the original value: a coefficient of 0 may be a saddle point. edge = TRUE: stopping on the bound is
+# fine too
 back_inside <- function(x, support, size = 1, edge = FALSE) {
   if (is.null(support)) return(x)
   lo <- rep_len(sup_side(support, 1), length(x))
@@ -400,7 +421,8 @@ back_inside <- function(x, support, size = 1, edge = FALSE) {
   ifelse(if (edge) x < lo else x <= lo, lo + gap, ifelse(if (edge) x > hi else x >= hi, hi - gap, x))
 }
 
-# 標準差的式子裡可以調整大小的變數：唯一的那個，或只以加法進入的（exp(l0 + l1 * x) 的 l0）
+# The variable whose size can be adjusted in the expression of a standard deviation: the only one, or one that enters only
+# by addition (the l0 of exp(l0 + l1 * x))
 scale_leaf <- function(cm, arg, skip) {
   vars <- setdiff(intersect(all.vars(arg), cm$est_vars), skip)
   if (length(vars) == 0) return(NULL)
@@ -418,13 +440,14 @@ scale_leaf <- function(cm, arg, skip) {
   if (length(hit) > 0) hit[1]
 }
 
-# 宣告 k 的每一列讀區塊的哪一個元素
+# Which element of the block each row of declaration k reads
 scale_rows <- function(b, k, x, to) {
   child <- Filter(\(c) c$decl == k && length(c$elem) == length(to), b$children)
   if (length(x) > 1 && length(child) > 0) child[[1]]$elem else rep(1, length(to))
 }
 
-# 把變數 v 的每個元素設成讓式子最接近 to 的值（在 log 或原尺度的格點上找，再內插一次）
+# Set each element of variable v to the value that brings the expression closest to `to` (search on a grid on the log or
+# original scale, then interpolate once)
 solve_scale <- function(cm, k, arg, b, to, values) {
   if (is.null(b) || !any(is.infinite(b$support))) return(NULL)
   v <- b$var
@@ -437,7 +460,7 @@ solve_scale <- function(cm, k, arg, b, to, values) {
   }
   ids <- scale_rows(b, k, values[[v]], to)
   gap <- vapply(t, \(x) {
-    # 式子可以是負的（線性的標準差）：log 給 NaN，那個值不算
+    # The expression can be negative (a linear standard deviation): log gives NaN, and that value does not count
     r <- suppressWarnings(log(tryCatch(eval_decl(cm, k, arg, put(x)), error = function(e) NA_real_) / to))
     as.numeric(tapply(rep_len(r, length(to)), factor(ids, seq_len(max(ids, na.rm = TRUE))), stats::median, na.rm = TRUE))
   }, numeric(max(ids, na.rm = TRUE)))
@@ -445,7 +468,7 @@ solve_scale <- function(cm, k, arg, b, to, values) {
   x <- as.numeric(values[[v]])
   best <- apply(gap, 1, \(g) {
     i <- which.min(abs(g))
-    # 這個式子到不了 to（tanh 最大是 1）
+    # This expression cannot reach `to` (tanh is at most 1)
     if (length(i) == 0 || abs(g[i]) > 1.5) return(NA_real_)
     j <- if (i < length(t) && isTRUE(g[i] * g[i + 1] < 0)) i + 1 else if (i > 1 && isTRUE(g[i] * g[i - 1] < 0)) i - 1 else i
     if (i == j) t[i] else t[i] - g[i] * (t[j] - t[i]) / (g[j] - g[i])
@@ -458,7 +481,8 @@ solve_scale <- function(cm, k, arg, b, to, values) {
   values
 }
 
-# 區塊加上 size。只有沒有範圍的元素（有範圍的是 1）、共變數矩陣 Cholesky 因子的非對角需要
+# Add size to the blocks. Needed only by elements without a range (1 for those with a range) and by the off-diagonal of
+# the Cholesky factor of a covariance matrix
 param_units <- function(cm, plan, values) {
   p <- param_sizes(cm)
   out <- list()
@@ -486,7 +510,7 @@ with_units <- function(blocks, unit) {
   })
 }
 
-# 一個區塊的無界尺度與原來的尺度
+# The unbounded scale and the original scale of a block
 elem_to_free <- function(b, x) {
   u <- to_free(x, b$support)
   if (is.null(b$size)) u else u / b$size
@@ -494,11 +518,14 @@ elem_to_free <- function(b, x) {
 
 elem_from_free <- function(b, u) from_free(if (is.null(b$size)) u else u * b$size, b$support)
 
-# ---- 一維的牛頓步 -------------------------------------------------------------------
+# ---- One-dimensional Newton step ----------------------------------------------------
 
-# 兩邊的差分（在無界尺度上，步長 h）。差比捨入誤差小就當成 0：二階差分量不到時把步長放大 100 倍再試一次。
-# f 回傳每個元素（或每個單位，unit 是元素的單位）的目標，sel 是一起動的元素。
-# cache 記住怎麼走都不變的元素（遮掉的負荷），每 20 次才再放大一次
+# Two-sided differences (on the unbounded scale, step h). A difference smaller than the rounding error is taken as 0: when
+# the second difference cannot be measured, try once more with a step 100 times larger.
+# f returns the target of each element (or of each unit; unit is the unit of the elements), and sel holds the elements
+# that move together.
+# cache remembers the elements for which no step changes anything (masked loadings); these get the larger step only once
+# every 20 times
 diff_pair <- function(f, u, f0, h, cache = NULL, key = "", sel = rep(TRUE, length(u)), unit = seq_along(u)) {
   noise <- 32 * .Machine$double.eps * (1 + abs(f0[unit]))
   old <- cache[[key]] %||% list(flat = logical(length(u)), n = 0)
@@ -528,17 +555,19 @@ diff_pair <- function(f, u, f0, h, cache = NULL, key = "", sel = rep(TRUE, lengt
   list(step = step, fp = fp, fm = fm, grad = grad, hess = hess)
 }
 
-# 預期的增量比捨入誤差還小的步不走，也就不必一直減半
-# 斜率算不出來（標準差到了 0，密度是 Inf）時也不走
+# Steps whose expected gain is smaller than the rounding error are not taken, so there is no need to keep halving.
+# Not taken either when the slope cannot be computed (the standard deviation reached 0 and the density is Inf)
 worth_step <- function(step, grad, f0) {
   worth <- abs(step * grad) > 1e-14 * (1 + abs(f0))
   ifelse(is.na(worth) | !worth, 0, step)
 }
 
-# 一步最多走多遠：log 與 logit 尺度 5，沒有範圍的元素是自己大小的 5 倍（離得遠時相對於目前的值）
+# The longest step: 5 on the log and logit scales; for elements without a range 5 times their own size (relative to the
+# current value when far away)
 step_limit <- function(u, support, cap = 5) ifelse(rep_len(sup_open(support), length(u)), cap * pmax(1, abs(u)), cap)
 
-# 一維牛頓步 grad / |hess|。往上彎時仍然往上坡走；曲率量不到時走到上限。之後由呼叫端把不上升的步減半
+# One-dimensional Newton step grad / |hess|. Where the curve bends upwards it still goes uphill; when the curvature cannot
+# be measured it goes to the limit. The caller then halves the steps that do not go up
 newton_move <- function(grad, hess, u, support, cap = 5) {
   limit <- step_limit(u, support, cap)
   step <- ifelse(is.finite(hess) & hess != 0, grad / abs(hess), sign(grad) * limit)

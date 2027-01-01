@@ -1,16 +1,20 @@
-# 斜率往無限大跑、卻停在格點的起伏上 --------------------------------------------------------
+# A slope runs to infinity but stops on a ripple of the grid ---------------------------------
 #
-# 斜率很大時作答函數變成階梯，機率在兩個節點之間從 0 跳到 1。格點上的目標函數就跟著節點的位置起伏，斜率會停在
-# 其中一個起伏上：那裡有曲率，ecm_downhill() 看不出它還在往無限大跑。所以另外做一次：
-#   1. 找機率在前後兩個節點之間從幾乎 0 跳到幾乎 1 的觀測列（反應是離散的）。沒有的話就結束，平常的模型只花這一步
-#   2. 這些列的斜率（係數乘在積分變數上的參數，看式子）放大 3 倍、9 倍，同一批列讀到的其他參數重新取最大，
-#      用很密的等距格點比目標函數
-#   3. 一直沒有變低：沒有有限的極大點。和其他往無限大跑的元素用同一個警告
-# 只看一維的積分變數。更多維的格點沒辦法這麼密
+# When a slope is very large the response function becomes a step, and the probability jumps from 0 to 1 between two
+# nodes. The objective on the grid then goes up and down with the positions of the nodes, and the slope stops on one
+# of these ripples: there is curvature there, and ecm_downhill() does not see that it is still running to infinity.
+# So do this separately:
+#   1. Find the observed rows whose probability jumps from almost 0 to almost 1 between the node before and the node
+#      after (the response is discrete). If there are none, stop; ordinary models spend only this step
+#   2. Multiply the slopes of these rows (the parameters that multiply the integrated variable, read
+#      from the expressions) by 3 and by 9, maximise again over the other parameters read by the same rows, and
+#      compare the objective on a very dense equally spaced grid
+#   3. It never gets lower: there is no finite maximum. Uses the same warning as other elements that run to infinity
+# Only for a one-dimensional integrated variable. A grid of more dimensions cannot be this dense
 
 step_dists <- c("dbern", "dbin", "dcat", "dcatlogit", ordinal_dists)
 
-# 回傳沒有有限極大點的元素名稱
+# Returns the names of the elements without a finite maximum
 steep_away <- function(fit, jump = 0.9, slack = 1e-3, max_tried = 5, max_others = 8) {
   cm <- fit$cm
   setup <- fit$setup
@@ -35,7 +39,7 @@ steep_away <- function(fit, jump = 0.9, slack = 1e-3, max_tried = 5, max_others 
   at <- unlist(lapply(slopes, \(v) lapply(unique(reads[[v]]$elem), \(e) list(var = v, elem = e, name = elem_names(v, length(fit$values[[v]]), cm)[e]))), recursive = FALSE)
   at <- Filter(\(a) !a$name %in% fit$running_away, at)
   if (length(at) == 0) return(character())
-  # 斜率最大的先看
+  # Look at the largest slopes first
   at <- utils::head(at[order(-vapply(at, \(a) abs(as.numeric(fit$values[[a$var]])[a$elem]), numeric(1)))], max_tried)
   dense <- dense_grid(fit)
   if (is.null(dense)) stop("the dense grid would be too large", call. = FALSE)
@@ -49,7 +53,8 @@ steep_away <- function(fit, jump = 0.9, slack = 1e-3, max_tried = 5, max_others 
     }), recursive = FALSE)
     s <- elem_side(fit$plan[[a$var]]$support, a$elem)
     grow <- \(x, t) if (identical(s, c(0, Inf)) || times(a$var)) x * t else x + log(t)
-    # 其他參數從原來的值、從一起放大的值（a * theta + b 的 b：階梯留在原地）各開始一次
+    # The other parameters start from their original values or from values enlarged along with the slope (the b of
+    # a * theta + b: the step stays in place), whichever is better
     out <- function(values, t) {
       moved <- values
       moved[[a$var]][a$elem] <- grow(values[[a$var]][a$elem], t)
@@ -72,7 +77,9 @@ steep_away <- function(fit, jump = 0.9, slack = 1e-3, max_tried = 5, max_others 
 
 elem_side <- function(support, i) as.numeric(if (is.matrix(support)) support[i, ] else support)
 
-# 機率在前後兩個節點之間差超過 jump 的觀測列（整個模型的列號）。不看相鄰的兩個：階梯剛好在節點上時，兩邊各只差一半
+# The observed rows (row numbers of the whole model) whose probability differs by more than jump between the node
+# before and the node after. Two adjacent nodes are not compared: when the step lies exactly on a node, each side
+# differs by only half
 steep_rows <- function(cm, setup, values, jump) {
   decls <- Filter(\(k) {
     d <- cm$ir$decls[[k]]
@@ -92,7 +99,8 @@ steep_rows <- function(cm, setup, values, jump) {
   }))
 }
 
-# 目標函數的設定換成很密的等距格點，蓋住每個人先驗的 6 個標準差
+# The setup of the objective with a very dense equally spaced grid that covers 6 standard deviations of each person's
+# prior
 dense_grid <- function(fit, spacing = 0.005, reach = 6) {
   cm <- fit$collapse$cm %||% fit$cm
   setup <- fit$collapse$setup %||% fit$setup
@@ -103,14 +111,14 @@ dense_grid <- function(fit, spacing = 0.005, reach = 6) {
   to <- max(a$mean + reach * a$sd)
   n_rows <- sum(vapply(setup$latent_decls, \(k) as.numeric(cm$ir$decls[[k]]$n_rows), numeric(1)))
   Q <- min(ceiling((to - from) / (spacing * min(a$sd))) + 1, max(3e7 / n, 100), max(1e8 / n_rows, 1000))
-  # 太疏就看不出差別
+  # When it is too coarse, no difference shows
   if (!is.finite(Q) || (to - from) / Q > 10 * spacing * min(a$sd)) return(NULL)
   x <- seq(from, to, length.out = Q)
   h <- x[2] - x[1]
   setup$nodes <- setup$grid_z <- matrix(x)
   setup$adaptive <- FALSE
   if (isTRUE(setup$joint)) {
-    # 先驗的密度由目標函數自己加
+    # The objective adds the density of the prior itself
     setup$node_array <- array(rep(x, each = n), c(n, length(x), 1))
     setup$log_prior_nodes <- rep(log(h), length(x))
   } else {
@@ -121,7 +129,8 @@ dense_grid <- function(fit, spacing = 0.005, reach = 6) {
   list(cm = cm, setup = setup)
 }
 
-# others 列的元素（在自由尺度上）重新取最大。太多個時不動，只是比較保守
+# Maximise again over the elements listed in others (on the free scale). When there are too many they are not moved,
+# which is only more conservative
 best_others <- function(values, others, value, max_others) {
   if (length(others) == 0 || length(others) > max_others) return(list(values = values, value = value(values)))
   x <- vapply(others, \(o) as.numeric(values[[o$var]])[o$elem], numeric(1))
@@ -131,7 +140,7 @@ best_others <- function(values, others, value, max_others) {
     values
   }
   if (!all(is.finite(u))) return(list(values = values, value = value(values)))
-  # 大的截距（a * theta + b 的 b 跟著 a 變大）用自己的大小當單位
+  # A large intercept (the b of a * theta + b grows with a) uses its own size as the unit
   o <- tryCatch(stats::optim(u, \(u) {
     f <- -value(put(u))
     if (is.finite(f)) f else 1e10

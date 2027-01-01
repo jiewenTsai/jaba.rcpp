@@ -1,4 +1,4 @@
-# inst/examples：每個程式都要能跑。和論文的數字比較的兩個用 LNIRT 的真實資料
+# inst/examples: every program must run. The two that are compared with published numbers use real data from LNIRT
 
 run_example <- function(name, n_iter, n_burn, n_person = NULL) {
   old <- options(rt.n_iter = n_iter, rt.n_burn = n_burn, rt.n_person = n_person)
@@ -19,7 +19,7 @@ test_that("the five response time models are complete: each one can be fitted", 
   skip_on_cran()
   env <- run_example("rt_models", 100, 50)
   expect_true(env$f_null$converged && env$f_cross$converged)
-  # 時間由 null 產生，能力與速度的相關大約 0.55
+  # The times are generated from null; the correlation of ability and speed is about 0.55
   expect_lt(abs(median(env$r) - 0.55), 0.15)
   for (name in c("irt", "latreg", "latent")) {
     g <- jaba.graph::jaba_graph(env[[name]], env$d)
@@ -40,7 +40,7 @@ test_that("the model of LNIRT gives the numbers of Fox & Marianti (2017)", {
   env <- run_example("rt_lnirt", 400, 150)
   z <- (colMeans(env$draws) - env$published) / apply(env$draws, 2, sd)
   expect_lt(max(abs(z)), 2)
-  # 論文：124 人
+  # The paper: 124 persons
   expect_lte(abs(sum(env$flagged) - 124), 3)
 })
 

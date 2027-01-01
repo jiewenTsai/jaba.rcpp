@@ -1,13 +1,13 @@
-// 多變量常態區塊的抽樣：每個單位從 N(Q_i^-1 b_i, Q_i^-1) 抽一次，所有單位一次呼叫。
-// 抽樣器是 libjaba 的 rmvn_prec（Cholesky Q = U'U，平均兩次三角解，再加 U^-1 z）。
-// 亂數用 R 的 norm_rand()（RBackend），所以 set.seed() 可以重現。
-// 演算法和 R 版（mvn_draw_units_r()）相同，亂數順序也相同。
+// Draws of a multivariate normal block: each unit draws once from N(Q_i^-1 b_i, Q_i^-1), all units in one call.
+// The sampler is rmvn_prec of libjaba (Cholesky Q = U'U, two triangular solves for the mean, then plus U^-1 z).
+// Random numbers come from norm_rand() of R (RBackend), so set.seed() makes them reproducible.
+// The algorithm is that of the R version (mvn_draw_units_r()), and so is the order of the random numbers.
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
 #include "libjaba/backend_r.hpp"
 #include "libjaba/mvn.hpp"
 
-// Q：D × D × 單位的精確度，num：單位 × D 的線性項。回傳單位 × D
+// Q: precision, D x D x units; num: linear term, units x D. Returns units x D
 // [[Rcpp::export(.mvn_draw_prec)]]
 arma::mat mvn_draw_prec(const arma::cube& Q, const arma::mat& num) {
   const arma::uword D = Q.n_rows;
@@ -17,7 +17,7 @@ arma::mat mvn_draw_prec(const arma::cube& Q, const arma::mat& num) {
   }
   arma::mat x(n, D);
   for (arma::uword i = 0; i < n; ++i) {
-    // 和 R 的 chol() 一樣只讀上三角
+    // Reads only the upper triangle, as chol() in R
     x.row(i) = libjaba::rmvn_prec<libjaba::RBackend>(Q.slice(i), num.row(i).t()).t();
   }
   return x;

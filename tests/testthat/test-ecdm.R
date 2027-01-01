@@ -1,6 +1,8 @@
-# 探索式 CDM（二元、加法主效果）：Q 不給，載荷用 SSVS，納入指標 g 就是估出來的 Q。
-# 這是 Jimenez、Balamuta 與 Culpepper（2023）的簡化版：沒有交互作用項、單調下界、序列（ordinal）反應與
-# Q 的可識別限制，所以屬性標籤可以對調，比對時先對齊欄
+# Exploratory CDM (binary, additive main effects): Q is not given, the loadings use SSVS, and the inclusion indicator g is
+# the estimated Q.
+# This is a simplified version of Jimenez, Balamuta and Culpepper (2023): no interaction terms,
+# ordinal responses or identification restrictions on Q, so the attribute labels can be swapped; the columns are aligned
+# before the comparison
 
 model_ecdm2 <- jaba.graph::jaba_model({
   b0 ~ normal(0, 2, dim = J)

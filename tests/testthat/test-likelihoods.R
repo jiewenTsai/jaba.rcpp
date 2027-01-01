@@ -1,6 +1,7 @@
-# 負二項、零膨脹 Poisson、Weibull 與設限：聯合密度和手寫的比，後驗和格點積分比，眾數和 optim() 比
+# Negative binomial, zero-inflated Poisson, Weibull and censoring: the joint density against one written by hand, the
+# posterior against integration on a grid, the mode against optim()
 
-# 兩個參數的後驗平均：在 (a, b) 的格點上直接積分 exp(logpost)
+# Posterior means of two parameters: direct integration of exp(logpost) on a grid of (a, b)
 grid_mean <- function(f, a, b) {
   lp <- outer(a, b, Vectorize(f))
   w <- exp(lp - max(lp))
@@ -100,7 +101,7 @@ test_that("censored exponential and normal data", {
     dnorm(a, log = TRUE) + dnorm(b, log = TRUE) + sum(ifelse(t < C, log(r), 0) - r * d$y)
   }
   check_two_par(m, d, f, lower = c(-Inf, -Inf), a = seq(-1.6, 1.2, 0.03), b = seq(-0.8, 1.6, 0.03))
-  # 兩邊都設限
+  # Censored on both sides
   y <- pmin(pmax(rnorm(50, 0.4, 0.8), -0.5), 1)
   m2 <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
@@ -160,7 +161,7 @@ test_that("shash(), pc_sd() and pc_prec() have their published densities", {
   v$a[] <- 0.2
   v$s[] <- 1.3
   v$p[] <- 0.6
-  # Jones & Pewsey (2009)：y = a + s sinh((asinh(e) + skew) / tail)
+  # Jones & Pewsey (2009): y = a + s sinh((asinh(e) + skew) / tail)
   w <- (y - 0.2) / 1.3
   u <- 0.8 * asinh(w) - 0.3
   ll <- sum(dnorm(sinh(u), log = TRUE) + log(cosh(u) * 0.8 / sqrt(1 + w^2) / 1.3))

@@ -1,7 +1,10 @@
-# 八類核心模型的共用工具，test-eight-1 到 test-eight-8 用 source() 讀。這個檔案沒有測試。
-# 對照值都是手寫的：概似、二階微分、後驗的重要性抽樣都不經過 jaba
+# Tools shared by the eight types of core models; test-eight-1 to test-eight-8 read this file with source(). It
+# contains no tests.
+# All reference values are written by hand: likelihood, second derivatives and importance sampling of the posterior do not
+# go through jaba
 
-# 標準常態的梯形法節點：積分的函數是解析的，誤差隨間距指數下降，斜率大時比 Gauss-Hermite 準
+# Trapezoidal nodes for the standard normal: the integrand is analytic, so the error falls exponentially with the spacing,
+# and for large slopes it is more accurate than Gauss-Hermite
 eight_rule <- function(step = 0.1, range = 8) {
   x <- seq(-range, range, by = step)
   list(x = x, lw = stats::dnorm(x, log = TRUE) + log(step))
@@ -14,14 +17,15 @@ eight_row_lse <- function(L) {
 
 eight_long <- function(Y) list(y = c(Y), person = rep(seq_len(nrow(Y)), ncol(Y)), item = rep(seq_len(ncol(Y)), each = nrow(Y)), N = nrow(Y), J = ncol(Y))
 
-# 作答相同的人只算一次
+# Persons with the same responses are computed only once
 eight_patterns <- function(Y) {
   key <- apply(Y, 1, paste, collapse = " ")
   first <- !duplicated(key)
   list(Y = Y[first, , drop = FALSE], n = as.numeric(table(factor(key, key[first]))))
 }
 
-# f 在 x 的一階與二階差分：再走一步牛頓能增加多少（gain）、那一步是幾個標準誤（shift）、觀察資訊的標準誤（se）
+# First and second differences of f at x: how much one more Newton step would gain (gain), how many standard errors that
+# step is (shift), standard errors from the observed information (se)
 eight_check <- function(f, x) {
   p <- length(x)
   f0 <- f(x)
@@ -49,7 +53,7 @@ eight_climb <- function(f, u) {
   list(u = o$par, value = -o$objective)
 }
 
-# 執行並收集警告
+# Runs and collects the warnings
 eight_run <- function(expr) {
   w <- character()
   v <- withCallingHandlers(expr, warning = \(c) {
@@ -59,8 +63,9 @@ eight_run <- function(expr) {
   list(value = v, warnings = w)
 }
 
-# 收斂的 ML 擬合：估計值是手寫概似的極大點，對數概似與標準誤和手寫的相同。
-# pick 把一個具名清單（values 或 se）排成 f 的參數順序
+# A converged ML fit: the estimate is the maximum of the likelihood written by hand, and the log-likelihood and the
+# standard errors equal those computed by hand.
+# pick puts a named list (values or se) in the order of the parameters of f
 expect_eight_top <- function(fit, f, pick, label, tol_se = 2e-3) {
   x <- pick(fit$values)
   k <- eight_check(f, x)
@@ -72,7 +77,8 @@ expect_eight_top <- function(fit, f, pick, label, tol_se = 2e-3) {
   invisible(f(x))
 }
 
-# 從 n 組亂數起點出發：說收斂而且沒有警告的，都要在同一個最高點（best 是手寫概似的最大值）。至少 n_ok 組要這樣
+# Starts from n sets of random starting values: all that report convergence and give no warning must be at the same
+# highest point (best is the maximum of the likelihood written by hand). At least n_ok sets must do so
 expect_eight_starts <- function(cm, f, pick, draw, best, label, n = 6, n_ok = n - 1, ...) {
   gap <- vapply(seq_len(n), \(s) {
     set.seed(s)
@@ -86,8 +92,9 @@ expect_eight_starts <- function(cm, f, pick, draw, best, label, n = 6, n_ok = n 
   testthat::expect_gte(sum(!is.na(gap)), n_ok, label = paste(label, "number of starts that converge without a warning"))
 }
 
-# 後驗的平均與標準差：眾數上的多變量 t 當提案的重要性抽樣。lp 是不受限的 u 的對數後驗（含變數變換的 Jacobian），
-# stat 把 u 換成要比較的量（具名向量）
+# Posterior means and standard deviations: importance sampling with a multivariate t at the mode as the proposal. lp
+# is the log posterior of the unrestricted u (with the Jacobian of the change of variables), stat turns u into the
+# quantities to compare (a named vector)
 eight_posterior <- function(lp, u0, stat, n = 15000, df = 5, seed = 99) {
   m <- eight_climb(lp, u0)
   V <- eight_check(lp, m$u)$V
@@ -107,8 +114,10 @@ eight_posterior <- function(lp, u0, stat, n = 15000, df = 5, seed = 99) {
   list(mean = mean, sd = sqrt(v), mcse = sqrt(colSums(w^2 * D)), mcse2 = sqrt(colSums(w^2 * sweep(D, 2, v)^2)), ess = 1 / sum(w^2))
 }
 
-# draws 的欄要有 ref 的名稱。平均與二次動差（對參考平均的離差平方）的差要在蒙地卡羅誤差的 z_max 倍內。
-# 抽得很慢時 z 看不出錯，所以平均的蒙地卡羅誤差要小，標準差的比也要在 1 / (1 + ratio) 到 1 + ratio
+# The columns of draws must have the names of ref. The differences in the means and the second moments (squared deviations
+# from the reference mean) must be within z_max times the Monte Carlo error.
+# When the chain mixes very slowly z does not show an error, so the Monte Carlo error of the means must be small, and the
+# ratio of the standard deviations must be between 1 / (1 + ratio) and 1 + ratio
 expect_eight_posterior <- function(draws, ref, label, ratio = 0.3) {
   testthat::expect_gt(ref$ess, 1000, label = paste(label, "effective sample size of the reference"))
   D <- draws[, names(ref$mean), drop = FALSE]

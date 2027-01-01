@@ -1,4 +1,4 @@
-# 個人適配：和手寫的版本比、誤報率、NA 的情形
+# Person fit: against a version written by hand, rate of false alarms, cases with NA
 quiet <- function(e) suppressMessages(suppressWarnings(e))
 set.seed(3)
 N <- 300
@@ -48,7 +48,7 @@ test_that("person_fit() of a Rasch model is the hand-written one", {
 
 test_that("persons who guess get small p values, and missing answers give NA with the reason", {
   d <- pers
-  # 最難的五題全對、最容易的五題全錯
+  # The five hardest items all right, the five easiest all wrong
   d$y[d$person <= 10] <- as.integer(d$item[d$person <= 10] > 5)
   d$y[d$person == 11] <- NA
   d$y[d$person == 12 & d$item > 1] <- NA

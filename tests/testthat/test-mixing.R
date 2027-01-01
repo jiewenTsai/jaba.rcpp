@@ -1,4 +1,4 @@
-# Newton 提議的 MH 與概似不變的群移動（R/mixing.R）
+# MH with Newton proposals, and group moves that leave the likelihood unchanged (R/mixing.R)
 
 m_cut <- jaba.graph::jaba_model({
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
@@ -13,7 +13,7 @@ sim_cut <- function(n, J, seed) {
   list(J = J, L = 2, x = x, item = item, y = y)
 }
 
-# 一題兩個切點的事後平均與標準差（301 × 301 格點）
+# Posterior means and standard deviations of the two cutpoints of one item (301 x 301 grid)
 cut_posterior <- function(x, y) {
   lp <- function(c1, c2) {
     if (c2 <= c1) return(-Inf)
@@ -36,7 +36,7 @@ test_that("Newton proposals target the exact posterior of ordered cutpoints", {
   set.seed(11)
   g <- cond_gibbs(cm, n_iter = 10000, n_burn = 1000)
   ess <- coda::effectiveSize(g$draws)
-  # cc 是 J × L，按欄存：cc[1, 1], cc[2, 1], cc[1, 2], cc[2, 2]
+  # cc is J x L, stored by column: cc[1, 1], cc[2, 1], cc[1, 2], cc[2, 2]
   for (j in 1:2) {
     ref <- cut_posterior(d$x[d$item == j], d$y[d$item == j])
     cols <- c(j, j + 2)
@@ -61,11 +61,11 @@ test_that("blocks with the same units share one proposal, and the moves are foun
     expect_setequal(names(err), unlist(want[[w]]))
     expect_lt(max(err), 1e-7)
   }
-  # 共軛的 2PL 也有群移動
+  # The conjugate 2PL has group moves too
   err <- cond_check_mixing(cond_model(model_2pl, sim_2pl()))
   expect_setequal(names(err), c("shift(theta)", "scale(theta)"))
   expect_lt(max(err), 1e-7)
-  # theta 同時進兩個宣告，沒有抵銷的辦法；tau 與 beta 可以一起平移
+  # theta enters two declarations at the same time, and nothing can cancel that; tau and beta can be shifted together
   err <- cond_check_mixing(cond_model(model_rt, sim_2pl()))
   expect_named(err, "shift(tau)")
   expect_lt(max(err), 1e-7)
@@ -113,7 +113,7 @@ sim_groups <- function(N, J, G = 3L, seed = 4, spread = 1) {
   g <- rep(seq_len(G), length.out = N)
   th <- stats::rnorm(N, spread * (g - 2), 1)
   D <- matrix(stats::rnorm(J * 2, 0, 0.7), J)
-  # 相鄰的群共用一半的題目
+  # Neighbouring groups share half of the items
   keep <- outer(g, seq_len(J), \(g, j) abs((j - 1) / (J - 1) * (G - 1) + 1 - g) <= 1)
   Y <- sapply(seq_len(J), \(j) sapply(th, \(t) sample(1:3, 1, prob = exp(c(0, cumsum(t - D[j, ]))))))
   at <- which(keep, arr.ind = TRUE)

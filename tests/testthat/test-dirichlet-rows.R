@@ -1,4 +1,4 @@
-# 好幾個機率向量（p[item, ] ~ dirichlet）：兩個引擎都要逐列更新。對照值手寫
+# Several probability vectors (p[item, ] ~ dirichlet): both engines must update row by row. Reference values by hand
 set.seed(4)
 dr_n <- 40L
 dr_j <- 5L
@@ -78,7 +78,7 @@ test_that("class weights by group and by another class work in both engines", {
   chk <- cond_check_ecm(fit)
   expect_lt(chk$optim_gain, 1e-6)
   expect_lt(chk$gradient, 1e-3)
-  # 每個機率向量的標準誤相加的限制：兩類時兩個標準誤相同
+  # Each probability vector has its own sum restriction for the standard errors: with two classes the two are equal
   se <- cond_se(fit)$se$w
   expect_equal(se[, 1], se[, 2], tolerance = 1e-6)
   cm <- cond_model(jaba.graph::jaba_model({
@@ -122,7 +122,7 @@ test_that("the Dirichlet update is used only when categorical() reads the probab
     })))
     cond_plan(cond_model(m, d))
   }
-  # 機率都大於 0.2 時 pmax(p, 0.2) 和 p 相同：以前有一半的亂數種子會照 p 算
+  # When all probabilities are above 0.2, pmax(p, 0.2) equals p: half of the random seeds used to compute it as p
   for (seed in 1:6) {
     set.seed(seed)
     expect_error(fit(quote(pmax(p, 0.2))), "must be categorical\\(p\\). `z` reads it in another way")
@@ -131,7 +131,7 @@ test_that("the Dirichlet update is used only when categorical() reads the probab
   expect_error(fit(quote(p^1.0000001)), "in another way")
   expect_s3_class(fit(quote(p)), "jaba_cond_plan")
   expect_s3_class(fit(quote((p))), "jaba_cond_plan")
-  # 類別決定讀到一列裡的哪個位置
+  # The class decides which position within a row is read
   m <- jaba.graph::jaba_model({
     p ~ dirichlet(c(1, 1))
     k ~ categorical(c(0.5, 0.5), dim = 40)

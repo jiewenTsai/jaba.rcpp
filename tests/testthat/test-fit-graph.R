@@ -63,7 +63,7 @@ test_that("fit() says when all persons share one grid, and its messages use the 
   expect_warning(in_new_words(warning("Give `n_iter`")), "Give `draws`", fixed = TRUE)
   expect_message(in_new_words(message("cond_ecm()")), "^ecm\\(\\)\n$")
   expect_error(in_new_words(stop("Use collapse = FALSE, or a larger `n_iter`")), "Leave integrate_out() out, or a larger `draws`", fixed = TRUE)
-  # 警告的類別還在
+  # The class of the warning is still there
   expect_warning(in_new_words(warn_as("jaba_boundary", "Use prior = \"map\"")), "Use ecm(\"map\")", fixed = TRUE, class = "jaba_boundary")
 })
 

@@ -1,11 +1,12 @@
 #ifndef JABA_FASTMATH_H
 #define JABA_FASTMATH_H
-// 陣列版的 exp 與 log(1 + v)，寫成編譯器可以向量化的樣子。相對（exp）與絕對（log）誤差都在 1e-15 以內
+// Array versions of exp and log(1 + v), written so that the compiler can vectorize them. The relative (exp) and absolute
+// (log) errors are within 1e-15
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 
-// out = exp(-|x|)。|x| 超過 700 時當成 700，NaN 透傳不轉成有限值
+// out = exp(-|x|). |x| above 700 is taken as 700; NaN passes through and does not become a finite value
 static inline void exp_neg_abs(const double* x, double* out, int n) {
   const double shift = 6755399441055744.0;  // 1.5 * 2^52
   for (int i = 0; i < n; ++i) {
@@ -27,7 +28,7 @@ static inline void exp_neg_abs(const double* x, double* out, int n) {
   }
 }
 
-// out = log(1 + v)，v 在 0 到 1 之間
+// out = log(1 + v), v between 0 and 1
 static inline void log_one_plus(const double* v, double* out, int n) {
   for (int i = 0; i < n; ++i) {
     const double z = 1.0 + v[i];

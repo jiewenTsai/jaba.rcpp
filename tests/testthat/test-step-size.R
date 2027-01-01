@@ -1,4 +1,4 @@
-# Metropolis 步長、起始值與資料的單位（R/step_size.R）
+# Metropolis step sizes, starting values and the unit of the data (R/step_size.R)
 
 set.seed(5)
 n <- 120
@@ -31,7 +31,7 @@ test_that("curve_size() finds the standard deviation from any first step", {
   x <- c(0, 3, 1e9)
   second <- \(t) list(d = t^2 / sd^2, noise = rep(1e-13, 3))
   for (t0 in c(1e-8, 1, 1e8)) expect_equal(curve_size(second, rep(t0, 3)), sd, tolerance = 1e-6)
-  # 沒有曲率：NA
+  # No curvature: NA
   expect_true(is.na(curve_size(\(t) list(d = 0 * t, noise = 1e-13), 1)))
 })
 
@@ -70,7 +70,7 @@ test_that("starting values with flat() priors come from the data, and init keeps
   expect_lt(abs(v$mu / 1e8 - mean(y0)), 0.5)
   expect_true(v$se > 1e7 && v$se < 1e10)
   expect_equal(flat_start(cm, plan, "mu")$mu, cm$values$mu)
-  # 沒有 flat() 先驗的模型不變
+  # Models without a flat() prior do not change
   ct <- cond_model(m_t, list(y = y0, x = x0, sy = 1, r = 1))
   expect_identical(flat_start(ct, cond_plan(ct)), ct$values)
 })
@@ -87,7 +87,7 @@ test_that("an intercept and the slope of a covariate far from 0 are drawn togeth
   set.seed(1)
   fit <- cond_gibbs(cond_model(m, list(y = y0, x = x0 + 1000)), n_iter = 1000, n_burn = 200)
   near(fit$draws[, "b", drop = FALSE], coef(ls_fit)[2], 1 / sqrt(sum((x0 - mean(x0))^2)))
-  # Metropolis 步驟：換座標
+  # Metropolis step: change of coordinates
   set.seed(1)
   fit <- cond_gibbs(cond_model(m_flat, list(y = y0, x = x0 + 1000)), n_iter = 2000, n_burn = 1500)
   near(fit$draws[, "b", drop = FALSE], coef(ls_fit)[2], summary(ls_fit)$coefficients[2, 2])

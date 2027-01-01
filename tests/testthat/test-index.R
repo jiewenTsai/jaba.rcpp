@@ -1,4 +1,4 @@
-# 索引超出範圍、變數比資料大、資料的名稱
+# Index out of range, a variable larger than the data, names of the data
 
 idx_model <- jaba.graph::jaba_model({
   b ~ normal(0, 1, dim = J)
@@ -34,7 +34,7 @@ test_that("a response without variation in a group with its own sd stops", {
     log_t ~ normal(be[item], se[item], observed = TRUE)
   })
   expect_error(cond_model(m, d), "`log_t` has the same value \\(1.2\\)")
-  # 先驗在 0 的密度是 0 時後驗是正常的
+  # The posterior is proper when the density of the prior is 0 at 0
   m2 <- jaba.graph::jaba_model({
     be ~ normal(0, 2, dim = J)
     se ~ lognormal(0, 1, dim = J)

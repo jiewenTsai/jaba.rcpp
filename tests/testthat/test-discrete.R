@@ -1,6 +1,6 @@
-# 離散類別區塊：LCA、GMM、二元屬性
+# Discrete class blocks: LCA, GMM, binary attributes
 
-# 手寫的 LCA EM（對照用）
+# EM for the LCA written by hand (for reference)
 lca_em <- function(d, w, p, n_iter = 5000) {
   Y <- matrix(d$y, d$N, d$J)
   for (it in seq_len(n_iter)) {
@@ -94,7 +94,7 @@ test_that("ECM sums out a matrix of binary attributes marked enumerate()", {
     al ~ bernoulli(pa, dim = c(N, J)) |> enumerate()
     y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)
   })
-  # 資料照這個模型模擬，ML 解在 (0, 1) 內部
+  # The data are simulated from this model, and the ML solution is inside (0, 1)
   set.seed(4)
   N <- 400
   J <- 4
@@ -103,7 +103,7 @@ test_that("ECM sums out a matrix of binary attributes marked enumerate()", {
   item <- rep(seq_len(J), each = N)
   d <- list(y = stats::rbinom(N * J, 1, 0.2 + 0.6 * al[cbind(person, item)]), person = person, item = item, N = N, J = J)
   fit <- cond_ecm(cond_model(m, d), prior = "ml", tol = 1e-10)
-  # 每題只有一個屬性，ML 有解析解：答對率 = 0.2 + 0.6 * pa
+  # Each item has only one attribute, so ML has an analytic solution: proportion correct = 0.2 + 0.6 * pa
   expect_equal(fit$values$pa, (tapply(d$y, item, mean) - 0.2) / 0.6, tolerance = 1e-4, ignore_attr = TRUE)
   chk <- cond_check_ecm(fit)
   expect_true(fit$converged)
@@ -129,7 +129,7 @@ test_that("the Gibbs sampler recovers a well-separated Gaussian mixture", {
   expect_lt(mean(g$values$z != d$z_true), 0.02)
 })
 
-# 慢，設 JABA_COND_LONG=true 才跑
+# Slow, runs only with JABA_COND_LONG=true
 test_that("Geweke: discrete, dirichlet and beta samplers reproduce the prior", {
   skip_if_not(identical(Sys.getenv("JABA_COND_LONG"), "true"), "set JABA_COND_LONG=true")
   set.seed(9)

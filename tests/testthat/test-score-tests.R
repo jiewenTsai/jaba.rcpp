@@ -1,6 +1,7 @@
-# fit(g, ecm("ml")) 的結果直接給 sandwich 與 strucchange：和 birtRcpp 存下來的分數、統計量與 p 值比
+# The result of fit(g, ecm("ml")) goes directly to sandwich and strucchange: compared with the scores, statistics and
+# p-values stored from birtRcpp
 
-# birt_model() 已經把 theta 與 zeta 標成要積掉的
+# birt_model() has already marked theta and zeta to be integrated out
 ml_graph_fit <- function(w) {
   g <- jaba.graph::jaba_graph(birt_model(w), birt_data(w))
   suppressMessages(jaba.graph::fit(g, ecm("ml", control = list(tol = 1e-10))))

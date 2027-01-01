@@ -1,4 +1,5 @@
-# cond_check_ecm() 要看得出每一種算錯的情況：好的解全部通過，弄壞一項就只有那一項變大
+# cond_check_ecm() must show every kind of wrong result: a good solution passes everything, and breaking one thing makes
+# only that check large
 
 test_that("a good fit passes every check", {
   d <- sim_2pl(N = 100, J = 5, seed = 5)
@@ -17,11 +18,11 @@ test_that("a good fit passes every check", {
   expect_equal(chk$unbounded, 0)
   expect_lt(abs(chk$starts), 1e-3)
   expect_match(chk$detail[chk$check == "starts"], "3 of 3 starts")
-  # x$gradient 是那一列的 worst；欄的名稱照舊
+  # x$gradient is the worst of that row; the column names stay as they were
   expect_equal(chk$gradient, chk$worst[2])
   expect_null(chk$nothing)
   expect_output(print(chk), "All checks passed")
-  # seed 不動使用者的亂數
+  # seed does not touch the user's random numbers
   set.seed(9)
   before <- .Random.seed
   expect_equal(cond_check_ecm(fit, seed = 1), chk)
@@ -31,7 +32,7 @@ test_that("a good fit passes every check", {
 })
 
 test_that("a local maximum shows in `starts`, with values to go on from", {
-  # 混合的兩類：兩類分同一群、第三類蓋住兩群，是局部的解
+  # Classes of a mixture: two classes split one cluster and the third covers two clusters, a local solution
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 20, dim = 3)
     w ~ dirichlet(c(2, 2, 2))
@@ -59,7 +60,7 @@ test_that("a corner that is not the maximum shows in bound_gradient", {
   X <- matrix(rnorm(100), 50)
   y <- drop(X %*% c(1, -0.5)) + rnorm(50)
   f <- cond_ecm(cond_model(m, list(X = X, y = y)), prior = "ml", init = list(be = c(0.5, 0.5)))
-  # 第二個在界上：導數是 X2'(y - X1 b1)，是負的
+  # The second is at its bound: the derivative is X2'(y - X1 b1), which is negative
   f$values$be[2] <- 0
   ok <- cond_check_ecm(f)$bound_gradient
   expect_equal(ok, sum(X[, 2] * (y - X %*% f$values$be)), tolerance = 1e-3)
@@ -69,7 +70,7 @@ test_that("a corner that is not the maximum shows in bound_gradient", {
 })
 
 test_that("wrongly merged persons and lost rows show", {
-  # 作答型態少，有人會合併
+  # Few response patterns, so some persons are merged
   d <- sim_2pl(N = 100, J = 4, seed = 5)
   d$log_t <- NULL
   f <- cond_ecm(cond_model(model_2pl, d), prior = "ml")

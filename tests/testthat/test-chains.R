@@ -1,4 +1,4 @@
-# 幾條鏈、起始值、稀釋、逐次平均與接著跑（R/chains.R）
+# Several chains, starting values, thinning, running means and continuing a run (R/chains.R)
 
 cm_small <- function(seed = 1) cond_model(model_2pl, sim_2pl(N = 40, J = 4, seed = seed))
 
@@ -15,7 +15,7 @@ test_that("thin keeps every k-th sweep, and keep_mean uses all of them", {
   expect_equal(b$mean$theta$mean, unname(colMeans(a$draws[, col])))
   expect_equal(b$mean$theta$sd, unname(apply(a$draws[, col], 2, stats::sd)))
   expect_equal(row.names(b$mean$b), paste0("b[", 1:4, "]"))
-  # 幾條鏈合起來
+  # Several chains put together
   two <- run(chains = 2, keep_mean = "theta")
   expect_equal(two$mean$theta$mean, unname(colMeans(two$draws[, col])))
   expect_equal(two$mean$theta$sd, unname(apply(two$draws[, col], 2, stats::sd)))

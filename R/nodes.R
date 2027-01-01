@@ -1,18 +1,20 @@
-# 所有節點一次求值 ---------------------------------------------------------------------
+# Evaluate all nodes at once -----------------------------------------------------------
 #
-# ECM 的 E 步要在每個積分節點上算子宣告的對數概似。逐節點迴圈在 R 層很慢（高階 DINA 有
-# 168 個節點），這裡把積分變數擴成多一維「節點」的陣列：式子裡的 v[a, b] 改寫成
-# v[a, b, .q]，索引格點每一欄重複 Q 次，.q 是節點編號。一次 eval 得到「列 × 節點」的矩陣。
-# 結果和逐節點迴圈完全相同（同一個式子，只是一次算完），不支援的情況回傳 NULL，
-# 呼叫端退回逐節點迴圈。
+# The E step of ECM computes the log-likelihood of the child declarations at every integration node. A loop over the
+# nodes is slow in R (a higher-order DINA has 168 nodes), so here the integrated variables become arrays with one more
+# dimension, "node": v[a, b] in the expression is rewritten as
+# v[a, b, .q], each column of the index grid is repeated Q times, and .q is the node number. One eval gives a matrix of
+# "rows × nodes".
+# The result is exactly the same as that of the loop over the nodes (the same expression, only computed in one go). Cases
+# that are not supported return NULL, and the caller falls back to the loop over the nodes.
 
-# 積分變數的名字
+# The names of the integrated variables
 node_vars <- function(setup) {
   if (isTRUE(setup$joint)) return(vapply(setup$parts, `[[`, "", "var"))
   setup$latent
 }
 
-# 每個積分變數在所有節點上的值：原本的形狀再加最後一維節點
+# The values of each integrated variable at all nodes: the original shape plus a last dimension for the nodes
 node_stack <- function(setup, values) {
   Q <- nrow(setup$nodes)
   vars <- node_vars(setup)
@@ -31,7 +33,8 @@ node_stack <- function(setup, values) {
   out
 }
 
-# v[...] 改寫成 v[..., .q]。積分變數沒有加索引就出現時不支援，回傳 NULL
+# Rewrites v[...] as v[..., .q]. An integrated variable that appears without an index is not supported, and NULL is
+# returned
 stack_expr <- function(e, vars) {
   bad <- FALSE
   walk <- function(e) {
@@ -58,7 +61,7 @@ stack_expr <- function(e, vars) {
   if (bad) NULL else out
 }
 
-# 宣告 k 的式子在所有節點上的值（n_rows × Q）。不支援時回傳 NULL
+# The values of an expression of declaration k at all nodes (n_rows × Q). NULL when not supported
 eval_decl_nodes <- function(cm, setup, k, expr, values, stacked) {
   d <- cm$ir$decls[[k]]
   Q <- nrow(setup$nodes)
@@ -69,7 +72,8 @@ eval_decl_nodes <- function(cm, setup, k, expr, values, stacked) {
   }
   e <- stack_expr(expr, vars)
   if (is.null(e)) return(NULL)
-  # 整欄求值和逐列求值不同的式子（例如使用者的函數裡有加總），整個節點矩陣一次求值也會錯
+  # For expressions whose evaluation as a whole column differs from row by row (for example a sum inside a user function),
+  # evaluating the whole node matrix at once would be wrong too
   if (!is.null(cm$prog) && identical(row_entry(cm, k, expr, vector_eval(cm, k, expr))$kind, "rows")) return(NULL)
   key <- as.character(k)
   cache <- setup$stack_cache
@@ -82,7 +86,8 @@ eval_decl_nodes <- function(cm, setup, k, expr, values, stacked) {
   env <- eval_env(cm, values)
   for (v in vars) assign(v, stacked[[v]], envir = env)
   out <- eval(matrix_index(e, c(d$index_names, ".q")), index, env)
-  # 讀到積分變數的式子每列每節點要有一個值。長度不對（被化簡成一個數）時不循環補齊
+  # An expression that reads integrated variables must have one value per row and node. When the length is wrong (reduced to
+  # one number) it is not recycled
   if (length(out) != d$n_rows * Q) return(NULL)
   attributes(out) <- NULL
   storage.mode(out) <- "double"
@@ -90,7 +95,7 @@ eval_decl_nodes <- function(cm, setup, k, expr, values, stacked) {
   out
 }
 
-# 宣告 k 的左邊在所有節點上的值（n_rows × Q）
+# The left-hand side of declaration k at all nodes (n_rows × Q)
 decl_target_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   Q <- nrow(setup$nodes)
@@ -100,7 +105,7 @@ decl_target_nodes <- function(cm, setup, k, values, stacked) {
   x[e, , drop = FALSE]
 }
 
-# 宣告 k 在所有節點上的對數概似（n_rows × Q）。和 decl_loglik() 同樣的式子
+# The log-likelihood of declaration k at all nodes (n_rows × Q). Same formulas as decl_loglik()
 decl_loglik_nodes <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   if (is_ordinal_dist(d$dist) && !d$truncated) return(ordinal_loglik_nodes(cm, setup, k, values, stacked))
@@ -127,7 +132,7 @@ decl_loglik_nodes <- function(cm, setup, k, values, stacked) {
   matrix(out, nrow(x))
 }
 
-# 依群組（列的單位）加總一個「列 × 節點」矩陣，回傳 n × Q
+# Sums a "rows × nodes" matrix by group (the unit of each row) and returns n × Q
 sum_by_nodes <- function(M, group, n) {
   out <- matrix(0, n, ncol(M))
   s <- rowsum(M, group, reorder = FALSE)
@@ -135,8 +140,10 @@ sum_by_nodes <- function(M, group, n) {
   out
 }
 
-# 常態區塊一個子宣告在所有節點上的期望貢獻（和 cm_normal() 的逐節點迴圈相同）。
-# 仿射係數 c0、c1 各一次求值，目前值的 eta = c0 + c1 x，所以期望擴充變數不必另外求值
+# The expected contribution of one child declaration to a normal block at all nodes (same as the loop over the nodes in
+# cm_normal()).
+# The affine coefficients c0 and c1 are evaluated once each, and eta at the current value is c0 + c1 x, so the expected
+# augmentation variables need no further evaluation
 child_normal_part_nodes <- function(cm, setup, b, child, values, weights) {
   fam <- cm$families[[child$decl]]
   if (!fam$type %in% c("logit", "probit", "gauss")) return(NULL)
@@ -186,7 +193,7 @@ dbl <- function(x) {
   x
 }
 
-# 節點堆疊（node_stack()）的延遲建立：第一次用到時建，存在這個 ECM 階段的 stack_cache
+# Lazy construction of the node stack (node_stack()): built at first use and kept in the stack_cache of this ECM stage
 stacked_of <- function(setup) {
   cache <- setup$stack_cache
   if (is.null(cache)) return(NULL)
@@ -196,7 +203,8 @@ stacked_of <- function(setup) {
   get(".stacked", envir = cache, inherits = FALSE)
 }
 
-# 一起積分的變數單位數不同。多半是其中一個寫成人 × 組的矩陣（testlet 的 g[person, ts[item]]）
+# Variables integrated together have different numbers of units. Mostly one of them is written as a persons × groups
+# matrix (the g[person, ts[item]] of a testlet model)
 stop_unit_mismatch <- function(cm, v1, n1, v2, n2) {
   m <- Filter(\(v) length(dim(cm$values[[v]])) == 2, c(v2, v1))
   tip <- if (length(m) > 0) sprintf(paste0(". `%s` is a matrix: write each column as its own variable with one value per person ",

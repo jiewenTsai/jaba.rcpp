@@ -1,4 +1,4 @@
-# 平滑曲線：能力隨年齡改變。同一份 jaba_model() 跑 ECM 與 Gibbs，比較兩條曲線
+# Smooth curve: ability changes with age. The same jaba_model() runs with ECM and Gibbs, and the two curves are compared
 library(jaba.graph)
 library(jaba.rcpp)
 
@@ -14,7 +14,7 @@ person <- rep(seq_len(n_person), times = n_item)
 item <- rep(seq_len(n_item), each = n_person)
 y <- rbinom(n_person * n_item, 1, plogis(a_true[item] * theta_true[person] + d_true[item]))
 
-# 每個人一個年齡（不是每個作答一個）
+# One age per person (not one per response)
 sm <- smooth_basis(age)
 print(sm)
 
@@ -22,8 +22,8 @@ model <- jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 2, dim = J)
   slope    ~ normal(0, 1)
-  curve_sd ~ gamma(2, 2)                                 # 曲線離直線的典型距離
-  w        ~ normal(0, curve_sd, dim = K)                # 彎曲的部分
+  curve_sd ~ gamma(2, 2)                                 # typical distance of the curve from the line
+  w        ~ normal(0, curve_sd, dim = K)                # the part that bends
   curve   <- slope * line + wiggle %*% w
   theta    ~ normal(curve, 1, dim = N)
   y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
@@ -32,14 +32,14 @@ model <- jaba_model({
 g <- jaba_graph(model, list(y = y, person = person, item = item, N = n_person, J = n_item,
   line = sm$line, wiggle = sm$wiggle, K = sm$K))
 
-# ECM 把 w 和 theta 積分掉
+# ECM integrates out w and theta
 fit_ecm <- fit(g |> integrate_out(w, theta), ecm(integral = list(w = laplace(), theta = quadrature())))
 print(fit_ecm)
 print(round(coef(fit_ecm)[c("slope", "curve_sd")], 3))
 
 fit_gibbs <- fit(g, gibbs(draws = 2000, warmup = 1000, chains = 1, control = list(monitor = c("slope", "curve_sd", "w"))))
 
-# 曲線的平均是 0：題目參數 d 決定水準
+# The mean of the curve is 0: the item parameters d set the level
 ages <- seq(6, 18, by = 2)
 ecm <- smooth_curve(fit_ecm, sm, at = ages)
 gibbs <- smooth_curve(fit_gibbs, sm, at = ages)

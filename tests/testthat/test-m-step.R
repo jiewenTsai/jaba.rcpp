@@ -1,4 +1,4 @@
-# ecm(m_step = )：使用者自己的 M 步
+# ecm(m_step = ): the user's own M step
 
 g <- local({
   set.seed(1)
@@ -49,7 +49,8 @@ test_that("a wrong step is noticed", {
   expect_error(jaba.graph::fit(g, ecm(m_step = list(theta = \(x, ...) x))), "no M step of your own for `theta`")
   expect_error(jaba.graph::fit(g, ecm(m_step = list(lam = \(x, ...) x))), "no M step of your own for `lam`")
   expect_error(jaba.graph::fit(g, ecm(m_step = \(x) x)), "list of functions")
-  # 一步都不走：引擎的檢查看得出還沒到頂，自己走完
+  # A step that does not move at all: the engine's check sees that the top is not reached yet, and the engine goes on by
+  # itself
   f <- jaba.graph::fit(g, ecm(m_step = list(l = \(x, ...) x)))
   expect_equal(abs(coef(f)), abs(coef(jaba.graph::fit(g, ecm()))), tolerance = 1e-4)
 })
@@ -107,7 +108,7 @@ test_that("x is a vector or a matrix of doubles, and target() has one value per 
   expect_length(seen$target, 5)
   expect_type(seen$values$item, "double")
   expect_equal(rowSums(seen$posterior$weights), rep(1, 200))
-  # 切點的矩陣：一題一個值。沒有積分時 posterior 是 NULL
+  # Matrix of cutpoints: one value per item. posterior is NULL when nothing is integrated out
   set.seed(2)
   d <- list(J = 3, K = 2, item = rep(1:3, 50), y = sample(3, 150, TRUE))
   cuts <- jaba.graph::jaba_graph(jaba.graph::jaba_model({

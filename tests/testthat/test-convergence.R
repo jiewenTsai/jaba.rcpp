@@ -1,4 +1,4 @@
-# 收斂診斷與轉換（R/convergence.R、R/convert.R）
+# Convergence diagnostics and conversion (R/convergence.R, R/convert.R)
 
 ar_draws <- function(n, k, rho = 0.7, shift = 0) {
   x <- replicate(k, as.vector(stats::arima.sim(list(ar = rho), n)))
