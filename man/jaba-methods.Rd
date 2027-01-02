@@ -38,13 +38,7 @@
 
 \method{summary}{jaba_cond_ecm}(object, pars = NULL, se = TRUE, level = 0.95, method = "auto", ...)
 
-\method{summary}{jaba_cond_gibbs}(
-  object,
-  pars = NULL,
-  level = 0.95,
-  diagnostics = c("classic", "rank"),
-  ...
-)
+\method{summary}{jaba_cond_gibbs}(object, pars = NULL, level = 0.95, ...)
 
 \method{coef}{jaba_cond_gibbs}(object, ...)
 
@@ -76,10 +70,6 @@ parameter with limits; \code{"natural"} on the scale of the model.}
 \item{pars}{Variables (\code{"a"}) or elements (\code{"a[3]"}) to report; all by default.}
 
 \item{se}{\code{FALSE} skips the standard errors.}
-
-\item{diagnostics}{\code{"classic"} gives \code{ess} and split \code{rhat}. \code{"rank"} gives
-the rank-normalized \code{ess_bulk}, \code{ess_tail} and \code{rhat} (Vehtari et al., 2021). An R-hat below 1.01 and at least
-400 effective draws are the usual limits.}
 }
 \value{
 See above.
@@ -135,18 +125,13 @@ package strucchange, see \link{estfun.jaba_cond_ecm}.
 For \code{gibbs()}:
 \itemize{
 \item \code{summary()} gives a data frame with the columns \code{par}, \code{estimate}, \code{sd},
-\code{lower}, \code{upper}, \code{median}, \code{ess}, \code{rhat}: the posterior mean (\code{estimate}),
+\code{lower}, \code{upper}, \code{median}, \code{ess_bulk}, \code{ess_tail}, \code{rhat}: the posterior mean (\code{estimate}),
 the posterior standard deviation, the quantile interval of \code{confint()} and
-the median of every monitored element, with the effective sample size
-\code{ess} and \code{rhat}. With one chain \code{rhat} is the
-split R-hat of that chain (first half against second half; Gelman et
-al., 2013): it detects a chain that is still drifting, not a chain stuck
-in one of several modes. With \code{chains} above 1 every chain is split in
-two and \code{rhat} compares all the halves, so chains that sit in different
-places show up; give each chain its own starting values (\code{init}) for
-that. \code{ess} uses the initial monotone sequence estimator of Geyer (1992),
-summed over the chains. Neither is rank-normalized. All of them are computed by the package posterior
-(\code{ess_basic()}, \code{rhat_basic()}).
+the median of every monitored element, with the rank-normalized effective
+sample sizes and R-hat of the package posterior (Vehtari et al., 2021). An R-hat below 1.01 and at least 400 effective draws
+are the usual limits. Every chain is split in two, so with one chain \code{rhat} detects a chain that is still drifting, not a
+chain stuck in one of several modes. Variables of \code{integrate_out()} and \verb{|> latent()} are not listed, as in \code{coef()}; a line
+names them, and \verb{pars =} shows them.
 \item \code{coef()} gives the posterior means, \code{vcov()} the posterior covariance
 matrix, and \code{as.matrix()} the draws.
 }
@@ -167,12 +152,6 @@ AIC(f)
 summary(f)
 }
 \references{
-Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., and
-Rubin, D. B. (2013). \emph{Bayesian Data Analysis} (3rd ed.). CRC Press.
-
-Geyer, C. J. (1992). Practical Markov chain Monte Carlo. \emph{Statistical
-Science}, 7(4), 473-483. \doi{10.1214/ss/1177011137}
-
 Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., and Bürkner,
 P.-C. (2021). Rank-normalization, folding, and localization: An improved
 R-hat for assessing convergence of MCMC. \emph{Bayesian Analysis}, 16(2), 667-718.

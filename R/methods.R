@@ -239,18 +239,13 @@ ecm_prior_part <- function(fit) {
 #'
 #' For `gibbs()`:
 #' * `summary()` gives a data frame with the columns `par`, `estimate`, `sd`,
-#'   `lower`, `upper`, `median`, `ess`, `rhat`: the posterior mean (`estimate`),
+#'   `lower`, `upper`, `median`, `ess_bulk`, `ess_tail`, `rhat`: the posterior mean (`estimate`),
 #'   the posterior standard deviation, the quantile interval of `confint()` and
-#'   the median of every monitored element, with the effective sample size
-#'   `ess` and `rhat`. With one chain `rhat` is the
-#'   split R-hat of that chain (first half against second half; Gelman et
-#'   al., 2013): it detects a chain that is still drifting, not a chain stuck
-#'   in one of several modes. With `chains` above 1 every chain is split in
-#'   two and `rhat` compares all the halves, so chains that sit in different
-#'   places show up; give each chain its own starting values (`init`) for
-#'   that. `ess` uses the initial monotone sequence estimator of Geyer (1992),
-#'   summed over the chains. Neither is rank-normalized. All of them are computed by the package posterior
-#'   (`ess_basic()`, `rhat_basic()`).
+#'   the median of every monitored element, with the rank-normalized effective
+#'   sample sizes and R-hat of the package posterior (Vehtari et al., 2021). An R-hat below 1.01 and at least 400 effective draws
+#'   are the usual limits. Every chain is split in two, so with one chain `rhat` detects a chain that is still drifting, not a
+#'   chain stuck in one of several modes. Variables of `integrate_out()` and `|> latent()` are not listed, as in `coef()`; a line
+#'   names them, and `pars =` shows them.
 #' * `coef()` gives the posterior means, `vcov()` the posterior covariance
 #'   matrix, and `as.matrix()` the draws.
 #'
@@ -265,18 +260,9 @@ ecm_prior_part <- function(fit) {
 #' @param scale `"free"` computes the interval on the log or logit scale of a
 #'   parameter with limits; `"natural"` on the scale of the model.
 #' @param pars Variables (`"a"`) or elements (`"a[3]"`) to report; all by default.
-#' @param diagnostics `"classic"` gives `ess` and split `rhat`. `"rank"` gives
-#'   the rank-normalized `ess_bulk`, `ess_tail` and `rhat` (Vehtari et al., 2021). An R-hat below 1.01 and at least
-#'   400 effective draws are the usual limits.
 #' @param ... Not used.
 #' @return See above.
 #' @references
-#' Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., and
-#' Rubin, D. B. (2013). *Bayesian Data Analysis* (3rd ed.). CRC Press.
-#'
-#' Geyer, C. J. (1992). Practical Markov chain Monte Carlo. *Statistical
-#' Science*, 7(4), 473-483. \doi{10.1214/ss/1177011137}
-#'
 #' Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., and Bürkner,
 #' P.-C. (2021). Rank-normalization, folding, and localization: An improved
 #' R-hat for assessing convergence of MCMC. *Bayesian Analysis*, 16(2), 667-718.
@@ -455,23 +441,25 @@ chosen_elements <- function(pars, names) {
 
 #' @rdname jaba-methods
 #' @export
-summary.jaba_cond_gibbs <- function(object, pars = NULL, level = 0.95, diagnostics = c("classic", "rank"), ...) {
+summary.jaba_cond_gibbs <- function(object, pars = NULL, level = 0.95, ...) {
   if ("probs" %in% ...names()) {
     stop("jaba: summary() has no `probs` any more. Write `level = 0.9` for the 90% interval (columns lower, upper); the median ",
       "is always there. Other quantiles: apply(as.matrix(fit), 2, quantile, probs = )", call. = FALSE)
   }
+  if ("diagnostics" %in% ...names()) {
+    stop("jaba: summary() has no `diagnostics` any more: it always gives ess_bulk, ess_tail and rhat, the former \"rank\"", call. = FALSE)
+  }
   check_level(level)
-  diagnostics <- match.arg(diagnostics)
   d <- object$draws
   if (!is.null(d) && !is.null(pars)) d <- d[, chosen_elements(pars, colnames(d)), drop = FALSE]
   if (is.null(d)) d <- matrix(numeric(), 0L, 0L)
   # The first five columns are the same in every engine: par, estimate, sd, lower, upper
   if (ncol(d) == 0L) {
     out <- data.frame(par = character(), estimate = numeric(), sd = numeric(), lower = numeric(), upper = numeric(),
-      median = numeric(), ess = numeric(), rhat = numeric())
+      median = numeric(), ess_bulk = numeric(), ess_tail = numeric(), rhat = numeric())
   } else {
     q <- apply(d, 2L, stats::quantile, probs = c((1 - level) / 2, (1 + level) / 2, 0.5), names = FALSE, na.rm = TRUE)
-    diag <- draws_diagnostics(d, object$chain, diagnostics)[-1L]
+    diag <- draws_diagnostics(d, object$chain)[-1L]
     out <- data.frame(par = colnames(d), estimate = colMeans(d), sd = apply(d, 2L, stats::sd), lower = q[1L, ], upper = q[2L, ],
       median = q[3L, ], diag, row.names = NULL, check.names = FALSE)
   }
@@ -520,13 +508,12 @@ print.jaba_cond_gibbs <- function(x, ...) {
   if (ncol(d) > 0L && nrow(d) >= 4L) {
     s <- summary(x)
     print(s, n = 20L)
-    low <- sum(s$ess < 100, na.rm = TRUE)
-    drift <- sum(s$rhat > 1.05, na.rm = TRUE)
-    if (low > 0L) cat(sprintf("note: elements with fewer than 100 effective draws: %d; run more iterations\n", low))
-    if (drift > 0L) {
-      cat(sprintf("note: elements with split R-hat above 1.05 (%s): %d; run longer\n",
-        if (n_chains > 1L) "the chains or their halves differ" else "the two halves of the chain differ", drift))
-    }
+    # fit() has looked at the chains, all elements included, and has said the same
+    seen <- x$diagnostics %||% jaba.graph::chains_report(d, x$chain, "gibbs", attr(x, "jaba_graph"))
+    low <- sum(pmin(s$ess_bulk, s$ess_tail) < 100, na.rm = TRUE)
+    # More draws do not help chains in different places
+    if (low > 0L && is.null(seen$places)) cat(sprintf("note: listed elements with fewer than 100 effective draws: %d; run more iterations\n", low))
+    if (!is.null(seen$text)) cat(seen$text, "\n", sep = "")
   }
   if (!is.null(x$alignment) && (x$alignment$n_swapped_draws %||% 0L) > 0L) {
     cat(sprintf("alignment: %s\n", x$alignment$summary))

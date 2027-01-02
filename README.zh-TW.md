@@ -115,7 +115,7 @@ reliability(f)
 
 set.seed(1)
 s <- fit(g, gibbs(draws = 1000, warmup = 500))  # 四條鏈
-print(summary(s, pars = "a", diagnostics = "rank"), digits = 3)
+print(summary(s, pars = "a"), digits = 3)
 #> Posterior mean, 95% intervals
 #> par   estimate     sd  lower  upper  median  ess_bulk  ess_tail   rhat
 #> a[1]     1.327  0.313  0.756  1.972   1.311  1367.321  1751.949  1.003
@@ -152,8 +152,8 @@ c(map = coef(f)[["b[2]"]], ml = coef(f_ml)[["b[2]"]])
 | 個人分數、類別、預期的作答 | `predict()`（jaba.graph） |
 | 信度、個人適配、從擬合產生新資料 | `reliability()`、`person_fit()`、`simulate()`（jaba.graph） |
 | `ecm()` 之後比較模型 | `anova()`、`AIC()`、`BIC()`（jaba.graph） |
-| `gibbs()` 之後比較模型 | `loo::loo()`、`loo::waic()`、`loo::loo_compare()` |
-| 鏈有沒有收斂 | `summary(s, diagnostics = "rank")`，或 `posterior::as_draws(s)` 接 posterior 的函數；`coda::as.mcmc.list(s)` |
+| `gibbs()` 或 `nuts()` 之後比較模型 | `loo::loo()`、`loo::waic()`、`loo::loo_compare()` |
+| 鏈有沒有收斂 | `summary(s)`，或 `posterior::as_draws(s)` 接 posterior 的函數；`coda::as.mcmc.list(s)` |
 | 參數會不會隨人的變數改變（DIF） | `strucchange::sctest()`，用 `ecm("ml")` 的擬合 |
 | 穩健與群集標準誤 | `sandwich::sandwich()`、`sandwich::vcovCL()` |
 | 寬表或長表換成資料 | `jaba_data()`（jaba.graph） |

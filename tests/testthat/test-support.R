@@ -40,7 +40,7 @@ test_that("a bound that depends on an unknown: exact in Gibbs, refused for ECM",
   ref <- c(sum(w * g), sum(t(w) * g)) / sum(w)
   set.seed(1)
   s <- summary(cond_gibbs(cm, n_iter = 8000, n_burn = 500))
-  expect_lt(max(abs(s$estimate - ref) / (s$sd / sqrt(s$ess))), 4)
+  expect_lt(max(abs(s$estimate - ref) / (s$sd / sqrt(s$ess_bulk))), 4)
 })
 
 test_that("data truncated at an unknown bound: the normalizing constant is in the density, ECM is refused", {
@@ -61,7 +61,7 @@ test_that("data truncated at an unknown bound: the normalizing constant is in th
   w <- exp(vapply(g, f, numeric(1)))
   set.seed(1)
   s <- summary(cond_gibbs(cm, n_iter = 5000, n_burn = 500))
-  expect_lt(abs(s$estimate - sum(w * g) / sum(w)) / (s$sd / sqrt(s$ess)), 4)
+  expect_lt(abs(s$estimate - sum(w * g) / sum(w)) / (s$sd / sqrt(s$ess_bulk)), 4)
 })
 
 test_that("the table and the densities agree", {

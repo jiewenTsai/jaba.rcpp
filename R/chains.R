@@ -171,21 +171,7 @@ fit_values <- function(cm, init) {
 }
 
 # The fit used as the starting point must be of the same model and the same data
-check_same_model <- function(cm, other) {
-  a <- cm$source
-  b <- other$source
-  if (is.null(a) || is.null(b)) return(invisible())
-  what <- NULL
-  for (v in union(names(a$data), names(b$data))) {
-    if (isTRUE(all.equal(a$data[[v]], b$data[[v]], check.attributes = FALSE))) next
-    what <- sprintf("its data are different (`%s`)", v)
-    break
-  }
-  if (is.null(what) && !identical(deparse(a$model$expr), deparse(b$model$expr))) what <- "it is from another model"
-  if (is.null(what)) return(invisible())
-  stop(sprintf("jaba: this fit cannot be used as `init`: %s. To use some of its values, give a named list: init = fit$values[c(\"a\", \"b\")]", what),
-    call. = FALSE)
-}
+check_same_model <- function(cm, other) if (!is.null(cm$source) && !is.null(other$source)) jaba.graph::check_same_source(cm$source, other$source)
 
 # ---- Running means (keep_mean) --------------------------------------------------------------
 # Count, mean and sum of squared deviations of each chain (Welford). Computed at every sweep, not affected by

@@ -24,7 +24,7 @@ g <- jaba_graph(model, data)
 
 fit_gibbs <- fit(g, gibbs(draws = 2000, warmup = 1000))
 print(fit_gibbs$plan)                                     # how every variable is updated
-print(summary(fit_gibbs, pars = c("a", "b"), diagnostics = "rank"))
+print(summary(fit_gibbs, pars = c("a", "b")))
 
 fit_ml <- fit(g |> integrate_out(theta), ecm("ml"))
 print(fit_ml)

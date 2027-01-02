@@ -15,9 +15,6 @@ test_that("the diagnostics are those of posterior, for every column and every ch
     expect_equal(d$ess_bulk, ref(posterior::ess_bulk))
     expect_equal(d$ess_tail, ref(posterior::ess_tail))
     expect_equal(d$rhat, ref(posterior::rhat))
-    d <- draws_diagnostics(x, chain, "classic")
-    expect_equal(d$rhat, ref(posterior::rhat_basic))
-    expect_equal(d$ess[1], sum(tapply(x[, 1], chain, posterior::ess_basic, split = FALSE)))
   }
 })
 
@@ -25,7 +22,8 @@ test_that("summary() picks variables and diagnostics", {
   set.seed(3)
   f <- cond_gibbs(cond_model(model_2pl, sim_2pl(N = 30, J = 4)), n_iter = 100, n_burn = 50, chains = 2)
   expect_equal(summary(f, pars = c("a", "b[2]"))$par, c(paste0("a[", 1:4, "]"), "b[2]"))
-  expect_true(all(c("ess_bulk", "ess_tail", "rhat") %in% names(summary(f, pars = "a", diagnostics = "rank"))))
+  expect_true(all(c("ess_bulk", "ess_tail", "rhat") %in% names(summary(f, pars = "a"))))
+  expect_error(summary(f, diagnostics = "classic"), "no `diagnostics` any more")
   expect_error(summary(f, pars = "bb"), "no parameter is called `bb`")
 })
 

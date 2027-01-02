@@ -1,12 +1,19 @@
 # jaba 0.12.0
 
+- `gibbs()` says at `fit()` when the chains do not agree, and when they ended in different places: which chains are where, and how to
+  start all of them from a maximum.
+- `gibbs(init = f)` also takes a fit of `variational()` or `nuts()`.
+- `summary()` of a `gibbs()` fit always gives the rank-normalized `ess_bulk`, `ess_tail` and `rhat`. The columns of `diagnostics = "classic"`
+  and the argument are gone.
+- `loo::loo()` and `loo::waic()` take a fit of `nuts()`, for the models that `gibbs()` takes: not with `lkj_corr()` or `tie()`.
+- `m_step` and `draw_step` stop at once when a function takes too few arguments, and say which ones it is called with.
 - **`summary()` of a fit has other column names.** In all four engines (`ecm()`, `gibbs()`, `variational()`, `nuts()`) the first five
   columns are now `par`, `estimate`, `sd`, `lower`, `upper`, so `rbind(summary(f1)[1:5], summary(f2)[1:5])` works. The old names are gone:
 
   | before | now |
   |---|---|
   | `ecm()`: `par, estimate, se, z, p, lower, upper` | `par, estimate, sd, lower, upper, z, p` |
-  | `gibbs()`: `par, mean, sd, q2.5, q50, q97.5, ess, rhat` | `par, estimate, sd, lower, upper, median, ess, rhat` |
+  | `gibbs()`: `par, mean, sd, q2.5, q50, q97.5, ess, rhat` | `par, estimate, sd, lower, upper, median, ess_bulk, ess_tail, rhat` |
   | `as.data.frame(summary(f), wide = TRUE)`: `b_se` | `b_sd` |
 
   `summary()` of a `gibbs()` fit has `level =` (0.95) in place of `probs =`, which stops with the line to write.
@@ -94,7 +101,7 @@
   | `cond_se()` | `vcov(f, method = )`, `confint()`, `summary()` |
   | `cond_scores()` (posterior mean), `cond_reliability()`, `cond_person_fit()` | `predict(f, type = "theta")`, `reliability()`, `person_fit()` |
   | `cond_fit_indices()`, `cond_marginal_loglik()` | `logLik()`, `AIC()`, `BIC()`, `loo::loo()`, `loo::waic()` |
-  | `cond_convergence()` | `summary(s, diagnostics = "rank")`, or the package posterior |
+  | `cond_convergence()` | `summary(s)`, or the package posterior |
   | `cond_score_test()` | `strucchange::sctest()` |
   | `cond_lm_test()` | `anova()` of two fits |
   | `cond_data()`, `rt_design()` | `jaba_data()`, `expand.grid()` |

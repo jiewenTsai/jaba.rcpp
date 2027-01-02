@@ -4,9 +4,15 @@
 \alias{jaba-loo}
 \alias{loo.jaba_cond_gibbs}
 \alias{waic.jaba_cond_gibbs}
+\alias{loo.jaba_nuts_fit}
+\alias{waic.jaba_nuts_fit}
 \title{WAIC and leave-one-out cross-validation of the draws}
 \usage{
 \method{loo}{jaba_cond_gibbs}(x, type = c("marginal", "conditional"), n_draws = 200, n_nodes = NULL, ...)
+
+\method{loo}{jaba_nuts_fit}(x, type = c("marginal", "conditional"), ...)
+
+\method{waic}{jaba_nuts_fit}(x, type = c("marginal", "conditional"), ...)
 
 \method{waic}{jaba_cond_gibbs}(
   x,
@@ -17,7 +23,7 @@
 )
 }
 \arguments{
-\item{x}{The result of \code{fit(g, gibbs())}. All parameters must be stored.}
+\item{x}{The result of \code{fit(g, gibbs())} or \code{fit(g, nuts())}. All parameters must be stored.}
 
 \item{type}{The likelihood; see above.}
 
@@ -31,8 +37,9 @@
 The objects of the package loo.
 }
 \description{
-\code{loo::loo()} and \code{loo::waic()} work on the result of \code{fit(g, gibbs())}. One unit, a person, is left out at a time.
-\code{loo::loo_compare()} compares models.
+\code{loo::loo()} and \code{loo::waic()} work on the result of \code{fit(g, gibbs())} and of \code{fit(g, nuts())} of jaba.nuts. One unit, a person, is left out at a time.
+\code{loo::loo_compare()} compares models. After \code{nuts()} the
+likelihood is computed by jaba.rcpp, so the model must be one that \code{gibbs()} takes: not with \code{lkj_corr()} or \code{tie()}.
 }
 \details{
 \code{type = "marginal"} (the default) integrates the latent variables of the persons out (Merkle, Furr and Rabe-Hesketh, 2019).

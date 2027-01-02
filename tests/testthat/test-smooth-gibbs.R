@@ -90,7 +90,7 @@ test_that("the SDs of two curves mix well, and smooth_curve() reads the draws", 
   s <- summary(g)
   sds <- s[startsWith(s$par, "curve_sd"), ]
   expect_equal(sds$estimate, c(0.60, 0.21), tolerance = 0.05 / 0.4)
-  expect_gt(min(sds$ess), 1000)
+  expect_gt(min(sds$ess_bulk), 1000)
   cv <- jaba.graph::smooth_curve(g, d$basis, at = c(7, 10, 13))
   expect_equal(cv$by, rep(1:2, each = 3))
   expect_equal(cv$curve, jaba.graph::smooth_curve(as.matrix(g), d$basis, at = c(7, 10, 13))$curve)

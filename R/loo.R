@@ -94,8 +94,9 @@ person_layout <- function(cm, plan, v) {
 
 #' WAIC and leave-one-out cross-validation of the draws
 #'
-#' `loo::loo()` and `loo::waic()` work on the result of `fit(g, gibbs())`. One unit, a person, is left out at a time.
-#' `loo::loo_compare()` compares models.
+#' `loo::loo()` and `loo::waic()` work on the result of `fit(g, gibbs())` and of `fit(g, nuts())` of jaba.nuts. One unit, a person, is left out at a time.
+#' `loo::loo_compare()` compares models. After `nuts()` the
+#' likelihood is computed by jaba.rcpp, so the model must be one that `gibbs()` takes: not with `lkj_corr()` or `tie()`.
 #'
 #' `type = "marginal"` (the default) integrates the latent variables of the persons out (Merkle, Furr and Rabe-Hesketh, 2019).
 #' Use it to compare models, also when they have different latent variables. The graph must say what to integrate:
@@ -106,7 +107,7 @@ person_layout <- function(cm, plan, v) {
 #'
 #' Do not compare values of the two types, of normal and `asymmetric_laplace()` data, or of different quantiles.
 #'
-#' @param x The result of `fit(g, gibbs())`. All parameters must be stored.
+#' @param x The result of `fit(g, gibbs())` or `fit(g, nuts())`. All parameters must be stored.
 #' @param type The likelihood; see above.
 #' @param n_draws Number of draws to use, evenly spaced. `Inf` uses all.
 #' @param n_nodes Nodes per integrated variable for `"marginal"`. Chosen automatically by default.
@@ -125,6 +126,32 @@ person_layout <- function(cm, plan, v) {
 loo.jaba_cond_gibbs <- function(x, type = c("marginal", "conditional"), n_draws = 200, n_nodes = NULL, ...) {
   check_draws(x, "loo()")
   loo::loo(unit_draws(x, match.arg(type), n_draws, n_nodes), ...)
+}
+
+#' @rdname jaba-loo
+#' @exportS3Method loo::loo
+loo.jaba_nuts_fit <- function(x, type = c("marginal", "conditional"), ...) {
+  type <- match.arg(type)
+  loo.jaba_cond_gibbs(gibbs_view(x, type, "loo()"), type, ...)
+}
+
+#' @rdname jaba-loo
+#' @exportS3Method loo::waic
+waic.jaba_nuts_fit <- function(x, type = c("marginal", "conditional"), ...) {
+  type <- match.arg(type)
+  waic.jaba_cond_gibbs(gibbs_view(x, type, "waic()"), type, ...)
+}
+
+# The draws of nuts() as if gibbs() had drawn them: the model compiled from the same graph, and the matrix of draws
+gibbs_view <- function(x, type, what) {
+  if (type == "conditional" && length(x$disc_latents) > 0L) {
+    stop(sprintf("%s: nuts() sums `%s` out, so there are no draws of it for type = \"conditional\". Use type = \"marginal\"", what, x$disc_latents[1L]),
+      call. = FALSE)
+  }
+  cm <- tryCatch(graph_cond_model(attr(x, "jaba_graph"), NULL), jaba_refused = \(e) {
+    stop(sprintf("%s after nuts() computes the likelihood with jaba.rcpp, which does not have %s (`%s`)", what, e$what, e$var), call. = FALSE)
+  })
+  structure(list(cm = cm, draws = x$draws, chain = x$chain), class = "jaba_cond_gibbs")
 }
 
 #' @rdname jaba-loo

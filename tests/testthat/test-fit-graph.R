@@ -90,7 +90,7 @@ test_that("fit(graph, gibbs(align = TRUE)) aligns multi-chain label-switching", 
   expect_true(is.list(f_al$alignment))
   expect_equal(f_al$alignment$n_groups, 1L)
   p_cols <- grep("^(w|p)\\[", colnames(f_al$draws))
-  s <- summary(f_al, diagnostics = "rank")
+  s <- summary(f_al)
   expect_lt(max(s$rhat[p_cols], na.rm = TRUE), 1.1)
   # align = FALSE leaves alignment NULL
   f_no <- suppressWarnings(jaba.graph::fit(g, gibbs(draws = 60, warmup = 30, chains = 2, align = FALSE)))

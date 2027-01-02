@@ -21,7 +21,7 @@ enough <- function(g, vars, ..., draws = 2000, max_rounds = 12) {
   f <- fit(g, gibbs(draws = draws, warmup = 500, chains = 2, ...))
   for (i in seq_len(max_rounds)) {
     s <- as.data.frame(summary(f, pars = vars))
-    if (min(s$ess, na.rm = TRUE) >= 400) return(s)
+    if (min(s$ess_bulk, na.rm = TRUE) >= 400) return(s)
     f <- fit(g, gibbs(draws = draws, init = f))
   }
   stop("fewer than 400 effective draws")
@@ -30,7 +30,7 @@ enough <- function(g, vars, ..., draws = 2000, max_rounds = 12) {
 # By how many Monte Carlo standard errors the means differ, and by how many the standard deviations (the standard error of
 # a standard deviation is about sd / sqrt(2 ess))
 expect_same_posterior <- function(a, b) {
-  se <- \(k) sqrt(a$sd^2 / a$ess / k + b$sd^2 / b$ess / k)
+  se <- \(k) sqrt(a$sd^2 / a$ess_bulk / k + b$sd^2 / b$ess_bulk / k)
   expect_lt(max(abs(a$estimate - b$estimate) / se(1)), 4)
   expect_lt(max(abs(a$sd - b$sd) / se(2)), 4)
 }
@@ -230,6 +230,7 @@ test_that("the built-in draw is replaced, and the chains go on with the step", {
 test_that("bad values are refused", {
   run <- function(g, ..., draws = 5) fit(g, gibbs(draws = draws, warmup = 5, chains = 1, draw_step = list(...)))
   expect_error(run(two_pl, a = \(...) 1), "draw step for `a` must return 5 finite numbers")
+  expect_error(run(two_pl, a = \(x, target) x), "called with 3 arguments and takes 2. Write function(x, target, values), or", fixed = TRUE)
   expect_error(run(two_pl, a = \(x, ...) replace(x, 2, NA)), "must return 5 finite numbers")
   expect_error(run(two_pl, a = \(x, ...) replace(x, 2, Inf)), "must return 5 finite numbers")
   expect_error(run(two_pl, a = \(x, ...) as.character(x)), "must return 5 finite numbers")
