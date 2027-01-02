@@ -10,6 +10,7 @@ ecm(
   objective = c("map", "ml"),
   integral = NULL,
   init = NULL,
+  starts = NULL,
   max_iter = 1000,
   m_step = NULL,
   control = list(),
@@ -37,6 +38,11 @@ maximised; variables that were integrated out keep their distribution.}
 \item{init}{Named list of starting values, or the result of \code{fit(g, ecm())}. For \code{gibbs()} also a list with one such list for
 each chain, or a result of \code{gibbs()} for the same graph: the chains then go on where they stopped, without a new warmup,
 and the result has the old and the \code{draws} new draws.}
+
+\item{starts}{How many starting points. The fit with the highest value is kept, \code{f$starts} has the value of each, and \code{print()}
+says how many reached the highest. The first start is always the same, or \code{init}; the others come from \code{set.seed()}. The
+default is 10 for a model with a latent class and no \code{init}, where one start often ends at a lower maximum, and 1 otherwise.
+See the section on latent classes in \code{\link[jaba.graph:integrate_out]{jaba.graph::integrate_out()}}, also for the labels of the classes.}
 
 \item{max_iter}{Largest number of rounds.}
 
@@ -229,7 +235,7 @@ weibull \tab yes \tab yes \tab  \cr
 logistic \tab yes \tab yes \tab  \cr
 beta_proportion \tab yes \tab yes \tab  \cr
 categorical \tab yes \tab yes \tab an unknown needs |> enumerate() in ecm() \cr
-lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior, or use jaba.torch \cr
+lkj_corr \tab no \tab no \tab give the covariance matrix an inv_wishart() prior; or use nuts(), or variational() for the correlations of latent variables \cr
 dirichlet \tab yes \tab yes \tab  \cr
 multi_normal \tab yes \tab yes \tab  \cr
 wishart \tab no \tab yes \tab a prior only \cr

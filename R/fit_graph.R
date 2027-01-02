@@ -19,6 +19,10 @@
 #' @param init Named list of starting values, or the result of `fit(g, ecm())`. For `gibbs()` also a list with one such list for
 #'   each chain, or a result of `gibbs()` for the same graph: the chains then go on where they stopped, without a new warmup,
 #'   and the result has the old and the `draws` new draws.
+#' @param starts How many starting points. The fit with the highest value is kept, `f$starts` has the value of each, and `print()`
+#'   says how many reached the highest. The first start is always the same, or `init`; the others come from `set.seed()`. The
+#'   default is 10 for a model with a latent class and no `init`, where one start often ends at a lower maximum, and 1 otherwise.
+#'   See the section on latent classes in [jaba.graph::integrate_out()], also for the labels of the classes.
 #' @param max_iter Largest number of rounds.
 #' @param m_step Your own M step for some variables, see below.
 #' @param draw_step Your own draw for some variables, see below.
@@ -162,13 +166,13 @@ NULL
 
 #' @rdname graph_methods
 #' @export
-ecm <- function(objective = c("map", "ml"), integral = NULL, init = NULL, max_iter = 1000, m_step = NULL, control = list(), ...) {
+ecm <- function(objective = c("map", "ml"), integral = NULL, init = NULL, starts = NULL, max_iter = 1000, m_step = NULL, control = list(), ...) {
   objective <- match.arg(objective)
   jaba.graph::graph_method_dots("ecm", ...)
   jaba.graph::graph_method(
     "ecm", objective, integral,
-    list(init = init, max_iter = max_iter, m_step = m_step,
-      control = check_control(control, cond_ecm, "ecm()", c("cm", "plan", "prior", "init", "max_iter", "n_nodes", "adaptive", "m_step"))),
+    list(init = init, starts = starts, max_iter = max_iter, m_step = m_step,
+      control = check_control(control, cond_ecm, "ecm()", c("cm", "plan", "prior", "init", "starts", "max_iter", "n_nodes", "adaptive", "m_step"))),
     capabilities = list(
       mode = "point",
       supports_actions = c("integrate_out", "profile_out", "condition_out"),
@@ -221,7 +225,7 @@ check_control <- function(control, f, name, taken) {
 fit_graph.jaba_method_ecm <- function(method, g) in_new_words({
   how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
   cm <- graph_cond_model(g, method$integral, standard = TRUE)
-  fit <- do.call(cond_ecm, c(list(cm, prior = method$objective, max_iter = method$args$max_iter, m_step = method$args$m_step),
+  fit <- do.call(cond_ecm, c(list(cm, prior = method$objective, starts = method$args$starts, max_iter = method$args$max_iter, m_step = method$args$m_step),
     if (!is.null(method$args$init)) list(init = graph_init(cm, method$args$init)), how, method$args$control))
   if (is.null(how$adaptive) && is.null(method$args$control$adaptive)) say_grid(fit, g)
   fit

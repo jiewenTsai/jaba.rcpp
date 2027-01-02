@@ -78,6 +78,8 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL, stan
   cm$transforms <- lapply(stats::setNames(nm = est_vars), \(v) {
     jaba.graph::ir_var_transform(ir, v, fix = cm$fixed[[v]], ordered = ord_raw[[v]], est_vars = est_vars)
   })
+  # The means and standard deviations of the data that start_classes() uses
+  cm$from_data <- if (length(cm$latent$sum) > 0) jaba.graph::start_from_data(ir, unlist(cm$latent))
   cm$values <- enforce_fixed(cm, initial_values(cm, ir$values, inits))
   check_quantiles(cm)
   for (v in names(cm$ordered)) cm$ordered[[v]] <- order_pairs(cm$values[[v]], cm$ordered[[v]])

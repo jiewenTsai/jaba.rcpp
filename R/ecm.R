@@ -16,7 +16,7 @@
 cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes = NULL,
                      max_iter = 1000, tol = 1e-8, init = cm$values, accelerate = TRUE,
                      adaptive = NULL, max_phases = 6, bounds = NULL, newton = TRUE, cm_steps = 1,
-                     collapse = TRUE, saddle = TRUE, analytic = TRUE, m_step = NULL) {
+                     collapse = TRUE, saddle = TRUE, analytic = TRUE, m_step = NULL, starts = NULL) {
   check_engine(cm, "ecm")
   check_plan(plan, "cond_ecm()")
   prior <- match.arg(prior)
@@ -24,10 +24,38 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
   fit_from <- function(init, like = NULL) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases,
     bounds, newton, cm_steps, collapse && length(m_step) == 0, analytic = analytic, like = like, m_step = m_step)
   check_m_step(cm, plan, m_step)
-  fit <- fit_from(if (missing(init)) NULL else init)
+  init <- if (!missing(init)) init
+  # A latent class model often has several maxima, and one start ends at a lower one without a sign of it
+  starts <- starts %||% if (is.null(init) && length(cm$latent$sum) > 0) 10 else 1
+  if (!is.numeric(starts) || length(starts) != 1L || !isTRUE(starts >= 1 && starts == round(starts))) stop("ecm(): `starts` is a whole number from 1", call. = FALSE)
+  fit <- fit_from(init)
+  if (starts > 1) {
+    first <- if (is.null(init)) cond_start(cm, plan) else grid_init(cm, init)
+    # A point from where the objective cannot be computed counts as a start that did not converge
+    fits <- c(list(fit), lapply(seq_len(starts - 1), \(s) tryCatch(fit_from(ecm_scatter(cm, plan, fit$setup$params, first)), error = \(e) NULL)))
+    value <- vapply(fits, \(f) as.numeric(utils::tail(f$objective, 1) %||% NA), 1)
+    converged <- vapply(fits, \(f) isTRUE(f$converged), NA)
+    # A run that did not converge has no maximum to compare: it is taken only when none converged. Of equal ones the first, so
+    # the labels of the classes are those of the first start when it is at the top
+    height <- ifelse(is.na(value) | (any(converged) & !converged), -Inf, value)
+    best <- which(height >= max(height) - 1e-4)[1L]
+    fit <- fits[[best]]
+  }
   if (isTRUE(saddle)) fit <- ecm_leave_saddle(cm, fit, fit_from)
+  if (starts > 1) {
+    value[best] <- utils::tail(fit$objective, 1)
+    fit$starts <- data.frame(value = value, converged = replace(converged, best, isTRUE(fit$converged)), kept = seq_along(value) == best)
+  }
   ecm_report(fit)
   fit
+}
+
+# Another starting point: the first one plus a standard normal number on the scale without bounds, in units of each element.
+# As in variational()
+ecm_scatter <- function(cm, plan, params, values) {
+  blocks <- with_units(plan[params], param_units(cm, plan, values))
+  u <- ecm_pack(blocks, values, ordered_free = TRUE)
+  enforce_fixed(cm, ecm_unpack(blocks, u + stats::rnorm(length(u)), values, ordered_free = TRUE))
 }
 
 # When init is NULL the starting values of cond_start() are used. The results of the checks stay in fit; the
@@ -232,6 +260,17 @@ warn_as <- function(class, ...) {
 # range, the nodes are too sparse, the objective has no upper bound
 ecm_report <- function(fit) {
   some <- \(x) paste(c(utils::head(x, 5), if (length(x) > 5) "..."), collapse = ", ")
+  jaba.graph::starts_report(fit$starts)
+  if (isTRUE(fit$identical_classes)) {
+    warn_as("jaba_not_converged", "every unit has the same class probabilities, so the classes are identical. ECM stops at this ",
+      "symmetric point when it starts from equal classes, and no higher point was found near it. Use `starts = 10`, give `init` with different ",
+      "values per class (for example a high and a low probability), or use fewer classes. The fit has converged = FALSE.")
+  }
+  if (length(fit$same_classes) > 0) {
+    warn_as("jaba_same_classes", sprintf(paste0("classes %s have the same parameters, so this is a solution with fewer classes. ",
+      "ECM keeps classes equal when they start equal. Give `init` with different values for them. If they still ",
+      "coincide, the data support fewer classes."), show_class_groups(fit$same_classes)))
+  }
   chk <- fit$grid_check
   bad <- function(...) {
     warn_as("jaba_not_converged", ...)
@@ -987,9 +1026,6 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
     out$identical_classes <- is.finite(spread) && spread < 1e-8
     if (out$identical_classes) {
       out$converged <- FALSE
-      warning("jaba: every unit has the same class probabilities, so the classes are identical. ECM stops at this ",
-        "symmetric point when it starts from equal classes, and it is not a maximum. Give `init` with different ",
-        "values per class (for example a high and a low probability). The fit has converged = FALSE.", call. = FALSE)
     } else if (ncol(weights) > 2 && nrow(weights) > 1) {
       # Only some of the classes coincide (for example two out of three). Some models cannot tell certain classes
       # apart by design (for example when the Q matrix of DINA does not separate two patterns), whatever the estimates
@@ -1005,11 +1041,6 @@ ecm_run <- function(cm, plan, setup, init, max_iter, tol, accelerate, newton = T
         same <- Filter(\(g) !all(class_pairs(list(g)) %in% by_design), same)
       }
       out$same_classes <- same
-      if (length(same) > 0) {
-        warning(sprintf(paste0("jaba: classes %s have the same parameters, so this is a solution with fewer classes. ",
-          "ECM keeps classes equal when they start equal. Give `init` with different values for them. If they still ",
-          "coincide, the data support fewer classes."), show_class_groups(same)), call. = FALSE)
-      }
     }
   } else if (!is.null(setup$latent)) {
     eta <- node_values(setup)
@@ -2339,6 +2370,21 @@ expected_parts <- function(cm, setup, b, values, weights, part_fun) {
 # Dirichlet: the expected target is Σ (alpha_k - 1 + n_k) log w_k (under ml Σ n_k log w_k), the mode is
 # w_k ∝ the numerator
 cm_dirichlet <- function(cm, setup, b, values, weights) {
+  part <- dirichlet_counts(cm, setup, b, values, weights)
+  num <- part$data + part$prior
+  # alpha < 1 and the counts are too small: the density has no upper bound on the side of 0, so there is no mode
+  if (any(part$prior < 0 & num <= 0)) {
+    k <- which.min(num)
+    stop(sprintf(paste0("jaba: the posterior of `%s` has no mode. Its dirichlet prior has alpha = %.3g, below 1, for component %d, ",
+      "and the expected count there is %.3g, so the density goes up without limit as %s[%d] goes to 0. ",
+      "Use alpha of at least 1, prior = \"ml\", or gibbs()"), b$var, part$prior[k] + 1, k, part$data[k], b$var, k), call. = FALSE)
+  }
+  values[[b$var]][] <- simplex_normalize(b, pmax(num, 0), values[[b$var]])
+  values
+}
+
+# The expected log density of everything that reads the probability vectors p is sum((data + prior) * log(p))
+dirichlet_counts <- function(cm, setup, b, values, weights) {
   counts <- expected_parts(cm, setup, b, values, weights, \(cm, b, child, values, weight) {
     list(n = child_dirichlet_part(cm, b, child, values, weight))
   })$n %||% numeric(b$n_elem)
@@ -2357,18 +2403,7 @@ cm_dirichlet <- function(cm, setup, b, values, weights) {
   }
   # Probability vectors fixed with fix() are not in rows, and the prior has no rows for them either
   fixed <- setdiff(seq_len(b$n_elem), unlist(simplex_rows(b)))
-  prior_term <- replace(rep_len(prior_term, b$n_elem), fixed, 0)
-  num <- counts + prior_term
-  # alpha < 1 and the counts are too small: the density has no upper bound on the side of 0, so there is no mode
-  if (any(prior_term < 0 & num <= 0)) {
-    k <- which.min(num)
-    stop(sprintf(paste0("jaba: the posterior of `%s` has no mode. Its dirichlet prior has alpha = %.3g, below 1, for component %d, ",
-      "and the expected count there is %.3g, so the density goes up without limit as %s[%d] goes to 0. ",
-      "Use alpha of at least 1, prior = \"ml\", or gibbs()"), b$var, prior_term[k] + 1, k, counts[k], b$var, k), call. = FALSE)
-  }
-  num <- pmax(num, 0)
-  values[[b$var]][] <- simplex_normalize(b, num, values[[b$var]])
-  values
+  list(data = counts, prior = replace(rep_len(prior_term, b$n_elem), fixed, 0))
 }
 
 # Beta: the expected target is (a - 1 + s) log p + (b - 1 + f) log(1 - p) (without the prior under ml), the mode
@@ -2606,6 +2641,7 @@ print.jaba_cond_ecm <- function(x, ...) {
   top <- utils::tail(x$objective, 1)
   cat(sprintf("jaba ECM (%s): %d iterations, converged = %s, objective = %s\n",
     x$prior, x$iterations, x$converged, if (is.finite(top)) sprintf("%.6f", top) else "not a finite number"))
+  if (!is.null(s <- jaba.graph::starts_text(x$starts))) cat(s, "\n", sep = "")
   lap <- x$setup$laplace
   if (!is.null(lap)) cat(sprintf("Integrated out (Laplace): %s\n", paste(sprintf("%s (%d)", lap$vars, as.integer(lap$n)), collapse = ", ")))
   if (length(x$zero_sd$flat) > 0) cat(sprintf("%s is 0: the curve is a straight line\n", paste(x$zero_sd$flat, collapse = ", ")))

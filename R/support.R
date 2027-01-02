@@ -18,7 +18,7 @@ support_notes <- local({
     row("binomial", "yes", "no", "write an unknown count as categorical() with one class per value"),
     row("wishart", "no", "yes", "a prior only"),
     row("inv_wishart", "no", "yes", "a prior only"),
-    row("lkj_corr", "no", "no", paste0("give the covariance matrix an inv_wishart() prior, or ", other)),
+    row("lkj_corr", "no", "no", "give the covariance matrix an inv_wishart() prior; or use nuts(), or variational() for the correlations of latent variables"),
     row("ar1", "no", "no", other),
     row("random_walk", "no", "no", other),
     row("markov", "no", "no", "write `z[t]` given `z[t - 1]` on its own line for each step"),

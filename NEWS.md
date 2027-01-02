@@ -2,6 +2,17 @@
 
 - `ecm()` fits testlet models with an sd for each testlet, and persons in schools, as they are written. Two integrated normal
   variables of different lengths are standardised first, so that the two-dimensional reduction of the bifactor model applies.
+- `ecm(starts = n)` tries n starting points and keeps the best; `print()` says how many reached the highest value and `f$starts` has
+  them all. **A model with a latent class now has 10 starts by default**, because one start often ends at a lower maximum: in 9 of 20
+  simulated latent class data sets (4 classes, 10 items), and in 3 of 20 with 10 starts. It takes longer; `starts = 1` is the
+  old behaviour. Only the kept run can warn.
+- The class means of a continuous outcome start around the mean of the data, one sd apart, so a latent profile model no longer needs
+  standardized data.
+- `ecm()` leaves a start where the classes are identical, also for `categorical()` answers with `dirichlet()` probabilities; it used
+  to stop there and warn.
+- The standard errors and the check of the maximum use exact gradients for `dirichlet()` vectors and for parameters indexed by a
+  class, which were differences. A latent class model with 3-category items takes a third of the time there.
+- The messages for `lkj_corr()` and for a class in the mean of `multi_normal()` name a method that fits the model.
 - A distribution from `register_distribution()` is treated as a built-in one. With `location =` and `scale =` stated, `ecm()` takes
   its steps in the unit of the data; for data in the millions it used to warn, wrongly, that there is no maximum. Starting
   values outside its range stop. With `discrete = TRUE`, data that are not whole numbers and its use for an unknown stop.

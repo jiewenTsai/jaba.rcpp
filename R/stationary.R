@@ -14,6 +14,18 @@
 ecm_leave_saddle <- function(cm, fit, fit_from, max_rivals = 3) {
   starts <- fit$rival_starts
   fit$rival_starts <- NULL
+  # Equal classes are a saddle point, and every direction between them bends up in the same way: step off it, always to the
+  # same places
+  if (isTRUE(fit$identical_classes)) {
+    blocks <- fit$plan[fit$setup$params]
+    u <- ecm_pack(blocks, fit$values)
+    for (k in 1:3) {
+      new <- refit_at(cm, fit, fit_from, ecm_unpack(blocks, u + 0.5 * cos(2.4 * k * seq_along(u)), fit$values))
+      if (is.null(new) || !is_higher(new, fit)) next
+      fit <- new
+      break
+    }
+  }
   fit <- ecm_climb_on(cm, fit, fit_from)
   # A local check does not see other hills. Run once more from the other side of the valley and keep the higher one
   for (i in seq_len(max_rivals)) {

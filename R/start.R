@@ -37,8 +37,13 @@ start_classes <- function(cm, plan, values) {
     for (p in as.list(e)[-1]) if (!missing(p)) walk(p)
   }
   for (d in cm$ir$decls) walk(d$rhs)
-  units <- param_units(cm, plan, values)
-  for (v in setdiff(intersect(names(at), cm$est_vars), c(names(cm$source$inits), names(cm$ordered)))) {
+  if (length(at) == 0) return(enforce_fixed(cm, values))
+  # Means and standard deviations of the outcome start at those of the data
+  given <- c(names(cm$source$inits), names(cm$ordered))
+  data <- cm$from_data[setdiff(intersect(names(cm$from_data), cm$est_vars), given)]
+  for (v in names(data)) values[[v]][] <- data[[v]]$start
+  units <- utils::modifyList(param_units(cm, plan, values), lapply(data, `[[`, "size"))
+  for (v in setdiff(intersect(names(at), cm$est_vars), given)) {
     b <- plan[[v]]
     if (!b$update %in% grid_updates || length(b$mvn_children) > 0) next
     x <- values[[v]]

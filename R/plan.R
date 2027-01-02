@@ -169,6 +169,10 @@ plan_block <- function(cm, v) {
       all(vapply(children, `[[`, character(1), "type") %in% c("logit", "probit", "gauss")) &&
       all(vapply(children, \(ch) !isTRUE(ch$dynamic) && is_affine(cm, v, ch), logical(1))) &&
       all(vapply(mvn_kids, \(ch) is_mvn_mean_affine(cm, v, ch), logical(1)))
+    if (!ok && is_discrete_var(cm, v)) {
+      stop(sprintf(paste("jaba: `%s` is a class, and ecm() and gibbs() take no class in the mean of a multi_normal(). Use nuts(), or write one",
+        "normal() outcome per variable with a factor inside the classes: normal(m[z[person], item] + l[item] * f[person], s[item])"), v), call. = FALSE)
+    }
     if (!ok) {
       stop(sprintf(paste("jaba: `%s` is read by the mean of a multi_normal(); it needs an untruncated normal",
         "prior and every reader affine in it"), v), call. = FALSE)

@@ -95,10 +95,11 @@ marginal_frame <- function(cm, setup, blocks, values, free = NULL) {
   space <- free_space(blocks, values, u_hat, free)
   full <- space$full
   values_at <- space$values_at
-  # Blocks with independent elements and an expected target get the gradient from the EM identity; the other
-  # blocks (covariance matrices, probability vectors, normal blocks drawn jointly) difference the marginal
-  # posterior directly
+  # Blocks with independent elements and an expected target get the gradient from the EM identity, and so do probability
+  # vectors, from their expected counts; the other blocks (covariance matrices, normal blocks drawn jointly) difference the
+  # marginal posterior directly
   easy <- vapply(blocks, \(b) b$update %in% grid_updates && length(b$mvn_children) == 0, logical(1))
+  simplex <- vapply(blocks, \(b) b$update == "dirichlet", logical(1))
   lp <- function(v) {
     vals <- values_at(v)
     if (is.null(adapt)) return(ecm_objective(cm, setup, vals))
@@ -141,7 +142,13 @@ marginal_frame <- function(cm, setup, blocks, values, free = NULL) {
       tm <- target(b, ecm_unpack(blocks, um, values, ordered_free = TRUE), weights, at)
       g[gr$index] <- (tp[gr$unit] - tm[gr$unit]) / (2 * h)
     }
-    hard <- which(free & rep(!easy, n))
+    for (k in which(simplex)) {
+      vals <- ecm_unpack(blocks, u, values, ordered_free = TRUE)
+      num <- Reduce(`+`, dirichlet_counts(cm, at, blocks[[k]], vals, weights))
+      p <- as.numeric(vals[[blocks[[k]]$var]])
+      g[offset[k] + seq_len(n[k])] <- unlist(lapply(simplex_rows(blocks[[k]]), \(e) (num[e] - sum(num[e]) * p[e])[-length(e)]))
+    }
+    hard <- which(free & rep(!easy & !simplex, n))
     for (j in hard) {
       e <- replace(numeric(length(u)), j, h)
       g[j] <- (lp((u + e)[free])$value - lp((u - e)[free])$value) / (2 * h)
@@ -159,39 +166,42 @@ marginal_frame <- function(cm, setup, blocks, values, free = NULL) {
     }), at(u), weights, h, sum(free))
   }
   list(p = sum(free), u0 = u_hat[free], lp = lp, grad = grad, louis_part = louis_part, values_at = values_at, free_of = space$free_of, index = space$index,
-    pattern = if (all(easy) && is.null(adapt)) tryCatch(marginal_pattern(cm, blocks, offset, n, free), error = function(e) NULL),
+    pattern = if (all(easy | simplex) && is.null(adapt)) tryCatch(marginal_pattern(cm, setup, blocks, values, offset, n, free), error = function(e) NULL),
     free = free, freq = setup$freq, plain = is.null(setup$bifactor), adaptive = !is.null(adapt),
     # How many evaluations one gradient takes, and how many numbers the weights have (marginal_curve() uses them to
     # estimate the cost)
-    grad_cost = 2 * length(groups) + 2 * sum(free & rep(!easy, n)),
+    grad_cost = 2 * length(groups) + sum(simplex) + 2 * sum(free & rep(!easy & !simplex, n)),
     # How many evaluations of the marginal posterior one gradient equals: one for the weights, two for each element
     # without a usable identity (covariance matrices, the mean of multi_normal()),
     # and two per group for the rest, where the nodes need not be placed again and the two together are about one
     # seventh
-    grad_evals = 1 + 2 * sum(free & rep(!easy, n)) + length(groups) / 7,
+    grad_evals = 1 + 2 * sum(free & rep(!easy & !simplex, n)) + length(groups) / 7,
     n_row = if (is.null(setup$latent)) NULL else as.numeric(setup$n_units) * nrow(setup$nodes))
 }
 
 # Which positions of the Hessian of the expected complete-data log-likelihood (weights fixed) may be nonzero:
 # two elements appear in the same row of the same declaration. One row of a unit block counts as touching the
-# whole unit. Returns the adjacency matrix between the free parameters; returns NULL for child declarations
-# whose index changes with the parameter values
-marginal_pattern <- function(cm, blocks, offset, n, free) {
+# whole unit. Through a class index a row reads another element in every class. Returns the adjacency matrix between the
+# free parameters
+marginal_pattern <- function(cm, setup, blocks, values, offset, n, free) {
   to_v <- cumsum(free)
+  simplex <- vapply(blocks, \(b) b$update == "dirichlet", logical(1))
+  # One node of each class
+  classes <- if (length(setup$disc_cols) > 0) lapply(which(!duplicated(setup$nodes[, setup$disc_cols, drop = FALSE])), \(q) set_node(setup, values, q)) else list(values)
   by_decl <- list()
   add <- function(k, b, key, decl) {
     cur <- by_decl[[as.character(decl)]] %||% list()
     cur[[length(cur) + 1]] <- list(block = k, key = key)
     by_decl[[as.character(decl)]] <<- cur
   }
-  for (k in seq_along(blocks)) {
+  for (k in which(!simplex)) {
     b <- blocks[[k]]
     unit <- b$unit
     e <- cm$elem_of_row[[b$prior_decl]]
     add(k, b, if (is.null(unit)) e else unit[e], b$prior_decl)
     for (ch in b$children) {
-      if (isTRUE(ch$dynamic)) return(NULL)
-      add(k, b, if (is.null(unit)) ch$elem else ch$unit_row, ch$decl)
+      key <- if (isTRUE(ch$dynamic)) vapply(classes, \(v) as.integer(child_at(cm, ch, v)$elem), integer(length(cm$elem_of_row[[ch$decl]]))) else ch$elem
+      add(k, b, if (is.null(unit)) key else ch$unit_row, ch$decl)
     }
   }
   p <- sum(free)
@@ -203,12 +213,24 @@ marginal_pattern <- function(cm, blocks, offset, n, free) {
     to_v[g[free[g]]]
   }
   for (entries in by_decl) {
+    # All rows in the first class, then all rows in the second: a key that is the same in all classes is repeated
     len <- max(vapply(entries, \(x) length(x$key), numeric(1)))
     keys <- vapply(entries, \(x) as.integer(rep_len(x$key, len)), integer(len))
     keys <- unique(matrix(keys, ncol = length(entries)))
     for (r in seq_len(nrow(keys))) {
       idx <- unlist(lapply(seq_along(entries), \(j) if (!is.na(keys[r, j])) members(entries[[j]]$block, keys[r, j])))
       if (length(idx) > 0) A[idx, idx] <- TRUE
+    }
+  }
+  # The elements of one probability vector, and all of them with the parameters of their prior
+  at <- lapply(seq_along(blocks), \(k) offset[k] + seq_len(n[k]))
+  for (k in which(simplex)) {
+    row <- unlist(lapply(seq_along(r <- simplex_rows(blocks[[k]])), \(i) rep(i, length(r[[i]]) - 1L)))
+    for (own in split(at[[k]], row)) A[to_v[own[free[own]]], to_v[own[free[own]]]] <- TRUE
+    for (l in which(vapply(blocks, \(b) blocks[[k]]$prior_decl %in% vapply(b$children, `[[`, 1L, "decl"), NA))) {
+      own <- to_v[at[[k]][free[at[[k]]]]]
+      other <- to_v[at[[l]][free[at[[l]]]]]
+      A[own, other] <- A[other, own] <- TRUE
     }
   }
   A
