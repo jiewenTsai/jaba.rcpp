@@ -364,7 +364,7 @@ draw_reader <- function(f) {
 
 # Values used by predict(): one set per integration node, the weight is the posterior probability of each person
 # at that node
-fit_worlds.jaba_cond_ecm <- function(f) {
+fit_worlds.jaba_cond_ecm <- function(f, n = NULL) {
   s <- f$setup
   if (!is.null(s$laplace) || length(f$cm$latent$laplace) > 0L) {
     stop("this result needs the posterior of each person, and laplace() gives only a mode. Fit with ecm(integral = quadrature())", call. = FALSE)
@@ -392,9 +392,9 @@ fit_worlds.jaba_cond_ecm <- function(f) {
 # predict(method = "wle"): person scores after the maximum; the posterior mean is computed by fit_worlds()
 fit_scores.jaba_cond_ecm <- function(f, v, method = "mean") if (method != "mean") person_scores(f, method)
 
-fit_worlds.jaba_cond_gibbs <- function(f) {
+fit_worlds.jaba_cond_gibbs <- function(f, n = NULL) {
   # Every draw needs one computation through the graph, so the mean uses 1000 draws
-  keep <- unique(round(seq(1, nrow(f$draws), length.out = min(1000, nrow(f$draws)))))
+  keep <- unique(round(seq(1, nrow(f$draws), length.out = min(n %||% 1000, nrow(f$draws)))))
   one <- draw_reader(f)
   list(n = length(keep), values = \(i) one(keep[i]), weight = NULL)
 }

@@ -1,5 +1,6 @@
 # jaba 0.12.0
 
+- The tables of `summary()` print the column `label` of jaba.graph next to `par`. `fit_worlds(f, n = )` gives more sets than the 1000 of `predict()`.
 - **`summary()` of a fit has other column names.** In all four engines (`ecm()`, `gibbs()`, `variational()`, `nuts()`) the first five
   columns are now `par`, `estimate`, `sd`, `lower`, `upper`, so `rbind(summary(f1)[1:5], summary(f2)[1:5])` works. The old names are gone:
 
