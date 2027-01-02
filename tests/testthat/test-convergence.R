@@ -57,7 +57,7 @@ test_that("a fit with censored answers that was saved can be used in a new sessi
   f <- jaba.graph::fit(jaba.graph::jaba_graph(m, list(y = pmax(rnorm(50), -0.5))), ecm())
   file <- withr::local_tempfile(fileext = ".rds")
   saveRDS(f, file)
-  code <- sprintf("library(jaba.rcpp); cat(sprintf('%%.8f', sum(vcov(readRDS('%s')))))", file)
+  code <- sprintf("library(jaba.rcpp); cat(sprintf('%%.8f', sum(vcov(readRDS('%s')))))", normalizePath(file, "/"))
   out <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)), stdout = TRUE, stderr = FALSE)
   expect_equal(as.numeric(utils::tail(out, 1L)), sum(vcov(f)), tolerance = 1e-6)
 })
