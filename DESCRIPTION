@@ -15,7 +15,7 @@ Description: Reads the intermediate representation of a 'jaba.graph' model and
 License: GPL (>= 3)
 Encoding: UTF-8
 Depends: R (>= 4.4.0)
-Imports: graphics, jaba.graph (>= 0.8.0), posterior, Rcpp, RcppParallel, stats, statmod, utils
+Imports: graphics, jaba.graph (>= 0.8.1), posterior, Rcpp, RcppParallel, stats, statmod, utils
 LinkingTo: Rcpp, RcppArmadillo, RcppParallel
 Suggests: testthat (>= 3.0.0), coda, GDINA, knitr, lavaan, lme4, LNIRT, loo, mirt, pgladder,
     psychotools, rmarkdown, sandwich, sirt, strucchange, TAM

@@ -1,5 +1,7 @@
 # jaba 0.12.0
 
+- `ecm()` shows a line of progress in an interactive session when the fit takes longer than 5 seconds.
+  `options(jaba.rcpp.progress_after = Inf)` turns it off.
 - **`summary()` of a fit has other column names.** In all four engines (`ecm()`, `gibbs()`, `variational()`, `nuts()`) the first five
   columns are now `par`, `estimate`, `sd`, `lower`, `upper`, so `rbind(summary(f1)[1:5], summary(f2)[1:5])` works. The old names are gone:
 

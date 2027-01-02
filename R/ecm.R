@@ -24,6 +24,13 @@ cond_ecm <- function(cm, plan = cond_plan(cm), prior = c("map", "ml"), n_nodes =
   fit_from <- function(init, like = NULL) ecm_fit(cm, plan, prior, n_nodes, max_iter, tol, init, accelerate, adaptive, max_phases,
     bounds, newton, cm_steps, collapse && length(m_step) == 0, analytic = analytic, like = like, m_step = m_step)
   check_m_step(cm, plan, m_step)
+  # One line of progress for all starts and stages
+  before <- ecm_clock$tell
+  ecm_clock$tell <- ecm_progress()
+  on.exit({
+    ecm_clock$tell(NULL)
+    ecm_clock$tell <- before
+  })
   init <- if (!missing(init)) init
   # A latent class model often has several maxima, and one start ends at a lower one without a sign of it
   starts <- starts %||% if (is.null(init) && length(cm$latent$sum) > 0) 10 else 1
@@ -1315,6 +1322,27 @@ ecm_rows_used <- function(cm, setup) {
 
 went_down <- function(old, new) is.finite(old$objective) && !isTRUE(new$objective >= old$objective - 1e-6 * (1 + abs(old$objective)))
 
+ecm_clock <- new.env(parent = emptyenv())
+
+# A function to call after each iteration, and with NULL at the end. A fit that takes longer than 5 seconds shows one line (standard
+# error) that is renewed once per second, in interactive sessions only. No time left: the search stops at a test, not at a count
+ecm_progress <- function(after = getOption("jaba.rcpp.progress_after", if (interactive()) 5 else Inf)) {
+  t0 <- proc.time()[[3]]
+  last <- -Inf
+  n <- 0
+  function(objective) {
+    if (is.null(objective)) {
+      if (last > -Inf) cat("\n", file = stderr())
+      return(invisible())
+    }
+    n <<- n + 1
+    now <- proc.time()[[3]]
+    if (now - t0 < after || now - last < 1) return(invisible())
+    last <<- now
+    cat(sprintf("\r%-70s", sprintf("ecm(): %.0f s, %d iterations, objective %.2f", now - t0, as.integer(n), objective)), file = stderr())
+  }
+}
+
 # SQUAREM (Varadhan and Roland, 2008, S3 step length).
 # s0 is x, s1 is F(x). Each round first computes s2 = F(F(x)), extrapolates to xa on the unbounded scale,
 # and then runs one more step F(xa). F(xa) is accepted only when its objective is not lower than that of s2;
@@ -1385,6 +1413,7 @@ ecm_squarem <- function(s0, step, evaluate, blocks, max_iter, tol, extrapolate =
       }
     }
     trace <- c(trace, new_s1$objective)
+    if (!is.null(ecm_clock$tell)) ecm_clock$tell(new_s1$objective)
     history <- c(utils::tail(history, 20), list(ecm_pack(blocks, new_s1$values)))
     if (!moved && !is.null(jump) && it %% 25 == 0) {
       j <- jump(new_s1, history)

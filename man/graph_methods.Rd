@@ -44,7 +44,8 @@ says how many reached the highest. The first start is always the same, or \code{
 default is 10 for a model with a latent class and no \code{init}, where one start often ends at a lower maximum, and 1 otherwise.
 See the section on latent classes in \code{\link[jaba.graph:integrate_out]{jaba.graph::integrate_out()}}, also for the labels of the classes.}
 
-\item{max_iter}{Largest number of rounds.}
+\item{max_iter}{Largest number of rounds. In an interactive session an \code{ecm()} fit that takes longer than 5 seconds shows one line with
+the rounds so far; \code{options(jaba.rcpp.progress_after = Inf)} turns it off.}
 
 \item{m_step}{Your own M step for some variables, see below.}
 

@@ -405,25 +405,6 @@ element_limits <- function(fit) {
   rbind(limits, matrix(rep(c(-Inf, Inf), each = n_u), n_u, 2))
 }
 
-# Wald interval: for bounded parameters computed on the log or logit scale and transformed back
-wald_interval <- function(x, se, limits, level = 0.95) {
-  z <- stats::qnorm(0.5 + level / 2)
-  lo <- limits[, 1]
-  hi <- limits[, 2]
-  side <- function(sign) {
-    out <- x + sign * z * se
-    k <- which(is.finite(lo) & !is.finite(hi))
-    out[k] <- lo[k] + (x - lo)[k] * exp(sign * z * (se / (x - lo))[k])
-    k <- which(!is.finite(lo) & is.finite(hi))
-    out[k] <- hi[k] - (hi - x)[k] * exp(-sign * z * (se / (hi - x))[k])
-    k <- which(is.finite(lo) & is.finite(hi))
-    w <- hi - lo
-    out[k] <- (lo + w * stats::plogis(stats::qlogis((x - lo) / w) + sign * z * se * w / ((x - lo) * (hi - x))))[k]
-    out
-  }
-  unname(cbind(side(-1), side(1)))
-}
-
 # The variable that the name of an element or coordinate belongs to: b[2], alr(b)[1] and chol(b)[1] are all b
 coordinate_vars <- function(names) sub("^(alr|chol)\\((.*)\\)$", "\\2", sub("\\[.*$", "", names))
 
