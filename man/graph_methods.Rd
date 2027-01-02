@@ -42,7 +42,8 @@ without a new warmup, and the result has the old and the \code{draws} new draws.
 \item{starts}{How many starting points. The fit with the highest value is kept, \code{f$starts} has the value of each, and \code{print()}
 says how many reached the highest. The first start is always the same, or \code{init}; the others come from \code{set.seed()}. The
 default is 10 for a model with a latent class and no \code{init}, where one start often ends at a lower maximum, and 1 otherwise.
-See the section on latent classes in \code{\link[jaba.graph:integrate_out]{jaba.graph::integrate_out()}}, also for the labels of the classes.}
+See the section on latent classes in \code{\link[jaba.graph:integrate_out]{jaba.graph::integrate_out()}}, also for the labels of the classes.
+When the answers read both a class and a continuous variable (mixture Rasch, growth mixture), \code{ecm()} is slow: use \code{variational()}.}
 
 \item{max_iter}{Largest number of rounds. In an interactive session an \code{ecm()} fit that takes longer than 5 seconds shows one line with
 the rounds so far; \code{options(jaba.rcpp.progress_after = Inf)} turns it off.}

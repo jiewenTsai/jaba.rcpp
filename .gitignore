@@ -5,3 +5,4 @@
 .RData
 .Rproj.user/
 bench/sbc/results/*.rds
+tests/testthat/_problems/
