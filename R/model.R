@@ -888,8 +888,8 @@ inline_determ <- function(code, data = list()) {
         defs[[as.character(lhs[[2]])]] <- list(idx = vapply(idx, as.character, ""), rhs = subst_expr(body[[3]]))
         next
       }
-      stop(sprintf("jaba: deterministic declaration of `%s` must index its loop variables directly",
-        deparse1(lhs)), call. = FALSE)
+      stop(sprintf("jaba: `%s` is written element by element. gibbs() and ecm() do not take multi_normal(sd =, corr =) or a matrix written out with unknowns; give the covariance matrix an inv_wishart() prior (cov =), or use variational() or nuts()",
+        as.character(lhs[[2]])), call. = FALSE)
     }
     out[[length(out) + 1]] <- subst_expr(st)
   }
