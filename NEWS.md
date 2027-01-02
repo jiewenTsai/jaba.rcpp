@@ -12,6 +12,8 @@
   and the argument are gone.
 - `loo::loo()` and `loo::waic()` take a fit of `nuts()`, for the models that `gibbs()` takes: not with `lkj_corr()` or `tie()`.
 - `m_step` and `draw_step` stop at once when a function takes too few arguments, and say which ones it is called with.
+- `ecm()` shows a line of progress in an interactive session when the fit takes longer than 5 seconds.
+  `options(jaba.rcpp.progress_after = Inf)` turns it off.
 - **`summary()` of a fit has other column names.** In all four engines (`ecm()`, `gibbs()`, `variational()`, `nuts()`) the first five
   columns are now `par`, `estimate`, `sd`, `lower`, `upper`, so `rbind(summary(f1)[1:5], summary(f2)[1:5])` works. The old names are gone:
 

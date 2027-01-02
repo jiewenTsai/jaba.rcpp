@@ -27,7 +27,8 @@
 #'   says how many reached the highest. The first start is always the same, or `init`; the others come from `set.seed()`. The
 #'   default is 10 for a model with a latent class and no `init`, where one start often ends at a lower maximum, and 1 otherwise.
 #'   See the section on latent classes in [jaba.graph::integrate_out()], also for the labels of the classes.
-#' @param max_iter Largest number of rounds.
+#' @param max_iter Largest number of rounds. In an interactive session an `ecm()` fit that takes longer than 5 seconds shows one line with
+#'   the rounds so far; `options(jaba.rcpp.progress_after = Inf)` turns it off.
 #' @param m_step Your own M step for some variables, see below.
 #' @param draw_step Your own draw for some variables, see below.
 #' @param draws,warmup Number of draws that are kept and that are thrown away first, for every chain.

@@ -5,7 +5,7 @@
 # line is turned back into x, wiggle is computed once more, and it must equal the matrix in the data. Data with a few rows
 # fewer or with new values of x make no difference.
 
-#' @importFrom jaba.graph smooth_curve
+#' @importFrom jaba.graph smooth_curve wald_interval
 #' @export
 smooth_curve.jaba_cond_gibbs <- function(fit, basis, slope = "slope", w = "w", at = NULL, level = 0.95, ...) {
   check_basis(fit$plan[[w]]$basis, basis, slope, w)

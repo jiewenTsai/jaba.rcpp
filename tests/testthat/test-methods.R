@@ -287,3 +287,22 @@ test_that("df with prior = \"ml\" counts the parameters that the likelihood read
   e <- suppressWarnings(cond_ecm(cm, prior = "ml"))
   expect_equal(attr(suppressWarnings(logLik(e)), "df"), 11 - sum(e$values$p == 0 | e$values$p == 1))
 })
+
+test_that("ecm() shows progress after the wait only, and the fit is the same", {
+  set.seed(1)
+  g <- jaba.graph::jaba_graph(jaba.graph::jaba_model({
+    mu ~ normal(0, 1)
+    u ~ normal(0, 1, dim = N) |> latent()
+    y ~ normal(mu + u[i], 1) |> manifest()
+  }), list(y = rnorm(40), i = 1:40, N = 40))
+  said <- function(expr) paste(utils::capture.output(expr, type = "message"), collapse = "\n")
+  old <- options(jaba.rcpp.progress_after = NULL)
+  on.exit(options(old))
+  if (!interactive()) expect_no_match(said(f0 <- jaba.graph::fit(g, ecm())), "iterations")
+  options(jaba.rcpp.progress_after = 0)
+  expect_match(said(f1 <- jaba.graph::fit(g, ecm())), "ecm(): 0 s, 1 iterations, objective -", fixed = TRUE)
+  options(jaba.rcpp.progress_after = Inf)
+  expect_no_match(said(f2 <- jaba.graph::fit(g, ecm())), "iterations")
+  expect_identical(coef(f1), coef(f2))
+  expect_null(ecm_clock$tell)
+})
