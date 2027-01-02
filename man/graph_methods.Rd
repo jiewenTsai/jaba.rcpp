@@ -70,6 +70,10 @@ posterior. The graph comes from \code{\link[jaba.graph:jaba_graph]{jaba.graph::j
 \code{gibbs()} draws everything that was not integrated out.
 }
 \details{
+A random effect, a variable with one value per group and an unknown sd, is marked in the model: \verb{u ~ normal(0, s, dim = G) |> latent()}.
+No engine then needs \code{integrate_out(u)}. \code{gibbs()} and \code{nuts()} still draw it, and
+\code{predict(f, type = "u")} gives it after every engine.
+
 The result works with the functions of jaba.graph (\code{predict()}, \code{simulate()}, \code{anova()}, \code{AIC()}, \code{BIC()},
 \code{\link[jaba.graph:reliability]{jaba.graph::reliability()}}, \code{\link[jaba.graph:person_fit]{jaba.graph::person_fit()}}, \code{\link[jaba.graph:smooth_curve]{jaba.graph::smooth_curve()}}), with the methods in \link{jaba-methods}
 and \link{jaba-plot}, and with other packages: posterior and coda (\link{jaba-convert}), loo (\link{jaba-loo}), sandwich and strucchange
@@ -219,7 +223,7 @@ half_flat \tab no \tab yes \tab a prior only \cr
 gamma \tab yes \tab yes \tab  \cr
 inv_gamma \tab yes \tab yes \tab  \cr
 beta \tab yes \tab yes \tab  \cr
-uniform \tab yes \tab yes \tab  \cr
+uniform \tab yes \tab yes \tab ecm() needs known ends; with an unknown end use gibbs() or nuts() \cr
 bernoulli \tab yes \tab yes \tab an unknown needs |> enumerate() in ecm() \cr
 binomial \tab yes \tab no \tab write an unknown count as categorical() with one class per value \cr
 ordered_logistic \tab yes \tab no \tab write the unknown class with categorical() \cr
@@ -240,13 +244,13 @@ dirichlet \tab yes \tab yes \tab  \cr
 multi_normal \tab yes \tab yes \tab  \cr
 wishart \tab no \tab yes \tab a prior only \cr
 inv_wishart \tab no \tab yes \tab a prior only \cr
-loglik \tab no \tab no \tab use jaba.torch \cr
-ar1 \tab no \tab no \tab use nuts(), or variational() when it is not a latent variable \cr
-random_walk \tab no \tab no \tab use nuts(), or variational() when it is not a latent variable \cr
+loglik \tab no \tab no \tab use variational() or nuts() \cr
+ar1 \tab no \tab no \tab use nuts(), or variational() when the series is a parameter \cr
+random_walk \tab no \tab no \tab use nuts(), or variational() when the series is a parameter \cr
 markov \tab no \tab no \tab write \code{z[t]} given \code{z[t - 1]} on its own line for each step \cr
 half_t \tab yes \tab yes \tab  \cr
 half_t_var \tab yes \tab yes \tab a half_t() prior written for the variance \cr
-mixture \tab no \tab no \tab write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or use jaba.torch \cr
+mixture \tab no \tab no \tab write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or use variational() or nuts() \cr
 }
 }
 
@@ -263,7 +267,7 @@ quadrature() \tab yes \tab yes \tab gibbs() draws the variable, or sums it out a
 enumerate() \tab yes \tab yes \tab gibbs() draws the variable \cr
 laplace() \tab yes \tab yes \tab ecm(): for a vector with a normal prior that normal, logit or probit rows read as a sum (a matrix product) or through an index; gibbs() draws the variable \cr
 variational() \tab yes \tab no \tab gibbs() draws the variable; for ecm() write |> quadrature(); variational inference is in jaba.torch \cr
-tie() \tab no \tab no \tab give the shared element one index in \code{data}, or use jaba.torch \cr
+tie() \tab no \tab no \tab give elements that are equal one index in \code{data}: with same = c(1, 1, 2) write b ~ normal(0, 2, dim = 2) and read b[same[item]]; or use nuts() \cr
 missing responses \tab yes \tab yes \tab the rows are dropped, with a message \cr
 missing covariates with a distribution \tab yes \tab no \tab gibbs() draws them; continuous univariate distributions only \cr
 missing values elsewhere \tab no \tab no \tab drop the rows, or give the variable a distribution \cr

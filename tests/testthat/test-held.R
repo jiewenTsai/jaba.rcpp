@@ -209,7 +209,7 @@ test_that("every fit prints which rule was used, once", {
     expect_length(b, 1)
     expect_match(b, "the fixed values count as data for `mu`, `s2`", fixed = TRUE)
   }
-  expect_output(print(quiet(cond_ecm(no))), "do not count as data")
+  expect_false(any(grepl("count as data", utils::capture.output(print(quiet(cond_ecm(no)))))))  # said at the fit
   expect_output(print(yes), "count as data")
 })
 

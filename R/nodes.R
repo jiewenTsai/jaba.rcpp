@@ -240,10 +240,20 @@ stacked_of <- function(setup) {
 }
 
 # Variables integrated together have different numbers of units. Mostly one of them is written as a persons × groups
-# matrix (the g[person, ts[item]] of a testlet model)
-stop_unit_mismatch <- function(cm, v1, n1, v2, n2) {
+# matrix (the g[person, ts[item]] of a testlet model). A matrix whose rows are not the units of the other variable is a variable of
+# larger units (schools with a slope) when a statement connects the two, and otherwise one block of each group of persons
+stop_unit_mismatch <- function(cm, v1, n1, v2, n2, latent = c(v1, v2)) {
+  reads <- lapply(cm$ir$decls, \(d) intersect(all.vars(d$code), latent))
+  block <- v1
+  for (k in latent) block <- union(block, unlist(Filter(\(r) any(r %in% block), reads)))
   m <- Filter(\(v) length(dim(cm$values[[v]])) == 2, c(v2, v1))
-  tip <- if (length(m) > 0) sprintf(paste0(". `%s` is a matrix: write each column as its own variable with one value per person ",
+  other <- length(m) > 0 && nrow(cm$values[[m[1]]]) != (if (m[1] == v1) n2 else n1)
+  tip <- if (other && v2 %in% block) {
+    ". The model connects them, and ecm() cannot integrate the two together: use gibbs(), nuts() or variational()"
+  } else if (other) {
+    paste0(". Groups of persons: write one latent variable for all persons, with parameters read by the group: theta ~ normal(mu[grp], sd[grp], dim = N). ",
+      "With a covariance matrix per group: COMING_FROM.md of jaba.graph, 'Two groups'")
+  } else if (length(m) > 0) sprintf(paste0(". `%s` is a matrix: write each column as its own variable with one value per person ",
     "(%s1, %s2), and choose between them in the formula, like (k[item] == 1) * %s1[person] + (k[item] == 2) * %s2[person]"),
     m[1], m[1], m[1], m[1], m[1])
   stop(sprintf("jaba: variables integrated together need the same number of units (persons), but `%s` has %d and `%s` has %d",

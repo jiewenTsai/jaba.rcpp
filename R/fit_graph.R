@@ -7,6 +7,10 @@
 #' posterior. The graph comes from [jaba.graph::jaba_graph()]. `ecm()` maximises everything that was not integrated out.
 #' `gibbs()` draws everything that was not integrated out.
 #'
+#' A random effect, a variable with one value per group and an unknown sd, is marked in the model: `u ~ normal(0, s, dim = G) |> latent()`.
+#' No engine then needs `integrate_out(u)`. `gibbs()` and `nuts()` still draw it, and
+#' `predict(f, type = "u")` gives it after every engine.
+#'
 #' The result works with the functions of jaba.graph (`predict()`, `simulate()`, `anova()`, `AIC()`, `BIC()`,
 #' [jaba.graph::reliability()], [jaba.graph::person_fit()], [jaba.graph::smooth_curve()]), with the methods in [jaba-methods]
 #' and [jaba-plot], and with other packages: posterior and coda ([jaba-convert]), loo ([jaba-loo]), sandwich and strucchange
@@ -315,7 +319,6 @@ align_fit <- function(fit, g) {
 ecm_nodes <- function(how) {
   if (length(how) == 0L) return(list())
   type <- vapply(how, `[[`, "", "name")
-  if (any(vapply(how, \(x) !is.null(x$nodes), NA))) stop("jaba: grid(nodes = ) is not available in ecm(); give the number of nodes: grid(61)", call. = FALSE)
   if (all(c("grid", "quadrature") %in% type)) stop("jaba: ecm() uses one kind of nodes for all variables: write grid() or quadrature() for each", call. = FALSE)
   n <- unlist(lapply(how, `[[`, "n_points"))
   c(if (length(n) > 0L) list(n_nodes = n), if (any(c("grid", "quadrature") %in% type)) list(adaptive = "quadrature" %in% type))

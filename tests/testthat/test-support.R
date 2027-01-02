@@ -10,20 +10,59 @@ test_that("what the engines cannot compute stops in cond_model() with the user's
   g <- c(1, 2, 1, 2)
   M <- jaba.graph::jaba_model
   expect_refused(M({ slope ~ normal(0, 1) |> cut(); y ~ normal(slope, 1) |> manifest() }), list(y = y), "`slope`|`a`", "cut_from")
-  expect_refused(M({ b ~ normal(0, 1, dim = 2) |> tie(c(1, 1)); y ~ normal(b[g], 1) |> manifest() }), list(y = y, g = g), "`b`", "tie\\(\\)")
+  expect_refused(M({ b ~ normal(0, 1, dim = 2) |> tie(c(1, 1)); y ~ normal(b[g], 1) |> manifest() }), list(y = y, g = g), "`b`", "tie\\(\\)", "b\\[same\\[item\\]\\]")
   expect_refused(M({ lt ~ random_walk(1, 1, dim = 4); y ~ normal(lt, 1) |> manifest() }), list(y = y), "`lt`", "random_walk", "nuts\\(\\), or variational\\(\\)")
   expect_refused(M({ e ~ ar1(0.5, 1, dim = 4); y ~ normal(e, 1) |> manifest() }), list(y = y), "`e`", "ar1", "nuts\\(\\)")
   expect_refused(M({ st ~ markov(p0, P, dim = 4) |> enumerate(); y ~ normal(mu[st], 1) |> manifest() }),
     list(y = y, p0 = c(0.5, 0.5), P = diag(2), mu = c(0, 1)), "`st`", "markov", "own line for each step")
   expect_refused(M({ R ~ lkj_corr(2, dim = 2); Y ~ multi_normal(m0, sd = m1, corr = R) |> manifest() }),
     list(Y = matrix(y, 2), m0 = c(0, 0), m1 = c(1, 1)), "`R`", "lkj_corr", "inv_wishart")
-  expect_refused(M({ m ~ normal(0, 1); y ~ loglik(-(y - m)^2 / 2) |> manifest() }), list(y = y), "`y`", "loglik", "jaba.torch")
+  expect_refused(M({ m ~ normal(0, 1); y ~ loglik(-(y - m)^2 / 2) |> manifest() }), list(y = y), "`y`", "loglik", "variational\\(\\) or nuts\\(\\)")
   expect_refused(M({ m ~ normal(0, 1); y ~ mixture(normal(m, 1), normal(0, 3), weights = c(0.5, 0.5)) |> manifest() }),
     list(y = y), "mixture", "enumerate")
   expect_refused(M({ k ~ poisson(2, dim = 4); y ~ normal(k, 1) |> manifest() }), list(y = y), "`k`", "poisson", "categorical")
   expect_refused(M({ k ~ binomial(3, 0.5, dim = 4); y ~ normal(k, 1) |> manifest() }), list(y = y), "`k`", "binomial")
   expect_refused(M({ k ~ negative_binomial(3, 0.5, dim = 4); y ~ normal(k, 1) |> manifest() }), list(y = y), "`k`", "negative_binomial")
   expect_refused(M({ m ~ normal(0, 1); y ~ poisson(exp(m)) |> manifest() |> censor(upper = 2) }), list(y = c(0, 1, 2, 2)), "`y`", "censor")
+})
+
+test_that("a grid in the model is refused by ecm(), which says where it goes", {
+  m <- jaba.graph::jaba_model({
+    theta ~ normal(0, 1, dim = 2) |> grid()
+    y ~ normal(theta[g], 1) |> manifest()
+  })
+  expect_error(cond_ecm(cond_model(m, list(y = c(0.3, -0.2, 1.1, 0.4), g = c(1, 2, 1, 2)))), "ecm(integral = grid(61))", fixed = TRUE)
+})
+
+test_that("blocks of latent variables with other numbers of units: a testlet, groups of persons, schools", {
+  set.seed(1)
+  d <- list(y = rnorm(40), person = rep(1:5, 8), ts = rep(1:2, each = 20), ya = rnorm(8), pa = rep(1:4, 2), yb = rnorm(6), pb = rep(1:3, 2), ka = rep(1:2, each = 4),
+    kb = rep(1:2, each = 3), zero = c(0, 0), I2 = diag(2))
+  testlet <- jaba.graph::jaba_model({
+    theta ~ normal(0, 1, dim = 5) |> quadrature()
+    g ~ normal(0, 1, dim = c(5, 2)) |> quadrature()
+    y ~ normal(theta[person] + g[person, ts], 1) |> manifest()
+  })
+  groups <- jaba.graph::jaba_model({
+    P ~ inv_wishart(4, I2)
+    ea ~ multi_normal(zero, cov = P, dim = 4) |> quadrature()
+    eb ~ multi_normal(zero, cov = P, dim = 3) |> quadrature()
+    ya ~ normal(ea[pa, ka], 1) |> manifest()
+    yb ~ normal(eb[pb, kb], 1) |> manifest()
+  })
+  expect_error(stop_unit_mismatch(cond_model(testlet, d), "theta", 5, "g", 10), "write each column as its own variable", fixed = TRUE)
+  expect_error(cond_ecm(cond_model(groups, d)), "Groups of persons: write one latent variable for all persons.*'Two groups'")
+  # Schools with a slope, read next to the persons or by the prior of the persons: another model than groups of persons
+  d <- c(d, list(sch = rep(1:2, 20), schp = c(1, 2, 1, 2, 1), x = rnorm(40)))
+  schools <- \(theta, mean) eval(bquote(jaba.graph::jaba_model({
+    P ~ inv_wishart(4, I2)
+    u ~ multi_normal(zero, cov = P, dim = 2) |> quadrature()
+    theta ~ normal(.(theta), 1, dim = 5) |> quadrature()
+    y ~ normal(.(mean), 1) |> manifest()
+  })))
+  for (m in list(schools(0, quote(theta[person] + u[sch, 1] + u[sch, 2] * x)), schools(quote(u[schp, 1] + u[schp, 2]), quote(theta[person])))) {
+    expect_error(cond_ecm(cond_model(m, d)), "`u` has 2 and `theta` has 5. The model connects them.*use gibbs\\(\\), nuts\\(\\) or variational\\(\\)$")
+  }
 })
 
 test_that("a bound that depends on an unknown: exact in Gibbs, refused for ECM", {

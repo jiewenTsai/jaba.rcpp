@@ -1,5 +1,9 @@
 # jaba 0.12.0
 
+- The note on `fix()` comes once, at the fit, and only when the prior of the fixed elements has unknown parameters. `print(f)` does not
+  repeat it.
+- The messages on `tie()`, `loglik()`, `mixture()`, `|> grid()`, on groups of persons with a block of latent variables each, and on schools with a
+  random slope next to persons say what to write. `?ecm` says that `uniform()` with an unknown end is for `gibbs()` and `nuts()`.
 - **`summary()` of a fit has other column names.** In all four engines (`ecm()`, `gibbs()`, `variational()`, `nuts()`) the first five
   columns are now `par`, `estimate`, `sd`, `lower`, `upper`, so `rbind(summary(f1)[1:5], summary(f2)[1:5])` works. The old names are gone:
 

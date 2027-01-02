@@ -531,6 +531,5 @@ print.jaba_cond_gibbs <- function(x, ...) {
   if (!is.null(x$alignment) && (x$alignment$n_swapped_draws %||% 0L) > 0L) {
     cat(sprintf("alignment: %s\n", x$alignment$summary))
   }
-  print_held(x$cm)
   invisible(x)
 }

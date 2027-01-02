@@ -8,12 +8,13 @@
 # numbers is for data only
 support_notes <- local({
   row <- function(name, observed, unknown, note) data.frame(name = name, observed = observed, unknown = unknown, note = note)
-  other <- "use jaba.torch"
-  series <- "use nuts(), or variational() when it is not a latent variable"
+  other <- "use variational() or nuts()"
+  series <- "use nuts(), or variational() when the series is a parameter"
   rbind(
     row("half_t_var", "yes", "yes", "a half_t() prior written for the variance"),
     row("flat", "no", "yes", "a prior only"),
     row("half_flat", "no", "yes", "a prior only"),
+    row("uniform", "yes", "yes", "ecm() needs known ends; with an unknown end use gibbs() or nuts()"),
     row("bernoulli", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
     row("categorical", "yes", "yes", "an unknown needs |> enumerate() in ecm()"),
     row("binomial", "yes", "no", "write an unknown count as categorical() with one class per value"),
@@ -66,7 +67,6 @@ dist_label <- function(dist) {
 
 support_modifiers <- local({
   row <- function(name, gibbs, ecm, note = "") data.frame(name = name, gibbs = gibbs, ecm = ecm, note = note)
-  other <- "use jaba.torch"
   rbind(
     row("fix()", "yes", "yes", paste("the fixed values are not data for the unknowns of the prior, unless you write as_data = TRUE;",
       "not with quadrature(), enumerate() or laplace(). A simplex or a matrix is fixed as a whole")),
@@ -80,7 +80,8 @@ support_modifiers <- local({
     row("laplace()", "yes", "yes", paste("ecm(): for a vector with a normal prior that normal, logit or probit rows read",
       "as a sum (a matrix product) or through an index; gibbs() draws the variable")),
     row("variational()", "yes", "no", "gibbs() draws the variable; for ecm() write |> quadrature(); variational inference is in jaba.torch"),
-    row("tie()", "no", "no", paste0("give the shared element one index in `data`, or ", other)),
+    row("tie()", "no", "no", paste("give elements that are equal one index in `data`: with same = c(1, 1, 2) write b ~ normal(0, 2, dim = 2)",
+      "and read b[same[item]]; or use nuts()")),
     row("missing responses", "yes", "yes", "the rows are dropped, with a message"),
     row("missing covariates with a distribution", "yes", "no", "gibbs() draws them; continuous univariate distributions only"),
     row("missing values elsewhere", "no", "no", "drop the rows, or give the variable a distribution")
@@ -608,7 +609,11 @@ gibbs_only_reasons <- function(cm, partial) {
   }
   for (how in setdiff(names(cm$latent), c("quadrature", "sum", "laplace"))) {
     v <- cm$latent[[how]]
-    if (is.character(v)) out <- c(out, sprintf("ecm() cannot integrate `%s` with %s(); write |> quadrature()", v, how))
+    if (is.character(v)) out <- c(out, if (how == "grid") {
+      sprintf("ecm() takes a grid for `%s` in its own argument: write |> latent() in the model and ecm(integral = grid(61))", v)
+    } else {
+      sprintf("ecm() cannot integrate `%s` with %s(); write |> quadrature()", v, how)
+    })
   }
   unique(out)
 }

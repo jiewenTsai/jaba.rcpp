@@ -163,7 +163,7 @@ held_blocks <- function(cm) {
 
 # One line printed for each estimation: whether the fixed elements count as data for the unknowns in the prior.
 # The words are written by jaba.graph and are the same in the three engines
-held_notes <- function(cm) unname(vapply(cm$held, `[[`, character(1), "note"))
+held_notes <- function(cm) unname(unlist(lapply(cm$held, `[[`, "note")))
 
 say_held <- function(cm) {
   for (n in held_notes(cm)) message("jaba: ", n)

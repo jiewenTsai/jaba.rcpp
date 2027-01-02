@@ -1654,7 +1654,7 @@ joint_latent_setup <- function(cm, plan, latent, setup, n_nodes, adaptive = NULL
     }
     ue <- if (lb$update %in% c("mvnormal", "discrete_joint")) lb$unit_elems else matrix(seq_len(lb$n_elem))
     if (!is.null(n_units) && nrow(ue) != n_units) {
-      stop_unit_mismatch(cm, names(unit_of)[length(unit_of)], n_units, v, nrow(ue))
+      stop_unit_mismatch(cm, names(unit_of)[length(unit_of)], n_units, v, nrow(ue), latent)
     }
     n_units <- nrow(ue)
     u <- integer(length(cm$values[[v]]))
@@ -2684,7 +2684,6 @@ print.jaba_cond_ecm <- function(x, ...) {
   if (length(idle) > 0) {
     cat(sprintf("Not read by the likelihood, left at the starting value: %s\n", paste(c(utils::head(idle, 8), if (length(idle) > 8) "..."), collapse = ", ")))
   }
-  print_held(x$cm)
   invisible(x)
 }
 
