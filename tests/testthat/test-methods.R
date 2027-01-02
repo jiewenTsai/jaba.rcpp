@@ -91,7 +91,7 @@ test_that("Gibbs draws carry a class and stay a list", {
   expect_output(print(g), "300 kept draws of 8 monitored elements, 1 chain")
 })
 
-test_that("a mixture left at the symmetric point is reported", {
+test_that("ecm() leaves the symmetric point of a mixture, and reports it when it is the end", {
   set.seed(3)
   N <- 150
   J <- 6
@@ -101,22 +101,29 @@ test_that("a mixture left at the symmetric point is reported", {
   p_true <- rbind(rep(0.2, J), rep(0.8, J))
   y <- stats::rbinom(N * J, 1, p_true[cbind(z[person], item)])
   lca <- jaba.graph::jaba_model({
-    p ~ beta(1, 1, dim = c(2, J))
+    p ~ beta(ab, ab, dim = c(2, J))
     w ~ dirichlet(c(1, 1))
     z ~ categorical(w, dim = N) |> enumerate()
     y ~ bernoulli(p[z[person], item], observed = TRUE)
   })
-  cm <- cond_model(lca, list(y = y, person = person, item = item, N = N, J = J))
-  # Two classes with the same starting values: it stops at the symmetric point
-  expect_warning(fit <- cond_ecm(cm, prior = "ml", init = cm$values), "classes are identical")
-  expect_true(fit$identical_classes)
-  expect_false(fit$converged)
-  expect_output(print(fit), "The classes are identical")
+  d <- list(y = y, person = person, item = item, N = N, J = J, ab = 1)
+  cm <- cond_model(lca, d)
+  # Two classes with the same starting values
+  expect_no_warning(fit <- cond_ecm(cm, prior = "ml", init = cm$values))
+  expect_true(fit$converged)
+  # A prior that holds every p at 0.5 and answers without classes: nothing higher is near
+  d$ab <- 200
+  d$y <- stats::rbinom(N * J, 1, 0.5)
+  same <- cond_model(lca, d)
+  expect_warning(none <- cond_ecm(same, prior = "map", init = same$values), "classes are identical")
+  expect_true(none$identical_classes)
+  expect_false(none$converged)
+  expect_output(print(none), "The classes are identical")
   init <- cm$values
   init$p <- rbind(rep(0.3, J), rep(0.7, J))
   expect_no_warning(fit2 <- cond_ecm(cm, prior = "ml", init = init))
   expect_false(fit2$identical_classes)
-  expect_gt(utils::tail(fit2$objective, 1), utils::tail(fit$objective, 1) + 50)
+  expect_equal(utils::tail(fit2$objective, 1), utils::tail(fit$objective, 1), tolerance = 1e-6)
   expect_equal(sort(rowMeans(fit2$values$p)), c(0.2, 0.8), tolerance = 0.1)
   # The default starting values spread the classes out
   expect_no_warning(own <- cond_ecm(cm, prior = "ml"))
