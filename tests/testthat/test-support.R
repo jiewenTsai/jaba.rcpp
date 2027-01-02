@@ -82,7 +82,12 @@ test_that("the help page shows the table of the code", {
   # roxygen writes `x` as \\code{x}
   plain <- function(x) trimws(gsub("\\\\code\\{([^}]*)\\}", "`\\1`", x))
   text <- plain(readLines(rd))
-  for (what in c("distributions", "modifiers")) expect_equal(setdiff(plain(unlist(strsplit(support_rd(what), "\n"))), text), character())
+  # Distributions that other test files registered are not in the help page
+  own <- sub("^d_", "", names(jaba.graph::registered_distributions()))
+  for (what in c("distributions", "modifiers")) {
+    lost <- setdiff(plain(unlist(strsplit(support_rd(what), "\n"))), text)
+    expect_equal(lost[!gsub("`", "", sub(" .*", "", lost)) %in% own], character())
+  }
 })
 
 test_that("cond_ecm() refuses what only cond_gibbs() can compute", {
