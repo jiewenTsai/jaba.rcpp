@@ -99,8 +99,51 @@ decl_target_nodes <- function(cm, setup, k, values, stacked) {
   x[e, , drop = FALSE]
 }
 
+# The nodes that differ for declaration k. A declaration reads only some of the integrated variables (the answers of a DINA
+# read the attributes, not the ability behind them), so many nodes are the same for it. Returns NULL when all differ, else
+# list(map = for each node the one that stands for it, setup and stacked with those nodes only)
+nodes_of_decl <- function(cm, setup, k, stacked) {
+  cache <- setup$stack_cache
+  key <- paste0("same:", k)
+  if (is.null(cache)) return(NULL)
+  if (!exists(key, envir = cache, inherits = FALSE)) {
+    d <- cm$ir$decls[[k]]
+    Q <- nrow(setup$nodes)
+    reads <- intersect(c(d$target, unlist(lapply(jaba.graph::ir_dist_args(d), all.vars))), names(stacked))
+    at <- rep(1L, Q)
+    for (v in reads) {
+      M <- matrix(stacked[[v]], ncol = Q)
+      id <- match(sum_key <- drop(cos(seq_len(nrow(M))) %*% M), sum_key)  # equal columns have equal sums; the reverse is checked
+      if (!identical(M, M[, id, drop = FALSE])) id <- seq_len(Q)
+      at <- as.integer(interaction(at, id, drop = TRUE))
+    }
+    first <- which(!duplicated(at))
+    out <- NULL
+    if (length(first) < Q) {
+      few <- setup
+      few$nodes <- setup$nodes[first, , drop = FALSE]
+      few$stack_cache <- new.env(parent = emptyenv())
+      out <- list(map = match(at, at[first]), setup = few, stacked = lapply(stacked, \(x) {
+        n <- length(x) / Q
+        array(x[rep((first - 1) * n, each = n) + seq_len(n)], c(if (length(dim(x)) > 1) dim(x)[-length(dim(x))] else n, length(first)))
+      }))
+    }
+    assign(key, out, envir = cache)
+  }
+  get(key, envir = cache, inherits = FALSE)
+}
+
 # The log-likelihood of declaration k at all nodes (n_rows × Q). Same formulas as decl_loglik()
 decl_loglik_nodes <- function(cm, setup, k, values, stacked) {
+  few <- nodes_of_decl(cm, setup, k, stacked)
+  if (!is.null(few)) {
+    out <- decl_loglik_nodes_at(cm, few$setup, k, values, few$stacked)
+    return(if (is.null(out)) NULL else out[, few$map, drop = FALSE])
+  }
+  decl_loglik_nodes_at(cm, setup, k, values, stacked)
+}
+
+decl_loglik_nodes_at <- function(cm, setup, k, values, stacked) {
   d <- cm$ir$decls[[k]]
   if (is_ordinal_dist(d$dist) && !d$truncated) return(ordinal_loglik_nodes(cm, setup, k, values, stacked))
   if (d$truncated || d$dist %in% c("dmnorm", "ddirch", mat_dists) || is_cat_dist(d$dist)) return(NULL)

@@ -192,3 +192,24 @@ test_that("a latent matrix stops with how to write it, and that way of writing w
   })
   expect_true(cond_ecm(cond_model(m, d), n_nodes = 9)$converged)
 })
+
+test_that("a declaration that reads only some integrated variables is computed at the nodes that differ for it", {
+  d <- c(na_d, list(Q = cbind(c(1, 0, 1, 1, 0), c(0, 1, 1, 0, 1))))
+  cm <- cond_model(jaba.graph::jaba_model({
+    s ~ half_normal(2, dim = 2)
+    d0 ~ normal(-1, 1, dim = J)
+    d1 ~ half_normal(2, dim = J)
+    theta ~ normal(0, 1, dim = N) |> quadrature()
+    al ~ bernoulli(logit = s * theta, dim = c(N, 2)) |> enumerate()
+    x ~ bernoulli(logit = d0[item] + d1[item] * al[person, 1]^Q[item, 1] * al[person, 2]^Q[item, 2], observed = TRUE)
+  }), d)
+  setup <- ecm_setup(cm, cond_plan(cm), "map", 5, FALSE)
+  setup$stack_cache <- new.env(parent = emptyenv())
+  setup$stack_init <- cm$values
+  st <- stacked_of(setup)
+  for (k in which(vapply(cm$ir$decls, `[[`, "", "target") %in% c("x", "al"))) {
+    few <- nodes_of_decl(cm, setup, k, st)
+    if (cm$ir$decls[[k]]$target == "x") expect_equal(nrow(few$setup$nodes), 4) else expect_null(few)
+    expect_equal(decl_loglik_nodes(cm, setup, k, cm$values, st), decl_loglik_nodes_at(cm, setup, k, cm$values, st))
+  }
+})
