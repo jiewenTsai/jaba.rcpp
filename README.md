@@ -1,4 +1,4 @@
-# jaba
+# jaba.rcpp
 
 English | [繁體中文](README.zh-TW.md)
 
@@ -42,10 +42,10 @@ remotes::install_github("jiewenTsai/jaba.rcpp")
 | Package | Language | Role |
 |---|---|---|
 | **[jaba.graph](https://github.com/jiewenTsai/jaba.graph)** | R | Shared model DSL, `jaba_graph()`, 5-slot GLLVAM view/spec exporter, and post-processing generics. |
-| **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`cvb`, `iwvi`), `jaba.graph`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
-| **[jaba.torch](https://github.com/jiewenTsai/jaba.torch)** | R | Thin R bridge (`cmdstanr`-style) running a fork-safe persistent Python worker synced from `pyjaba` (`cvb()`, `iwvi()`). |
+| **[pyjaba](https://github.com/jiewenTsai/pyjaba)** | Python | Standalone float64 PyTorch + SciPy 3-layer GLLVAM & MADL inference engine (`variational`), `jaba.graph`-compatible DSL, native `torch.nn.Module` API, and 5 extension registries. |
+| **[jaba.torch](https://github.com/jiewenTsai/jaba.torch)** | R | Thin R bridge (`cmdstanr`-style) running a fork-safe persistent Python worker synced from `pyjaba` (`variational()`). |
 | **[jaba.nuts](https://github.com/jiewenTsai/jaba.nuts)** | R | Writes a `jaba_graph()` as a Stan program (`stan_code()`) and samples it with CmdStan: `nuts()`. |
-| **[jaba](https://github.com/jiewenTsai/jaba.rcpp)** | R / Rcpp | **This package.** Self-contained C++ `gibbs()` (universal MCMC fallback) and `ecm()` (MAP/ML/CML) engine planned from the graph. |
+| **[jaba.rcpp](https://github.com/jiewenTsai/jaba.rcpp)** | R / Rcpp | **This package.** `ecm()` (posterior mode, marginal or conditional maximum likelihood) and `gibbs()` in C++. |
 | **[jw.tutor](https://github.com/jiewenTsai/jw.tutor)** | R | Tutorials for `jaba` in English and in Chinese. |
 
 ## Quick start

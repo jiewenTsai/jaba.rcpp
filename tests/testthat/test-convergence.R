@@ -40,6 +40,7 @@ test_that("coda and posterior get the chains", {
     expect_equal(summary(x)$statistics[, "Mean"], colMeans(f$draws))
   }
   if (requireNamespace("posterior", quietly = TRUE)) {
+    f <- jaba.graph::fit(jaba.graph::jaba_graph(model_2pl, sim_2pl(N = 30, J = 4)), gibbs(draws = 30, warmup = 50, chains = 3))
     x <- posterior::as_draws(f)
     expect_equal(posterior::nchains(x), 3)
     expect_equal(posterior::niterations(x), 30)

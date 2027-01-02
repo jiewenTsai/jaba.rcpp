@@ -3,12 +3,9 @@
 \name{jaba-convert}
 \alias{jaba-convert}
 \alias{as.mcmc.list.jaba_cond_gibbs}
-\alias{as_draws.jaba_cond_gibbs}
-\title{Draws for coda and posterior}
+\title{Draws for coda}
 \usage{
 \method{as.mcmc.list}{jaba_cond_gibbs}(x, ...)
-
-\method{as_draws}{jaba_cond_gibbs}(x, ...)
 }
 \arguments{
 \item{x}{The result of \code{fit(g, gibbs())}.}
@@ -16,12 +13,9 @@
 \item{...}{Not used.}
 }
 \value{
-An \code{mcmc.list}, or a \code{draws_array}.
+An \code{mcmc.list}.
 }
 \description{
-\code{coda::as.mcmc.list()} and \code{posterior::as_draws()} work on the result of
-\code{fit(g, gibbs())}, one chain per chain. So the functions
-of these packages can be used on the draws, such as
-\code{posterior::summarise_draws(posterior::as_draws(fit))} or
-\code{coda::gelman.diag(coda::as.mcmc.list(fit))}.
+\code{coda::as.mcmc.list()} works on the result of \code{fit(g, gibbs())}, one chain per chain, so the functions of coda can be used on
+the draws, such as \code{coda::gelman.diag(coda::as.mcmc.list(fit))}. For posterior see \code{\link[jaba.graph:as_draws.jaba_graph_fit]{jaba.graph::as_draws.jaba_graph_fit()}}.
 }
