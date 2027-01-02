@@ -1,5 +1,7 @@
 # jaba 0.12.0
 
+- `ecm()` fits testlet models with an sd for each testlet, and persons in schools, as they are written. Two integrated normal
+  variables of different lengths are standardised first, so that the two-dimensional reduction of the bifactor model applies.
 - A distribution from `register_distribution()` is treated as a built-in one. With `location =` and `scale =` stated, `ecm()` takes
   its steps in the unit of the data; for data in the millions it used to warn, wrongly, that there is no maximum. Starting
   values outside its range stop. With `discrete = TRUE`, data that are not whole numbers and its use for an unknown stop.

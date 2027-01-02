@@ -220,7 +220,7 @@ check_control <- function(control, f, name, taken) {
 
 fit_graph.jaba_method_ecm <- function(method, g) in_new_words({
   how <- ecm_nodes(jaba.graph::graph_integrals(g, method$integral))
-  cm <- graph_cond_model(g, method$integral)
+  cm <- graph_cond_model(g, method$integral, standard = TRUE)
   fit <- do.call(cond_ecm, c(list(cm, prior = method$objective, max_iter = method$args$max_iter, m_step = method$args$m_step),
     if (!is.null(method$args$init)) list(init = graph_init(cm, method$args$init)), how, method$args$control))
   if (is.null(how$adaptive) && is.null(method$args$control$adaptive)) say_grid(fit, g)
@@ -317,13 +317,13 @@ ecm_nodes <- function(how) {
   c(if (length(n) > 0L) list(n_nodes = n), if (any(c("grid", "quadrature") %in% type)) list(adaptive = "quadrature" %in% type))
 }
 
-graph_cond_model <- function(g, integral) {
+graph_cond_model <- function(g, integral, standard = FALSE) {
   # The numbers of nodes are given by an argument, the marks of the model hold only the kind
   plain <- lapply(jaba.graph::graph_integrals(g, integral), \(x) if (x$name == "laplace") jaba.graph::laplace() else jaba.graph::quadrature())
   model <- jaba.graph::graph_marked_model(g, if (length(plain) > 0L) plain)
   cml <- jaba.graph::graph_with(g, "condition_out")
   # How many rows were removed has already been printed by fit()
-  withCallingHandlers(cond_model(model, g$data, coords = g$coords, cml = if (length(cml) > 0L) cml),
+  withCallingHandlers(cond_model(model, g$data, coords = g$coords, cml = if (length(cml) > 0L) cml, standard = standard),
     message = \(m) if (grepl("rows are left out", conditionMessage(m), fixed = TRUE)) invokeRestart("muffleMessage"))
 }
 

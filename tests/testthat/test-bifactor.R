@@ -85,3 +85,49 @@ test_that("bifactor refuses adaptive quadrature; xpd scores are per person", {
   expect_length(lp, dd$N)
   expect_equal(sum(lp), tail(fit$objective, 1), tolerance = 1e-8)
 })
+
+test_that("two integrated variables of different lengths: ecm() standardises them, with the same likelihood", {
+  set.seed(15)
+  N <- 300
+  testlet <- rep(1:2, each = 4)
+  Y <- matrix(rbinom(N * 8, 1, plogis(rnorm(N, 0, 1.2) + (matrix(rnorm(2 * N), N) %*% diag(c(0.6, 1)))[, testlet])), N)
+  d <- list(y = c(Y), person = rep(1:N, 8), item = rep(1:8, each = N), N = N, J = 8, testlet = testlet)
+  fit_ml <- \(m, d) suppressMessages(jaba.graph::fit(jaba.graph::jaba_graph(m, d), ecm("ml", control = list(tol = 1e-10))))
+  as_written <- fit_ml(jaba.graph::jaba_model({
+    b ~ normal(0, 3, dim = J)
+    s ~ half_normal(2)
+    s_t ~ half_normal(1, dim = 2)
+    theta ~ normal(0, s, dim = N) |> latent()
+    gam ~ normal(0, s_t, dim = c(N, 2)) |> latent()
+    y ~ bernoulli(logit = theta[person] + gam[person, testlet[item]] - b[item]) |> manifest()
+  }), d)
+  by_hand <- fit_ml(jaba.graph::jaba_model({
+    b ~ normal(0, 3, dim = J)
+    s ~ half_normal(2)
+    s_t ~ half_normal(1, dim = 2)
+    theta ~ normal(0, 1, dim = N) |> latent()
+    gam ~ normal(0, 1, dim = c(N, 2)) |> latent()
+    y ~ bernoulli(logit = s * theta[person] + s_t[testlet[item]] * gam[person, testlet[item]] - b[item]) |> manifest()
+  }), d)
+  expect_false(is.null(as_written$setup$bifactor))
+  expect_equal(as.numeric(logLik(as_written)), as.numeric(logLik(by_hand)), tolerance = 1e-8)
+  expect_equal(coef(as_written), coef(by_hand), tolerance = 1e-4)
+})
+
+test_that("standard_latents(): the variable that the other one reads comes first, in any order of the lines", {
+  standard <- \(code, given = character()) jaba.rcpp:::standard_latents(code, list(quadrature = c("theta", "u")), given, list(school = rep(1:3, 3)))
+  code <- quote({
+    for (i in 1L:18L) y[i] ~ dbern(prob = ilogit(theta[person[i]] - b))
+    for (i in 1L:9L) theta[i] ~ dnorm(mean = u[school[i]], sd = s)
+    for (k in 1L:3L) u[k] ~ dnorm(mean = 0, sd = tau)
+  })
+  expect_identical(standard(code), quote({
+    for (k in 1L:3L) u[k] ~ dnorm(mean = 0, sd = 1)
+    for (i in 1L:9L) theta[i] ~ dnorm(mean = 0, sd = 1)
+    for (i in 1L:18L) y[i] ~ dbern(prob = ilogit(0 + tau * u[school[person[i]]] + s * theta[person[i]] - b))
+  }))
+  expect_identical(standard(code, given = "theta"), code)
+  # The same number of elements: the form stays
+  code[[4]][[3]] <- quote(1L:9L)
+  expect_identical(standard(code), code)
+})

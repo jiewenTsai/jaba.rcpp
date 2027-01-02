@@ -14,6 +14,35 @@
 # The weights of each unit sum to 1, and after summing over r they do not depend on s (the posterior
 # distribution of g is the same for every group), so the CM steps use weights[unit, node] as usual
 
+# The reduction needs constant priors. Rule: when exactly two normal variables are integrated and they have different numbers
+# of elements, x[i] ~ normal(m, s) with an m or s that is not a number becomes x[i] ~ normal(0, 1), and every line that reads
+# x[i] reads m + s * x[i] instead. Testlets (an sd for each column of an N x S matrix) and persons in schools (the mean of one
+# variable is the other) then have the shape of a bifactor. The likelihood is the same function of the parameters.
+# Two variables with the same number of elements keep their form: the joint grid takes it, and m and s have steps in closed
+# form there. In the fit, x is the standard normal variable; so a variable with values given on its own scale (`given`: fix(),
+# ordered(), starting values) keeps its form too. `code` has no `<-` lines left
+standard_latents <- function(code, latent, given, data) {
+  stmts <- as.list(code)[-1]
+  lines <- lapply(stmts, unloop)
+  at <- match(latent$quadrature, vapply(lines, \(u) lhs_name(u$stmt[[2]]), ""))
+  if (length(at) != 2 || length(latent$sum) > 0 || any(latent$quadrature %in% given)) return(code)
+  prior <- lapply(lines[at], \(u) u$stmt[[3]])
+  size <- vapply(lines[at], \(u) prod(vapply(u$ranges, \(r) length(eval(r, data, baseenv())), 1)), 1)
+  if (size[1] == size[2] || !all(vapply(prior, \(p) identical(p[[1]], as.name("dnorm")), NA))) return(code)
+  # A variable comes before the one whose prior reads it
+  if (latent$quadrature[2] %in% all.vars(prior[[1]])) at <- rev(at)
+  out <- unlist(lapply(at, \(k) {
+    x <- lines[[k]]$stmt[[2]]
+    p <- lines[[k]]$stmt[[3]]
+    if (length(all.vars(p)) == 0) return(stmts[k])
+    lapply(list(call("~", x, quote(dnorm(mean = 0, sd = 1))), call("<-", x, call("+", p$mean, call("*", p$sd, x)))), \(s) {
+      for (j in rev(seq_along(lines[[k]]$vars))) s <- call("for", as.name(lines[[k]]$vars[j]), lines[[k]]$ranges[[j]], s)
+      s
+    })
+  }))
+  inline_determ(as.call(c(as.name("{"), out, stmts[-at])), data)
+}
+
 # Recognises the shape of a bifactor; if it is not one, returns NULL and leaves it to the general joint
 # integration
 bifactor_shape <- function(cm, plan, latent) {

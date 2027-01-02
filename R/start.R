@@ -112,9 +112,10 @@ start_data <- function(cm, plan, n_pass = 5) {
   center <- center[lengths(center) > 0]
   if (length(shift) + length(scale) + length(rate) + length(place) + length(means) == 0) return(NULL)
   values <- cm$values
-  # Parameters with a flat prior have no conditional normal to use, so take Newton steps
+  # Parameters with a flat prior, or a likelihood that is not normal in them, have no conditional normal: one Newton step in each
+  # pass. It is a start, and two that do the same work (the guessing and the difficulty of an item, without ability) never settle
   units <- param_units(cm, plan, cm$values)
-  climb <- \(b) as.numeric(cm_newton(cm, setup, with_units(list(b), units)[[1]], values, NULL, n_steps = 20)[[b$var]])
+  climb <- \(b) as.numeric(cm_newton(cm, setup, with_units(list(b), units)[[1]], values, NULL, n_steps = 1)[[b$var]])
   for (pass in seq_len(n_pass)) {
     old <- values
     for (b in shift) {

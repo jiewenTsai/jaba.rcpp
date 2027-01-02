@@ -12,12 +12,13 @@
 # enter the objective of ml and map and logLik(), but nobs() does not count them). When only a part of a row of
 # multi_normal() is fixed, the free elements get their own marginal normal, not the conditional distribution given
 # the fixed ones
-cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL, coords = NULL) {
+# standard: for ecm(); two integrated variables of different lengths are standardised where that helps (standard_latents())
+cond_model <- function(model, data, inits = list(), strict = TRUE, cml = NULL, coords = NULL, standard = FALSE) {
   # The labels of jaba_data() go along with the data
-  keep_seed(cond_model_impl(model, data, inits, strict, cml, coords %||% attr(data, "coords")))
+  keep_seed(cond_model_impl(model, data, inits, strict, cml, coords %||% attr(data, "coords"), standard))
 }
 
-cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
+cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL, standard = FALSE) {
   # Before planning: forms that the engine cannot compute, missing values and indices out of range are all handled here
   # (R/support.R)
   filled <- fill_missing(model, data)
@@ -26,6 +27,10 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   if (length(translated$tie) > 0) check_support(call("~", as.name(names(translated$tie)[1]), quote(tie(x, y))), data)
   censored <- join_censored(translated$code, data, utils::modifyList(data, c(translated$constants, translated$data)))
   translated$code <- inline_determ(censored$code, censored$data)
+  if (standard) {
+    given <- c(names(translated$fixed), names(translated$ordered), names(inits))
+    translated$code <- standard_latents(translated$code, translated$latent, given, censored$data)
+  }
   missing <- drop_missing(translated$code, censored$data)
   check_reads(missing$code, missing$data, missing$partial, translated$fixed)
   ir_data <- missing$data
