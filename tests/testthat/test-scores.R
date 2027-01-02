@@ -42,7 +42,7 @@ test_that("probit cumulative responses: Jeffreys MAP differs from Warm WLE", {
     a ~ normal(1, 1, dim = J, lower = 0)
     cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_probit(eta = a[item] * theta[person], cutpoints = cc[item, ], observed = TRUE)
+    y ~ ordered_probit(eta = a[item] * theta[person], cutpoints = cc[item, ]) |> manifest()
   })
   d <- sim_poly(N = 40, type = "grm")
   f <- shell_fit(m, d)

@@ -53,7 +53,7 @@ test_that("classes: loo works with both likelihoods, and there are no scores", {
     w ~ dirichlet(rep(2, K))
     p ~ beta(2, 2, dim = c(J, K))
     cls ~ categorical(w, dim = N) |> enumerate()
-    y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+    y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
   })
   g <- cond_gibbs(cond_model(m, d), n_iter = 80, n_burn = 40)
   for (type in c("marginal", "conditional")) expect_true(all(is.finite(suppressWarnings(loo::waic(g, type = type))$estimates)))

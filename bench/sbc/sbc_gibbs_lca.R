@@ -18,7 +18,7 @@ model <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(1, K))
   p ~ beta(1, 1, dim = c(J, K))
   cls ~ categorical(w, dim = N)
-  y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+  y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
 })
 person <- rep(seq_len(set$N), times = set$J)
 item <- rep(seq_len(set$J), each = set$N)

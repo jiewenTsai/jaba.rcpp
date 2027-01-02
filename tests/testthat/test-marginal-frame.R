@@ -51,7 +51,7 @@ model_ri <- jaba.graph::jaba_model({
   sg ~ normal(0, 1, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, sg, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 
 test_that("a grid that depends on the parameters is placed again for every set of values", {

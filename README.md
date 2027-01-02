@@ -71,7 +71,7 @@ model <- jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 g <- jaba_graph(model, data)
 
@@ -185,7 +185,7 @@ first. The same in C++, and an M step: `file.show(system.file("examples", "draw_
 rasch <- jaba_model({
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 f_rasch <- fit(jaba_graph(rasch, data) |> integrate_out(theta), ecm("ml"))
 set.seed(1)
@@ -251,7 +251,7 @@ lca <- jaba_model({
   w ~ dirichlet(rep(1, K))
   p ~ beta(1, 1, dim = c(J, K))
   cls ~ categorical(w, dim = N)
-  y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+  y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
 })
 
 # normal mixture
@@ -260,14 +260,14 @@ gmm <- jaba_model({
   mu ~ normal(0, 5, dim = K)
   s2 ~ inv_gamma(3, 2)
   z ~ categorical(w, dim = N)
-  x ~ normal(mu[z], sqrt(s2), observed = TRUE)
+  x ~ normal(mu[z], sqrt(s2)) |> manifest()
 })
 
 # binary attributes (the skeleton of DINA, with guessing and slipping fixed)
 skeleton <- jaba_model({
   pa ~ beta(2, 2, dim = J)
   al ~ bernoulli(pa, dim = c(N, J))
-  y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)
+  y ~ bernoulli(p = 0.2 + 0.6 * al[person, item]) |> manifest()
 })
 ```
 
@@ -291,7 +291,7 @@ cfa <- jaba_model({
   psi ~ inv_gamma(2, 1, dim = J)
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   eta ~ multi_normal(zero, cov = Phi, dim = N)
-  y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
+  y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item])) |> manifest()
 })
 ```
 
@@ -320,7 +320,7 @@ cfa_ml <- jaba_model({
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   eta ~ multi_normal(zero, cov = Phi, dim = N)
   y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * lam[item]) * eta[person, fac[item]],
-    sqrt(psi[item]), observed = TRUE)
+    sqrt(psi[item])) |> manifest()
 })
 fit_cfa <- fit(jaba_graph(cfa_ml, cfa_data) |> integrate_out(eta), ecm("ml", quadrature(5), control = list(tol = 1e-9)))
 sprintf("%.3f", tail(fit_cfa$objective, 1))     # the marginal log-likelihood
@@ -350,7 +350,7 @@ growth <- jaba_model({
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   psi ~ inv_gamma(2, 1)
   b ~ multi_normal(mu, cov = Phi, dim = N)
-  y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
+  y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi)) |> manifest()
 })
 ```
 
@@ -398,7 +398,7 @@ model_curve <- jaba_model({
   w        ~ normal(0, curve_sd, dim = K)                # the bends
   curve   <- slope * line + wiggle %*% w
   theta    ~ normal(curve, 1, dim = N)
-  y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+  y        ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
 })
 g_curve <- jaba_graph(model_curve, list(y = y, person = person, item = item, N = N, J = J,
   line = sm$line, wiggle = sm$wiggle, K = sm$K))
@@ -538,7 +538,7 @@ rasch_sd <- jaba_model({
   b ~ normal(0, 3, dim = J)
   sigma ~ gamma(2, 1)
   theta ~ normal(0, sigma, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 fit_rasch <- fit(jaba_graph(rasch_sd, rasch_data) |> integrate_out(theta), ecm("ml", control = list(tol = 1e-10)))
 sprintf("%.4f", logLik(fit_rasch))

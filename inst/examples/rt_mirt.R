@@ -19,8 +19,8 @@ mirt_rt_model <- jaba_model({
   theta1 ~ normal(0, 1, dim = N)
   theta2 ~ normal(r * theta1, sqrt(1 - r^2), dim = N)
   zeta ~ normal(c1 * theta1 + c2 * theta2, sqrt(v), dim = N)
-  y ~ bernoulli(logit = Q1[item] * a1[item] * theta1[person] + Q2[item] * a2[item] * theta2[person] + xi[item, 1], observed = TRUE)
-  lt ~ normal(xi[item, 2] - zeta[person], sigma[item], observed = TRUE)
+  y ~ bernoulli(logit = Q1[item] * a1[item] * theta1[person] + Q2[item] * a2[item] * theta2[person] + xi[item, 1]) |> manifest()
+  lt ~ normal(xi[item, 2] - zeta[person], sigma[item]) |> manifest()
 })
 
 # the design of the paper: correlation .3 between the abilities, -.3 between ability and speed,

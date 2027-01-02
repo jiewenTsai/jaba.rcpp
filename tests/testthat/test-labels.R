@@ -14,7 +14,7 @@ model_label <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   s ~ half_normal(1)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = s * theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = s * theta[person] - b[item]) |> manifest()
 })
 
 test_that("a factor index gives the names of the elements in every method", {
@@ -41,7 +41,7 @@ test_that("coords names the dimensions, for vectors and matrices", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = "item")
     L ~ normal(0, 1, dim = c("item", "time"))
-    y ~ normal(b[item] + L[item, time], 1, observed = TRUE)
+    y ~ normal(b[item] + L[item, time], 1) |> manifest()
   })
   d <- list(y = c(0.3, -0.2, 0.5, 0.1), item = c("item01", "item02", "item01", "item02"), time = c(1, 1, 2, 2))
   cm <- cond_model(m, d, coords = list(item = items[1:2], time = 1:2))

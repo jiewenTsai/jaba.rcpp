@@ -9,14 +9,14 @@ cfa_eight <- jaba.graph::jaba_model({
   psi ~ inv_gamma(3, 1, dim = J)
   Phi ~ inv_wishart(nu = 5, Sigma = I2)
   eta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
-  y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * l[item]) * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
+  y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * l[item]) * eta[person, fac[item]], sqrt(psi[item])) |> manifest()
 })
 growth_eight <- jaba.graph::jaba_model({
   mu ~ normal(0, 3, dim = 2)
   psi ~ inv_gamma(3, 1)
   Phi ~ inv_wishart(nu = 5, Sigma = I2)
   eta ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()
-  y ~ normal(eta[person, 1] + eta[person, 2] * tm[item], sqrt(psi), observed = TRUE)
+  y ~ normal(eta[person, 1] + eta[person, 2] * tm[item], sqrt(psi)) |> manifest()
 })
 
 d_inv_gamma <- \(x, a, b) a * log(b) - lgamma(a) - (a + 1) * log(x) - b / x
@@ -123,7 +123,7 @@ test_that("CFA: a Heywood case is reported", {
     nu ~ normal(0, 2, dim = J)
     psi ~ inv_gamma(3, 1, dim = J)
     eta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ normal(nu[item] + l[item] * eta[person], sqrt(psi[item]), observed = TRUE)
+    y ~ normal(nu[item] + l[item] * eta[person], sqrt(psi[item])) |> manifest()
   })
   # Likelihood written by hand: the closer the residual variance is to 0, the higher
   S <- crossprod(scale(Y, scale = FALSE)) / 60
@@ -146,14 +146,14 @@ test_that("Geweke: CFA and growth curve with short chains reproduce the prior", 
     psi ~ inv_gamma(6, 3, dim = J)
     Phi ~ inv_wishart(nu = 12, Sigma = S)
     eta ~ multi_normal(zero, cov = Phi, dim = N)
-    y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * l[item]) * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
+    y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * l[item]) * eta[person, fac[item]], sqrt(psi[item])) |> manifest()
   })
   growth <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2)
     psi ~ inv_gamma(6, 3)
     Phi ~ inv_wishart(nu = 12, Sigma = S)
     eta ~ multi_normal(mu, cov = Phi, dim = N)
-    y ~ normal(eta[person, 1] + eta[person, 2] * tm[item], sqrt(psi), observed = TRUE)
+    y ~ normal(eta[person, 1] + eta[person, 2] * tm[item], sqrt(psi)) |> manifest()
   })
   set.seed(54)
   d <- list(y = rnorm(20), person = rep(1:5, 4), item = rep(1:4, each = 5), N = 5, S = diag(9, 2))

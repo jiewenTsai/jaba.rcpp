@@ -19,7 +19,7 @@ test_that("marginal log-likelihood, loo and waic work with fix(as_data = TRUE) a
     v ~ inv_gamma(3, 2)
     s ~ half_normal(1)
     u ~ normal(mu, sqrt(v), dim = J) |> fix(fu, as_data = TRUE)
-    y ~ normal(u[g], s, observed = TRUE)
+    y ~ normal(u[g], s) |> manifest()
   }), d)
   set.seed(2)
   G <- quietly(cond_gibbs(cm, n_iter = 300, n_burn = 50))
@@ -42,7 +42,7 @@ test_that("prior = \"ml\": hyperparameters that the likelihood does not read giv
     vb ~ inv_gamma(3, 2)
     b ~ normal(mb, sqrt(vb), dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   }), d)
   r <- caught(cond_ecm(cm, prior = "ml"))
   expect_identical(r$w, character())
@@ -63,7 +63,7 @@ test_that("cond_se(): an estimate on a bend of a parameter has no standard error
   known <- quietly(cond_ecm(cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] + b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] + b[item]) |> manifest()
   }), d)))
   right <- cond_se(known)$se$b
   for (slope in expression(pmin(a, 1), ifelse(a < 1, a, 1), 1 - abs(a - 0.7))) {
@@ -71,7 +71,7 @@ test_that("cond_se(): an estimate on a bend of a parameter has no standard error
       a ~ normal(0.4, 1)
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = .(slope) * theta[person] + b[item], observed = TRUE)
+      y ~ bernoulli(logit = .(slope) * theta[person] + b[item]) |> manifest()
     }))), d)))
     for (method in c("auto", "hessian", "louis")) for (h in c(1e-3, 1e-4)) {
       s <- caught(cond_se(fit, method = method, h = h))
@@ -95,7 +95,7 @@ test_that("cond_se(): away from the bend nothing changes", {
       a ~ normal(0.4, 1)
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = .(slope) * theta[person] + b[item], observed = TRUE)
+      y ~ bernoulli(logit = .(slope) * theta[person] + b[item]) |> manifest()
     }))), d)))))
     expect_identical(s$w, character())
     s$v$se_vector
@@ -124,7 +124,7 @@ test_that("cond_se(): a bend inside the step of the differences is seen, one fur
     fit <- cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       a ~ normal(0.4, 0.6)
       k ~ normal(0, 1)
-      y ~ normal(k + pmax(a, .(0.4 + 0.6 * off)), 1, observed = TRUE)
+      y ~ normal(k + pmax(a, .(0.4 + 0.6 * off)), 1) |> manifest()
     }))), list(y = y)))
     caught(cond_se(fit))
   }
@@ -149,7 +149,7 @@ test_that("a parameter at its maximum on a bend is not said to run away", {
   r <- caught(cond_ecm(cond_model(jaba.graph::jaba_model({
     a ~ normal(0, 2)
     e ~ normal(0, 3e6)
-    y ~ bernoulli(logit = a + ifelse(e < cut, e, cut) * x, observed = TRUE)
+    y ~ bernoulli(logit = a + ifelse(e < cut, e, cut) * x) |> manifest()
   }), d)))
   expect_false(any(grepl("no maximum inside the range", r$w)))
 })
@@ -160,7 +160,7 @@ test_that("a scale on the flat side of pmax() starts from the size of the data",
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 5000)
     s ~ half_normal(500)
-    y ~ normal(mu, pmax(s, 20), observed = TRUE)
+    y ~ normal(mu, pmax(s, 20)) |> manifest()
   })
   r <- caught(cond_ecm(cond_model(m, list(y = y)), prior = "ml"))
   expect_identical(r$w, character())
@@ -180,17 +180,17 @@ test_that("the messages for ordered() and quadrature() with fix() say what to wr
   expect_error(cond_model(jaba.graph::jaba_model({
     k ~ normal(0, 2, dim = c(J, K)) |> ordered() |> fix(fk)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_logistic(eta = theta[person], cutpoints = k[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = theta[person], cutpoints = k[item, ]) |> manifest()
   }), d), "`k` cannot have both ordered() and fix(). Leave ordered() out", fixed = TRUE)
   expect_error(cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> fix(ft) |> quadrature()
-    y ~ normal(theta[person] - b[item], 1, observed = TRUE)
+    y ~ normal(theta[person] - b[item], 1) |> manifest()
   }), d), "leave the integration out and use gibbs()", fixed = TRUE)
   cm <- cond_model(jaba.graph::jaba_model({
     k ~ normal(0, 2, dim = c(J, K)) |> fix(fk)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_logistic(eta = theta[person], cutpoints = k[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = theta[person], cutpoints = k[item, ]) |> manifest()
   }), d, inits = list(k = matrix(rep(c(-1, 1), each = J), J)), strict = FALSE)
   fit <- caught(quietly(cond_ecm(cm)))$v
   expect_true(fit$converged)

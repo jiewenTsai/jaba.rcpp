@@ -3,7 +3,7 @@
 
 nn_reg <- jaba.graph::jaba_model({
   be ~ normal(0, 100, dim = 2, lower = 0)
-  y ~ normal(X %*% be, 1, observed = TRUE)
+  y ~ normal(X %*% be, 1) |> manifest()
 })
 nn_data <- function() {
   set.seed(1)
@@ -37,7 +37,7 @@ test_that("bounds: ECM does not stay at a corner that is not the constrained max
   best <- nn_best(d)
   m <- jaba.graph::jaba_model({
     be ~ normal(0, 100, dim = 2)
-    y ~ normal(be[1] * x1 + be[2] * x2, 1, observed = TRUE)
+    y ~ normal(be[1] * x1 + be[2] * x2, 1) |> manifest()
   })
   cm <- cond_model(m, d)
   for (accelerate in c(TRUE, FALSE)) {
@@ -57,7 +57,7 @@ test_that("3PL MAP: random starts stop only where the hand-written objective is 
     b ~ normal(0, 2, dim = J)
     c0 ~ beta(5, 17, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(p = c0[item] + (1 - c0[item]) * plogis(a[item] * (theta[person] - b[item])), observed = TRUE)
+    y ~ bernoulli(p = c0[item] + (1 - c0[item]) * plogis(a[item] * (theta[person] - b[item]))) |> manifest()
   })
   set.seed(1)
   N <- 300
@@ -101,7 +101,7 @@ test_that("ordered() means read through a class index are estimated", {
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10, dim = 2) |> ordered()
     k ~ categorical(c(0.4, 0.6), dim = N) |> enumerate()
-    y ~ normal(mu[k[id]], 1, observed = TRUE)
+    y ~ normal(mu[k[id]], 1) |> manifest()
   })
   set.seed(3)
   y <- c(rnorm(40, -2), rnorm(60, 2))

@@ -23,8 +23,7 @@ model_mgrm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = c(J, 2)) |> fix(fa)
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
   theta ~ multi_normal(zero, cov = R, dim = N) |> quadrature()
-  y ~ ordered_logistic(eta = a[item, 1] * theta[person, 1] + a[item, 2] * theta[person, 2], cutpoints = cc[item, ],
-    observed = TRUE)
+  y ~ ordered_logistic(eta = a[item, 1] * theta[person, 1] + a[item, 2] * theta[person, 2], cutpoints = cc[item, ]) |> manifest()
 })
 
 test_that("multidimensional GRM: ECM matches mirt graded with the factor correlation fixed", {

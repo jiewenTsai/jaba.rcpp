@@ -26,7 +26,7 @@ unmarked <- jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 g <- sec(fit(jaba_graph(unmarked, d), gibbs(draws = 1500, warmup = 500, chains = 1)))
 cat(sprintf("2PL N 200 J 8, 1500 draws after 500: %.2f s\n", g$s))

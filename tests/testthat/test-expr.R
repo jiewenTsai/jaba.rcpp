@@ -47,15 +47,15 @@ test_that("matrix products and inprod() are taken row by row", {
   forms <- list(
     jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
-      y ~ normal(X %*% b, 1, observed = TRUE)
+      y ~ normal(X %*% b, 1) |> manifest()
     }),
     jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
-      y ~ normal(inprod(X[row, ], b[1:3]), 1, observed = TRUE)
+      y ~ normal(inprod(X[row, ], b[1:3]), 1) |> manifest()
     }),
     jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
-      y ~ normal(sum(X[row, ] * b[1:3]), 1, observed = TRUE)
+      y ~ normal(sum(X[row, ] * b[1:3]), 1) |> manifest()
     })
   )
   for (m in forms) {
@@ -79,7 +79,7 @@ test_that("a regression written as X %*% b samples the closed-form posterior", {
   y <- c(X %*% c(0.5, -1, 0.8)) + rnorm(N)
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = 3)
-    y ~ normal(X %*% b, 1, observed = TRUE)
+    y ~ normal(X %*% b, 1) |> manifest()
   })
   g <- cond_gibbs(cond_model(m, list(X = X, y = y)), n_iter = 5000, n_burn = 500)
   V <- solve(crossprod(X) + diag(3) / 4)

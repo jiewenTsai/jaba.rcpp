@@ -7,7 +7,7 @@ held_model <- function(as_data) {
     s2 ~ inv_gamma(3, 2)
     b ~ normal(mu, sqrt(s2), dim = J) |> fix(fb, as_data = .(as_data))
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })))
 }
 
@@ -122,7 +122,7 @@ test_that("cond_gibbs(): both samplers agree with a grid over the hyperparameter
     mu ~ normal(0, 2)
     b ~ normal(mu, 0.5, dim = J) |> fix(fb, as_data = .(as_data))
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })))
   free <- is.na(d$fb)
   # Posterior of the three free difficulties: for each mu the integral over b has no closed form, so the reference is
@@ -165,7 +165,7 @@ test_that("a variable with all elements fixed keeps its name in tables, draws an
     a ~ lognormal(la, 0.5, dim = J) |> fix(a0, as_data = .(as_data))
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item]) |> manifest()
   })))
   a0 <- c(1, 0.8, 1.2, 1, 1.5)
   for (as_data in c(FALSE, TRUE)) {
@@ -248,7 +248,7 @@ test_that("multi_normal(): some elements of a row are fixed", {
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 3)
     x ~ multi_normal(mu, R0, dim = N) |> fix(fx)
-    y ~ normal(x[i, k], 0.8, observed = TRUE)
+    y ~ normal(x[i, k], 0.8) |> manifest()
   })
   cm <- cond_model(m, d)
   expect_lt(max(abs(cond_check_conditionals(cm))), 1e-8)
@@ -300,7 +300,7 @@ test_that("classes and probability vectors: fixed elements", {
       w ~ dirichlet(a)
       p ~ dirichlet(cc, dim = 2) |> fix(pf, as_data = .(as_data))
       z ~ categorical(w, dim = N) |> fix(zf, as_data = .(as_data))
-      y ~ categorical(p[z, ], observed = TRUE)
+      y ~ categorical(p[z, ]) |> manifest()
     })))
     cm <- cond_model(m, d)
     plan <- cond_plan(cm)
@@ -323,7 +323,7 @@ test_that("one free element: the SD of the prior goes to 0 and the fit says so",
     m ~ normal(0, 1)
     tb ~ half_t(3, 1)
     b ~ normal(m, tb, dim = 2) |> fix(fb, as_data = .(as_data))
-    y ~ normal(b[1] + b[2] * x, 1, observed = TRUE)
+    y ~ normal(b[1] + b[2] * x, 1) |> manifest()
   })))
   expect_warning(suppressMessages(fit <- cond_ecm(cond_model(m(FALSE), d))), "count the fixed values with fix(as_data = TRUE)", fixed = TRUE)
   expect_false(fit$converged)

@@ -7,7 +7,7 @@ test_that("vector slices are read row by row, whatever the number of rows", {
     d <- list(N = N, X = matrix(rnorm(3 * N), N), y = rnorm(N))
     m <- jaba.graph::jaba_model({
       b ~ normal(0, 1, dim = 3)
-      y ~ normal(sum(b[1:3] * X[row, ]), 1, observed = TRUE)
+      y ~ normal(sum(b[1:3] * X[row, ]), 1) |> manifest()
     })
     d$row <- seq_len(N)
     cm <- cond_model(m, d)
@@ -26,7 +26,7 @@ test_that("the slope of a rank-1 TPPCM is item slope times category slope", {
       g ~ normal(1, 0.5, dim = L, lower = 0)
       d ~ normal(0, 2, dim = c(J, L))
       theta ~ normal(0, 1, dim = N)
-      y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = al[item] * g[1:L], observed = TRUE)
+      y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = al[item] * g[1:L]) |> manifest()
     })
     cm <- cond_model(m, d)
     v <- cm$values

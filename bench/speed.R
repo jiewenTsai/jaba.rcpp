@@ -26,7 +26,7 @@ make_case <- function(kind, n) {
       e ~ half_normal(2)
       u0 ~ normal(0, s0, dim = G)
       u1 ~ normal(0, s1, dim = G)
-      y ~ normal(b0 + u0[g] + (b1 + u1[g]) * t, e, observed = TRUE)
+      y ~ normal(b0 + u0[g] + (b1 + u1[g]) * t, e) |> manifest()
     })
     return(list(spec = spec, data = list(y = y, g = g, t = t, G = n), out = c("u0", "u1")))
   }
@@ -45,7 +45,7 @@ make_case <- function(kind, n) {
       a ~ lognormal(0, 0.5, dim = J)
       d ~ normal(0, 3, dim = c(J, 2))
       th ~ normal(0, 1, dim = N)
-      y ~ partial_credit(th[id], d[item, ], disc = a[item], observed = TRUE)
+      y ~ partial_credit(th[id], d[item, ], disc = a[item]) |> manifest()
     })
   } else if (kind == "classes") {
     z <- sample(1:2, n, TRUE, c(0.4, 0.6))
@@ -55,7 +55,7 @@ make_case <- function(kind, n) {
       w ~ dirichlet(c(1, 1))
       p ~ beta(1, 1, dim = c(J, 2))
       z ~ categorical(w, dim = N)
-      y ~ bernoulli(p[item, z[id]], observed = TRUE)
+      y ~ bernoulli(p[item, z[id]]) |> manifest()
     })
   } else if (kind == "2pl_joint") {
     d$y <- as.integer(u < plogis(eta))
@@ -63,7 +63,7 @@ make_case <- function(kind, n) {
       a ~ lognormal(0, 0.5, dim = J)
       b ~ normal(0, 3, dim = J)
       th ~ normal(0, 1, dim = N)
-      y ~ bernoulli(logit = a[item] * (th[id] - b[item]), observed = TRUE)
+      y ~ bernoulli(logit = a[item] * (th[id] - b[item])) |> manifest()
     })
   } else {
     d$y <- as.integer(u < plogis(eta))
@@ -71,7 +71,7 @@ make_case <- function(kind, n) {
       a ~ lognormal(0, 0.5, dim = J)
       b ~ normal(0, 3, dim = J)
       th ~ normal(0, 1, dim = N)
-      y ~ bernoulli(logit = a[item] * (th[id] - b[item]), observed = TRUE)
+      y ~ bernoulli(logit = a[item] * (th[id] - b[item])) |> manifest()
     })
   }
   list(spec = spec, data = d, out = switch(kind, classes = "z", "2pl_joint" = NULL, "th"))

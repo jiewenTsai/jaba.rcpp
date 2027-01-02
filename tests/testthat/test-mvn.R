@@ -17,7 +17,7 @@ test_that("CFA, Wishart and cross-loading models plan mvnormal and (inverse) Wis
     a1 ~ normal(1, 0.5, dim = J)
     a2 ~ normal(0, 0.5, dim = J)
     theta ~ multi_normal(zero, cov = I2, dim = N)
-    y ~ bernoulli(logit = a1[item] * theta[person, 1] + a2[item] * theta[person, 2], observed = TRUE)
+    y ~ bernoulli(logit = a1[item] * theta[person, 1] + a2[item] * theta[person, 2]) |> manifest()
   })
   expect_equal(up(m, sim_cfa_bin(N = 40)), c(a1 = "normal", a2 = "normal", theta = "mvnormal"))
 })
@@ -27,7 +27,7 @@ test_that("a multi_normal variable read non-linearly becomes a per-unit MH block
   # Gibbs
   m <- jaba.graph::jaba_model({
     theta ~ multi_normal(zero, cov = I2, dim = N)
-    y ~ bernoulli(logit = theta[person, 1] * theta[person, 2], observed = TRUE)
+    y ~ bernoulli(logit = theta[person, 1] * theta[person, 2]) |> manifest()
   })
   plan <- cond_plan(cond_model(m, sim_cfa_bin(N = 20)))
   expect_equal(plan$theta$update, "mvnormal")
@@ -96,7 +96,7 @@ test_that("ECM estimates the factor covariance of a two-dimensional logit model 
     b ~ normal(0, 1.5, dim = J)
     Phi ~ inv_wishart(nu = 4, Sigma = I2)
     theta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person, fac[item]] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person, fac[item]] - b[item]) |> manifest()
   })
   d <- sim_cfa(N = 200)
   d$y <- as.numeric(d$y > 0)
@@ -126,13 +126,13 @@ test_that("Geweke: mvnormal, inverse Wishart and Wishart samplers reproduce the 
     psi ~ inv_gamma(5, 1, dim = J)
     Phi ~ inv_wishart(nu = 12, Sigma = I2)
     eta ~ multi_normal(zero, cov = Phi, dim = N)
-    y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
+    y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item])) |> manifest()
   })
   wish <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     P ~ wishart(nu = 12, Sigma = I2)
     theta ~ multi_normal(zero, prec = P, dim = N)
-    y ~ bernoulli(logit = theta[person, fac[item]] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person, fac[item]] - b[item]) |> manifest()
   })
   # sim_cfa() resets the seed, so build the models first and then set the seed
   cms <- list(cond_model(cfa, sim_cfa(N = 4, J = 4)), cond_model(wish, sim_cfa_bin(N = 4, J = 4)))
@@ -146,7 +146,7 @@ test_that("Geweke: mvnormal, inverse Wishart and Wishart samplers reproduce the 
 test_that("a known precision matrix must be symmetric and positive definite", {
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 5, dim = D)
-    Y ~ multi_normal(mu, prec = Q, observed = TRUE)
+    Y ~ multi_normal(mu, prec = Q) |> manifest()
   })
   Y <- matrix(sin(1:40), 20)
   run <- \(Q, method) jaba.graph::fit(jaba.graph::jaba_graph(m, list(Y = Y, D = 2, Q = Q)), method)

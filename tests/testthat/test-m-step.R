@@ -131,7 +131,7 @@ test_that("the expected target of a group is the priors of its blocks plus the s
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 2, dim = c(J, K)) |> ordered()
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_logistic(a[item] * theta[person], b[item, 1:2], observed = TRUE)
+    y ~ ordered_logistic(a[item] * theta[person], b[item, 1:2]) |> manifest()
   }), d)
   plan <- jaba.rcpp:::cond_plan(cm)
   setup <- jaba.rcpp:::ecm_setup(cm, plan, "map", NULL)

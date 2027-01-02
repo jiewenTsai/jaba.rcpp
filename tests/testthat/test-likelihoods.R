@@ -42,7 +42,7 @@ test_that("negative_binomial() as the distribution of data", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     phi ~ exponential(1)
-    y ~ negative_binomial(log = 0.5 + b * x, phi = phi, observed = TRUE)
+    y ~ negative_binomial(log = 0.5 + b * x, phi = phi) |> manifest()
   })
   f <- \(b, phi) dnorm(b, log = TRUE) + dexp(phi, log = TRUE) + sum(dnbinom(d$y, size = phi, mu = exp(0.5 + b * x), log = TRUE))
   expect_no_warning(cond_ecm(cond_model(m, d)))
@@ -55,7 +55,7 @@ test_that("zero_inflated_poisson() as the distribution of data", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     zi ~ beta(1, 1)
-    y ~ zero_inflated_poisson(log = b, zi = zi, observed = TRUE)
+    y ~ zero_inflated_poisson(log = b, zi = zi) |> manifest()
   })
   one <- \(y, l, zi) if (y == 0) log(zi + (1 - zi) * exp(-l)) else log(1 - zi) - l + y * log(l) - lfactorial(y)
   f <- \(b, zi) dnorm(b, log = TRUE) + sum(vapply(d$y, one, numeric(1), l = exp(b), zi = zi))
@@ -69,7 +69,7 @@ test_that("weibull() as the distribution of data, with and without censoring", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     k ~ exponential(1)
-    y ~ weibull(k, exp(b * x), observed = TRUE)
+    y ~ weibull(k, exp(b * x)) |> manifest()
   })
   f <- \(b, k) dnorm(b, log = TRUE) + dexp(k, log = TRUE) + sum(dweibull(t, k, exp(b * x), log = TRUE))
   check_two_par(m, list(y = t, x = x), f, a = seq(-0.5, 1.5, 0.02), b = seq(0.4, 2.6, 0.02))
@@ -77,7 +77,7 @@ test_that("weibull() as the distribution of data, with and without censoring", {
   m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
     k ~ exponential(1)
-    y ~ weibull(k, exp(b * x), observed = TRUE) |> censor(upper = 1.5)
+    y ~ weibull(k, exp(b * x)) |> manifest() |> censor(upper = 1.5)
   })
   cens <- t >= 1.5
   f2 <- \(b, k) dnorm(b, log = TRUE) + dexp(k, log = TRUE) + sum(dweibull(y, k, exp(b * x), log = TRUE)[!cens]) +
@@ -94,7 +94,7 @@ test_that("censored exponential and normal data", {
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     b ~ normal(0, 1)
-    y ~ exponential(exp(a + b * x), observed = TRUE) |> censor(upper = C)
+    y ~ exponential(exp(a + b * x)) |> manifest() |> censor(upper = C)
   })
   f <- \(a, b) {
     r <- exp(a + b * x)
@@ -106,7 +106,7 @@ test_that("censored exponential and normal data", {
   m2 <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     s ~ exponential(1)
-    y ~ normal(a, s, observed = TRUE) |> censor(lower = -0.5, upper = 1)
+    y ~ normal(a, s) |> manifest() |> censor(lower = -0.5, upper = 1)
   })
   f2 <- \(a, s) dnorm(a, log = TRUE) + dexp(s, log = TRUE) + sum(y <= -0.5) * pnorm(-0.5, a, s, log.p = TRUE) +
     sum(y >= 1) * pnorm(1, a, s, lower.tail = FALSE, log.p = TRUE) + sum(dnorm(y[y > -0.5 & y < 1], a, s, log = TRUE))
@@ -122,7 +122,7 @@ test_that("censoring with a quadrature() variable gives the marginal likelihood"
     a ~ normal(0, 1)
     s ~ half_normal(1)
     u ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ weibull(1.5, exp(a + s * u[id]), observed = TRUE) |> censor(upper = 1.2)
+    y ~ weibull(1.5, exp(a + s * u[id])) |> manifest() |> censor(upper = 1.2)
   })
   e <- cond_ecm(cond_model(m, d), prior = "ml", n_nodes = 61, max_iter = 200)
   ll <- sum(vapply(1:N, \(i) {
@@ -140,7 +140,7 @@ test_that("the sweep with censored data leaves the prior invariant (Geweke)", {
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     s ~ lognormal(0, 0.5)
-    y ~ normal(a, s, observed = TRUE) |> censor(upper = 0.7)
+    y ~ normal(a, s) |> manifest() |> censor(upper = 0.7)
   })
   r <- cond_geweke(cond_model(m, list(y = c(0.7, 0.1, -0.4, 0.7))), n_iter = 8000, n_forward = 8000)
   expect_lt(max(abs(r$z)), 4)
@@ -151,8 +151,8 @@ test_that("shash(), pc_sd() and pc_prec() have their published densities", {
     a ~ normal(0, 1)
     s ~ pc_sd(1, 0.05)
     p ~ pc_prec(2, 0.1)
-    y ~ shash(a, s, 0.3, 0.8, observed = TRUE)
-    z ~ normal(a, 1 / sqrt(p), observed = TRUE)
+    y ~ shash(a, s, 0.3, 0.8) |> manifest()
+    z ~ normal(a, 1 / sqrt(p)) |> manifest()
   })
   y <- c(-1, 0.2, 3)
   z <- c(0.5, 1.5)

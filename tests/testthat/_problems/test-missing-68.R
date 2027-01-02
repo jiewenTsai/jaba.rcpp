@@ -19,7 +19,7 @@ na_2pl <- function() {
 # test -------------------------------------------------------------------------
 m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2)
-    Y ~ multi_normal(mu, cov = S, observed = TRUE)
+    Y ~ multi_normal(mu, cov = S) |> manifest()
   })
 S <- matrix(c(1, 0.4, 0.4, 2), 2)
 Y <- matrix(c(0.1, 1, NA, 0.3, -1, 0.7, NA, 2), 4)

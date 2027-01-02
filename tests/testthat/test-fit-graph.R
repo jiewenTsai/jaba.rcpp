@@ -7,7 +7,7 @@ fg_data <- function(N = 80, J = 4) {
 fg_rasch <- jaba.graph::jaba_model({
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 
 test_that("fit(graph, ecm()) gives the numbers of cond_ecm()", {
@@ -57,7 +57,7 @@ test_that("fit() says when all persons share one grid, and its messages use the 
     b ~ normal(0, 1, dim = c(J, 2))
     z ~ categorical(p, dim = N)
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item, z[person]], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item, z[person]]) |> manifest()
   })
   start <- list(b = cbind(rep(-1, 3), rep(1, 3)))
   g <- jaba.graph::jaba_graph(both, d) |> jaba.graph::integrate_out(z, theta)
@@ -80,7 +80,7 @@ test_that("fit(graph, gibbs(align = TRUE)) aligns multi-chain label-switching", 
     w ~ dirichlet(al)
     p ~ beta(1, 1, dim = c(J, 2))
     z ~ categorical(w, dim = N)
-    y ~ bernoulli(p = p[item, z[person]], observed = TRUE)
+    y ~ bernoulli(p = p[item, z[person]]) |> manifest()
   })
   g <- jaba.graph::jaba_graph(m_lca, d)
   s1 <- list(w = c(0.5, 0.5), p = cbind(rep(0.2, J), rep(0.8, J)))

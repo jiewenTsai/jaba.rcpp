@@ -7,7 +7,7 @@ model_bifactor <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   g ~ normal(0, 1, dim = N) |> quadrature()
   s ~ normal(0, 1, dim = c(N, S)) |> quadrature()
-  y ~ bernoulli(logit = ag[item] * g[person] + as[item] * s[person, grp[item]] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = ag[item] * g[person] + as[item] * s[person, grp[item]] - b[item]) |> manifest()
 })
 
 sim_bifactor <- function(N = 300, S = 3, per = 4, seed = 3) {

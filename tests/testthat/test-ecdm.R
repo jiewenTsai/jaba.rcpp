@@ -13,7 +13,7 @@ model_ecdm2 <- jaba.graph::jaba_model({
   l2 ~ normal(0, sqrt(g2 * v1 + (1 - g2) * v0), dim = J, lower = 0)
   pk ~ beta(1, 1, dim = K)
   alpha ~ bernoulli(p = pk, dim = c(N, K))
-  y ~ bernoulli(logit = b0[item] + l1[item] * alpha[person, 1] + l2[item] * alpha[person, 2], observed = TRUE)
+  y ~ bernoulli(logit = b0[item] + l1[item] * alpha[person, 1] + l2[item] * alpha[person, 2]) |> manifest()
 })
 
 sim_ecdm2 <- function(N = 800, seed = 7) {

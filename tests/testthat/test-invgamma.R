@@ -11,7 +11,7 @@ test_that("an inverse gamma prior goes to MH when the block is an sd", {
   skip_if_not(has_inv_gamma, "jaba.graph has no inv_gamma()")
   m <- jaba.graph::jaba_model({
     s ~ inv_gamma(3, 2, dim = J)
-    log_t ~ normal(0.5, s[item], observed = TRUE)
+    log_t ~ normal(0.5, s[item]) |> manifest()
   })
   expect_equal(cond_plan(cond_model(m, sim_2pl()))$s$update, "mh")
 })

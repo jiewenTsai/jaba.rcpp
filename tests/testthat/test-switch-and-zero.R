@@ -21,7 +21,7 @@ test_that("a parameter times ifelse() with one condition for all rows counts", {
   y <- 1 + 0.8 * x + 0.6 * g + rnorm(n)
   # g[1] is 0: looking only at the first row, one would think that w has no effect
   d <- list(y = y, x = x, g = g, flag = 1, X = cbind(g, x), i = 1:n, gr = rep(1:2, each = n / 2), q = c(0, 1))
-  one <- jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 1, g, 0), s, observed = TRUE) })
+  one <- jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 1, g, 0), s) |> manifest() })
   f <- ml(one, d)
   expect_identical(f$w, character())
   expect_equal(AIC(f$v), AIC(lm(y ~ g)), tolerance = 1e-6)
@@ -29,10 +29,10 @@ test_that("a parameter times ifelse() with one condition for all rows counts", {
   expect_false(any(grepl("Not read", capture.output(print(f$v)))))
   if (requireNamespace("sandwich", quietly = TRUE)) expect_identical(colnames(sandwich::estfun(f$v)), c("k", "w", "s"))
   others <- list(
-    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); h <- ifelse(flag == 1, g, x); y ~ normal(k + w * h, s, observed = TRUE) }),
-    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * sum(ifelse(flag == 1, X[i, 1:2], 0)), s, observed = TRUE) }),
-    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 1, q[gr], 1), s, observed = TRUE) }),
-    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 2, 0, g), s, observed = TRUE) }))
+    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); h <- ifelse(flag == 1, g, x); y ~ normal(k + w * h, s) |> manifest() }),
+    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * sum(ifelse(flag == 1, X[i, 1:2], 0)), s) |> manifest() }),
+    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 1, q[gr], 1), s) |> manifest() }),
+    jm({ k ~ normal(0, 5); w ~ normal(0, 5); s ~ half_normal(5); y ~ normal(k + w * ifelse(flag == 2, 0, g), s) |> manifest() }))
   for (m in others) expect_equal(df_of(ml(m, d)$v), 3)
   # When the switch is off, w really has no effect
   d$flag <- 2
@@ -53,8 +53,8 @@ test_that("ifelse() whose condition is one estimated number", {
     k ~ normal(0, 5)
     b ~ normal(0, 5)
     s ~ half_normal(5)
-    z ~ normal(k, 1, observed = TRUE)
-    y ~ normal(ifelse(k > 0.7, k + b * x, 0.5), s, observed = TRUE)
+    z ~ normal(k, 1) |> manifest()
+    y ~ normal(ifelse(k > 0.7, k + b * x, 0.5), s) |> manifest()
   }), list(x = x, y = y, z = z), init = list(k = 1.5, b = 0.5))$v
   expect_equal(unname(unlist(f$values[c("k", "b", "s")])), best$par, tolerance = 1e-3)
   expect_equal(as.numeric(logLik(f)), -best$value, tolerance = 1e-6)
@@ -93,7 +93,7 @@ test_that("a loading matrix whose column is the class, times a Q-matrix", {
     k ~ normal(0, 2, dim = J)
     A ~ normal(1, 1, dim = c(J, K))
     cls ~ categorical(w, dim = N) |> enumerate()
-    y ~ bernoulli(logit = k[it] + A[it, cls[p]] * Q[it, cls[p]], observed = TRUE)
+    y ~ bernoulli(logit = k[it] + A[it, cls[p]] * Q[it, cls[p]]) |> manifest()
   }), d)
   expect_identical(f$w, character())
   # 1 class probability, 6 k, 7 loadings
@@ -103,7 +103,7 @@ test_that("a loading matrix whose column is the class, times a Q-matrix", {
     k ~ normal(0, 2, dim = J)
     A ~ normal(1, 1, dim = c(J, K)) |> fix(FA)
     cls ~ categorical(w, dim = N) |> enumerate()
-    y ~ bernoulli(logit = k[it] + A[it, cls[p]], observed = TRUE)
+    y ~ bernoulli(logit = k[it] + A[it, cls[p]]) |> manifest()
   }), c(d[c("N", "J", "K", "p", "it", "y")], list(FA = ifelse(Q == 1, NA, 0))))$v
   expect_equal(AIC(f$v), AIC(fixed), tolerance = 1e-6)
 })
@@ -122,7 +122,7 @@ test_that("two attributes of one class variable in a row: every element that a p
     a ~ normal(0, 2, dim = J)
     d ~ normal(0, 2, dim = J)
     al ~ bernoulli(p = 0.5, dim = c(N, 2)) |> enumerate()
-    y ~ bernoulli(logit = a[it] + d[it] * al[p, 1] * (1 - al[p, 2]), observed = TRUE)
+    y ~ bernoulli(logit = a[it] + d[it] * al[p, 1] * (1 - al[p, 2])) |> manifest()
   }), list(N = N, J = J, p = p, it = it, y = y))
   k <- which(vapply(cm$ir$decls, `[[`, "", "target") == "y")
   expect_setequal(used_elems(cm, k, "d"), 1:J)
@@ -135,7 +135,7 @@ test_that("an SD that ends very close to 0 is recognized when its slope is only 
     s ~ half_normal(5)
     s0 ~ half_normal(5)
     u ~ normal(0, s0, dim = N) |> quadrature()
-    y ~ normal(b0 + b1 * x + u[g], s, observed = TRUE)
+    y ~ normal(b0 + b1 * x + u[g], s) |> manifest()
   })
   for (seed in c(5120, 5142, 5225)) {
     set.seed(seed)
@@ -179,7 +179,7 @@ test_that("an SD at 0 in a model with laplace()", {
     su ~ half_normal(2)
     u ~ normal(0, su, dim = R) |> laplace()
     th ~ normal(0, st, dim = N) |> quadrature()
-    y ~ normal(b0 + b1 * x + u[r] + th[g], s, observed = TRUE)
+    y ~ normal(b0 + b1 * x + u[r] + th[g], s) |> manifest()
   })
   product <- jm({
     b0 ~ normal(0, 10)
@@ -189,7 +189,7 @@ test_that("an SD at 0 in a model with laplace()", {
     su ~ half_normal(2)
     u ~ normal(0, su, dim = R) |> laplace()
     th ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ normal(b0 + b1 * x + u[r] + st * th[g], s, observed = TRUE)
+    y ~ normal(b0 + b1 * x + u[r] + st * th[g], s) |> manifest()
   })
   for (m in list(prior, product)) {
     f <- ml(m, d)
@@ -220,7 +220,7 @@ test_that("a singular covariance matrix whose slope variance goes to 0", {
     s ~ half_normal(5)
     Phi ~ inv_wishart(nu = 4, Sigma = I2)
     u ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()
-    y ~ normal(u[g, 1] + u[g, 2] * x, s, observed = TRUE)
+    y ~ normal(u[g, 1] + u[g, 2] * x, s) |> manifest()
   }), list(y = y, x = x, g = g, N = G, I2 = diag(2)))
   expect_match(f$w, "the covariance matrix Phi is singular at the estimate", all = TRUE)
   s <- caught(cond_se(f$v))
@@ -248,7 +248,7 @@ three <- function(seed) {
     s ~ half_normal(5)
     Phi ~ inv_wishart(nu = 5, Sigma = I3)
     u ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()
-    y ~ normal(u[g, 1] + u[g, 2] * x + u[g, 3] * z, s, observed = TRUE)
+    y ~ normal(u[g, 1] + u[g, 2] * x + u[g, 3] * z, s) |> manifest()
   }), list(y = y, x = x, z = z, g = g, N = G, I3 = diag(3)))
 }
 
@@ -310,8 +310,8 @@ test_that("ifelse() with one condition per row inside sum() over a slice gives t
     k ~ normal(0, 5)
     b ~ normal(0, 5, dim = 2)
     s ~ half_normal(5)
-    z ~ normal(k, 1, observed = TRUE)
-    y ~ normal(k + sum(ifelse(k > 0.7, b[1:2] * X[i, 1:2], 0)), s, observed = TRUE)
+    z ~ normal(k, 1) |> manifest()
+    y ~ normal(k + sum(ifelse(k > 0.7, b[1:2] * X[i, 1:2], 0)), s) |> manifest()
   })
   expect_warning(cm <- cond_model(m, d), "has one condition per row, so it gives only the first element")
   f <- cond_ecm(cm, prior = "ml", init = list(k = 1.5, b = c(0.5, -0.3)))
@@ -330,17 +330,17 @@ test_that("ifelse() with one condition per row inside sum() over a slice gives t
     k ~ normal(0, 5)
     b ~ normal(0, 5, dim = 2)
     s ~ half_normal(5)
-    z ~ normal(k, 1, observed = TRUE)
-    y ~ normal(k + ifelse(k > 0.7, sum(b[1:2] * X[i, 1:2]), 0) + sum(ifelse(q[1:2] == 1, X[i, 1:2], 0)), s, observed = TRUE)
+    z ~ normal(k, 1) |> manifest()
+    y ~ normal(k + ifelse(k > 0.7, sum(b[1:2] * X[i, 1:2]), 0) + sum(ifelse(q[1:2] == 1, X[i, 1:2], 0)), s) |> manifest()
   }), c(d, list(q = c(1, 0)))))
 })
 
 test_that("an SD at 0 is recognized for every kind of rows", {
   jobs <- list(
-    pois = list(1, \(e, n) rpois(n, exp(e)), quote(poisson(log = b0 + b1 * x + u[g], observed = TRUE))),
-    gamma = list(2, \(e, n) rgamma(n, 2, 2 / exp(e)), quote(gamma(2, 2 / exp(b0 + b1 * x + u[g]), observed = TRUE))),
-    student = list(1, \(e, n) e + rt(n, 5), quote(student_t(5, b0 + b1 * x + u[g], s, observed = TRUE))),
-    probit = list(4, \(e, n) rbinom(n, 1, pnorm(e)), quote(bernoulli(probit = b0 + b1 * x + u[g], observed = TRUE))))
+    pois = list(1, \(e, n) rpois(n, exp(e)), quote(poisson(log = b0 + b1 * x + u[g]) |> manifest())),
+    gamma = list(2, \(e, n) rgamma(n, 2, 2 / exp(e)), quote(gamma(2, 2 / exp(b0 + b1 * x + u[g])) |> manifest())),
+    student = list(1, \(e, n) e + rt(n, 5), quote(student_t(5, b0 + b1 * x + u[g], s) |> manifest())),
+    probit = list(4, \(e, n) rbinom(n, 1, pnorm(e)), quote(bernoulli(probit = b0 + b1 * x + u[g]) |> manifest())))
   g <- rep(1:40, each = 5)
   w <- as.numeric(1:40 %% 7)
   for (nm in names(jobs)) {
@@ -386,7 +386,7 @@ test_that("a small SD that is not 0 keeps its standard error", {
     b1 ~ normal(0, 10)
     s0 ~ half_normal(5)
     u ~ normal(0, s0, dim = N) |> quadrature()
-    y ~ poisson(log = b0 + b1 * x + u[g], observed = TRUE)
+    y ~ poisson(log = b0 + b1 * x + u[g]) |> manifest()
   }), list(y = y, x = x, g = g, N = 200))
   expect_identical(f$w, character())
   expect_false(anyNA(cond_se(f$v)$se_vector))
@@ -405,7 +405,7 @@ test_that("an SD that ends on the limit of its range has no scores", {
     s0 ~ half_normal(5)
     s ~ half_normal(5)
     u ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ student_t(5, b0 + b1 * x + s0 * u[g], s, observed = TRUE)
+    y ~ student_t(5, b0 + b1 * x + s0 * u[g], s) |> manifest()
   }), list(y = y, x = x, g = g, N = 40))$v
   expect_identical(c(f$at_limits, f$at_zero), "s0")
   V <- suppressWarnings(sandwich::sandwich(f))
@@ -423,7 +423,7 @@ test_that("coefficients that go to infinity only together are named", {
     b1 ~ normal(0, 3)
     b2 ~ normal(0, 3)
     b3 ~ normal(0, 3)
-    y ~ bernoulli(logit = b0 + b1 * a + b2 * b + b3 * a * b, observed = TRUE)
+    y ~ bernoulli(logit = b0 + b1 * a + b2 * b + b3 * a * b) |> manifest()
   })
   y <- rbinom(400, 1, 0.4)
   full <- ml(m, list(y = y, a = a, b = b))
@@ -453,7 +453,7 @@ test_that("messages name double_exponential() when the model has it", {
   set.seed(2)
   d <- list(y = rnorm(60))
   for (nm in c("double_exponential", "asymmetric_laplace")) {
-    row <- if (nm == "double_exponential") quote(double_exponential(b0, s, observed = TRUE)) else quote(asymmetric_laplace(b0, s, 0.5, observed = TRUE))
+    row <- if (nm == "double_exponential") quote(double_exponential(b0, s) |> manifest()) else quote(asymmetric_laplace(b0, s, 0.5) |> manifest())
     f <- ml(do.call(jm, list(bquote({
       b0 ~ normal(0, 10)
       s ~ half_normal(5)
@@ -475,7 +475,7 @@ test_that("a small SD of a laplace() vector that is not 0 is not named as 0", {
     s ~ half_normal(5)
     su ~ half_normal(3)
     u ~ normal(0, su, dim = 12) |> laplace()
-    y ~ normal(b0 + b1 * x + u[g], s, observed = TRUE)
+    y ~ normal(b0 + b1 * x + u[g], s) |> manifest()
   }), list(y = y, x = x, g = g))
   expect_gt(f$v$values$su, 0.01)
   expect_gt(as.numeric(logLik(f$v)), as.numeric(logLik(lm(y ~ x))) + 1e-4)
@@ -500,7 +500,7 @@ test_that("a condition on a parameter is found inside a function that a function
       h ~ normal(0, 5)
       cp ~ normal(0.4, 0.3)
       s ~ half_normal(2)
-      y ~ normal(h * .(as.name(f))(x[i], cp), s, observed = TRUE)
+      y ~ normal(h * .(as.name(f))(x[i], cp), s) |> manifest()
     }))), d)
     for (cp in c(0.4, -0.4)) {
       v <- cm$values

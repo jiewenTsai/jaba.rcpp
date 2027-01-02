@@ -4,7 +4,7 @@ test_that("cond_check_conditionals() compares the conditional likelihood with th
   rasch <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J) |> fix(c(0, NA, NA, NA, NA))
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   d <- sim_2pl(N = 60, J = 5, seed = 5)
   d$log_t <- NULL
@@ -22,7 +22,7 @@ test_that("cond_check_conditionals() compares the conditional likelihood with th
   pcm <- jaba.graph::jaba_model({
     d ~ normal(0, 2, dim = c(J, L)) |> fix(fx)
     theta ~ normal(0, 1, dim = N)
-    y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
+    y ~ partial_credit(eta = theta[person], steps = d[item, ]) |> manifest()
   })
   p <- sim_poly(N = 60, J = 4, K = 3, type = "pcm")
   fx <- matrix(NA_real_, 4, 2)

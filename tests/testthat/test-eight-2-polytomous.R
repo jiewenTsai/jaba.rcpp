@@ -7,19 +7,19 @@ poly_models <- list(
     s ~ lognormal(0, 0.5)
     d ~ normal(0, 1, dim = c(J, L))
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = s, observed = TRUE)
+    y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = s) |> manifest()
   }),
   gpcm = jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     d ~ normal(0, 1, dim = c(J, L))
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item], observed = TRUE)
+    y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item]) |> manifest()
   }),
   grm = jaba.graph::jaba_model({
     a ~ lognormal(0, 0.5, dim = J)
     d ~ normal(0, 2, dim = c(J, L)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = d[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = d[item, ]) |> manifest()
   })
 )
 

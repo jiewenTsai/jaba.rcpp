@@ -62,7 +62,7 @@ plot_intervals <- function(tab, note) {
 #' m <- jaba_model({
 #'   b ~ normal(0, 3, dim = J)
 #'   theta ~ normal(0, 1, dim = N)
-#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+#'   y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 #' })
 #' Y <- matrix(rbinom(800, 1, plogis(outer(rnorm(200), c(-1, 0, 0, 1), "-"))), 200)
 #' g <- jaba_graph(m, jaba_data(Y))

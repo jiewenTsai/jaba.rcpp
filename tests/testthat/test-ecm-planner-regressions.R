@@ -15,7 +15,7 @@ test_that("jaba.rcpp::ecm() and jaba.rcpp::gibbs() expose declarative capabiliti
   d <- list(y = rbinom(nrow(grid2), 1L, 0.5), person = grid2$person, item = grid2$item, N = N, J = J)
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J); theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   g <- jaba.graph::jaba_graph(m, d) |> jaba.graph::integrate_out(theta)
   f_ecm <- jaba.graph::fit(g, ecm(objective = "map"))

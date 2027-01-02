@@ -54,7 +54,7 @@ test_that("a fit with censored answers that was saved can be used in a new sessi
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 5)
     s ~ half_normal(2)
-    y ~ normal(mu, s, observed = TRUE) |> censor(lower = -0.5)
+    y ~ normal(mu, s) |> manifest() |> censor(lower = -0.5)
   })
   f <- jaba.graph::fit(jaba.graph::jaba_graph(m, list(y = pmax(rnorm(50), -0.5))), ecm())
   file <- withr::local_tempfile(fileext = ".rds")

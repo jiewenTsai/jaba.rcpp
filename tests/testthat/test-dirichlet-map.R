@@ -5,7 +5,7 @@ lca <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(al, K))
   p ~ beta(2, 2, dim = c(J, K))
   cls ~ categorical(w, dim = N) |> enumerate()
-  y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+  y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
 })
 lca_data <- function(al, K, N = 60, J = 5) {
   set.seed(3)

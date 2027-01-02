@@ -16,8 +16,8 @@ dependence_model <- jaba_model({
   v ~ half_t_var(3, 1)
   theta ~ normal(0, 1, dim = N)
   zeta ~ normal(c * theta, sqrt(v), dim = N)
-  lt ~ normal(lambda[item] - zeta[person], sigma[item], observed = TRUE)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]) + phi[item] * (lt - lambda[item] + zeta[person]), observed = TRUE)
+  lt ~ normal(lambda[item] - zeta[person], sigma[item]) |> manifest()
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]) + phi[item] * (lt - lambda[item] + zeta[person])) |> manifest()
 })
 
 # phi grows with the difficulty: slow responses help on hard items and hurt on easy ones

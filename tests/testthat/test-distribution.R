@@ -19,12 +19,12 @@ test_that("a registered copy of a built-in distribution gives the same fit", {
   a <- cond_ecm(cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 5, dim = G)
     s ~ gamma(2, 2)
-    y ~ logistic(m[g], s, observed = TRUE)
+    y ~ logistic(m[g], s) |> manifest()
   }), d))
   b <- cond_ecm(cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 5, dim = G)
     s ~ gamma(2, 2)
-    y ~ t_logistic(m[g], s, observed = TRUE)
+    y ~ t_logistic(m[g], s) |> manifest()
   }), d))
   expect_equal(b$values$m, a$values$m, tolerance = 1e-6)
   expect_equal(b$values$s, a$values$s, tolerance = 1e-6)
@@ -40,7 +40,7 @@ test_that("a new distribution: ECM finds the ML estimate, Gibbs agrees, and it c
   cm <- cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 5, dim = G)
     s ~ gamma(2, 2)
-    y ~ t_gumbel(m[g], s, observed = TRUE)
+    y ~ t_gumbel(m[g], s) |> manifest()
   }), d)
   fit <- cond_ecm(cm, prior = "ml")
   nll <- function(p) {
@@ -55,7 +55,7 @@ test_that("a new distribution: ECM finds the ML estimate, Gibbs agrees, and it c
   expect_lt(max(abs(colMeans(gb$draws)[1:3] - fit$values$m)), 0.1)
   cm2 <- cond_model(jaba.graph::jaba_model({
     b ~ t_gumbel(0, 1, dim = G)
-    y ~ normal(b[g], 1, observed = TRUE)
+    y ~ normal(b[g], 1) |> manifest()
   }), d)
   expect_equal(cond_plan(cm2)$b$update, "mh")
   expect_true(all(is.finite(cond_ecm(cm2)$values$b)))
@@ -65,7 +65,7 @@ test_that("a distribution without `random` can be fitted but not simulated", {
   jaba.graph::register_distribution("t_norand", "mu", \(x, mu) stats::dnorm(x, mu, 1, log = TRUE))
   cm <- cond_model(jaba.graph::jaba_model({
     m ~ normal(0, 1)
-    y ~ t_norand(m, observed = TRUE)
+    y ~ t_norand(m) |> manifest()
   }), list(y = c(0.1, -0.2, 0.3)))
   expect_equal(cond_ecm(cm)$values$m, 0.05, tolerance = 1e-5)
   expect_error(simulate_values(cm, cm$values), "without `random`")
@@ -84,12 +84,12 @@ test_that("a registered distribution that states location and scale is fitted ex
     jaba.graph::jaba_model({
       m ~ logistic(0, 1e7, dim = G)
       s ~ weibull(1, 1e6)
-      y ~ logistic(m[g], s, observed = TRUE)
+      y ~ logistic(m[g], s) |> manifest()
     }),
     jaba.graph::jaba_model({
       m ~ t_same(0, 1e7, dim = G)
       s ~ t_weibull(1, 1e6)
-      y ~ t_same(m[g], s, observed = TRUE)
+      y ~ t_same(m[g], s) |> manifest()
     })), \(m) {
     graph <- jaba.graph::jaba_graph(m, d)
     set.seed(2)
@@ -105,18 +105,18 @@ test_that("a registered distribution is checked as a built-in one", {
   jaba.graph::register_distribution("t_pos", "r", \(x, r) stats::dexp(x, r, log = TRUE), support = c(0, Inf), init = \(r) 1 / r)
   expect_error(cond_model(jaba.graph::jaba_model({
     k ~ t_count(3)
-    y ~ normal(k, 1, observed = TRUE)
+    y ~ normal(k, 1) |> manifest()
   }), list(y = c(1, 2))), "`k`: t_count\\(\\) for an unknown is not available.*categorical\\(\\)")
   count <- jaba.graph::jaba_model({
     a ~ gamma(1, 1)
-    y ~ t_count(a, observed = TRUE)
+    y ~ t_count(a) |> manifest()
   })
   expect_error(cond_model(count, list(y = c(1, 2.5))), "non-integer values \\(first at element 2: 2.5\\)")
   expect_error(cond_model(count, list(y = c(1, -2))), "values below 0")
   expect_equal(cond_ecm(cond_model(count, list(y = c(1, 2, 3))), prior = "ml")$values$a, 2, tolerance = 1e-5)
   expect_error(cond_model(jaba.graph::jaba_model({
     a ~ t_pos(1)
-    y ~ normal(a, 1, observed = TRUE)
+    y ~ normal(a, 1) |> manifest()
   }), list(y = c(1, 2)), inits = list(a = -1)), "the starting value of `a` is -1, outside its range from 0 to Inf")
 })
 
@@ -124,7 +124,7 @@ test_that("an unknown count with an upper limit gets the advice for one class pe
   jaba.graph::register_distribution("t_upto2", "p", \(x, p) stats::dbinom(x, 2, p, log = TRUE), support = c(0, 2), discrete = TRUE)
   m <- jaba.graph::jaba_model({
     k ~ t_upto2(.4)
-    y ~ normal(k, 1, observed = TRUE)
+    y ~ normal(k, 1) |> manifest()
   })
   expect_error(jaba.graph::fit(jaba.graph::jaba_graph(m, list(y = .3)), gibbs(draws = 10, warmup = 10)), "one class per value")
 })

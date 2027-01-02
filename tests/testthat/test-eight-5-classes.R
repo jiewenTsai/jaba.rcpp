@@ -6,7 +6,7 @@ lca_model <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(2, 2))
   p ~ beta(2, 2, dim = c(J, 2))
   z ~ categorical(w, dim = N) |> enumerate()
-  y ~ bernoulli(p = p[item, z[person]], observed = TRUE)
+  y ~ bernoulli(p = p[item, z[person]]) |> manifest()
 })
 dina_model <- jaba.graph::jaba_model({
   pk ~ beta(2, 2, dim = 2)
@@ -14,7 +14,7 @@ dina_model <- jaba.graph::jaba_model({
   g ~ beta(2, 5, dim = J)
   h ~ beta(5, 2, dim = J)
   m <- prod(al[person, ]^Q[item, ])
-  y ~ bernoulli(p = m * h[item] + (1 - m) * g[item], observed = TRUE)
+  y ~ bernoulli(p = m * h[item] + (1 - m) * g[item]) |> manifest()
 })
 
 class_case <- function(type, N, seed) {

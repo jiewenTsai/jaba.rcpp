@@ -26,7 +26,7 @@ model <- jaba_model({
   w        ~ normal(0, curve_sd, dim = K)                # the part that bends
   curve   <- slope * line + wiggle %*% w
   theta    ~ normal(curve, 1, dim = N)
-  y        ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+  y        ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
 })
 
 g <- jaba_graph(model, list(y = y, person = person, item = item, N = n_person, J = n_item,

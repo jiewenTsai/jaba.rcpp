@@ -13,14 +13,14 @@ model_ssvs <- jaba.graph::jaba_model({
   pi ~ beta(1, 1)
   gam ~ bernoulli(pi, dim = J)
   lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0), dim = J)
-  y ~ normal(lam[item], 1, observed = TRUE)
+  y ~ normal(lam[item], 1) |> manifest()
 })
 
 model_emvs <- jaba.graph::jaba_model({
   pi ~ beta(1, 1)
   gam ~ bernoulli(pi, dim = J) |> enumerate()
   lam ~ normal(0, sqrt(gam * v1 + (1 - gam) * v0), dim = J)
-  y ~ normal(lam[item], 1, observed = TRUE)
+  y ~ normal(lam[item], 1) |> manifest()
 })
 
 test_that("EMVS: the ECM fixed point is a local maximum of the exact marginal posterior", {

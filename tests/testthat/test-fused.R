@@ -11,7 +11,7 @@ model_grm_probit <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ ordered_probit(eta = a[item] * theta[person], cutpoints = cc[item, ], observed = TRUE)
+  y ~ ordered_probit(eta = a[item] * theta[person], cutpoints = cc[item, ]) |> manifest()
 })
 poly_case <- function(w, N = 200, J = 4) {
   set.seed(7)
@@ -62,7 +62,7 @@ test_that("multi-group PCM: the latent prior can have estimated means and varian
     s2 ~ inv_gamma(1, 1, dim = G)
     d ~ normal(0, 10, dim = c(J, L))
     theta ~ normal(mu[wave], sqrt(s2[wave]), dim = N) |> quadrature()
-    y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
+    y ~ partial_credit(eta = theta[person], steps = d[item, ]) |> manifest()
   })
   set.seed(2)
   N <- 600

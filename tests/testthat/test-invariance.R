@@ -4,7 +4,7 @@
 inv_model <- function(e) {
   prior <- list(k = quote(k ~ normal(0, 1)), a = quote(a ~ lognormal(0, 0.5, dim = J)), b = quote(b ~ normal(0, 1, dim = J)),
     theta = quote(theta ~ normal(0, 1, dim = N)))
-  body <- as.call(c(as.name("{"), unname(prior[names(prior) %in% all.vars(e)]), bquote(y ~ bernoulli(logit = .(e), observed = TRUE))))
+  body <- as.call(c(as.name("{"), unname(prior[names(prior) %in% all.vars(e)]), bquote(y ~ bernoulli(logit = .(e)) |> manifest())))
   eval(bquote(jaba.graph::jaba_model(.(body))))
 }
 inv_data <- function(N = 12, J = 3, seed = 1) {
@@ -48,7 +48,7 @@ test_that("a multiplier is matched to the element that it moves", {
     a ~ lognormal(0, 0.5, dim = J)
     cc ~ normal(0, 1.5, dim = c(J, 2)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N)
-    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ]) |> manifest()
   })
   d <- inv_data()
   d$y <- rep(1:3, 12)

@@ -10,7 +10,7 @@ group_model <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 1.5, dim = J)
   theta ~ normal(mu * g, (1 + (s - 1) * g), dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
 })
 regression_model <- jaba.graph::jaba_model({
   b1 ~ normal(0, 1)
@@ -18,7 +18,7 @@ regression_model <- jaba.graph::jaba_model({
   s ~ lognormal(0, 0.5)
   d ~ normal(0, 1.5, dim = J)
   theta ~ normal(b1 * x1 + b2 * x2, s, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - d[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - d[item]) |> manifest()
 })
 
 ability_case <- function(type, N, J, seed) {
@@ -89,7 +89,7 @@ test_that("Geweke: two groups and latent regression reproduce the prior", {
     a ~ normal(1, 0.5, dim = J, lower = 0)
     d ~ normal(0, 1, dim = J)
     theta ~ normal(mu * g, sqrt(s2[h]), dim = N)
-    y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+    y ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
   })
   regression <- jaba.graph::jaba_model({
     b1 ~ normal(0, 1)
@@ -97,7 +97,7 @@ test_that("Geweke: two groups and latent regression reproduce the prior", {
     s2 ~ inv_gamma(5, 4)
     d ~ normal(0, 1, dim = J)
     theta ~ normal(b1 * x1 + b2 * x2, sqrt(s2), dim = N)
-    y ~ bernoulli(logit = theta[person] - d[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - d[item]) |> manifest()
   })
   d <- list(N = 6, J = 2, person = rep(1:6, 2), item = rep(1:2, each = 6), y = rep(0:1, 6), g = rep(0:1, 3), h = rep(1:2, 3),
     x1 = c(-1, -0.5, 0, 0.3, 0.8, 1), x2 = c(0.5, -1, 1, 0, -0.5, 0.4))
@@ -113,7 +113,7 @@ test_that("two groups without an anchor and collinear covariates have no standar
     mu ~ normal(0, 1, dim = 2)
     d ~ normal(0, 1.5, dim = J)
     theta ~ normal(mu[h], 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] + d[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] + d[item]) |> manifest()
   })
   fit <- cond_ecm(cond_model(free, c(eight_long(k$Y), list(h = k$g + 1))), prior = "ml")
   expect_warning(s <- cond_se(fit), "do not identify")

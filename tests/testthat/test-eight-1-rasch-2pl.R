@@ -6,13 +6,13 @@ rasch_sd <- jaba.graph::jaba_model({
   s ~ half_normal(1)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, s, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 two_pl <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   d ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
 })
 sim_eight_1 <- function(N, J, seed) {
   set.seed(seed)

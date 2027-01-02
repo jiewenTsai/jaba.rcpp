@@ -6,18 +6,18 @@ test_that("coefficient vectors, half-t scales and asymmetric Laplace parts are d
   m1 <- jaba.graph::jaba_model({
     beta ~ normal(0, 1, dim = P)
     s ~ half_t(3, 1)
-    y ~ normal(X %*% beta + z, s, observed = TRUE)
+    y ~ normal(X %*% beta + z, s) |> manifest()
   })
   m2 <- jaba.graph::jaba_model({
     beta ~ normal(0, 1, dim = P, lower = -0.2)
     v ~ inv_gamma(3, 2)
     x ~ asymmetric_laplace(X %*% beta, v, 0.3, dim = N)
-    y ~ asymmetric_laplace(x, 0.5 * v, 0.7, observed = TRUE)
-    k ~ bernoulli(logit = x, observed = TRUE)
+    y ~ asymmetric_laplace(x, 0.5 * v, 0.7) |> manifest()
+    k ~ bernoulli(logit = x) |> manifest()
   })
   m3 <- jaba.graph::jaba_model({
     beta ~ normal(0, 1, dim = P)
-    k ~ bernoulli(probit = X %*% beta, observed = TRUE)
+    k ~ bernoulli(probit = X %*% beta) |> manifest()
   })
   kinds <- list(c(beta = "coef", s = "scale"), c(beta = "coef", v = "scale", x = "normal"), c(beta = "coef"))
   for (i in 1:3) {
@@ -36,7 +36,7 @@ test_that("a linear regression has the closed-form posterior", {
   y <- drop(X %*% c(1, -1, 0.5)) + stats::rnorm(30, 0, 0.7)
   m <- jaba.graph::jaba_model({
     beta ~ normal(0, 2, dim = P)
-    y ~ normal(X %*% beta, 0.7, observed = TRUE)
+    y ~ normal(X %*% beta, 0.7) |> manifest()
   })
   set.seed(3)
   f <- cond_gibbs(cond_model(m, list(X = X, y = y, P = 3)), n_iter = 20000, n_burn = 10)
@@ -52,7 +52,7 @@ test_that("the scale of an asymmetric Laplace sample has the posterior of a grid
   y <- c(stats::rexp(15), -stats::rexp(10, 3))
   m <- jaba.graph::jaba_model({
     s ~ half_t(3, 1)
-    y ~ asymmetric_laplace(0, s, 0.4, observed = TRUE)
+    y ~ asymmetric_laplace(0, s, 0.4) |> manifest()
   })
   g <- seq(0.001, 5, length.out = 20000)
   loss <- sum(y * (0.4 - (y < 0)))
@@ -74,7 +74,7 @@ test_that("Geweke: regression of a latent quantile, with the rescaling step", {
     g ~ normal(0, 0.5)
     v ~ inv_gamma(10, 4)
     z ~ asymmetric_laplace(g * x, v, 0.3, dim = N)
-    y ~ normal(z[id], 3, observed = TRUE)
+    y ~ normal(z[id], 3) |> manifest()
   })
   set.seed(1)
   cm <- cond_model(m, list(x = c(-1, 0, 1, 2), N = 4, id = 1:4, y = stats::rnorm(4)))

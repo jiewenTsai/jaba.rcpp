@@ -4,7 +4,7 @@ test_that("ordered() with element-specific priors: a warning, and no simulation 
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     k ~ normal(mu * x, 1, dim = 3) |> ordered()
-    y ~ normal(k[g], 1, observed = TRUE)
+    y ~ normal(k[g], 1) |> manifest()
   })
   d <- list(y = c(-0.2, 0.4, 0.1, 0.9, 0.3, 1), g = rep(1:3, 2), x = c(1, 0, -1))
   expect_warning(cm <- cond_model(m, d), "`k`.*order")
@@ -23,7 +23,7 @@ test_that("ordered() with one shared prior gives no warning and passes the Gewek
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     k ~ normal(mu, 1, dim = 3) |> ordered()
-    y ~ normal(k[g], 1, observed = TRUE)
+    y ~ normal(k[g], 1) |> manifest()
   })
   set.seed(1)
   expect_no_warning(cm <- cond_model(m, list(y = rnorm(6), g = rep(1:3, 2))))
@@ -34,7 +34,7 @@ test_that("ordered() with one shared prior gives no warning and passes the Gewek
 test_that("known but different priors: the simulation is conditional on the order, not sorted", {
   m <- jaba.graph::jaba_model({
     k ~ normal(x, 1, dim = 3) |> ordered()
-    y ~ normal(k[g], 1, observed = TRUE)
+    y ~ normal(k[g], 1) |> manifest()
   })
   set.seed(2)
   cm <- cond_model(m, list(y = rnorm(6), g = rep(1:3, 2), x = c(1, 0, -1)))

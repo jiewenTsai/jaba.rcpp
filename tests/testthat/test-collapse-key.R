@@ -15,7 +15,7 @@ test_that("an LLTM with equal starting values keeps items with different covaria
     d1 ~ normal(0, 3)
     d2 ~ normal(0, 3)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - d0 - d1 * x1 - d2 * x2, observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - d0 - d1 * x1 - d2 * x2) |> manifest()
   })
   gh <- ref_gh(41)
   direct <- function(p) {
@@ -49,7 +49,7 @@ test_that("a latent regression on two 0/1 covariates keeps the four groups apart
     g1 ~ normal(0, 3)
     g2 ~ normal(0, 3)
     theta ~ normal(g1 * z1 + g2 * z2, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   gh <- ref_gh(41)
   direct <- function(p) {
@@ -76,7 +76,7 @@ test_that("a slope made of two scalars is not a common slope", {
     a0 ~ normal(0.5, 1)
     a1 ~ normal(0.5, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = (a0 + a1 * x) * theta[person], observed = TRUE)
+    y ~ bernoulli(logit = (a0 + a1 * x) * theta[person]) |> manifest()
   })
   gh <- ref_gh(41)
   direct <- function(p) {

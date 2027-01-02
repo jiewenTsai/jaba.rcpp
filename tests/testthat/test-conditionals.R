@@ -14,7 +14,7 @@ test_that("Rasch conditionals equal the hand-derived ones in pgladder", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   cm <- cond_model(m, d)
   set.seed(4)

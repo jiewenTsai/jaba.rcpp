@@ -3,13 +3,13 @@
 model_rasch_cml <- jaba.graph::jaba_model({
   b ~ normal(0, 3, dim = J) |> fix(fixb)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 
 model_pcm_cml <- jaba.graph::jaba_model({
   d ~ normal(0, 3, dim = c(J, L)) |> fix(fixd)
   theta ~ normal(0, 1, dim = N)
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ]) |> manifest()
 })
 
 sim_rasch <- function(N = 400, J = 6, seed = 3, missing = FALSE) {
@@ -59,7 +59,7 @@ test_that("CML plan drops the person variable and its hyperparameters", {
     b ~ normal(0, 3, dim = J) |> fix(fixb)
     sigma ~ gamma(2, 2)
     theta ~ normal(0, sigma, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   cm <- cond_model(m, sim_rasch(N = 20, J = 3), cml = "theta")
   expect_setequal(cm$cml$excluded, c("theta", "sigma"))
@@ -168,7 +168,7 @@ test_that("Newton and BFGS with numerical differences give the same CML fit, als
     b ~ normal(0, 2, dim = J)
     w ~ gamma(2, 2)
     theta ~ normal(0, 1, dim = N)
-    y ~ partial_credit(eta = theta[person], steps = b[item] + w * k0, observed = TRUE)
+    y ~ partial_credit(eta = theta[person], steps = b[item] + w * k0) |> manifest()
   })
   d2 <- d
   d2$k0 <- seq_len(d$L) - 1

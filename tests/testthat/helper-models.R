@@ -21,14 +21,14 @@ model_2pl <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 
 model_probit_ln <- jaba.graph::jaba_model({
   a ~ lognormal(0, 0.5, dim = J)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(probit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(probit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 
 model_rt <- jaba.graph::jaba_model({
@@ -36,8 +36,8 @@ model_rt <- jaba.graph::jaba_model({
   beta ~ normal(0, 1, dim = J)
   theta ~ normal(0, 1, dim = N)
   tau ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  log_t ~ normal(beta[item] - tau[person] + 0.3 * theta[person], 0.6, observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
+  log_t ~ normal(beta[item] - tau[person] + 0.3 * theta[person], 0.6) |> manifest()
 })
 
 tol_constant_spread <- 1e-8
@@ -51,8 +51,8 @@ model_prec <- jaba.graph::jaba_model({
   beta ~ normal(0, 1 / sqrt(phi), dim = J)
   tau ~ gamma(3, 2, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  log_t ~ normal(beta[item] - 0.3 * theta[person], 1 / sqrt(tau[item]), observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
+  log_t ~ normal(beta[item] - 0.3 * theta[person], 1 / sqrt(tau[item])) |> manifest()
 })
 
 # The same, with theta integrated out (marginal ML by ECM) and without the hierarchy of phi
@@ -61,8 +61,8 @@ model_prec_q <- jaba.graph::jaba_model({
   beta ~ normal(0, 1, dim = J)
   tau ~ gamma(3, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  log_t ~ normal(beta[item] - 0.3 * theta[person], 1 / sqrt(tau[item]), observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
+  log_t ~ normal(beta[item] - 0.3 * theta[person], 1 / sqrt(tau[item])) |> manifest()
 })
 
 # Inverse Gamma prior for variances (the DSL of jaba.graph must have inv_gamma(): branch feat/inv-gamma, after 0.4.0)
@@ -74,8 +74,8 @@ model_var <- jaba.graph::jaba_model({
   beta ~ normal(0, sqrt(psi), dim = J)
   s2 ~ inv_gamma(3, 2, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  log_t ~ normal(beta[item] - 0.3 * theta[person], sqrt(s2[item]), observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
+  log_t ~ normal(beta[item] - 0.3 * theta[person], sqrt(s2[item])) |> manifest()
 })
 
 model_var_q <- jaba.graph::jaba_model({
@@ -83,8 +83,8 @@ model_var_q <- jaba.graph::jaba_model({
   beta ~ normal(0, 1, dim = J)
   s2 ~ inv_gamma(3, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  log_t ~ normal(beta[item] - 0.3 * theta[person], sqrt(s2[item]), observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
+  log_t ~ normal(beta[item] - 0.3 * theta[person], sqrt(s2[item])) |> manifest()
 })
 
 # ---- Discrete classes: LCA, GMM, binary attributes --------------------------------------
@@ -107,7 +107,7 @@ model_lca <- jaba.graph::jaba_model({
   w ~ dirichlet(rep(1, K))
   p ~ beta(1, 1, dim = c(J, K))
   cls ~ categorical(w, dim = N) |> enumerate()
-  y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+  y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
 })
 
 # One-dimensional Gaussian mixture: different class means, common variance
@@ -122,7 +122,7 @@ model_gmm <- jaba.graph::jaba_model({
   mu ~ normal(0, 5, dim = K)
   s2 ~ inv_gamma(3, 2)
   z ~ categorical(w, dim = N) |> enumerate()
-  x ~ normal(mu[z], sqrt(s2), observed = TRUE)
+  x ~ normal(mu[z], sqrt(s2)) |> manifest()
 })
 
 # Binary attributes (the skeleton of DINA): al[i, j] is whether person i has attribute j; item j depends only on
@@ -130,7 +130,7 @@ model_gmm <- jaba.graph::jaba_model({
 model_attr <- jaba.graph::jaba_model({
   pa ~ beta(2, 2, dim = J)
   al ~ bernoulli(pa, dim = c(N, J))
-  y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)
+  y ~ bernoulli(p = 0.2 + 0.6 * al[person, item]) |> manifest()
 })
 
 # ---- Multivariate normal: CFA, multidimensional IRT ------------------------------------
@@ -156,7 +156,7 @@ model_cfa <- jaba.graph::jaba_model({
   psi ~ inv_gamma(2, 1, dim = J)
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   eta ~ multi_normal(zero, cov = Phi, dim = N)
-  y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item]), observed = TRUE)
+  y ~ normal(nu[item] + lam[item] * eta[person, fac[item]], sqrt(psi[item])) |> manifest()
 })
 
 # Two-dimensional 2PL with a fixed factor correlation (ECM integrates on a product grid)
@@ -164,7 +164,7 @@ model_mirt_q <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ multi_normal(zero, cov = R, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * theta[person, fac[item]] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * theta[person, fac[item]] - b[item]) |> manifest()
 })
 
 # Wishart for the precision matrix, logit responses
@@ -172,7 +172,7 @@ model_wish <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   P ~ wishart(nu = 4, Sigma = I2)
   theta ~ multi_normal(zero, prec = P, dim = N)
-  y ~ bernoulli(logit = theta[person, fac[item]] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person, fac[item]] - b[item]) |> manifest()
 })
 
 # CFA with integration: the loading of the first item of each factor is fixed at 1 (mk), Phi is estimated by ECM
@@ -182,8 +182,7 @@ model_cfa_q <- jaba.graph::jaba_model({
   psi ~ inv_gamma(2, 1, dim = J)
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   eta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
-  y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * lam[item]) * eta[person, fac[item]], sqrt(psi[item]),
-    observed = TRUE)
+  y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * lam[item]) * eta[person, fac[item]], sqrt(psi[item])) |> manifest()
 })
 
 # ---- Growth curves and SEM ---------------------------------------------------------------
@@ -205,7 +204,7 @@ model_growth <- jaba.graph::jaba_model({
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   psi ~ inv_gamma(2, 1)
   b ~ multi_normal(mu, cov = Phi, dim = N)
-  y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
+  y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi)) |> manifest()
 })
 
 model_growth_q <- jaba.graph::jaba_model({
@@ -213,7 +212,7 @@ model_growth_q <- jaba.graph::jaba_model({
   Phi ~ inv_wishart(nu = 4, Sigma = I2)
   psi ~ inv_gamma(2, 1)
   b ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()
-  y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
+  y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi)) |> manifest()
 })
 
 # Latent regression eta2 = beta eta1 + zeta, three items each, the loading of the first item of each factor fixed at 1
@@ -241,7 +240,7 @@ model_sem <- jaba.graph::jaba_model({
   eta1 ~ normal(0, sqrt(v1), dim = N)
   eta2 ~ normal(beta * eta1, sqrt(v2), dim = N)
   y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * lam[item]) *
-    (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item]), observed = TRUE)
+    (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item])) |> manifest()
 })
 
 # SEM with joint integration: eta1 and eta2 are integrated together (one two-dimensional grid per person)
@@ -255,7 +254,7 @@ model_sem_q <- jaba.graph::jaba_model({
   eta1 ~ normal(0, sqrt(v1), dim = N) |> quadrature()
   eta2 ~ normal(beta * eta1, sqrt(v2), dim = N) |> quadrature()
   y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * lam[item]) *
-    (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item]), observed = TRUE)
+    (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item])) |> manifest()
 })
 
 # ---- Cognitive diagnosis: DINA (written as in golden g347) --------------------------------
@@ -278,7 +277,7 @@ model_dina <- jaba.graph::jaba_model({
   guess ~ normal(0, 3, dim = n_item)
   one_minus_slip ~ normal(0, 3, dim = n_item)
   mastery <- prod(alpha[person, ]^Q[item, ])
-  y ~ bernoulli(p = mastery * plogis(one_minus_slip[item]) + (1 - mastery) * plogis(guess[item]), observed = TRUE)
+  y ~ bernoulli(p = mastery * plogis(one_minus_slip[item]) + (1 - mastery) * plogis(guess[item])) |> manifest()
 })
 
 dina_init <- function(cm) {
@@ -308,7 +307,7 @@ model_gdina <- jaba.graph::jaba_model({
   b2 ~ normal(0, 3, dim = n_item)
   b12 ~ normal(0, 3, dim = n_item)
   y ~ bernoulli(logit = b0[item] + b1[item] * Q[item, 1] * alpha[person, 1] + b2[item] * Q[item, 2] * alpha[person, 2] +
-    b12[item] * Q[item, 1] * Q[item, 2] * alpha[person, 1] * alpha[person, 2], observed = TRUE)
+    b12[item] * Q[item, 1] * Q[item, 2] * alpha[person, 1] * alpha[person, 2]) |> manifest()
 })
 
 # Higher-order DINA: the prior of the attributes is logit = lam_k theta_i - bk_k, with theta integrated out
@@ -334,7 +333,7 @@ model_hodina <- jaba.graph::jaba_model({
   guess ~ normal(0, 3, dim = n_item)
   one_minus_slip ~ normal(0, 3, dim = n_item)
   mastery <- prod(alpha[person, ]^Q[item, ])
-  y ~ bernoulli(p = mastery * plogis(one_minus_slip[item]) + (1 - mastery) * plogis(guess[item]), observed = TRUE)
+  y ~ bernoulli(p = mastery * plogis(one_minus_slip[item]) + (1 - mastery) * plogis(guess[item])) |> manifest()
 })
 
 # ---- Polytomous items: PCM, GPCM, TPPCM, GRM, NRM ------------------------------------
@@ -374,14 +373,14 @@ model_pcm <- jaba.graph::jaba_model({
   s ~ normal(1, 1, lower = 0)
   d ~ normal(0, 2, dim = c(J, L))
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = s, observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = s) |> manifest()
 })
 
 model_gpcm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   d ~ normal(0, 2, dim = c(J, L))
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item], observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item]) |> manifest()
 })
 
 # The step slopes are restricted to be positive (as in birt and sirt::xxirt). Without the lower bound, a slope that passes
@@ -390,14 +389,14 @@ model_tppcm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = c(J, L), lower = 0)
   d ~ normal(0, 2, dim = c(J, L))
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item, ], observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item, ]) |> manifest()
 })
 
 model_grm <- jaba.graph::jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ], observed = TRUE)
+  y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ]) |> manifest()
 })
 
 # NRM (Bock): log P(y = k) = sl[item, k] theta + ic[item, k] - logsumexp, the first category fixed at 0
@@ -405,7 +404,7 @@ model_nrm <- jaba.graph::jaba_model({
   sl ~ normal(0, 2, dim = c(J, K)) |> fix(zero)
   ic ~ normal(0, 3, dim = c(J, K)) |> fix(zero)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ categorical(logit = sl[item, ] * theta[person] + ic[item, ], observed = TRUE)
+  y ~ categorical(logit = sl[item, ] * theta[person] + ic[item, ]) |> manifest()
 })
 
 # Comparison of absolute errors (the tolerance of testthat 3e is relative)

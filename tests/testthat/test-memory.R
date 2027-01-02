@@ -38,7 +38,7 @@ test_that("a tiny limit stops cond_ecm() with a clear message", {
     b ~ normal(0, 2, dim = J)
     g ~ normal(0, 1, dim = N) |> quadrature()
     s ~ normal(0, 1, dim = c(N, S)) |> quadrature()
-    y ~ bernoulli(logit = ag[item] * g[person] + as[item] * s[person, grp[item]] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = ag[item] * g[person] + as[item] * s[person, grp[item]] - b[item]) |> manifest()
   })
   N <- 30
   grp <- rep(1:2, each = 3)
@@ -69,7 +69,7 @@ test_that("a model far above physical memory stops before any allocation", {
   m <- jaba.graph::jaba_model({
     theta ~ multi_normal(zero, cov = I6, dim = N) |> quadrature()
     b ~ normal(0, 1.5, dim = J)
-    y ~ bernoulli(logit = theta[person, fac[item]] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person, fac[item]] - b[item]) |> manifest()
   })
   d <- sim_cfa_bin_mem(N = 50, J = 6)
   d$fac <- 1:6

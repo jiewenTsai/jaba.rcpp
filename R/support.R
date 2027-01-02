@@ -465,7 +465,7 @@ check_reads <- function(code, ir_data, partial = character(), fixed = list()) {
     row_text <- function(r) if (length(u$vars) == 0) "" else sprintf(" (row %d of `%s`)", as.integer(r), target[k])
     static <- function(a) !any(all.vars(a) %in% c(unknown, partial))
     how <- function(v, in_index) {
-      if (in_index) "Drop these rows" else sprintf("Drop these rows, or give `%s` a distribution with observed = TRUE", v)
+      if (in_index) "Drop these rows" else sprintf("Drop these rows, or give `%s` a distribution with `|> manifest()`", v)
     }
     walk <- function(e, in_index = FALSE) {
       if (is.name(e)) {

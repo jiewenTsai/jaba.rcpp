@@ -9,7 +9,7 @@ test_that("open and bounded elements of one variable agree with optim in any uni
   m <- jaba.graph::jaba_model({
     b ~ normal(0, tau, lower = lo, upper = hi, dim = 3)
     s ~ half_flat()
-    y ~ normal(b[1] + b[2] * x2 + b[3] * x3, s, observed = TRUE)
+    y ~ normal(b[1] + b[2] * x2 + b[3] * x3, s) |> manifest()
   })
   # b[2] stops at 0.5, b[3] stops at 0; b[1] has no range
   f <- \(p) sum(stats::dnorm(y0, p[1] + 0.5 * x2, exp(p[2]), log = TRUE)) + stats::dnorm(p[1], 0, 100, log = TRUE)
@@ -33,7 +33,7 @@ test_that("cond_se() gives NA with the reason when the likelihood bends in the i
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = min(theta[person] - b[item], 0.3), observed = TRUE)
+    y ~ bernoulli(logit = min(theta[person] - b[item], 0.3)) |> manifest()
   })
   fit <- cond_ecm(cond_model(m, d))
   expect_warning(s <- cond_se(fit), "min\\(\\) of an integrated variable.*gibbs\\(\\)")
@@ -48,13 +48,13 @@ test_that("exact Gibbs draws are not planned behind max() or min()", {
   expect_equal(unname(how(jaba.graph::jaba_model({
     beta ~ normal(0, 5, dim = 2)
     s ~ half_t(3, 1)
-    y ~ normal(X %*% beta, s, observed = TRUE)
+    y ~ normal(X %*% beta, s) |> manifest()
   }))), c("coef", "scale"))
   # The turns at 30 and 0.01 cannot be seen near the starting values
   expect_equal(unname(how(jaba.graph::jaba_model({
     beta ~ normal(0, 5, dim = 2)
     s ~ half_t(3, 1)
-    y ~ normal(min(X %*% beta, 30), max(s, 0.01), observed = TRUE)
+    y ~ normal(min(X %*% beta, 30), max(s, 0.01)) |> manifest()
   }))), c("mh", "mh"))
 })
 
@@ -64,7 +64,7 @@ test_that("chains start inside the bounds of each element", {
   set.seed(5)
   m <- jaba.graph::jaba_model({
     b ~ uniform(lo, hi, dim = 4)
-    y ~ normal(b[g], 1, observed = TRUE)
+    y ~ normal(b[g], 1) |> manifest()
   })
   cm <- cond_model(m, list(y = stats::rnorm(40, rep((lo + hi) / 2, 10)), g = rep(1:4, 10), lo = lo, hi = hi))
   for (i in 1:20) {

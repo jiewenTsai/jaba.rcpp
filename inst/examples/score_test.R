@@ -18,7 +18,7 @@ d$y <- with(d, rbinom(N * J, 1, plogis(theta[person] - b[item] - 0.04 * (item ==
 rasch <- jaba_model({
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 f <- fit(jaba_graph(rasch, d) |> integrate_out(theta), ecm("ml"))
 

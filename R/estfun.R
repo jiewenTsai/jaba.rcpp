@@ -114,7 +114,7 @@ read_coordinates <- function(fit, fr) {
 #' model <- jaba_model({
 #'   b ~ normal(0, 2, dim = J)
 #'   theta ~ normal(0, 1, dim = N)
-#'   y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+#'   y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 #' })
 #' f <- fit(jaba_graph(model, jaba_data(Y)) |> integrate_out(theta), ecm("ml"))
 #' if (requireNamespace("sandwich", quietly = TRUE)) {

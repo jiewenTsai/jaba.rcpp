@@ -12,7 +12,7 @@ school_models <- list(
     t ~ lognormal(-0.5, 0.5)
     s ~ lognormal(0, 0.5)
     u ~ normal(m + w * z, t, dim = K) |> quadrature()
-    y ~ normal(u[k] + b * x, s, observed = TRUE)
+    y ~ normal(u[k] + b * x, s) |> manifest()
   }),
   logit = jaba.graph::jaba_model({
     m ~ normal(0, 2)
@@ -20,7 +20,7 @@ school_models <- list(
     w ~ normal(0, 1)
     t ~ lognormal(-0.5, 0.5)
     u ~ normal(0, t, dim = K) |> quadrature()
-    y ~ bernoulli(logit = m + w * z[k] + u[k] + b * x, observed = TRUE)
+    y ~ bernoulli(logit = m + w * z[k] + u[k] + b * x) |> manifest()
   })
 )
 
@@ -96,7 +96,7 @@ rated <- jaba.graph::jaba_model({
   sr ~ lognormal(-0.5, 0.5)
   r ~ normal(0, sr, dim = R) |> laplace()
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item] - r[rater], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item] - r[rater]) |> manifest()
 })
 rated_data <- function(N, J, R, seed) {
   set.seed(seed)
@@ -130,7 +130,7 @@ test_that("crossed raters: the Gibbs sampler has the posterior of a sum over the
     sr ~ lognormal(-0.5, 0.5)
     r ~ normal(0, sr, dim = R)
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b0[item] - r[rater], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b0[item] - r[rater]) |> manifest()
   })
   g <- eight_rule(0.4, 6)
   grid <- seq(-3.6, 3.6, by = 0.3)
@@ -169,7 +169,7 @@ test_that("Geweke: school and crossed rater effects reproduce the prior", {
     t2 ~ inv_gamma(5, 4)
     s2 ~ inv_gamma(5, 4)
     u ~ normal(m + w * z, sqrt(t2), dim = K)
-    y ~ normal(u[k] + b * x, sqrt(s2), observed = TRUE)
+    y ~ normal(u[k] + b * x, sqrt(s2)) |> manifest()
   })
   expect_lt(max(abs(cond_geweke(cond_model(schools, d), n_iter = 6000, n_forward = 10000)$z)), z_max)
   expect_lt(max(abs(cond_geweke(cond_model(rated, rated_data(N = 4, J = 2, R = 3, seed = 37)), n_iter = 6000, n_forward = 10000)$z)), z_max)

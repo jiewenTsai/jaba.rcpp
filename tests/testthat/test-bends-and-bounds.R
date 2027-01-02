@@ -42,12 +42,12 @@ test_that("a predictor that bends outside the probed range is not collapsed as a
     list(jaba.graph::jaba_model({
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = min(theta[person] - b[item], 1.5), observed = TRUE)
+      y ~ bernoulli(logit = min(theta[person] - b[item], 1.5)) |> manifest()
     }), \(t, b) pmin(t - b, 1.5)),
     list(jaba.graph::jaba_model({
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = ifelse(theta[person] > 1.2, 1.2, theta[person]) - b[item], observed = TRUE)
+      y ~ bernoulli(logit = ifelse(theta[person] > 1.2, 1.2, theta[person]) - b[item]) |> manifest()
     }), \(t, b) pmin(t, 1.2) - b)
   )
   for (f in fns) {
@@ -69,7 +69,7 @@ test_that("partial_credit() with min(theta, c) agrees with the hand integral", {
     b ~ normal(0, 2, dim = J)
     k ~ normal(0, 2, dim = 3)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ partial_credit(min(theta[person], 0.8) - b[item], k, observed = TRUE)
+    y ~ partial_credit(min(theta[person], 0.8) - b[item], k) |> manifest()
   })
   fit <- cond_ecm(cond_model(m, d))
   v <- fit$values
@@ -89,17 +89,17 @@ test_that("bounds with one value per element hold in every CM step", {
   m_normal <- jaba.graph::jaba_model({
     b ~ normal(0, 2, lower = lo, upper = hi, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   m_t <- jaba.graph::jaba_model({
     b ~ student_t(4, 0, 1, lower = lo, upper = hi, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   m_unif <- jaba.graph::jaba_model({
     b ~ uniform(lo, hi, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   inside <- \(b) all(b >= d$lo - 1e-8 & b <= d$hi + 1e-8)
   ref <- best(\(b) bb_rasch(d, b) + sum(stats::dnorm(b, 0, 2, log = TRUE)))
@@ -121,7 +121,7 @@ test_that("slopes and locations with a bound for each element agree with optim",
     a ~ lognormal(0, 0.5, lower = a1, dim = J)
     b ~ normal(0, 2, upper = hi, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
   })
   fit <- suppressWarnings(cond_ecm(cond_model(m, d)))
   f <- \(a, b) bb_rasch(d, b, a) + sum(stats::dlnorm(a, 0, 0.5, log = TRUE)) + sum(stats::dnorm(b, 0, 2, log = TRUE))
@@ -137,7 +137,7 @@ test_that("starting values lie inside the bounds for every distribution", {
     eval(call("jaba_model", bquote({
       b ~ .(prior)
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+      y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
     })), list(jaba_model = jaba.graph::jaba_model))
   }
   cases <- list(
@@ -170,7 +170,7 @@ test_that("uniform() with an unknown end is refused by cond_ecm()", {
     s ~ half_normal(1)
     b ~ uniform(-s, s, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   expect_error(cond_ecm(cond_model(m, bb_data())), "uniform\\(\\).*gibbs\\(\\)")
 })
@@ -183,7 +183,7 @@ test_that("the branch of ifelse() that is not taken does not enter the value or 
   m <- jaba.graph::jaba_model({
     t1 ~ normal(0, 2, dim = 3)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ partial_credit(theta[person], ifelse(n0 > 0, t1 / n0, 0), observed = TRUE)
+    y ~ partial_credit(theta[person], ifelse(n0 > 0, t1 / n0, 0)) |> manifest()
   })
   pcm <- function(t, t1) {
     k <- outer(1 / d$n0, t1)
@@ -207,7 +207,7 @@ test_that("two latent variables in min() use the dense fixed grid, and points ar
       b2 ~ normal(0, 1, dim = J)
       t1 ~ normal(0, 1, dim = N) |> quadrature(n_points = .(p))
       t2 ~ normal(0, 1, dim = N) |> quadrature(n_points = .(p))
-      y ~ bernoulli(logit = min(t1[person] - b1[item], t2[person] - b2[item]), observed = TRUE)
+      y ~ bernoulli(logit = min(t1[person] - b1[item], t2[person] - b2[item])) |> manifest()
     })), list(jaba_model = jaba.graph::jaba_model))
   }
   z <- seq(-6, 6, length.out = 121)
@@ -237,7 +237,7 @@ test_that("quadrature(n_points = ) sets the number of nodes of a smooth model", 
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature(n_points = 33)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   cm <- cond_model(m, bb_data())
   expect_equal(unname(cond_ecm(cm)$n_nodes), 33)
@@ -250,7 +250,7 @@ test_that("a jump in an integrated variable stops, a continuous ifelse() does no
     eval(call("jaba_model", bquote({
       b ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = .(eta), observed = TRUE)
+      y ~ bernoulli(logit = .(eta)) |> manifest()
     })), list(jaba_model = jaba.graph::jaba_model))
   }
   for (e in list(quote(step(theta[person] - b[item]) - 0.4), quote((theta[person] > b[item]) - 0.4),
@@ -271,7 +271,7 @@ test_that("a jump in an integrated variable stops, a continuous ifelse() does no
   m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ multi_normal(m0, cov = S0, dim = N) |> quadrature()
-    y ~ bernoulli(logit = 0.8 * (theta[person, 1] > theta[person, 2]) - b[item], observed = TRUE)
+    y ~ bernoulli(logit = 0.8 * (theta[person, 1] > theta[person, 2]) - b[item]) |> manifest()
   })
   expect_error(cond_ecm(cond_model(m2, c(d, list(m0 = c(0, 0), S0 = diag(2))))), "jumps at some value of `theta`")
   fit <- cond_ecm(cond_model(mk(quote(ifelse(theta[person] > b[item], theta[person] - b[item], 0) - 0.4)), d))
@@ -284,14 +284,14 @@ test_that("a truncated latent variable stops with a reason, and the suggested fo
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, lower = -1, upper = 1.5, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   expect_error(cond_ecm(cond_model(m, d)), "`theta`.*lower and upper.*gibbs\\(\\).*qnorm")
   m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     z ~ normal(0, 1, dim = N) |> quadrature()
     theta <- 0 + 1 * qnorm(pnorm(-1) + (pnorm(1.5) - pnorm(-1)) * pnorm(z))
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   fit <- cond_ecm(cond_model(m2, d))
   b <- fit$values$b
@@ -308,12 +308,12 @@ test_that("cutpoints written as k[item, ] - theta give the same fit as ordered_l
   m1 <- jaba.graph::jaba_model({
     k ~ normal(0, 2, dim = c(J, 2)) |> ordered()
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_logistic(0, k[item, ] - theta[person], observed = TRUE)
+    y ~ ordered_logistic(0, k[item, ] - theta[person]) |> manifest()
   })
   m2 <- jaba.graph::jaba_model({
     k ~ normal(0, 2, dim = c(J, 2)) |> ordered()
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_logistic(theta[person], k[item, ], observed = TRUE)
+    y ~ ordered_logistic(theta[person], k[item, ]) |> manifest()
   })
   f1 <- cond_ecm(cond_model(m1, d))
   k <- f1$values$k
@@ -333,7 +333,7 @@ test_that("ordered() variables start increasing inside the bounds of each elemen
     eval(call("jaba_model", bquote({
       k ~ normal(0, 2, lower = lo, upper = hi, dim = 2) |> ordered()
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ ordered_logistic(theta[person], k, observed = TRUE)
+      y ~ ordered_logistic(theta[person], k) |> manifest()
     })), list(jaba_model = jaba.graph::jaba_model))
   }
   cm <- cond_model(mk(), c(d, list(lo = c(-4, 1))))
@@ -352,7 +352,7 @@ test_that("the default start of a correlation lies inside its range", {
     r ~ uniform(-1, 1)
     t1 ~ normal(0, 1, dim = N) |> quadrature()
     t2 ~ normal(r * t1, sqrt(1 - r^2), dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * ((dm[item] == 1) * t1[person] + (dm[item] == 2) * t2[person]), observed = TRUE)
+    y ~ bernoulli(logit = a[item] * ((dm[item] == 1) * t1[person] + (dm[item] == 2) * t2[person])) |> manifest()
   }), list(N = N, J = 4, person = p$person, item = p$item, dm = dm,
     y = rbinom(nrow(p), 1, plogis(c(4, 1, 1, 4)[p$item] * z[cbind(p$person, dm[p$item])]))))
   expect_lt(abs(cond_start(cm)$r), 1)

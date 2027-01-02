@@ -23,7 +23,7 @@ test_that("LCA, GMM and binary-attribute models plan discrete, dirichlet, beta a
 test_that("a beta prior on a probability that is not used as-is goes to MH", {
   m <- jaba.graph::jaba_model({
     g ~ beta(1, 1, dim = J)
-    y ~ bernoulli(p = 0.5 * g[item], observed = TRUE)
+    y ~ bernoulli(p = 0.5 * g[item]) |> manifest()
   })
   expect_equal(cond_plan(cond_model(m, sim_2pl()))$g$update, "mh")
 })
@@ -92,7 +92,7 @@ test_that("ECM sums out a matrix of binary attributes marked enumerate()", {
   m <- jaba.graph::jaba_model({
     pa ~ beta(2, 2, dim = J)
     al ~ bernoulli(pa, dim = c(N, J)) |> enumerate()
-    y ~ bernoulli(p = 0.2 + 0.6 * al[person, item], observed = TRUE)
+    y ~ bernoulli(p = 0.2 + 0.6 * al[person, item]) |> manifest()
   })
   # The data are simulated from this model, and the ML solution is inside (0, 1)
   set.seed(4)

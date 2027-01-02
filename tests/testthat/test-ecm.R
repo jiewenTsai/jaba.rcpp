@@ -146,8 +146,8 @@ test_that("a slope that runs away between two nodes is not a solution", {
     k ~ normal(0, 3, dim = c(G, 2)) |> ordered()
     g ~ normal(0, 1)
     theta ~ normal(g * z, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
-    w ~ ordered_logistic(eta = al[ig] * theta[pg], cutpoints = k[ig, ], observed = TRUE)
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
+    w ~ ordered_logistic(eta = al[ig] * theta[pg], cutpoints = k[ig, ]) |> manifest()
   })
   fit <- NULL
   w <- capture_warnings(fit <- cond_ecm(cond_model(m, d), prior = "ml"))
@@ -199,7 +199,7 @@ test_that("ECM moves when a probability reaches 0 or 1 at some nodes", {
   model <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(1 - exp(-exp(theta[person] - b[item])), observed = TRUE)
+    y ~ bernoulli(1 - exp(-exp(theta[person] - b[item]))) |> manifest()
   })
   cm <- cond_model(model, d)
   fit <- cond_ecm(cm, prior = "ml")

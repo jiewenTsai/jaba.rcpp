@@ -9,7 +9,7 @@ two_dim <- jaba.graph::jaba_model({
   d ~ normal(0, 2, dim = J)
   Phi ~ inv_wishart(nu = 5, Sigma = I2)
   theta ~ multi_normal(zero, cov = Phi, dim = N) |> quadrature()
-  y ~ bernoulli(logit = (mk[item] + (1 - mk[item]) * a[item]) * theta[person, fac[item]] + d[item], observed = TRUE)
+  y ~ bernoulli(logit = (mk[item] + (1 - mk[item]) * a[item]) * theta[person, fac[item]] + d[item]) |> manifest()
 })
 bifactor <- jaba.graph::jaba_model({
   ag ~ lognormal(0, 0.5, dim = J)
@@ -17,7 +17,7 @@ bifactor <- jaba.graph::jaba_model({
   d ~ normal(0, 2, dim = J)
   g ~ normal(0, 1, dim = N) |> quadrature()
   s ~ normal(0, 1, dim = c(N, 2)) |> quadrature()
-  y ~ bernoulli(logit = ag[item] * g[person] + as[item] * s[person, fac[item]] + d[item], observed = TRUE)
+  y ~ bernoulli(logit = ag[item] * g[person] + as[item] * s[person, fac[item]] + d[item]) |> manifest()
 })
 # Phi is given by the log diagonal and the lower triangle of its Cholesky factor
 phi_of <- \(u) tcrossprod(matrix(c(exp(u[1]), u[2], 0, exp(u[3])), 2))
@@ -153,7 +153,7 @@ test_that("Geweke: two correlated abilities and bifactor reproduce the prior", {
     d ~ normal(0, 1, dim = J)
     Phi ~ inv_wishart(nu = 12, Sigma = S)
     theta ~ multi_normal(zero, cov = Phi, dim = N)
-    y ~ bernoulli(logit = (mk[item] + (1 - mk[item]) * a[item]) * theta[person, fac[item]] + d[item], observed = TRUE)
+    y ~ bernoulli(logit = (mk[item] + (1 - mk[item]) * a[item]) * theta[person, fac[item]] + d[item]) |> manifest()
   })
   d <- list(N = 4, J = 4, person = rep(1:4, 4), item = rep(1:4, each = 4), y = rep(0:1, 8), fac = c(1, 1, 2, 2))
   set.seed(64)

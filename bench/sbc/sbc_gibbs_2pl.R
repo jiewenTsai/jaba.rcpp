@@ -16,7 +16,7 @@ model <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 N <- set$N
 J <- set$J

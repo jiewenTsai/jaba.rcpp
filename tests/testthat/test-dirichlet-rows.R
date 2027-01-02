@@ -16,7 +16,7 @@ lse_rows <- function(M) {
 test_that("each row of p[item, ] has its own Dirichlet conditional and mode", {
   cm <- cond_model(jaba.graph::jaba_model({
     p ~ dirichlet(a3, dim = J)
-    y ~ categorical(p[item, ], observed = TRUE)
+    y ~ categorical(p[item, ]) |> manifest()
   }), dr)
   expect_equal(cond_plan(cm)$p$update, "dirichlet")
   expect_lt(max(cond_check_conditionals(cm)), tol_constant_spread)
@@ -36,7 +36,7 @@ test_that("an alpha that differs between rows goes to its own row", {
   d <- c(dr, list(al = matrix(1 + (1:15) / 4, 5), row = 1:5))
   cm <- cond_model(jaba.graph::jaba_model({
     p ~ dirichlet(al[row, ], dim = J)
-    y ~ categorical(p[item, ], observed = TRUE)
+    y ~ categorical(p[item, ]) |> manifest()
   }), d)
   a <- dr_count + d$al - 1
   expect_equal(cond_ecm(cm)$values$p, a / rowSums(a))
@@ -48,7 +48,7 @@ test_that("p[item, z[person], ] works in both engines", {
     w ~ dirichlet(a2)
     p ~ dirichlet(a3, dim = c(J, 2))
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ categorical(p[item, z[person], ], observed = TRUE)
+    y ~ categorical(p[item, z[person], ]) |> manifest()
   }), dr, inits = list(p = aperm(array(c(0.6, 0.3, 0.1, 0.1, 0.3, 0.6), c(3, 2, dr_j)), c(3, 2, 1))))
   expect_lt(max(cond_check_conditionals(cm)), tol_constant_spread)
   for (prior in c("map", "ml")) {
@@ -69,7 +69,7 @@ test_that("class weights by group and by another class work in both engines", {
     w ~ dirichlet(a2, dim = 2)
     p ~ beta(2, 2, dim = c(J, 2))
     z ~ categorical(w[g, ], dim = N) |> enumerate()
-    x ~ bernoulli(p[item, z[person]], observed = TRUE)
+    x ~ bernoulli(p[item, z[person]]) |> manifest()
   }), dr, inits = ini)
   expect_lt(max(cond_check_conditionals(cm)), tol_constant_spread)
   fit <- cond_ecm(cm, tol = 1e-10)
@@ -87,7 +87,7 @@ test_that("class weights by group and by another class work in both engines", {
     p ~ beta(2, 2, dim = c(J, 2))
     z1 ~ categorical(w, dim = N) |> enumerate()
     z2 ~ categorical(A[z1, ], dim = N) |> enumerate()
-    x ~ bernoulli(p[item, z2[person]], observed = TRUE)
+    x ~ bernoulli(p[item, z2[person]]) |> manifest()
   }), dr, inits = ini)
   expect_lt(max(cond_check_conditionals(cm)), tol_constant_spread)
   fit <- cond_ecm(cm, tol = 1e-9)
@@ -99,7 +99,7 @@ test_that("class weights by group and by another class work in both engines", {
 test_that("a dirichlet row that is not read as it is stops", {
   m <- jaba.graph::jaba_model({
     p ~ dirichlet(a3, dim = J)
-    y ~ categorical(p[item, ] / 2 + 0.1, observed = TRUE)
+    y ~ categorical(p[item, ] / 2 + 0.1) |> manifest()
   })
   expect_error(cond_plan(cond_model(m, dr)), "must be categorical\\(p\\[row, \\]\\). `y` reads it in another way")
 })
@@ -118,7 +118,7 @@ test_that("the Dirichlet update is used only when categorical() reads the probab
   fit <- function(e, d = list(z = c(rep(1L, 2), rep(2L, 38)))) {
     m <- eval(bquote(jaba.graph::jaba_model({
       p ~ dirichlet(c(1, 1))
-      z ~ categorical(.(e), observed = TRUE)
+      z ~ categorical(.(e)) |> manifest()
     })))
     cond_plan(cond_model(m, d))
   }
@@ -135,7 +135,7 @@ test_that("the Dirichlet update is used only when categorical() reads the probab
   m <- jaba.graph::jaba_model({
     p ~ dirichlet(c(1, 1))
     k ~ categorical(c(0.5, 0.5), dim = 40)
-    z ~ categorical(p[c(k, 1)], observed = TRUE)
+    z ~ categorical(p[c(k, 1)]) |> manifest()
   })
   expect_error(cond_plan(cond_model(m, list(z = rep(1:2, 20)))))
 })

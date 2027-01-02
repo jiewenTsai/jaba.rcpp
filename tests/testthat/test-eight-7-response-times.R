@@ -13,8 +13,8 @@ rt_eight <- jaba.graph::jaba_model({
   sz ~ lognormal(-0.5, 0.5)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   zeta ~ normal(cc * theta, sz, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
-  lt ~ normal(lam[item] - zeta[person], s[item], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
+  lt ~ normal(lam[item] - zeta[person], s[item]) |> manifest()
 })
 
 # Order of the parameters: a, d, lam, s, cc, sz

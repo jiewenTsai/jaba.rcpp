@@ -4,7 +4,7 @@
 shift_model <- jaba.graph::jaba_model({
   beta ~ normal(0, S)
   theta ~ normal(0, S, dim = N)
-  y ~ normal(theta[person] + beta, S, observed = TRUE)
+  y ~ normal(theta[person] + beta, S) |> manifest()
 })
 shift_data <- function(S) {
   set.seed(4)
@@ -43,7 +43,7 @@ test_that("a scale move is found for 2PL slopes at any size, and never a wrong o
     a ~ lognormal(0, 1, dim = J)
     tau ~ half_normal(S)
     theta ~ normal(0, tau, dim = N)
-    y ~ normal(a[item] * theta[person], S, observed = TRUE)
+    y ~ normal(a[item] * theta[person], S) |> manifest()
   })
   set.seed(2)
   N <- 30
@@ -64,7 +64,7 @@ test_that("a spike that is far too narrow gives a warning before the sampling", 
   m <- jaba.graph::jaba_model({
     gam ~ bernoulli(0.5, dim = J)
     lam ~ normal(0, sqrt(gam * 1 + (1 - gam) * v0), dim = J)
-    y ~ normal(lam[g], 1, observed = TRUE)
+    y ~ normal(lam[g], 1) |> manifest()
   })
   set.seed(1)
   J <- 3

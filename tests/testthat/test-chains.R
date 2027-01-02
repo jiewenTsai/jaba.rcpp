@@ -67,7 +67,7 @@ test_that("a fit of other data or another model is refused as a start", {
     a ~ normal(1, 0.4, dim = J, lower = 0)
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
   }), sim_2pl(N = 40, J = 4))
   expect_error(cond_gibbs(other, init = e, n_iter = 10, n_burn = 5), "it is from another model")
 })
@@ -93,7 +93,7 @@ test_that("the chains of fit(g, gibbs(init = )) start at different points, near 
   g <- jaba.graph::jaba_graph(jaba.graph::jaba_model({
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   }), jaba.graph::jaba_data(matrix(rbinom(N * 4, 1, plogis(outer(rnorm(N), c(-1, 0, 0, 1), "-"))), N)))
   e <- jaba.graph::fit(g |> jaba.graph::integrate_out(theta), ecm())
   starts <- list()

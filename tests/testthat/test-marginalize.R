@@ -7,8 +7,8 @@ model_speed <- jaba.graph::jaba_model({
   cc ~ normal(0, 1)
   theta ~ normal(0, 1, dim = N)
   zeta ~ normal(cc * theta, 0.5, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  log_t ~ normal(lam[item] - zeta[person] - rho[item] * theta[person], 0.6, observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
+  log_t ~ normal(lam[item] - zeta[person] - rho[item] * theta[person], 0.6) |> manifest()
 })
 
 test_that("joint and marginalized draws match the augmented joint density", {
@@ -33,7 +33,7 @@ test_that("a normal model has its closed-form posterior, and every group is draw
   m <- jaba.graph::jaba_model({
     lam ~ normal(0, 1, dim = J)
     tau ~ normal(0, 1, dim = N)
-    y ~ normal(lam[item] - tau[person], 0.5, observed = TRUE)
+    y ~ normal(lam[item] - tau[person], 0.5) |> manifest()
   })
   cm <- cond_model(m, d)
   A <- cbind(outer(d$item, 1:3, `==`) + 0, -(outer(d$person, 1:12, `==`) + 0))
@@ -60,7 +60,7 @@ test_that("limits and fixed elements hold in a joint draw", {
     lam ~ normal(0, 1, dim = J, lower = 0)
     g ~ normal(0, 1) |> fix(0.3)
     h ~ normal(0, 1)
-    y ~ normal(lam[item] + g * x + h, 1, observed = TRUE)
+    y ~ normal(lam[item] + g * x + h, 1) |> manifest()
   })
   set.seed(1)
   d <- list(J = 3, item = rep(1:3, 10), x = stats::rnorm(30), y = stats::rnorm(30, -0.5))
@@ -90,7 +90,7 @@ test_that("cut: the times do not change the abilities", {
   only_y <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   set.seed(2)
   s1 <- summary(cond_gibbs(cm, p, n_iter = 6000, monitor = c("b", "theta")))
@@ -106,8 +106,8 @@ test_that("with a cut, the parameters that read the cut variable go with its new
   m <- jaba.graph::jaba_model({
     rho ~ normal(0, 1)
     theta ~ normal(0, 1, dim = N)
-    x ~ normal(theta, 0.7, observed = TRUE)
-    y ~ normal(rho * theta, 0.3, observed = TRUE)
+    x ~ normal(theta, 0.7) |> manifest()
+    y ~ normal(rho * theta, 0.3) |> manifest()
   })
   set.seed(1)
   th <- stats::rnorm(15)

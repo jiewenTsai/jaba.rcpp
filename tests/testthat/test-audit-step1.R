@@ -4,12 +4,12 @@ test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, a
   m_sum <- jaba.graph::jaba_model({
     x ~ normal(0, 1, dim = c(2, 3))
     s <- sum(x[idx, ])
-    y ~ normal(s, 1, observed = TRUE)
+    y ~ normal(s, 1) |> manifest()
   })
   m_prod <- jaba.graph::jaba_model({
     x ~ normal(0, 1, dim = c(2, 3))
     s <- prod(x[idx, ])
-    y ~ normal(s, 1, observed = TRUE)
+    y ~ normal(s, 1) |> manifest()
   })
   dat <- list(y = c(1.0, -0.5), idx = 1:2)
   cm_s <- cond_model(m_sum, dat)
@@ -25,7 +25,7 @@ test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, a
   # dinvgamma at x <= 0 returns -Inf / 0 (not NaN / 1)
   m_ig <- jaba.graph::jaba_model({
     s2 ~ inv_gamma(2, 1)
-    y ~ normal(0, sqrt(s2), observed = TRUE)
+    y ~ normal(0, sqrt(s2)) |> manifest()
   })
   cm_ig <- cond_model(m_ig, list(y = c(0.2, -0.4, 0.7)))
   v_neg <- cm_ig$values
@@ -40,7 +40,7 @@ test_that("rowreduce cache distinguishes sum vs prod, dinvgamma guards x <= 0, a
     b ~ normal(0, 1)
     c <- a + 0.5
     p <- 0.3 * plogis(c) + 0.7 * plogis(b)
-    y ~ bernoulli(p = p, dim = 4, observed = TRUE)
+    y ~ bernoulli(p = p, dim = 4) |> manifest()
   })
   cm_det <- cond_model(m_det, list(y = c(1L, 0L, 1L, 1L)))
   expect_equal(length(cm_det$switches), 0L)
@@ -53,7 +53,7 @@ test_that("block_support intersects bounds, 1D/positive ordered() stays ordered,
     a ~ lognormal(0, 1, upper = 5)
     lo ~ normal(-2, 0.5)
     b ~ normal(0, 1, lower = lo)
-    y ~ normal(a + b + 0 * lo, 1, observed = TRUE)
+    y ~ normal(a + b + 0 * lo, 1) |> manifest()
   })
   cm_sup <- cond_model(m_sup, list(y = c(1.2, 0.8, 1.5, 0.9)))
   pl_sup <- cond_plan(cm_sup)
@@ -63,7 +63,7 @@ test_that("block_support intersects bounds, 1D/positive ordered() stays ordered,
   # 1D and positive-support ordered() vector
   m_ord <- jaba.graph::jaba_model({
     c ~ lognormal(0, 0.5, dim = 3) |> ordered()
-    y ~ normal(c[g], 0.5, observed = TRUE)
+    y ~ normal(c[g], 0.5) |> manifest()
   })
   cm_ord <- cond_model(m_ord, list(y = c(0.4, 0.5, 1.1, 1.3, 2.5, 2.7), g = c(1L, 1L, 2L, 2L, 3L, 3L)))
   expect_true(all(cm_ord$values$c > 0) && all(diff(cm_ord$values$c) > 0))
@@ -80,7 +80,7 @@ test_that("block_support intersects bounds, 1D/positive ordered() stays ordered,
   m_fix <- jaba.graph::jaba_model({
     p ~ uniform(0, 1, dim = 2) |> fix(fixp)
     x ~ uniform(100, 200)
-    y ~ bernoulli(p = 0.2 + 0.6 * p[idx] + 0 * x, observed = TRUE)
+    y ~ bernoulli(p = 0.2 + 0.6 * p[idx] + 0 * x) |> manifest()
   })
   cm_fix <- cond_model(m_fix, list(y = c(0L, 1L, 1L, 0L), idx = c(1L, 1L, 2L, 2L), fixp = c(0, NA)))
   pl_fix <- cond_plan(cm_fix)
@@ -95,7 +95,7 @@ test_that("block_support intersects bounds, 1D/positive ordered() stays ordered,
 test_that("coupled 1D discrete block preserves multi-element row likelihood and Engine B detects dropped children", {
   m_pair <- jaba.graph::jaba_model({
     z ~ bernoulli(p = 0.5, dim = 3)
-    y ~ bernoulli(logit = 2.5 * (z[i1] == z[i2]) - 0.5, observed = TRUE)
+    y ~ bernoulli(logit = 2.5 * (z[i1] == z[i2]) - 0.5) |> manifest()
   })
   dat <- list(y = c(1L, 1L), i1 = 1:2, i2 = 2:3)
   cm <- cond_model(m_pair, dat)
@@ -121,8 +121,8 @@ test_that("coupled 1D discrete block preserves multi-element row likelihood and 
   # Engine B actively catches a dropped child in plan
   m_two <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
-    y1 ~ normal(b, 1, observed = TRUE)
-    y2 ~ normal(2 * b, 1, observed = TRUE)
+    y1 ~ normal(b, 1) |> manifest()
+    y2 ~ normal(2 * b, 1) |> manifest()
   })
   cm2 <- cond_model(m_two, list(y1 = 0.5, y2 = -1.2))
   pl2 <- cond_plan(cm2)
@@ -138,7 +138,7 @@ test_that("extreme ordinal logits, w = 0 quadrature weights, 1xL shared step dis
     theta ~ normal(0, 1, dim = 2) |> quadrature()
     a ~ lognormal(0, 0.5, dim = 2)
     cc ~ normal(0, 2, dim = c(2, 2)) |> ordered(axis = 2)
-    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ]) |> manifest()
   })
   dat <- list(y = c(1L, 3L, 2L, 1L), person = c(1L, 1L, 2L, 2L), item = c(1L, 2L, 1L, 2L))
   cm <- cond_model(m_grm, dat)
@@ -175,7 +175,7 @@ test_that("extreme ordinal logits, w = 0 quadrature weights, 1xL shared step dis
   m_prob <- jaba.graph::jaba_model({
     theta ~ normal(0, 1, dim = 3) |> quadrature()
     b ~ normal(0, 2, dim = 2)
-    y ~ bernoulli(probit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(probit = theta[person] - b[item]) |> manifest()
   })
   dat_pr <- list(y = c(1L, 0L, 1L, 1L, 0L, 0L), person = rep(1:3, each = 2), item = rep(1:2, 3))
   cm_pr <- cond_model(m_prob, dat_pr)
@@ -194,7 +194,7 @@ test_that("cml_setup rejects 2PL initialized at slope 1 and supports LLTM with d
     a ~ lognormal(0, 0.3, dim = 3)
     b ~ normal(0, 2, dim = 3) |> fix(fixb)
     theta ~ normal(0, 1, dim = 10)
-    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item]) |> manifest()
   })
   dat_2pl <- list(y = rep(c(0L, 1L), 15), person = rep(1:10, 3), item = rep(1:3, each = 10), fixb = c(0, NA, NA))
   expect_error(cond_model(m_2pl, dat_2pl, cml = "theta"), "slope 1")
@@ -203,7 +203,7 @@ test_that("cml_setup rejects 2PL initialized at slope 1 and supports LLTM with d
   m_lltm <- jaba.graph::jaba_model({
     beta ~ normal(0, 2, dim = 2) |> fix(fixbeta)
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - (W[item, 1] * beta[1] + W[item, 2] * beta[2]), observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - (W[item, 1] * beta[1] + W[item, 2] * beta[2])) |> manifest()
   })
   set.seed(12)
   N <- 60
@@ -227,7 +227,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
     tau_b ~ gamma(2, 1)
     b ~ normal(mu_b, 1 / sqrt(tau_b), dim = 4)
     theta ~ normal(0, 1, dim = 40) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   set.seed(5)
   th <- stats::rnorm(40)
@@ -247,7 +247,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
     a ~ lognormal(0, 0.5, dim = 3)
     b ~ normal(0, 2, dim = 3)
     theta ~ normal(0, 1, dim = 50) |> quadrature()
-    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
   })
   set.seed(19)
   th2 <- stats::rnorm(50)
@@ -272,7 +272,7 @@ test_that("ECM aligns ML hierarchical objective, escapes NRM a=0 saddle, avoids 
     Sigma ~ inv_wishart(nu = 4, Sigma = S0)
     theta ~ multi_normal(mu0, cov = Sigma, dim = 25) |> quadrature()
     cc ~ normal(0, 1.5, dim = c(4, 2)) |> ordered(axis = 2)
-    y ~ ordered_logistic(eta = theta[person, dim_of[item]], cutpoints = cc[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = theta[person, dim_of[item]], cutpoints = cc[item, ]) |> manifest()
   })
   set.seed(31)
   th2d <- matrix(stats::rnorm(50), 25, 2)
@@ -296,7 +296,7 @@ test_that("cond_scores and cond_se handle edge cases", {
     mu ~ normal(0, 1, dim = 2) |> fix(fixmu)
     b ~ normal(0, 2, dim = 3)
     theta ~ normal(mu[grp], 1, dim = 10) |> quadrature()
-    y ~ bernoulli(probit = 8 * (theta[person] - b[item]), observed = TRUE)
+    y ~ bernoulli(probit = 8 * (theta[person] - b[item])) |> manifest()
   })
   dat_mg <- list(
     y = c(rep(1L, 3), rep(0L, 3), rep(c(1L, 0L), 12)),
@@ -314,7 +314,7 @@ test_that("cond_scores and cond_se handle edge cases", {
   m_p0 <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = 2) |> fix(fixb)
     theta ~ normal(0, 1, dim = 8) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   cm_p0 <- cond_model(m_p0, list(y = rep(0:1, 8), person = rep(1:8, 2), item = rep(1:2, each = 8), fixb = c(0, 0.5)))
   fit_p0 <- cond_ecm(cm_p0, prior = "map", saddle = FALSE)

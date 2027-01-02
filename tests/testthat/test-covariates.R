@@ -10,7 +10,7 @@ test_that("the names and the length of a covariate are checked", {
     b ~ normal(0, 3, dim = J)
     g ~ normal(0, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] + g * z[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] + g * z[person] - b[item]) |> manifest()
   })
   z <- setNames(seq(-1, 1, length.out = N), id)
   add <- \(z) c(d, list(z = z))

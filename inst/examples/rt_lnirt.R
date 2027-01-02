@@ -16,8 +16,8 @@ lnirt_model <- jaba_model({
   sigma2 ~ inv_gamma(0.001, 5, dim = J)
   SP ~ inv_wishart(nu = 2, Sigma = I2)
   eta ~ multi_normal(zero, cov = SP, dim = N)     # ability, speed of a person
-  y ~ bernoulli(probit = xi[item, 1] * eta[person, 1] - xi[item, 2], observed = TRUE)
-  lt ~ normal(xi[item_t, 4] - xi[item_t, 3] * eta[person_t, 2], sqrt(sigma2[item_t]), observed = TRUE)
+  y ~ bernoulli(probit = xi[item, 1] * eta[person, 1] - xi[item, 2]) |> manifest()
+  lt ~ normal(xi[item_t, 4] - xi[item_t, 3] * eta[person_t, 2], sqrt(sigma2[item_t])) |> manifest()
 })
 v0 <- c(0.05, 0.3, 0.05, 0.3)
 lnirt_priors <- list(mu0 = c(1, 0, 1, 0), sd0 = c(0.01, sqrt(0.3), 0.01, sqrt(0.3)), V0 = diag(v0), I2 = diag(2), zero = c(0, 0))

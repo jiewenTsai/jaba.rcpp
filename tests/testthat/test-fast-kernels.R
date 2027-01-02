@@ -12,7 +12,7 @@ kernel_case <- function(type) {
       a ~ lognormal(0, 0.5, dim = J)
       d ~ normal(0, 2, dim = J)
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+      y ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
     })
     y <- rbinom(N * J, 1, plogis(th[p] + c(-1, 0, 1, 0.5, 0)[i]))
     y[c(3, 77)] <- NA
@@ -22,7 +22,7 @@ kernel_case <- function(type) {
       a ~ lognormal(0, 0.5, dim = J)
       cc ~ normal(0, 2, dim = c(J, 3)) |> ordered()
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ ordered_logistic(a[item] * theta[person], cc[item, ], observed = TRUE)
+      y ~ ordered_logistic(a[item] * theta[person], cc[item, ]) |> manifest()
     })
     y <- 1 + rowSums(outer(th[p] + rlogis(N * J), c(-1, 0, 1), ">"))
     dat <- list(y = y, person = p, item = i, N = N, J = J)

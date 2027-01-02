@@ -4,7 +4,7 @@
 m_bern <- jaba.graph::jaba_model({
   b ~ normal(0, 2, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 d_bern <- list(N = 3, J = 2, person = c(1, 1, 2, 2, 3, 3), item = c(1, 2, 1, 2, 1, 2), y = c(0, 1, 1, 1, 0, 1))
 
@@ -16,13 +16,13 @@ test_that("out-of-support observed data stop with a message", {
   expect_error(cond_model(m_bern, d), "non-integer")
   m_pois <- jaba.graph::jaba_model({
     s ~ gamma(2, 1)
-    x ~ poisson(s, observed = TRUE)
+    x ~ poisson(s) |> manifest()
   })
   expect_error(cond_model(m_pois, list(x = c(1, -2, 3))), "below 0")
   expect_error(cond_model(m_pois, list(x = c(1, 2.5, 3))), "non-integer")
   m_ln <- jaba.graph::jaba_model({
     s ~ gamma(2, 1)
-    x ~ lognormal(0, s, observed = TRUE)
+    x ~ lognormal(0, s) |> manifest()
   })
   expect_error(cond_model(m_ln, list(x = c(1, 0, 3))), "not above 0")
 })

@@ -3,7 +3,7 @@
 m_ald <- jaba.graph::jaba_model({
   b0 ~ normal(0, 2)
   b1 ~ normal(0, 2)
-  y ~ asymmetric_laplace(b0 + b1 * x, 0.5, 0.25, observed = TRUE)
+  y ~ asymmetric_laplace(b0 + b1 * x, 0.5, 0.25) |> manifest()
 })
 
 test_that("the ALD mixture gives exact normal conditionals", {
@@ -55,8 +55,8 @@ test_that("Geweke test with a latent ALD response", {
     s ~ gamma(4, 8)
     theta ~ normal(0, 1, dim = N)
     zeta ~ asymmetric_laplace(cc * theta, s, 0.3, dim = N)
-    y ~ normal(theta, 1, observed = TRUE)
-    t ~ normal(zeta, 1, observed = TRUE)
+    y ~ normal(theta, 1) |> manifest()
+    t ~ normal(zeta, 1) |> manifest()
   })
   set.seed(4)
   res <- cond_geweke(cond_model(m, list(N = 6, y = rnorm(6), t = rnorm(6))), n_iter = 20000, n_forward = 20000)

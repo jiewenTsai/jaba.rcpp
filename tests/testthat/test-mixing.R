@@ -2,7 +2,7 @@
 
 m_cut <- jaba.graph::jaba_model({
   cc ~ normal(0, 3, dim = c(J, L)) |> ordered(axis = 2)
-  y ~ ordered_logistic(eta = x, cutpoints = cc[item, ], observed = TRUE)
+  y ~ ordered_logistic(eta = x, cutpoints = cc[item, ]) |> manifest()
 })
 
 sim_cut <- function(n, J, seed) {
@@ -77,7 +77,7 @@ test_that("Geweke test of the GRM with Newton proposals and moves", {
     a ~ lognormal(0, 0.4, dim = J)
     cc ~ normal(0, 1.5, dim = c(J, L)) |> ordered(axis = 2)
     theta ~ normal(0, 1, dim = N)
-    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cc[item, ]) |> manifest()
   })
   d <- list(N = 12, J = 2, L = 2, person = rep(1:12, 2), item = rep(1:2, each = 12), y = rep(1:3, 8))
   set.seed(9)
@@ -106,7 +106,7 @@ model_groups <- jaba.graph::jaba_model({
   s2 ~ inv_gamma(4, 3, dim = G)
   d ~ normal(0, 1, dim = c(J, L))
   theta ~ normal(mu[g], sqrt(s2[g]), dim = N) |> quadrature()
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ]) |> manifest()
 })
 sim_groups <- function(N, J, G = 3L, seed = 4, spread = 1) {
   set.seed(seed)

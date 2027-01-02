@@ -64,7 +64,7 @@ test_that("a regression without latent variables: scores of glm(), and a Huber-W
   m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
-    y ~ bernoulli(logit = b0 + b1 * x, observed = TRUE)
+    y ~ bernoulli(logit = b0 + b1 * x) |> manifest()
   })
   fit <- cond_ecm(cond_model(m, list(x = x, y = y)), prior = "ml", tol = 1e-12)
   g <- glm(y ~ x, binomial, control = list(epsilon = 1e-14))
@@ -80,7 +80,7 @@ test_that("parameters that the likelihood does not read have no column", {
     mu ~ normal(0, 2)
     b ~ normal(mu, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   fit <- cond_ecm(cond_model(m, sim_2pl(N = 80, J = 4)), prior = "ml")
   S <- sandwich::estfun(fit)
@@ -104,7 +104,7 @@ test_that("scores refuse a posterior mode, a fit that did not converge and kinks
   q <- jaba.graph::jaba_model({
     m ~ normal(0, 10)
     s ~ half_normal(5)
-    y ~ asymmetric_laplace(m, s, 0.25, observed = TRUE)
+    y ~ asymmetric_laplace(m, s, 0.25) |> manifest()
   })
   set.seed(1)
   fq <- suppressWarnings(cond_ecm(cond_model(q, list(y = rnorm(40))), prior = "ml"))

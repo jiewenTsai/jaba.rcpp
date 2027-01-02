@@ -4,7 +4,7 @@ steep_2pl <- quote({
   a ~ lognormal(0, 0.5, dim = J)
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * theta[person] - b[item]) |> manifest()
 })
 
 steep_data <- function(seed) {
@@ -91,7 +91,7 @@ test_that("the check of steep slopes covers graded items and a slope written as 
     la ~ normal(0, 0.5, dim = J)
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = exp(la[item]) * (theta[person] - b[item]), observed = TRUE)
+    y ~ bernoulli(logit = exp(la[item]) * (theta[person] - b[item])) |> manifest()
   })
   r <- fit_quiet(cond_ecm(cond_model(m, d), prior = "ml"))
   expect_match(r$w, "there is no maximum inside the range for la[2]", fixed = TRUE, all = FALSE)
@@ -109,7 +109,7 @@ test_that("the check of steep slopes covers graded items and a slope written as 
     a ~ lognormal(0, 0.5, dim = J)
     cut ~ normal(0, 3, dim = c(J, 2)) |> ordered()
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cut[item, ], observed = TRUE)
+    y ~ ordered_logistic(eta = a[item] * theta[person], cutpoints = cut[item, ]) |> manifest()
   })
   r <- fit_quiet(cond_ecm(cond_model(g, list(y = y, person = person, item = item, N = N, J = J)), prior = "ml"))
   expect_gt(max(r$fit$values$a), 15)
@@ -131,13 +131,13 @@ test_that("the dense grid gives the objective of the fit, with a known and with 
     a ~ lognormal(0, 0.5, dim = J)
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item]) |> manifest()
   })
   estimated <- jaba.graph::jaba_model({
     s ~ half_normal(1)
     b ~ normal(0, 3, dim = J)
     theta ~ normal(0, s, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   for (m in list(known, estimated)) {
     f <- cond_ecm(cond_model(m, d))

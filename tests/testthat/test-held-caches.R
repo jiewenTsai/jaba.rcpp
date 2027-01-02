@@ -24,7 +24,7 @@ test_that("a slope that is flat at the start is updated when some elements are f
       a ~ normal(0.4, 1, dim = J) |> fix(fa, as_data = .(as_data))
       b ~ normal(tanh(m), pmax(s, 0.6), dim = J) |> fix(fb, as_data = .(as_data))
       theta ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = tanh(a[item]) * theta[person] + b[item], observed = TRUE)
+      y ~ bernoulli(logit = tanh(a[item]) * theta[person] + b[item]) |> manifest()
     })))
     cm <- cond_model(m, d)
     fits <- lapply(list(c(25, 20), c(0.5, 0)), \(x) quietly(cond_ecm(cm, init = list(a = ifelse(is.na(d$fa), x[1], d$fa), m = x[2]))))
@@ -50,7 +50,7 @@ test_that("cond_gibbs(): a prior that is flat in s, read by the free elements an
       m ~ normal(0, 1)
       s ~ half_normal(1)
       b ~ normal(pmin(m, 0.5), pmax(s, 0.6), dim = G) |> fix(fb, as_data = .(as_data))
-      y ~ normal(b[g], 0.5, observed = TRUE)
+      y ~ normal(b[g], 0.5) |> manifest()
     })))
     # Marginal posterior of (m, s): the free b are integrated out
     at <- expand.grid(m = seq(-4, 4, by = 0.05), s = seq(0.01, 4.5, by = 0.03))
@@ -85,7 +85,7 @@ test_that("cond_se() names what is not identified, also with fixed values that c
       s ~ half_normal(2, dim = J)
       t1 ~ normal(0, 1, dim = N) |> quadrature()
       t2 ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ normal(mu[item] + l1[item] * t1[person] + l2[item] * t2[person], s[item], observed = TRUE)
+      y ~ normal(mu[item] + l1[item] * t1[person] + l2[item] * t2[person], s[item]) |> manifest()
     })))
     f <- quietly(cond_ecm(cond_model(m, d), prior = "ml"))
     for (method in c("auto", "xpd")) {
@@ -107,7 +107,7 @@ test_that("bounds hold for the free elements only", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J) |> fix(fb)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   cm <- cond_model(m, d)
   f <- quietly(cond_ecm(cm, bounds = list(b = c(-1, 1))))

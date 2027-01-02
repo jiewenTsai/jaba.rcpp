@@ -14,7 +14,7 @@ test_that("a parameter in a multi_normal covariance, or a truncated mean prior, 
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10, dim = 2, lower = 0)
     b ~ multi_normal(mu, cov = I2, dim = N)
-    y ~ normal(b[person, 1] + b[person, 2] * time[occ], 1, observed = TRUE)
+    y ~ normal(b[person, 1] + b[person, 2] * time[occ], 1) |> manifest()
   })
   expect_error(cond_plan(cond_model(m, sim_growth(N = 20))), "untruncated normal")
 })
@@ -73,7 +73,7 @@ test_that("Geweke: growth curve (joint mean block) and SEM samplers reproduce th
     Phi ~ inv_wishart(nu = 12, Sigma = I2)
     psi ~ inv_gamma(5, 1)
     b ~ multi_normal(mu, cov = Phi, dim = N)
-    y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi), observed = TRUE)
+    y ~ normal(b[person, 1] + b[person, 2] * time[occ], sqrt(psi)) |> manifest()
   })
   sem <- jaba.graph::jaba_model({
     lam ~ normal(1, 0.5, dim = J)
@@ -85,7 +85,7 @@ test_that("Geweke: growth curve (joint mean block) and SEM samplers reproduce th
     eta1 ~ normal(0, sqrt(v1), dim = N)
     eta2 ~ normal(beta * eta1, sqrt(v2), dim = N)
     y ~ normal(nu[item] + (mk[item] + (1 - mk[item]) * lam[item]) *
-      (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item]), observed = TRUE)
+      (f1[item] * eta1[person] + (1 - f1[item]) * eta2[person]), sqrt(psi[item])) |> manifest()
   })
   # sim_*() resets the seed, so build the models first and then set the seed
   cms <- list(cond_model(growth, sim_growth(N = 4, Tn = 3)), cond_model(sem, sim_sem(N = 4)))
@@ -131,7 +131,7 @@ test_that("ECM estimates the sd of a one-dimensional quadrature variable (Rasch,
     b ~ normal(0, 3, dim = J)
     sigma ~ gamma(2, 1)
     theta ~ normal(0, sigma, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   fit <- cond_ecm(cond_model(m, d), prior = "ml", tol = 1e-10)
   chk <- cond_check_ecm(fit)
@@ -148,7 +148,7 @@ test_that("joint quadrature stops when the integrated variables do not share per
   m <- jaba.graph::jaba_model({
     eta1 ~ normal(0, 1, dim = N) |> quadrature()
     eta2 ~ normal(0, 1, dim = M) |> quadrature()
-    y ~ normal(eta1[person] + eta2[person], 1, observed = TRUE)
+    y ~ normal(eta1[person] + eta2[person], 1) |> manifest()
   })
   d <- list(y = rnorm(6), person = rep(1:3, 2), N = 3, M = 4)
   expect_error(cond_ecm(cond_model(m, d)), "same number of units")

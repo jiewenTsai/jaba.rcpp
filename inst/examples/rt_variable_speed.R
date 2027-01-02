@@ -30,9 +30,9 @@ speed_model <- jaba_model({
   zeta1 ~ normal(0, sqrt(s1), dim = N)
   zeta2 ~ normal(0, sqrt(s2), dim = N)
   theta ~ normal(mu_t + c0 * zeta0 + c1 * zeta1 + c2 * zeta2, sqrt(v), dim = N)
-  y ~ bernoulli(probit = xi[item, 1] * theta[person] - xi[item, 2], observed = TRUE)
+  y ~ bernoulli(probit = xi[item, 1] * theta[person] - xi[item, 2]) |> manifest()
   lt ~ normal(xi[item_t, 4] - xi[item_t, 3] * (zeta0[person_t] + x[item_t] * zeta1[person_t] + x2[item_t] * zeta2[person_t]),
-    sqrt(sigma2[item_t]), observed = TRUE)
+    sqrt(sigma2[item_t])) |> manifest()
 })
 v0 <- c(0.05, 0.3, 0.05, 0.3)
 

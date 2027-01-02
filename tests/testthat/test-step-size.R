@@ -9,14 +9,14 @@ m_flat <- jaba.graph::jaba_model({
   mu ~ flat()
   b ~ flat()
   se ~ half_flat()
-  y ~ normal(mu + b * x, se, observed = TRUE)
+  y ~ normal(mu + b * x, se) |> manifest()
 })
 
 m_t <- jaba.graph::jaba_model({
   mu ~ normal(0, 10 * sy)
   b ~ normal(0, 5 * r)
   se ~ half_normal(3 * sy)
-  y ~ student_t(4, mu + b * x, se, observed = TRUE)
+  y ~ student_t(4, mu + b * x, se) |> manifest()
 })
 
 ls_fit <- lm(y0 ~ x0)
@@ -79,7 +79,7 @@ test_that("an intercept and the slope of a covariate far from 0 are drawn togeth
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1e6)
     b ~ normal(0, 5)
-    y ~ normal(mu + b * x, 1, observed = TRUE)
+    y ~ normal(mu + b * x, 1) |> manifest()
   })
   plan <- cond_plan(cond_model(m, list(y = y0, x = x0 + 1000)))
   expect_equal(lapply(attr(plan, "groups"), \(g) sort(g$vars)), list(c("b", "mu")))
@@ -145,7 +145,7 @@ test_that("moves = FALSE stays FALSE during the burn-in", {
   cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 10)
     s ~ half_normal(1)
-    y ~ normal(b * x, s, observed = TRUE)
+    y ~ normal(b * x, s) |> manifest()
   }), list(x = 1:20 / 10, y = 1:20 / 5 + sin(1:20)))
   plan <- jaba.rcpp:::gibbs_plan(cond_plan(cm), "rw")
   state <- jaba.rcpp:::gibbs_state(cm, plan, cm$values)

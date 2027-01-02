@@ -24,12 +24,12 @@ rasch_slope <- function(slope, extra = list()) {
     b ~ normal(0, 2, dim = J)
     a ~ normal(0.5, 1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[p] + .(slope) * z[p] - b[it], observed = TRUE)
+    y ~ bernoulli(logit = theta[p] + .(slope) * z[p] - b[it]) |> manifest()
   })))
   known <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[p] + z[p] - b[it], observed = TRUE)
+    y ~ bernoulli(logit = theta[p] + z[p] - b[it]) |> manifest()
   })
   list(fit = quietly(cond_ecm(cond_model(m, d), prior = "ml")), known = quietly(cond_ecm(cond_model(known, d), prior = "ml")), w = w, noise = noise)
 }
@@ -58,7 +58,7 @@ random_slope <- function(seed, n, sd) {
     s1 ~ half_normal(5)
     u0 ~ normal(0, s0, dim = N) |> quadrature()
     u1 ~ normal(0, s1, dim = N) |> quadrature()
-    y ~ normal(b0 + u0[g] + (b1 + u1[g]) * x, s, observed = TRUE)
+    y ~ normal(b0 + u0[g] + (b1 + u1[g]) * x, s) |> manifest()
   })
   caught(cond_ecm(cond_model(m, list(y = y, x = x, g = g, N = N)), prior = "ml"))$v
 }
@@ -96,7 +96,7 @@ bent_slope <- function(slope, funs = list()) {
     a ~ normal(0.4, 0.8)
     k ~ normal(0, 3)
     s ~ half_normal(2)
-    y ~ normal(k + .(slope) * x, s, observed = TRUE)
+    y ~ normal(k + .(slope) * x, s) |> manifest()
   })))
   fit <- cond_ecm(cond_model(m, list(x = x, y = y)))
   caught(cond_se(fit))
@@ -151,7 +151,7 @@ test_that("prior = \"ml\": elements behind a factor of 0 are not read", {
     b ~ normal(0, 2, dim = J)
     th1 ~ normal(0, 1, dim = N) |> quadrature()
     th2 ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = q1[it] * a1[it] * th1[p] + q2[it] * a2[it] * th2[p] - b[it], observed = TRUE)
+    y ~ bernoulli(logit = q1[it] * a1[it] * th1[p] + q2[it] * a2[it] * th2[p] - b[it]) |> manifest()
   }), d), prior = "ml", n_nodes = c(th1 = 11, th2 = 11)))
   expect_identical(masked$w, character())
   expect_equal(attr(logLik(masked$v), "df"), 18)
@@ -168,7 +168,7 @@ test_that("counted_rows(): products, quotients, ifelse() and fixed elements", {
       k ~ normal(0, 5)
       w ~ normal(0.5, 1)
       s ~ half_normal(2)
-      y ~ normal(.(eta), s, observed = TRUE)
+      y ~ normal(.(eta), s) |> manifest()
     }))), d), prior = "ml"))
     list(df = attr(logLik(fit$v), "df"), w = fit$w)
   }
@@ -183,7 +183,7 @@ test_that("counted_rows(): products, quotients, ifelse() and fixed elements", {
     a ~ normal(1, 1, dim = 4) |> fix(fa)
     c0 ~ normal(1, 1, dim = 4)
     s ~ half_normal(2)
-    y ~ normal(a[it] * c0[it] * x, s, observed = TRUE)
+    y ~ normal(a[it] * c0[it] * x, s) |> manifest()
   }), d), prior = "ml"))
   expect_identical(not_read(fit$v), "c0[1]")
 })
@@ -196,7 +196,7 @@ test_that("a parameter on a flat piece: the message says so, and a higher point 
     caught(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       k ~ normal(0, 2)
       a ~ normal(-0.09, 0.4)
-      y ~ normal(k + .(e) * x, 1, observed = TRUE)
+      y ~ normal(k + .(e) * x, 1) |> manifest()
     }))), list(x = x, y = y)), prior = prior))
   }
   # The data want a positive slope, but this expression reaches at most 0: a stays on the flat piece, far from the kink
@@ -224,7 +224,7 @@ test_that("a scale on the log scale that starts on the flat side of pmax() reach
     r <- caught(cond_ecm(cond_model(eval(bquote(jaba.graph::jaba_model({
       mu ~ normal(0, .(5000 * unit))
       ls ~ normal(0, 50)
-      y ~ normal(mu, exp(pmax(ls, .(log(20 * unit)))), observed = TRUE)
+      y ~ normal(mu, exp(pmax(ls, .(log(20 * unit))))) |> manifest()
     }))), list(y = y)), prior = prior))
     expect_identical(r$w, character())
     expect_equal(exp(r$v$values$ls), sqrt(mean((y - mean(y))^2)), tolerance = 1e-3)

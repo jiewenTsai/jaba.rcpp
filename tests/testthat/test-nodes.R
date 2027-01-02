@@ -33,7 +33,7 @@ test_that("the nominal model with two abilities in one multi_normal() has the li
     b ~ normal(0, 1, dim = c(J, 3))
     cc ~ normal(0, 2, dim = c(J, 3))
     th ~ multi_normal(m0, cov = S, dim = N) |> quadrature()
-    y ~ categorical(logit = a[item, ] * th[person, 1] + b[item, ] * th[person, 2] + cc[item, ], observed = TRUE)
+    y ~ categorical(logit = a[item, ] * th[person, 1] + b[item, ] * th[person, 2] + cc[item, ]) |> manifest()
   }), d)
   f <- suppressWarnings(cond_ecm(cm, prior = "ml", n_nodes = 15, max_iter = 2))
   v <- f$values

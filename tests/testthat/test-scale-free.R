@@ -32,21 +32,21 @@ test_that("four forms of a random intercept agree with lme4 in every unit from t
       se ~ half_normal(5 * S)
       su ~ normal(0, 5 * S)
       z ~ normal(0, 1, dim = G) |> quadrature()
-      y ~ normal(mu + su * z[g], se, observed = TRUE)
+      y ~ normal(mu + su * z[g], se) |> manifest()
     }),
     log_sd = jaba.graph::jaba_model({
       mu ~ normal(0, 10 * S)
       ls ~ normal(0, 50)
       lu ~ normal(0, 50)
       u ~ normal(0, exp(lu), dim = G) |> quadrature()
-      y ~ normal(mu + u[g], exp(ls), observed = TRUE)
+      y ~ normal(mu + u[g], exp(ls)) |> manifest()
     }),
     flat = jaba.graph::jaba_model({
       mu ~ flat()
       se ~ half_flat()
       su ~ half_flat()
       u ~ normal(mu, su, dim = G) |> quadrature()
-      y ~ normal(u[g], se, observed = TRUE)
+      y ~ normal(u[g], se) |> manifest()
     })
   )
   for (S in c(1, 30, 1e5, 1e-5)) for (nm in names(forms)) {
@@ -63,7 +63,7 @@ test_that("far starting values of a Poisson and a log-sd regression reach the gl
   m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
-    y ~ poisson(log = b0 + b1 * x, observed = TRUE)
+    y ~ poisson(log = b0 + b1 * x) |> manifest()
   })
   cm <- cond_model(m, list(y = y, x = x))
   r <- stats::glm(y ~ x, family = stats::poisson, epsilon = 1e-12)
@@ -77,7 +77,7 @@ test_that("far starting values of a Poisson and a log-sd regression reach the gl
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     l0 ~ normal(0, 100)
-    y ~ normal(b0 + b1 * x, exp(l0), observed = TRUE)
+    y ~ normal(b0 + b1 * x, exp(l0)) |> manifest()
   })
   cm <- cond_model(mn, list(y = yn, x = x))
   for (l0 in c(-7, 20)) {
@@ -94,7 +94,7 @@ test_that("standard errors are right for a covariate far from 0", {
   m <- jaba.graph::jaba_model({
     b0 ~ normal(0, 2)
     b1 ~ normal(0, 2)
-    y ~ bernoulli(logit = b0 + b1 * x, observed = TRUE)
+    y ~ bernoulli(logit = b0 + b1 * x) |> manifest()
   })
   r <- stats::glm(y ~ x, family = stats::binomial, epsilon = 1e-14)
   for (shift in c(0, 100, 1e4)) {
@@ -111,7 +111,7 @@ test_that("asymmetric Laplace models get no standard errors, and the message say
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 10)
     s ~ half_normal(5)
-    y ~ asymmetric_laplace(mu, s, 0.5, observed = TRUE)
+    y ~ asymmetric_laplace(mu, s, 0.5) |> manifest()
   })
   f <- suppressWarnings(cond_ecm(cond_model(m, list(y = y))))
   expect_warning(s <- cond_se(f), "gibbs")
@@ -125,7 +125,7 @@ test_that("a small residual is not an unbounded likelihood, a class on one point
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     s ~ half_normal(1)
-    y ~ normal(b0 + b1 * x, s, observed = TRUE)
+    y ~ normal(b0 + b1 * x, s) |> manifest()
   })
   for (s in c(1e-3, 1e-7, 1e-9)) {
     y <- 1 + 2 * x + s * rnorm(60)
@@ -139,7 +139,7 @@ test_that("a small residual is not an unbounded likelihood, a class on one point
     z ~ categorical(w, dim = N) |> enumerate()
     mu ~ uniform(0, 1, dim = 2)
     k ~ half_normal(50, dim = 2)
-    y ~ beta_proportion(mu[z], k[z], observed = TRUE)
+    y ~ beta_proportion(mu[z], k[z]) |> manifest()
   })
   init <- list(w = c(0.5, 0.5), mu = c(0.6, max(p)), k = c(3, 1e6))
   f <- suppressWarnings(cond_ecm(cond_model(mb, list(y = p, N = 100)), prior = "ml", init = init))
@@ -157,7 +157,7 @@ test_that("a fixed grid moves with the prior sd (asymmetric Laplace random inter
     s ~ half_normal(5 * S)
     su ~ half_normal(5 * S)
     u ~ normal(0, su, dim = G) |> quadrature()
-    y ~ asymmetric_laplace(mu + u[g], s, 0.5, observed = TRUE)
+    y ~ asymmetric_laplace(mu + u[g], s, 0.5) |> manifest()
   })
   fit <- \(S) suppressWarnings(cond_ecm(cond_model(m, list(y = S * y0, g = g, G = G, S = S)), prior = "ml", n_nodes = 121))
   a <- fit(1)
@@ -173,7 +173,7 @@ test_that("a quantile regression reaches the minimum of the check function", {
     b0 ~ normal(0, 10)
     b1 ~ normal(0, 10)
     s ~ half_normal(5)
-    y ~ asymmetric_laplace(b0 + b1 * x, s, tau, observed = TRUE)
+    y ~ asymmetric_laplace(b0 + b1 * x, s, tau) |> manifest()
   })
   for (seed in c(1, 29, 31)) {
     set.seed(seed)
@@ -210,7 +210,7 @@ test_that("an adaptive grid that must move often: Poisson with a covariate far f
     b ~ normal(0, 10)
     su ~ half_normal(5)
     z ~ normal(0, 1, dim = G) |> quadrature()
-    y ~ poisson(log = mu + b * x + su * z[g], observed = TRUE)
+    y ~ poisson(log = mu + b * x + su * z[g]) |> manifest()
   })
   far <- cond_ecm(cond_model(m, list(y = y, x = x, g = g, G = G)), prior = "ml")
   near <- cond_ecm(cond_model(m, list(y = y, x = x - 30, g = g, G = G)), prior = "ml")

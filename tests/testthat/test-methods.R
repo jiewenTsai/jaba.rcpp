@@ -104,7 +104,7 @@ test_that("ecm() leaves the symmetric point of a mixture, and reports it when it
     p ~ beta(ab, ab, dim = c(2, J))
     w ~ dirichlet(c(1, 1))
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ bernoulli(p[z[person], item], observed = TRUE)
+    y ~ bernoulli(p[z[person], item]) |> manifest()
   })
   d <- list(y = y, person = person, item = item, N = N, J = J, ab = 1)
   cm <- cond_model(lca, d)
@@ -151,7 +151,7 @@ test_that("some classes that coincide are named, except when they are equal by d
     p ~ beta(1, 1, dim = c(3, J))
     w ~ dirichlet(c(1, 1, 1))
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ bernoulli(p[z[person], item], observed = TRUE)
+    y ~ bernoulli(p[z[person], item]) |> manifest()
   })
   cm <- cond_model(lca, list(y = y, person = person, item = item, N = N, J = J))
   init <- cm$values
@@ -172,7 +172,7 @@ test_that("some classes that coincide are named, except when they are equal by d
     p ~ beta(1, 1, dim = c(2, J))
     w ~ dirichlet(c(1, 1, 1, 1))
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ bernoulli(p[prof[z[person]], item], observed = TRUE)
+    y ~ bernoulli(p[prof[z[person]], item]) |> manifest()
   })
   cm <- cond_model(tied, list(y = y, person = person, item = item, N = N, J = J, prof = c(1, 2, 1, 2)))
   init <- cm$values
@@ -241,7 +241,7 @@ test_that("nobs() counts the rows when nothing is integrated out, and BIC() equa
     a ~ normal(0, 10)
     b ~ normal(0, 10)
     s ~ half_normal(5)
-    y ~ normal(a + b * x, s, observed = TRUE)
+    y ~ normal(a + b * x, s) |> manifest()
   })
   e <- cond_ecm(cond_model(m, list(x = x, y = y)), prior = "ml")
   expect_equal(nobs(e), 25)
@@ -256,7 +256,7 @@ test_that("df with prior = \"ml\" counts the parameters that the likelihood read
     b ~ normal(mu, sb, dim = J)
     s ~ half_normal(2)
     theta ~ normal(0, s, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   # Free are b[1:5] and the standard deviation of theta; mu and sb are only in the prior of b
   e <- cond_ecm(cond_model(m, d), prior = "ml")
@@ -270,7 +270,7 @@ test_that("df with prior = \"ml\" counts the parameters that the likelihood read
     w ~ dirichlet(c(1, 1))
     p ~ beta(1, 1, dim = c(J, 2))
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ bernoulli(p = p[item, z[person]], observed = TRUE)
+    y ~ bernoulli(p = p[item, z[person]]) |> manifest()
   })
   d$J <- 5
   set.seed(1)

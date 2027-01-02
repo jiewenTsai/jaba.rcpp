@@ -16,10 +16,10 @@
 #                             cc is then the correlation
 #   few persons               the posterior mode of v can be 0 with half_t_var(). A prior that is 0 at 0 helps:
 #                             v ~ inv_gamma(2, 0.1) and sigma2 ~ inv_gamma(2, 0.1, dim = J)
-#   times with outliers       lt ~ student_t(5, lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)
+#   times with outliers       lt ~ student_t(5, lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t])) |> manifest()
 #   a quantile of the times   in cross: sigma ~ half_t_var(3, 1, dim = J) in place of sigma2, and
 #                             lt ~ asymmetric_laplace(lambda[item_t] - zeta[person_t] - rho[item_t] * theta[person_t],
-#                               sigma[item_t], 0.25, observed = TRUE); use gibbs() for this model
+#                               sigma[item_t], 0.25) |> manifest(); use gibbs() for this model
 library(jaba.graph)
 library(jaba.rcpp)
 
@@ -27,7 +27,7 @@ irt <- jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 
 # half_t_var(3, 1): the square root of the variance has a half-t prior with 3 degrees of freedom and scale 1
@@ -40,8 +40,8 @@ null <- jaba_model({
   v ~ half_t_var(3, 1)
   theta ~ normal(0, 1, dim = N)
   zeta ~ normal(cc * theta, sqrt(v), dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
-  lt ~ normal(lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
+  lt ~ normal(lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t])) |> manifest()
 })
 
 latreg <- jaba_model({
@@ -55,8 +55,8 @@ latreg <- jaba_model({
   v ~ half_t_var(3, 1)
   theta ~ normal(beta_theta * x, 1, dim = N)
   zeta ~ normal(beta_zeta * x + cc * (theta - beta_theta * x), sqrt(v), dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
-  lt ~ normal(lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
+  lt ~ normal(lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t])) |> manifest()
 })
 
 latent <- jaba_model({
@@ -69,8 +69,8 @@ latent <- jaba_model({
   v ~ half_t_var(3, 1)
   theta ~ normal(0, 1, dim = N)
   zeta ~ normal(beta_zeta * x + cc * theta, sqrt(v), dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
-  lt ~ normal(lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
+  lt ~ normal(lambda[item_t] - zeta[person_t], sqrt(sigma2[item_t])) |> manifest()
 })
 
 cross <- jaba_model({
@@ -82,8 +82,8 @@ cross <- jaba_model({
   v ~ half_t_var(3, 1)
   theta ~ normal(0, 1, dim = N)
   zeta ~ normal(0, sqrt(v), dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
-  lt ~ normal(lambda[item_t] - zeta[person_t] - rho[item_t] * theta[person_t], sqrt(sigma2[item_t]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
+  lt ~ normal(lambda[item_t] - zeta[person_t] - rho[item_t] * theta[person_t], sqrt(sigma2[item_t])) |> manifest()
 })
 
 # 300 persons, 6 items, a covariate; the correlation of ability and speed is about 0.55

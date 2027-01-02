@@ -8,8 +8,8 @@ speed_model <- jaba.graph::jaba_model({
   v ~ inv_gamma(2, 0.5)
   theta ~ normal(0, 1, dim = N) |> quadrature()
   zeta ~ normal(cc * theta, sqrt(v), dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
-  lt ~ normal(lam[item] - zeta[person], sqrt(s2[item]), observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
+  lt ~ normal(lam[item] - zeta[person], sqrt(s2[item])) |> manifest()
 })
 speed_data <- function(N = 80, J = 4) {
   set.seed(6)
@@ -55,7 +55,7 @@ test_that("n_nodes takes one number per variable, by name", {
   expect_error(cond_ecm(cm, n_nodes = 2.5), "whole number")
   one <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1)
-    y ~ normal(mu, 1, observed = TRUE)
+    y ~ normal(mu, 1) |> manifest()
   }), list(y = c(0.2, 0.4)))
   expect_error(cond_ecm(one, n_nodes = c(theta = 21)), "no quadrature\\(\\) variable")
 })

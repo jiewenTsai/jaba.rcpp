@@ -53,13 +53,13 @@ If the sampler draws from the posterior, each rank is uniform on 0, ..., 99.
 w ~ dirichlet(rep(1, K))
 p ~ beta(1, 1, dim = c(J, K))
 cls ~ categorical(w, dim = N) |> enumerate()
-y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
 
 # 2PL, N = 100, J = 5
 a ~ normal(1, 0.5, dim = J, lower = 0)
 b ~ normal(0, 1.5, dim = J)
 theta ~ normal(0, 1, dim = N) |> quadrature()
-y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 ```
 
 All priors are proper. `|> quadrature()` is ignored by the plain Gibbs sampler (it samples `theta`) and used by

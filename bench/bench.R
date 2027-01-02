@@ -21,12 +21,12 @@ run <- function(expr) {
 m_rasch <- jaba.graph::jaba_model({
   b ~ normal(0, 3, dim = J) |> fix(fixb)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 m_pcm_cml <- jaba.graph::jaba_model({
   d ~ normal(0, 3, dim = c(J, L)) |> fix(fixd)
   theta ~ normal(0, 1, dim = N)
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ]) |> manifest()
 })
 sim_rasch <- function(N, J) {
   set.seed(3)
@@ -38,7 +38,7 @@ m_2pl <- jaba.graph::jaba_model({
   a ~ normal(1, 0.5, dim = J, lower = 0)
   b ~ normal(0, 1.5, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 poly_start <- function(which, d) {
   switch(which, nrm = list(sl = matrix(0:(d$K - 1) * 0.7, d$J, d$K, byrow = TRUE)), tppcm = list(a = matrix(1, d$J, d$K - 1)))

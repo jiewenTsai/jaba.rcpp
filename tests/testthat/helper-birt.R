@@ -74,12 +74,12 @@ birt_model <- function(w, type = "2pl", speed = "free", quantile = NULL, flat = 
       bquote(normal(.(mean), .(sd), dim = N))
     terms <- c(terms, bquote(zeta ~ quadrature(.(speed_prior))))
   }
-  terms <- c(terms, if (type == "2pl") quote(y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)) else
-    quote(y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)))
+  terms <- c(terms, if (type == "2pl") quote(y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()) else
+    quote(y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()))
   if (!uses("irt")) {
     mean <- if (uses("cross")) quote(lam[item] - zeta[person] - rho[item] * theta[person]) else quote(lam[item] - zeta[person])
-    terms <- c(terms, if (uses("cross") && !is.null(quantile)) bquote(lt ~ asymmetric_laplace(.(mean), s2[item], .(quantile), observed = TRUE)) else
-      bquote(lt ~ normal(.(mean), sqrt(s2[item]), observed = TRUE)))
+    terms <- c(terms, if (uses("cross") && !is.null(quantile)) bquote(lt ~ asymmetric_laplace(.(mean), s2[item], .(quantile)) |> manifest()) else
+      bquote(lt ~ normal(.(mean), sqrt(s2[item])) |> manifest()))
   }
   body <- as.call(c(as.name("{"), Filter(Negate(is.null), terms)))
   eval(bquote(jaba.graph::jaba_model(.(body))))

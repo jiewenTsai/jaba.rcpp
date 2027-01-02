@@ -9,7 +9,7 @@ smooth_m1 <- jaba.graph::jaba_model({
   sigma ~ half_normal(1)
   w ~ normal(0, curve_sd, dim = K) |> laplace()
   curve <- level + slope * line + wiggle %*% w
-  y ~ normal(curve, sigma, observed = TRUE)
+  y ~ normal(curve, sigma) |> manifest()
 })
 
 # Curve of ability over age, 2PL
@@ -21,7 +21,7 @@ smooth_m2 <- jaba.graph::jaba_model({
   w ~ normal(0, curve_sd, dim = K) |> laplace()
   curve <- slope * line + wiggle %*% w
   theta ~ normal(curve, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * theta[person] + d[item], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * theta[person] + d[item]) |> manifest()
 })
 
 smooth_data1 <- function(line = FALSE, n = 300) {
@@ -52,7 +52,7 @@ smooth_mA <- jaba.graph::jaba_model({
   curve_sd ~ gamma(2, 2, dim = G)
   sigma ~ half_normal(1)
   w ~ normal(0, curve_sd[curve_id], dim = K) |> laplace()
-  y ~ normal(level[group] + slope[group] * line + wiggle %*% w, sigma, observed = TRUE)
+  y ~ normal(level[group] + slope[group] * line + wiggle %*% w, sigma) |> manifest()
 })
 smooth_dataA <- function(n = 400) {
   set.seed(4)
@@ -69,7 +69,7 @@ smooth_mB <- jaba.graph::jaba_model({
   slope ~ normal(0, 2)
   curve_sd ~ gamma(2, 2)
   w ~ normal(0, curve_sd, dim = K) |> laplace()
-  y ~ bernoulli(logit = level + slope * line + wiggle %*% w, observed = TRUE)
+  y ~ bernoulli(logit = level + slope * line + wiggle %*% w) |> manifest()
 })
 smooth_dataB <- function(n = 600) {
   set.seed(5)
@@ -92,7 +92,7 @@ smooth_mC <- jaba.graph::jaba_model({
   v ~ normal(0, p_sd, dim = PK) |> laplace()
   pos <- p_slope * p_line + p_wiggle %*% v
   speed ~ normal(slope * line + wiggle %*% w, speed_sd, dim = N) |> quadrature()
-  log_time ~ normal(xi[item] - speed[person] + pos[position], sigma, observed = TRUE)
+  log_time ~ normal(xi[item] - speed[person] + pos[position], sigma) |> manifest()
 })
 smooth_dataC <- function(N = 150, J = 8) {
   set.seed(6)

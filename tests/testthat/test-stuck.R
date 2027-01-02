@@ -4,7 +4,7 @@ test_that("a density that is NaN at the starting values stops the sampler", {
   jaba.graph::register_distribution("jm_nan", "mu", \(x, mu) x * 0 / 0, init = \(mu) 0)
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
-    y ~ jm_nan(a, observed = TRUE)
+    y ~ jm_nan(a) |> manifest()
   })
   cm <- cond_model(m, list(y = c(1, 2)))
   expect_error(cond_gibbs(cm, n_iter = 20, n_burn = 20), "log density of `y` is NaN at row 1")
@@ -15,7 +15,7 @@ test_that("a chain whose proposals are all rejected stops", {
   jaba.graph::register_distribution("jm_point", "mu", log_prob = \(x, mu) ifelse(mu == 0, 0, -Inf))
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
-    y ~ jm_point(a, observed = TRUE)
+    y ~ jm_point(a) |> manifest()
   })
   cm <- cond_model(m, list(y = c(1, 2)))
   set.seed(1)
@@ -26,7 +26,7 @@ test_that("draws that are not finite stop the sampler", {
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
     b ~ normal(0, 1)
-    y ~ normal(a + b, 1, observed = TRUE)
+    y ~ normal(a + b, 1) |> manifest()
   })
   cm <- cond_model(m, list(y = c(1, 2)))
   cm2 <- cm

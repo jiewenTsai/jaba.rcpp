@@ -52,7 +52,7 @@ model_2pl_group <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   g ~ normal(0, 2)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]) + g * x[person], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]) + g * x[person]) |> manifest()
 })
 
 test_that("a person covariate and missing responses enter the pattern", {
@@ -123,7 +123,7 @@ model_wave <- jaba.graph::jaba_model({
   s2 ~ inv_gamma(1, 1, dim = G)
   d ~ normal(0, 10, dim = c(J, L))
   theta ~ normal(mu[g], sqrt(s2[g]), dim = N) |> quadrature()
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ]) |> manifest()
 })
 
 # Two waves, incomplete items, and a prior of each person's ability that depends on the wave
@@ -179,7 +179,7 @@ test_that("free item slopes, and covariates in the prior, keep separate persons 
     mu ~ normal(0, 10)
     d ~ normal(0, 3, dim = c(J, L))
     theta ~ normal(mu * g, 1, dim = N) |> quadrature()
-    y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item], observed = TRUE)
+    y ~ partial_credit(eta = theta[person], steps = d[item, ], disc = a[item]) |> manifest()
   })
   d <- sim_wave(N = 300, J = 4)
   d$g <- d$g - 1
@@ -199,7 +199,7 @@ test_that("known item weights enter the total score", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = w[item] * theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = w[item] * theta[person] - b[item]) |> manifest()
   })
   d <- sim_2pl(N = 400, J = 6, seed = 5)
   d$log_t <- NULL

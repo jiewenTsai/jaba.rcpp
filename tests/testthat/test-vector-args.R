@@ -10,7 +10,7 @@ test_that("categorical(logit = X %*% g) has the hand-written density", {
   m <- jaba.graph::jaba_model({
     g ~ normal(0, 1, dim = 2)
     lw <- X %*% g
-    z ~ categorical(logit = lw, observed = TRUE)
+    z ~ categorical(logit = lw) |> manifest()
   })
   cm <- cond_model(m, d)
   for (r in 1:3) {
@@ -28,7 +28,7 @@ test_that("the posterior mode with categorical(logit = X %*% g) is the one found
   m <- jaba.graph::jaba_model({
     g ~ normal(0, 1, dim = 2)
     lw <- X %*% g
-    z ~ categorical(logit = lw, observed = TRUE)
+    z ~ categorical(logit = lw) |> manifest()
   })
   f <- \(g) { lw <- drop(X %*% g); -(sum((lw - lse_test(lw))[z]) + sum(dnorm(g, log = TRUE))) }
   ref <- stats::optim(c(0, 0), f, method = "BFGS", control = list(reltol = 1e-14))$par
@@ -51,7 +51,7 @@ test_that("a rating scale model with contrast steps has the hand-written density
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     st <- C %*% tau
-    y ~ partial_credit(eta = theta[person] - b[item], steps = st, observed = TRUE)
+    y ~ partial_credit(eta = theta[person] - b[item], steps = st) |> manifest()
   })
   cm <- cond_model(m, d)
   v <- cm$values
@@ -87,7 +87,7 @@ test_that("latent class weights by regression have the hand-written density", {
     lw <- X %*% g
     p ~ beta(1, 1, dim = c(J, 3))
     cls ~ categorical(logit = lw, dim = N) |> enumerate()
-    y ~ bernoulli(p = p[item, cls[person]], observed = TRUE)
+    y ~ bernoulli(p = p[item, cls[person]]) |> manifest()
   })
   cm <- cond_model(m, d)
   v <- cm$values
@@ -109,7 +109,7 @@ test_that("the same reading holds for dirichlet() and for steps that also depend
     g ~ normal(0, 1, dim = 2)
     al <- exp(X %*% g)
     w ~ dirichlet(al)
-    z ~ categorical(w, observed = TRUE)
+    z ~ categorical(w) |> manifest()
   })
   cm <- cond_model(m, d)
   v <- cm$values
@@ -122,7 +122,7 @@ test_that("the same reading holds for dirichlet() and for steps that also depend
     g ~ normal(0, 1, dim = 2)
     b ~ normal(0, 1)
     lw <- X %*% g
-    z ~ categorical(logit = lw + b * x * k, observed = TRUE)
+    z ~ categorical(logit = lw + b * x * k) |> manifest()
   })
   cm <- cond_model(m2, d)
   v <- cm$values

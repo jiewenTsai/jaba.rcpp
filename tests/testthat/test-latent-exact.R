@@ -71,8 +71,8 @@ test_that("the speed is found to be exact, last in the grid, and can be switched
     lam ~ normal(3, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     zeta ~ normal(0, 0.5, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] + zeta[person] - b[item], observed = TRUE)
-    lt ~ normal(lam[item] - zeta[person], 0.5, observed = TRUE)
+    y ~ bernoulli(logit = theta[person] + zeta[person] - b[item]) |> manifest()
+    lt ~ normal(lam[item] - zeta[person], 0.5) |> manifest()
   })
   cm <- cond_model(m, birt_data("null"))
   expect_length(ecm_setup(cm, cond_plan(cm), "map", 2, TRUE)$exact_vars, 0)
@@ -157,7 +157,7 @@ test_that("warnings have classes: not converged, a boundary, a coarse grid", {
   rasch <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   d <- sim_2pl(N = 100, J = 5, seed = 1)
   d$y[d$item == 2] <- 1
@@ -168,7 +168,7 @@ test_that("warnings have classes: not converged, a boundary, a coarse grid", {
     a ~ uniform(0.8, 1.2, dim = J)
     b ~ normal(0, 1.5, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = a[item] * theta[person] - b[item]) |> manifest()
   })
   expect_warning(f <- cond_ecm(cond_model(m, sim_2pl(N = 300, J = 5, seed = 1))), "a\\[1\\]", class = "jaba_boundary")
   expect_equal(f$values$a[1], 1.2, tolerance = 1e-5)

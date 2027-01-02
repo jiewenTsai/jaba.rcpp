@@ -10,13 +10,13 @@ testlet_model <- jaba_model({
   s ~ half_t(3, 1, dim = D)
   theta ~ normal(0, 1, dim = N)
   gamma ~ normal(0, s, dim = c(person = N, testlet = D))
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item] - gamma[person, testlet_of[item]]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item] - gamma[person, testlet_of[item]])) |> manifest()
 })
 two_pl_model <- jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 
 set.seed(8)

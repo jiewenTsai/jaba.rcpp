@@ -33,7 +33,7 @@ test_that("a latent variable inside the thresholds of an ordinal response is int
   f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     k ~ normal(0, 1, dim = c(J, 2))
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ partial_credit(0, k[item, ] - theta[person], observed = TRUE)
+    y ~ partial_credit(0, k[item, ] - theta[person]) |> manifest()
   })))
   expect_equal(val(f), marginal(\(t, z) pcm_ll(na_d$y, t, f$values$k[na_d$item, ])), tolerance = 1e-6)
   # disc reads theta
@@ -41,7 +41,7 @@ test_that("a latent variable inside the thresholds of an ordinal response is int
     k ~ normal(0, 1, dim = c(J, 2))
     h ~ normal(0.3, 0.1)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ partial_credit(theta[person], k[item, ], disc = exp(h * theta[person]), observed = TRUE)
+    y ~ partial_credit(theta[person], k[item, ], disc = exp(h * theta[person])) |> manifest()
   }), n_nodes = 41))
   expect_equal(val(f), marginal(\(t, z) pcm_ll(na_d$y, t, f$values$k[na_d$item, ], exp(f$values$h * t))), tolerance = 1e-4)
 })
@@ -52,7 +52,7 @@ test_that("a class inside the thresholds or the discrimination is summed over", 
     w ~ dirichlet(a2)
     k ~ normal(0, 1, dim = c(2, 2))
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ partial_credit(0, k[z[person], ], observed = TRUE)
+    y ~ partial_credit(0, k[z[person], ]) |> manifest()
   }), inits = ini))
   v <- f$values
   expect_equal(val(f), class_marginal(\(z) pcm_ll(na_d$y, 0, v$k[rep(z, length(na_d$y)), ]), v$w))
@@ -63,7 +63,7 @@ test_that("a class inside the thresholds or the discrimination is summed over", 
     a ~ half_normal(1, dim = 2)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ partial_credit(theta[person], (z[person] == 1) * k1 + (z[person] == 2) * k2, disc = a[z[person]], observed = TRUE)
+    y ~ partial_credit(theta[person], (z[person] == 1) * k1 + (z[person] == 2) * k2, disc = a[z[person]]) |> manifest()
   }), inits = list(k1 = c(-1, 0.5), k2 = c(0, 1)), n_nodes = 31))
   v <- f$values
   K <- rbind(v$k1, v$k2)
@@ -72,7 +72,7 @@ test_that("a class inside the thresholds or the discrimination is summed over", 
     w ~ dirichlet(a2)
     k ~ normal(0, 1, dim = c(2, 2)) |> ordered()
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ ordered_logistic(0, k[z[person], ], observed = TRUE)
+    y ~ ordered_logistic(0, k[z[person], ]) |> manifest()
   }), inits = ini))
   v <- f$values
   expect_equal(val(f), class_marginal(\(z) grm_ll(na_d$y, 0, v$k[rep(z, length(na_d$y)), ]), v$w))
@@ -83,7 +83,7 @@ test_that("a class or a kinked function of theta in categorical logits is integr
     w ~ dirichlet(a2)
     lg ~ normal(0, 1, dim = c(J, 2, n_cat))
     z ~ categorical(w, dim = N) |> enumerate()
-    y ~ categorical(logit = lg[item, z[person], ], observed = TRUE)
+    y ~ categorical(logit = lg[item, z[person], ]) |> manifest()
   }), inits = list(lg = array(sin(1:30), c(5, 2, 3)))))
   v <- f$values
   n <- length(na_d$y)
@@ -93,7 +93,7 @@ test_that("a class or a kinked function of theta in categorical logits is integr
   f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     a ~ normal(0, 1, dim = c(J, n_cat))
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ categorical(logit = a[item, ] * pmax(theta[person], 0), observed = TRUE)
+    y ~ categorical(logit = a[item, ] * pmax(theta[person], 0)) |> manifest()
   }), n_nodes = 101))
   expect_equal(val(f), marginal(\(t, z) cat_ll(f$values$a[na_d$item, ] * max(t, 0)), grid = seq(-8, 8, length.out = 1601)),
     tolerance = 1e-4)
@@ -104,7 +104,7 @@ test_that("max() and min() with several arguments work row by row over the nodes
   f <- suppressWarnings(ecm_at(jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    x ~ bernoulli(logit = max(theta[person] - b[item], -0.5), observed = TRUE)
+    x ~ bernoulli(logit = max(theta[person] - b[item], -0.5)) |> manifest()
   }), n_nodes = 101))
   expect_equal(val(f), marginal(\(t, z) bern(pmax(t - f$values$b[na_d$item], -0.5)), grid = seq(-8, 8, length.out = 1601)),
     tolerance = 1e-3)
@@ -115,7 +115,7 @@ test_that("max() and min() with several arguments work row by row over the nodes
     al ~ bernoulli(pa, dim = c(N, 2)) |> enumerate()
     d0 ~ normal(-1, 1, dim = J)
     d1 ~ half_normal(2, dim = J)
-    x ~ bernoulli(logit = d0[item] + d1[item] * max(al[person, 1] * Q[item, 1], al[person, 2] * Q[item, 2]), observed = TRUE)
+    x ~ bernoulli(logit = d0[item] + d1[item] * max(al[person, 1] * Q[item, 1], al[person, 2] * Q[item, 2])) |> manifest()
   }), d))
   v <- f$values
   P <- expand.grid(0:1, 0:1)
@@ -132,7 +132,7 @@ test_that("a node matrix is never filled up from one number", {
   cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    x ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    x ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   }), na_d)
   k <- which(vapply(cm$ir$decls, `[[`, "", "target") == "x")
   setup <- ecm_setup(cm, cond_plan(cm), "map", 5, FALSE)
@@ -147,7 +147,7 @@ test_that("a bound with one value per element, also when it reads a parameter, d
   cm <- cond_model(jaba.graph::jaba_model({
     b ~ normal(0, 2, lower = lo, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    x ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    x ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   }), d)
   f <- cond_ecm(cm)
   expect_equal(val(f), marginal(\(t, z) stats::dbinom(na_d$x, 1, stats::plogis(t - f$values$b[na_d$item]), log = TRUE)),
@@ -160,7 +160,7 @@ test_that("a bound with one value per element, also when it reads a parameter, d
     s ~ half_normal(1)
     b ~ normal(0, 2, lower = s * lo, dim = J)
     theta ~ normal(0, 1, dim = N)
-    x ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    x ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   }), d)
   g <- cond_gibbs(cm, n_iter = 200)
   B <- g$draws[, sprintf("b[%d]", 1:5)]
@@ -172,7 +172,7 @@ test_that("a latent matrix stops with how to write it, and that way of writing w
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = J)
     th ~ normal(0, 1, dim = c(N, 2)) |> quadrature()
-    x ~ bernoulli(logit = th[person, 1] + 0.5 * th[person, 2] - b[item], observed = TRUE)
+    x ~ bernoulli(logit = th[person, 1] + 0.5 * th[person, 2] - b[item]) |> manifest()
   })
   expect_error(cond_ecm(cond_model(m, d)), "write each column as its own variable, like th1 ~ normal")
   m <- jaba.graph::jaba_model({
@@ -180,7 +180,7 @@ test_that("a latent matrix stops with how to write it, and that way of writing w
     th ~ normal(0, 1, dim = N) |> quadrature()
     s ~ half_normal(1)
     g ~ normal(0, s, dim = c(N, 2)) |> quadrature()
-    x ~ bernoulli(logit = th[person] + g[person, ts[item]] - b[item], observed = TRUE)
+    x ~ bernoulli(logit = th[person] + g[person, ts[item]] - b[item]) |> manifest()
   })
   expect_error(cond_ecm(cond_model(m, d)), "`th` has 30 and `g` has 60. `g` is a matrix.*k\\[item\\] == 1\\) \\* g1\\[person\\]")
   m <- jaba.graph::jaba_model({
@@ -188,7 +188,7 @@ test_that("a latent matrix stops with how to write it, and that way of writing w
     th ~ normal(0, 1, dim = N) |> quadrature()
     g1 ~ normal(0, 0.5, dim = N) |> quadrature()
     g2 ~ normal(0, 0.5, dim = N) |> quadrature()
-    x ~ bernoulli(logit = th[person] + (ts[item] == 1) * g1[person] + (ts[item] == 2) * g2[person] - b[item], observed = TRUE)
+    x ~ bernoulli(logit = th[person] + (ts[item] == 1) * g1[person] + (ts[item] == 2) * g2[person] - b[item]) |> manifest()
   })
   expect_true(cond_ecm(cond_model(m, d), n_nodes = 9)$converged)
 })
@@ -201,7 +201,7 @@ test_that("a declaration that reads only some integrated variables is computed a
     d1 ~ half_normal(2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
     al ~ bernoulli(logit = s * theta, dim = c(N, 2)) |> enumerate()
-    x ~ bernoulli(logit = d0[item] + d1[item] * al[person, 1]^Q[item, 1] * al[person, 2]^Q[item, 2], observed = TRUE)
+    x ~ bernoulli(logit = d0[item] + d1[item] * al[person, 1]^Q[item, 1] * al[person, 2]^Q[item, 2]) |> manifest()
   }), d)
   setup <- ecm_setup(cm, cond_plan(cm), "map", 5, FALSE)
   setup$stack_cache <- new.env(parent = emptyenv())

@@ -37,7 +37,7 @@ test_that("a local maximum shows in `starts`, with values to go on from", {
     mu ~ normal(0, 20, dim = 3)
     w ~ dirichlet(c(2, 2, 2))
     k ~ categorical(w, dim = N) |> enumerate()
-    y ~ normal(mu[k], 0.5, observed = TRUE)
+    y ~ normal(mu[k], 0.5) |> manifest()
   })
   set.seed(1)
   y <- c(rnorm(40, -2, 0.5), rnorm(40, 2, 0.5), rnorm(40, 20, 0.5))
@@ -54,7 +54,7 @@ test_that("a local maximum shows in `starts`, with values to go on from", {
 test_that("a corner that is not the maximum shows in bound_gradient", {
   m <- jaba.graph::jaba_model({
     be ~ normal(0, 100, dim = 2, lower = 0)
-    y ~ normal(X %*% be, 1, observed = TRUE)
+    y ~ normal(X %*% be, 1) |> manifest()
   })
   set.seed(1)
   X <- matrix(rnorm(100), 50)

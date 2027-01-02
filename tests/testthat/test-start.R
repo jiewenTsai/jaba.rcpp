@@ -19,7 +19,7 @@ m_groups <- jaba.graph::jaba_model({
   s2 ~ inv_gamma(1, 1, dim = G)
   d ~ normal(0, 10, dim = c(J, L))
   theta ~ normal(mu[g], sqrt(s2[g]), dim = N) |> quadrature()
-  y ~ partial_credit(eta = theta[person], steps = d[item, ], observed = TRUE)
+  y ~ partial_credit(eta = theta[person], steps = d[item, ]) |> manifest()
 })
 
 test_that("linked groups far apart converge to TAM's solution from default starting values", {
@@ -48,7 +48,7 @@ test_that("the location expansion does not change the ML solution (2PL groups)",
     a ~ normal(1, 0.5, dim = J, lower = 0)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(mu[g], 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+    y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
   })
   set.seed(9)
   N <- 400
@@ -78,7 +78,7 @@ test_that("other models start their intercepts from the data and keep the rest",
   # A model without integrated variables does not change at all
   flat <- cond_model(jaba.graph::jaba_model({
     mu ~ normal(0, 1)
-    y ~ normal(mu, 1, observed = TRUE)
+    y ~ normal(mu, 1) |> manifest()
   }), list(y = c(5, 6)))
   expect_identical(cond_start(flat), flat$values)
   expect_null(location_relax(cm, cond_plan(cm)))

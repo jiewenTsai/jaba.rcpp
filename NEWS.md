@@ -1,5 +1,7 @@
 # jaba 0.12.0
 
+- Observed variables are written `y ~ dist(...) |> manifest()`; `observed = TRUE` inside the call is no longer part of the language (see the
+  news of jaba.graph). Examples, README and vignette are rewritten.
 - `ecm()` fits testlet models with an sd for each testlet, and persons in schools, as they are written. Two integrated normal
   variables of different lengths are standardised first, so that the two-dimensional reduction of the bifactor model applies.
 - `ecm(starts = n)` tries n starting points and keeps the best; `print()` says how many reached the highest value and `f$starts` has
@@ -579,7 +581,7 @@ same way.
 
 - **User-defined distributions**: after
   `cond_distribution("gumbel", c("mu", "beta"), logd = function(x, mu, beta) ...)` registers it, a model can
-  have `y ~ gumbel(m[g], s, observed = TRUE)` or `b ~ gumbel(0, 1, dim = J)`. Only distributions with one number
+  have `y ~ gumbel(m[g], s) |> manifest()` or `b ~ gumbel(0, 1, dim = J)`. Only distributions with one number
   per row and scalar arguments are accepted. The package does not know its form, so the parameters involved use
   MH in Gibbs and a numerical Newton method in ECM.
 - **Gibbs by marginal sampling**: `cond_gibbs(collapse = TRUE)`. Ability is eliminated with the same grid as in

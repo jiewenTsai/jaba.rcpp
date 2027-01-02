@@ -28,13 +28,13 @@ test_that("a Q-matrix with the loadings in one matrix: only the loadings that th
       b ~ normal(0, 2, dim = J)
       t1 ~ normal(0, 1, dim = N) |> quadrature()
       t2 ~ normal(0, 1, dim = N) |> quadrature()
-      y ~ bernoulli(logit = Q[it, 1] * A[it, 1] * t1[p] + Q[it, 2] * A[it, 2] * t2[p] - b[it], observed = TRUE)
+      y ~ bernoulli(logit = Q[it, 1] * A[it, 1] * t1[p] + Q[it, 2] * A[it, 2] * t2[p] - b[it]) |> manifest()
     }),
     jm({
       A ~ normal(1, 1, dim = c(J, 2), lower = 0)
       b ~ normal(0, 2, dim = J)
       th ~ multi_normal(m0, cov = I2, dim = N) |> quadrature()
-      y ~ bernoulli(logit = sum(A[it, 1:2] * Q[it, 1:2] * th[p, 1:2]) - b[it], observed = TRUE)
+      y ~ bernoulli(logit = sum(A[it, 1:2] * Q[it, 1:2] * th[p, 1:2]) - b[it]) |> manifest()
     }))
   for (m in models) {
     f <- ml(m, d)
@@ -54,7 +54,7 @@ test_that("an element of a vector whose covariate is always 0 does not count", {
     be ~ normal(0, 5, dim = 2)
     k ~ normal(0, 5)
     s ~ half_normal(2)
-    y ~ normal(k + be[1] * x + be[2] * z, s, observed = TRUE)
+    y ~ normal(k + be[1] * x + be[2] * z, s) |> manifest()
   }), d)
   expect_identical(f$w, character())
   expect_equal(attr(logLik(f$v), "df"), 3)
@@ -62,7 +62,7 @@ test_that("an element of a vector whose covariate is always 0 does not count", {
   f <- ml(jm({
     be ~ normal(0, 5, dim = K)
     s ~ half_normal(2)
-    y ~ normal(X %*% be, s, observed = TRUE)
+    y ~ normal(X %*% be, s) |> manifest()
   }), d)
   expect_equal(attr(logLik(f$v), "df"), 3)
 })
@@ -75,7 +75,7 @@ test_that("a power of data in a predictor", {
     w ~ normal(1, 1, lower = 0)
     k ~ normal(0, 3)
     s ~ half_normal(2)
-    y ~ normal(k + w^g, s, observed = TRUE)
+    y ~ normal(k + w^g, s) |> manifest()
   }), list(y = y, g = g))
   # When g = 0, w^0 = 1
   expect_equal(c(f$v$values$k + 1, f$v$values$k + f$v$values$w), as.numeric(tapply(y, g, mean)), tolerance = 1e-4)
@@ -93,7 +93,7 @@ test_that("random intercepts and slopes with a singular covariance matrix", {
     s ~ half_normal(5)
     Phi ~ inv_wishart(nu = 4, Sigma = I2)
     u ~ multi_normal(mu, cov = Phi, dim = N) |> quadrature()
-    y ~ normal(u[g, 1] + u[g, 2] * x, s, observed = TRUE)
+    y ~ normal(u[g, 1] + u[g, 2] * x, s) |> manifest()
   }), list(y = y, x = x, g = g, N = N, I2 = diag(2)))
   expect_match(f$w, "the covariance matrix Phi is singular at the estimate", all = TRUE)
   expect_true(f$v$converged)
@@ -133,7 +133,7 @@ test_that("an SD of random effects at 0 gets the same messages in both ways to w
     s1 ~ half_normal(5)
     u0 ~ normal(0, s0, dim = N) |> quadrature()
     u1 ~ normal(0, s1, dim = N) |> quadrature()
-    y ~ normal(b0 + b1 * x + u0[g] + u1[g] * x, s, observed = TRUE)
+    y ~ normal(b0 + b1 * x + u0[g] + u1[g] * x, s) |> manifest()
   })
   product <- jm({
     b0 ~ normal(0, 10)
@@ -143,7 +143,7 @@ test_that("an SD of random effects at 0 gets the same messages in both ways to w
     s1 ~ half_normal(5)
     u0 ~ normal(0, 1, dim = N) |> quadrature()
     u1 ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ normal(b0 + b1 * x + s0 * u0[g] + s1 * u1[g] * x, s, observed = TRUE)
+    y ~ normal(b0 + b1 * x + s0 * u0[g] + s1 * u1[g] * x, s) |> manifest()
   })
   for (m in list(prior, product)) {
     f <- ml(m, d)

@@ -12,7 +12,7 @@ held_model <- function(as_data) {
     s2 ~ inv_gamma(3, 2)
     b ~ normal(mu, sqrt(s2), dim = J) |> fix(fb, as_data = .(as_data))
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })))
 }
 held_data <- local({
@@ -44,7 +44,7 @@ for (as_data in c(FALSE, TRUE)) {
       w ~ dirichlet(a)
       p ~ dirichlet(cc, dim = 2) |> fix(pf, as_data = .(as_data))
       z ~ categorical(w, dim = N) |> fix(zf, as_data = .(as_data))
-      y ~ categorical(p[z, ], observed = TRUE)
+      y ~ categorical(p[z, ]) |> manifest()
     })))
     cm <- cond_model(m, d)
     plan <- cond_plan(cm)

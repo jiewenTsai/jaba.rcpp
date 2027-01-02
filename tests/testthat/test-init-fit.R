@@ -56,7 +56,7 @@ test_that("cond_ecm(): a slope that depends on a covariate starts from the value
     dd ~ normal(0, 1)
     b ~ normal(0, 2, dim = J)
     theta ~ normal(0, 1, dim = N) |> quadrature()
-    y ~ bernoulli(logit = (a + dd * x[person]) * theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = (a + dd * x[person]) * theta[person] - b[item]) |> manifest()
   }), d)
   fit <- expect_silent(cond_ecm(cm))
   expect_equal(as.numeric(logLik(fit)), as.numeric(logLik(cond_ecm(cm, init = list(a = 1, dd = 0.05)))), tolerance = 1e-5)

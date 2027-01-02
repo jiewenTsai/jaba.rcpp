@@ -3,7 +3,7 @@
 
 model_lasso_toy <- jaba.graph::jaba_model({
   d ~ double_exponential(0, s, dim = J)
-  y ~ normal(d[item], 1, observed = TRUE)
+  y ~ normal(d[item], 1) |> manifest()
 })
 
 sim_lasso_toy <- function(seed = 1) {
@@ -57,7 +57,7 @@ model_dif_lasso <- jaba.graph::jaba_model({
   b ~ normal(0, 1.5, dim = J)
   delta ~ double_exponential(0, s, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = a[item] * theta[person] - b[item] - foc[person] * delta[item], observed = TRUE)
+  y ~ bernoulli(logit = a[item] * theta[person] - b[item] - foc[person] * delta[item]) |> manifest()
 })
 
 test_that("DIF lasso: monotone ECM, exact zeros, and a local maximum of the MAP objective", {

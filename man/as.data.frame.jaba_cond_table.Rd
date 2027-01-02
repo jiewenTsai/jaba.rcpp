@@ -46,7 +46,7 @@ m <- jaba_model({
   a ~ normal(1, 1, dim = J, lower = 0)
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = a[item] * (theta[person] - b[item]), observed = TRUE)
+  y ~ bernoulli(logit = a[item] * (theta[person] - b[item])) |> manifest()
 })
 Y <- matrix(rbinom(800, 1, plogis(outer(rnorm(200), c(-1, 0, 0, 1), "-"))), 200)
 f <- fit(jaba_graph(m, jaba_data(Y)) |> integrate_out(theta), ecm())

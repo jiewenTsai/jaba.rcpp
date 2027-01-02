@@ -276,7 +276,7 @@ library(jaba.graph)
 rasch <- jaba_model({
   b ~ normal(0, 3, dim = J)
   theta ~ normal(0, 1, dim = N)
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 d <- expand.grid(person = 1:200, item = 1:5)
 d <- c(list(y = rbinom(1000, 1, .5), N = 200, J = 5), d)

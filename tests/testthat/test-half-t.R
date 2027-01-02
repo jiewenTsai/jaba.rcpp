@@ -21,11 +21,11 @@ test_that("a model can use them, on the SD or on the variance, with the same pos
   y <- rnorm(40, 0, 1.3)
   m_sd <- jaba.graph::jaba_model({
     s ~ half_t(3, 1)
-    y ~ normal(0, s, observed = TRUE)
+    y ~ normal(0, s) |> manifest()
   })
   m_var <- jaba.graph::jaba_model({
     v ~ half_t_var(3, 1)
-    y ~ normal(0, sqrt(v), observed = TRUE)
+    y ~ normal(0, sqrt(v)) |> manifest()
   })
   # Mode: objective written by hand
   mode_sd <- stats::optimize(\(s) sum(dnorm(y, 0, s, log = TRUE)) + t_logd(s, 3, 1), c(0.5, 3), maximum = TRUE, tol = 1e-9)$maximum
@@ -47,7 +47,7 @@ test_that("a model can use them, on the SD or on the variance, with the same pos
 test_that("simulation draws a half-t", {
   m <- jaba.graph::jaba_model({
     v ~ half_t_var(5, 2)
-    y ~ normal(0, sqrt(v), observed = TRUE)
+    y ~ normal(0, sqrt(v)) |> manifest()
   })
   cm <- cond_model(m, list(y = 0))
   set.seed(6)

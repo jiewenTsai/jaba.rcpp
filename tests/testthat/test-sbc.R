@@ -3,7 +3,7 @@
 model_mean <- jaba.graph::jaba_model({
   mu ~ normal(0, 1)
   s2 ~ inv_gamma(3, 2)
-  y ~ normal(mu, sqrt(s2), observed = TRUE)
+  y ~ normal(mu, sqrt(s2)) |> manifest()
 })
 
 test_that("cond_geweke() reports p-values, and fails for a sampler with another prior", {
@@ -18,7 +18,7 @@ test_that("cond_geweke() reports p-values, and fails for a sampler with another 
   wrong <- jaba.graph::jaba_model({
     mu ~ normal(0, 1)
     s2 ~ inv_gamma(3.5, 2)
-    y ~ normal(mu, sqrt(s2), observed = TRUE)
+    y ~ normal(mu, sqrt(s2)) |> manifest()
   })
   r <- cond_geweke(cm, n_iter = 5000, n_forward = 5000, n_warmup = 200, simulate_from = cond_model(wrong, d))
   expect_false(attr(r, "passed"))

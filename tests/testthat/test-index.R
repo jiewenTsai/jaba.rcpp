@@ -3,7 +3,7 @@
 idx_model <- jaba.graph::jaba_model({
   b ~ normal(0, 1, dim = J)
   theta ~ normal(0, 1, dim = N) |> quadrature()
-  y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+  y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
 })
 
 test_that("an index outside 1..size stops with its value", {
@@ -31,14 +31,14 @@ test_that("a response without variation in a group with its own sd stops", {
   m <- jaba.graph::jaba_model({
     be ~ normal(0, 2, dim = J)
     se ~ half_normal(1, dim = J)
-    log_t ~ normal(be[item], se[item], observed = TRUE)
+    log_t ~ normal(be[item], se[item]) |> manifest()
   })
   expect_error(cond_model(m, d), "`log_t` has the same value \\(1.2\\)")
   # The posterior is proper when the density of the prior is 0 at 0
   m2 <- jaba.graph::jaba_model({
     be ~ normal(0, 2, dim = J)
     se ~ lognormal(0, 1, dim = J)
-    log_t ~ normal(be[item], se[item], observed = TRUE)
+    log_t ~ normal(be[item], se[item]) |> manifest()
   })
   expect_no_error(cond_model(m2, d))
 })
@@ -50,7 +50,7 @@ test_that("a data vector may have any name", {
   for (nm in c("x", "values", "k", "d", "n", "row", "a", "c")) {
     m <- eval(substitute(jaba.graph::jaba_model({
       b0 ~ normal(0, 1)
-      y ~ normal(b0 * X, 1, observed = TRUE)
+      y ~ normal(b0 * X, 1) |> manifest()
     }), list(X = as.name(nm))))
     cm <- cond_model(m, stats::setNames(list(y, x), c("y", nm)))
     expect_equal(cond_ecm(cm)$values$b0, sum(x * y) / (sum(x^2) + 1), tolerance = 1e-6)

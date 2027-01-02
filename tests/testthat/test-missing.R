@@ -37,7 +37,7 @@ test_that("conditional ML and models without an integrated variable ignore the m
   rasch <- jaba.graph::jaba_model({
     b ~ normal(0, 1.5, dim = J) |> fix(c(0, NA, NA, NA, NA))
     theta ~ normal(0, 1, dim = N)
-    y ~ bernoulli(logit = theta[person] - b[item], observed = TRUE)
+    y ~ bernoulli(logit = theta[person] - b[item]) |> manifest()
   })
   fit <- \(d) suppressMessages(cond_ecm(cond_model(rasch, d, cml = "theta"), prior = "ml"))$values$b
   expect_equal(fit(d$with), fit(d$without))
@@ -45,7 +45,7 @@ test_that("conditional ML and models without an integrated variable ignore the m
     a ~ normal(0, 10)
     b ~ normal(0, 10)
     s ~ half_normal(5)
-    y ~ normal(a + b * x, s, observed = TRUE)
+    y ~ normal(a + b * x, s) |> manifest()
   })
   set.seed(1)
   x <- rnorm(20)
@@ -62,7 +62,7 @@ test_that("conditional ML and models without an integrated variable ignore the m
 test_that("missing rows of multi_normal() data: whole rows are left out, partly missing rows stop", {
   m <- jaba.graph::jaba_model({
     mu ~ normal(0, 1, dim = 2)
-    Y ~ multi_normal(mu, cov = S, observed = TRUE)
+    Y ~ multi_normal(mu, cov = S) |> manifest()
   })
   S <- matrix(c(1, 0.4, 0.4, 2), 2)
   Y <- matrix(c(0.1, 1, NA, 0.3, -1, 0.7, NA, 2), 4)
@@ -79,7 +79,7 @@ test_that("missing rows of multi_normal() data: whole rows are left out, partly 
 test_that("missing indices and covariates stop with their name; rows that are left out are not read", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = 2)
-    y ~ normal(b[g] * x, 1, observed = TRUE)
+    y ~ normal(b[g] * x, 1) |> manifest()
   })
   d <- list(y = c(1, 2, 3), g = c(1, 2, 1), x = c(1, 1, 2))
   bad <- d
@@ -104,8 +104,8 @@ test_that("cond_gibbs() draws missing values of a covariate that has a distribut
   m <- jaba.graph::jaba_model({
     m ~ normal(0, 2)
     b ~ normal(0, 1)
-    x ~ normal(m, 1, observed = TRUE)
-    y ~ normal(b * x, 1, observed = TRUE)
+    x ~ normal(m, 1) |> manifest()
+    y ~ normal(b * x, 1) |> manifest()
   })
   cm <- cond_model(m, list(x = x, y = y))
   # The missing x are integrated out: y ~ N(b m, 1 + b^2)
@@ -131,8 +131,8 @@ test_that("cond_gibbs() draws missing values of a covariate that has a distribut
 test_that("a missing covariate that cannot be drawn exactly stops", {
   m <- jaba.graph::jaba_model({
     b ~ normal(0, 1)
-    x ~ poisson(2, observed = TRUE)
-    y ~ normal(b * x, 1, observed = TRUE)
+    x ~ poisson(2) |> manifest()
+    y ~ normal(b * x, 1) |> manifest()
   })
   expect_error(cond_model(m, list(x = c(1, NA, 3), y = c(1, 2, 3))), "`x`")
 })
@@ -140,7 +140,7 @@ test_that("a missing covariate that cannot be drawn exactly stops", {
 test_that("a missing censoring limit stops; a row without a limit has Inf", {
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
-    y ~ normal(a, 1, observed = TRUE) |> censor(upper = C)
+    y ~ normal(a, 1) |> manifest() |> censor(upper = C)
   })
   expect_error(cond_model(m, list(y = c(1, 2), C = c(NA, 2))), "`C` has missing values")
   cm <- cond_model(m, list(y = c(1, 2), C = c(Inf, 2)))
@@ -153,7 +153,7 @@ test_that("a missing censoring limit stops; a row without a limit has Inf", {
 test_that("a missing response with censor() is left out, with its limit", {
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
-    y ~ weibull(1.3, exp(a), observed = TRUE) |> censor(lower = L, upper = 3)
+    y ~ weibull(1.3, exp(a)) |> manifest() |> censor(lower = L, upper = 3)
   })
   d <- list(y = c(0.4, NA, 3, 0.2, 1.1), L = c(0.1, NA, 0.1, 0.2, 0.1))
   expect_message(cm <- cond_model(m, d), "`y` has missing values: 1 of 5")
@@ -171,14 +171,14 @@ test_that("a missing response with censor() is left out, with its limit", {
 test_that("a limit or an index that another statement reads is not filled in", {
   m <- jaba.graph::jaba_model({
     a ~ normal(0, 1)
-    y ~ normal(a, 1, observed = TRUE) |> censor(upper = C)
-    z ~ normal(a, 2, observed = TRUE) |> censor(upper = C)
+    y ~ normal(a, 1) |> manifest() |> censor(upper = C)
+    z ~ normal(a, 2) |> manifest() |> censor(upper = C)
   })
   expect_error(cond_model(m, list(y = c(1, NA, 0.5), z = c(1, 2, 0.4), C = c(2, NA, 1))), "`C` has missing values")
   m2 <- jaba.graph::jaba_model({
     b ~ normal(0, 1, dim = 2)
-    y ~ normal(b[g], 1, observed = TRUE)
-    z ~ normal(b[g], 2, observed = TRUE)
+    y ~ normal(b[g], 1) |> manifest()
+    z ~ normal(b[g], 2) |> manifest()
   })
   expect_error(suppressMessages(cond_model(m2, list(y = c(1, NA, 0.5), z = c(1, 2, 0.4), g = c(2, NA, 1)))), "`g`.*missing")
 })
@@ -186,8 +186,8 @@ test_that("a limit or an index that another statement reads is not filled in", {
 test_that("a missing covariate with any continuous univariate distribution is drawn (pc_sd, by a grid)", {
   cm <- cond_model(jaba.graph::jaba_model({
     u ~ normal(0, 1)
-    x ~ pc_sd(1, 0.05, observed = TRUE)
-    y ~ normal(u * x, 1, observed = TRUE)
+    x ~ pc_sd(1, 0.05) |> manifest()
+    y ~ normal(u * x, 1) |> manifest()
   }), list(x = c(NA, 1, 2, 0.5), y = c(1, 2, 3, 1)))
   u <- seq(-5, 6, 0.02)
   z <- seq(0.0025, 12, 0.005)

@@ -22,7 +22,7 @@ test_that("which SDs are drawn with the weights", {
     code <- bquote({
       s ~ gamma(2, 2)
       w ~ .(prior)
-      y ~ normal(wiggle %*% w, .(also %||% quote(0.5)), observed = TRUE)
+      y ~ normal(wiggle %*% w, .(also %||% quote(0.5))) |> manifest()
     })
     joint(do.call(jaba.graph::jaba_model, list(code)), data)
   }
@@ -50,7 +50,7 @@ test_that("the planned density of a curve block is the model's", {
     s ~ lognormal(0, 1)
     b ~ normal(1, 1)
     w ~ normal(m, 2 * s, dim = K)
-    y ~ bernoulli(probit = b * (wiggle %*% w), observed = TRUE)
+    y ~ bernoulli(probit = b * (wiggle %*% w)) |> manifest()
   }), d)
   plan <- cond_plan(cm)
   expect_equal(plan$w$exact, "coef")
