@@ -9,6 +9,7 @@
 support_notes <- local({
   row <- function(name, observed, unknown, note) data.frame(name = name, observed = observed, unknown = unknown, note = note)
   other <- "use jaba.torch"
+  series <- "use nuts(), or variational() when it is not a latent variable"
   rbind(
     row("half_t_var", "yes", "yes", "a half_t() prior written for the variance"),
     row("flat", "no", "yes", "a prior only"),
@@ -19,8 +20,8 @@ support_notes <- local({
     row("wishart", "no", "yes", "a prior only"),
     row("inv_wishart", "no", "yes", "a prior only"),
     row("lkj_corr", "no", "no", "give the covariance matrix an inv_wishart() prior; or use nuts(), or variational() for the correlations of latent variables"),
-    row("ar1", "no", "no", other),
-    row("random_walk", "no", "no", other),
+    row("ar1", "no", "no", series),
+    row("random_walk", "no", "no", series),
     row("markov", "no", "no", "write `z[t]` given `z[t - 1]` on its own line for each step"),
     row("mixture", "no", "no", paste0("write the class of each unit as z ~ categorical(p) |> enumerate() and index by z, or ", other)),
     row("loglik", "no", "no", other)

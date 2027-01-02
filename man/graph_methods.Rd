@@ -241,8 +241,8 @@ multi_normal \tab yes \tab yes \tab  \cr
 wishart \tab no \tab yes \tab a prior only \cr
 inv_wishart \tab no \tab yes \tab a prior only \cr
 loglik \tab no \tab no \tab use jaba.torch \cr
-ar1 \tab no \tab no \tab use jaba.torch \cr
-random_walk \tab no \tab no \tab use jaba.torch \cr
+ar1 \tab no \tab no \tab use nuts(), or variational() when it is not a latent variable \cr
+random_walk \tab no \tab no \tab use nuts(), or variational() when it is not a latent variable \cr
 markov \tab no \tab no \tab write \code{z[t]} given \code{z[t - 1]} on its own line for each step \cr
 half_t \tab yes \tab yes \tab  \cr
 half_t_var \tab yes \tab yes \tab a half_t() prior written for the variance \cr
