@@ -30,6 +30,7 @@ format_column <- function(x, name = "", digits = 3) {
 # The text of a table, one line per row. Numbers are right-aligned, text left-aligned. Row names that are text go into the
 # first column
 format_cond_table <- function(x, digits = 3, n = 40) {
+  x <- as.data.frame(x)[order(names(x) != "par", names(x) != "label")]  # the labels print next to the names
   rows <- attr(x, "row.names")
   shown <- seq_len(min(nrow(x), n))
   cols <- lapply(seq_along(x), \(j) format_column(x[[j]][shown], names(x)[j], digits))

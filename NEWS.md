@@ -4,6 +4,7 @@
   repeat it.
 - The messages on `tie()`, `loglik()`, `mixture()`, `|> grid()`, on groups of persons with a block of latent variables each, and on schools with a
   random slope next to persons say what to write. `?ecm` says that `uniform()` with an unknown end is for `gibbs()` and `nuts()`.
+- The tables of `summary()` print the column `label` of jaba.graph next to `par`. `fit_worlds(f, n = )` gives more sets than the 1000 of `predict()`.
 - **`summary()` of a fit has other column names.** In all four engines (`ecm()`, `gibbs()`, `variational()`, `nuts()`) the first five
   columns are now `par`, `estimate`, `sd`, `lower`, `upper`, so `rbind(summary(f1)[1:5], summary(f2)[1:5])` works. The old names are gone:
 
