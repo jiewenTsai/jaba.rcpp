@@ -20,9 +20,9 @@
 #'   maximised; variables that were integrated out keep their distribution.
 #' @param integral How to integrate: `NULL` lets jaba choose, or one of [jaba.graph::quadrature()], [jaba.graph::grid()] and
 #'   [jaba.graph::laplace()], or a list with a name for each variable.
-#' @param init Named list of starting values, or the result of `fit(g, ecm())`. For `gibbs()` also a list with one such list for
-#'   each chain, or a result of `gibbs()` for the same graph: the chains then go on where they stopped, without a new warmup,
-#'   and the result has the old and the `draws` new draws.
+#' @param init Named list of starting values, or the result of `fit(g, ecm())`. For `gibbs()` also a fit of `variational()` or `nuts()`, a
+#'   list with one list of values for each chain, or a result of `gibbs()` for the same graph: the chains then go on where they stopped,
+#'   without a new warmup, and the result has the old and the `draws` new draws.
 #' @param starts How many starting points. The fit with the highest value is kept, `f$starts` has the value of each, and `print()`
 #'   says how many reached the highest. The first start is always the same, or `init`; the others come from `set.seed()`. The
 #'   default is 10 for a model with a latent class and no `init`, where one start often ends at a lower maximum, and 1 otherwise.
@@ -134,7 +134,9 @@
 #' responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. `f$accept` has the acceptance
 #' rates. Variables of `integrate_out()` are drawn too, which gives the same posterior of the others; `loo::loo()` and
 #' `loo::waic()` then integrate over them. Warnings name the variables whose draws move badly. `set.seed()` makes the
-#' draws reproducible. `RcppParallel::setThreadOptions()` sets the number of threads; it does not change the result.
+#' draws reproducible. The chains start at scattered points, so that they can find different solutions. When they end in different
+#' places, a message names the chains, and `init = f` starts all of them near the fit `f`; R-hat then cannot show other solutions.
+#' `f$diagnostics$places` has the place of each chain. `RcppParallel::setThreadOptions()` sets the number of threads; it does not change the result.
 #'
 #' @section Fixed, ordered and missing values:
 #' `|> fix(values)` holds elements at known values (`NA` marks a free element). They are not data for the unknowns of their
@@ -163,7 +165,7 @@
 #' summary(f)
 #' fit(m, ecm(objective = "ml", integral = quadrature(41)))
 #' s <- fit(jaba_graph(rasch, d), gibbs(draws = 500, warmup = 300, chains = 2))
-#' summary(s, pars = "b", diagnostics = "rank")
+#' summary(s, pars = "b")
 #' }
 #' @name graph_methods
 NULL
@@ -295,14 +297,28 @@ fit_graph.jaba_method_gibbs <- function(method, g) in_new_words({
     }
     if (length(a$draw_step) > 0) stop("gibbs(init = ) goes on with the steps of that fit, so leave `draw_step` out", call. = FALSE)
     fit <- continue_draws(a$init, a$draws, a$control$progress %||% interactive())
-    return(if (isTRUE(a$align)) align_fit(fit, g) else fit)
+    return(say_chains(if (isTRUE(a$align)) align_fit(fit, g) else fit, g, isTRUE(a$init$diagnostics$started_near), again = TRUE))
+  }
+  near <- inherits(a$init, "jaba_graph_fit")
+  # A fit of ecm() is scattered by its standard errors (fit_starts()); the other methods give draws
+  if (near && !inherits(a$init, "jaba_cond_ecm")) {
+    a$init <- lapply(jaba.graph::start_from_fit(a$init, g, a$chains), \(v) v[intersect(names(v), cm$est_vars)])
   }
   cuts <- Filter(\(a) a$do == "cut_from", g$actions)
   plan <- if (length(cuts) > 0L) list(plan = cond_plan(cm, cut = stats::setNames(lapply(cuts, `[[`, "from"), vapply(cuts, `[[`, "", "vars"))))
   fit <- do.call(cond_gibbs, c(list(cm, n_iter = a$draws, n_burn = a$warmup, chains = a$chains, init = a$init, draw_step = a$draw_step),
     plan, a$control))
-  if (isTRUE(a$align)) align_fit(fit, g) else fit
+  say_chains(if (isTRUE(a$align)) align_fit(fit, g) else fit, g, near)
 })
+
+# Do the chains agree? again: the chains go on, so where they started has been said before
+say_chains <- function(fit, g, near, again = FALSE) {
+  if (NCOL(fit$draws) == 0L) return(fit)
+  report <- jaba.graph::chains_report(fit$draws, fit$chain, "gibbs", g, near = near && !again)
+  fit$diagnostics <- list(text = report$text, element = report$element, places = report$places, started_near = near)
+  if (!is.null(report)) message(report$text)
+  fit
+}
 
 # Flips the draws of all chains to the same side; done once more after continue_draws() has appended new draws
 align_fit <- function(fit, g) {

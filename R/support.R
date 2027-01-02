@@ -163,8 +163,8 @@ check_support <- function(model, data) {
   known <- names(data)
   words <- support_table()
   refuse <- function(v, what, note) {
-    stop(sprintf("jaba: `%s`: %s is not available in gibbs() or ecm(); %s. `?jaba.rcpp::ecm` lists what is", v, what, note),
-      call. = FALSE)
+    stop(errorCondition(sprintf("jaba: `%s`: %s is not available in gibbs() or ecm(); %s. `?jaba.rcpp::ecm` lists what is", v, what, note),
+      class = "jaba_refused", what = what, var = v))
   }
   mod_note <- function(name) support_modifiers$note[support_modifiers$name == name]
   for (s in stmts) {

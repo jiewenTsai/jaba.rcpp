@@ -83,7 +83,7 @@ test_that("Gibbs draws carry a class and stay a list", {
   expect_s3_class(g, "jaba_cond_gibbs")
   expect_true(is.list(g))
   s <- summary(g)
-  expect_named(s, c("par", "estimate", "sd", "lower", "upper", "median", "ess", "rhat"))
+  expect_named(s, c("par", "estimate", "sd", "lower", "upper", "median", "ess_bulk", "ess_tail", "rhat"))
   expect_identical(s$par, colnames(g$draws))
   expect_equal(s$estimate, unname(colMeans(g$draws)))
   # The first five columns are those of every engine; the interval is that of confint(), `level` included
@@ -96,7 +96,7 @@ test_that("Gibbs draws carry a class and stay a list", {
   expect_equal(coef(g), colMeans(g$draws))
   expect_equal(vcov(g), stats::cov(g$draws))
   expect_identical(as.matrix(g), g$draws)
-  expect_true(all(s$ess > 0 & s$ess <= 300 * log10(300)))
+  expect_true(all(s$ess_bulk > 0 & s$ess_bulk <= 300 * log10(300)))
   expect_output(print(g), "300 kept draws of 8 monitored elements, 1 chain")
 })
 
@@ -198,7 +198,7 @@ test_that("several chains: R-hat compares the chains", {
   same <- c(ar(), ar(), ar())
   apart <- c(ar(), ar(), ar(3))
   chain <- rep(1:3, each = n)
-  rhat <- \(x, chain = NULL) draws_diagnostics(cbind(x = x), chain, "classic")$rhat
+  rhat <- \(x, chain = NULL) draws_diagnostics(cbind(x = x), chain)$rhat
   expect_lt(rhat(same, chain), 1.01)
   # Each chain is stationary by itself, so the split R-hat does not show it; only a comparison across chains does
   expect_lt(max(vapply(split(apart, chain), rhat, numeric(1))), 1.01)
@@ -219,7 +219,7 @@ test_that("cond_gibbs(chains = ) stacks the chains and is reproducible", {
   s <- summary(g)
   expect_equal(attr(s, "n_chains"), 3)
   expect_true(all(is.finite(s$rhat)) && all(s$rhat < 1.3))
-  expect_equal(s$rhat[1], posterior::rhat_basic(matrix(g$draws[, 1], ncol = 3)))
+  expect_equal(s$rhat[1], posterior::rhat(matrix(g$draws[, 1], ncol = 3)))
   expect_output(print(g), "3 chains")
   set.seed(4)
   g2 <- cond_gibbs(cm, n_iter = 150, n_burn = 100, monitor = c("a", "b"), chains = 3)

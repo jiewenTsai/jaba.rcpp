@@ -114,7 +114,7 @@ reliability(f)
 
 set.seed(1)
 s <- fit(g, gibbs(draws = 1000, warmup = 500))  # four chains
-print(summary(s, pars = "a", diagnostics = "rank"), digits = 3)
+print(summary(s, pars = "a"), digits = 3)
 #> Posterior mean, 95% intervals
 #> par   estimate     sd  lower  upper  median  ess_bulk  ess_tail   rhat
 #> a[1]     1.327  0.313  0.756  1.972   1.311  1367.321  1751.949  1.003
@@ -138,7 +138,7 @@ c(map = coef(f)[["b[2]"]], ml = coef(f_ml)[["b[2]"]])
 
 `fit(g, gibbs(init = f))` starts the chains at a fit. `fit(g |> integrate_out(theta), gibbs())` draws from the same posterior. `loo::loo()` then knows that `theta` belongs to the persons and integrates over it.
 
-The four chains start at different points. An R-hat close to 1 says that they agree; a common rule asks for less than 1.01 and at least 400 effective draws. When a relabelling of the classes, or a change of all signs, gives the same posterior, the chains are put on one labelling (`align = TRUE`).
+The four chains start at different points. An R-hat close to 1 says that they agree; a common rule asks for less than 1.01 and at least 400 effective draws. When the chains end in different places, `fit()` says which chains are where; `gibbs(init = f)` then starts all of them near a fit. When a relabelling of the classes, or a change of all signs, gives the same posterior, the chains are put on one labelling (`align = TRUE`).
 
 ## What works on a fit
 
@@ -151,8 +151,8 @@ The four chains start at different points. An R-hat close to 1 says that they ag
 | Person scores, classes, expected responses | `predict()` (jaba.graph) |
 | Reliability, person fit, new data from the fit | `reliability()`, `person_fit()`, `simulate()` (jaba.graph) |
 | Compare models after `ecm()` | `anova()`, `AIC()`, `BIC()` (jaba.graph) |
-| Compare models after `gibbs()` | `loo::loo()`, `loo::waic()`, `loo::loo_compare()` |
-| Convergence of the chains | `summary(s, diagnostics = "rank")`, or `posterior::as_draws(s)` and the functions of posterior; `coda::as.mcmc.list(s)` |
+| Compare models after `gibbs()` or `nuts()` | `loo::loo()`, `loo::waic()`, `loo::loo_compare()` |
+| Convergence of the chains | `summary(s)`, or `posterior::as_draws(s)` and the functions of posterior; `coda::as.mcmc.list(s)` |
 | Do parameters depend on a variable of the persons (DIF)? | `strucchange::sctest()` on a fit with `ecm("ml")` |
 | Robust and clustered standard errors | `sandwich::sandwich()`, `sandwich::vcovCL()` |
 | Data from a wide or long table | `jaba_data()` (jaba.graph) |
@@ -172,7 +172,7 @@ slopes <- function(x, target, values) {   # a random walk for log(a), all items 
   ifelse(accept, new, x)
 }
 fit(g, gibbs(draw_step = list(a = slopes)))
-fit(g |> integrate_out(theta), ecm(m_step = list(a = my_step)))   # my_step returns a better value of a
+fit(g |> integrate_out(theta), ecm(m_step = list(a = my_step)))   # my_step returns a better value of a; with |> latent() in the model: fit(g, ecm(...))
 ```
 
 It must return as many numbers as `x` has. A wrong step gives a wrong posterior without a message, so compare it with the built-in one

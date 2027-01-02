@@ -79,9 +79,9 @@ test_that("easy items: the posterior is that of a grid, and the chain moves", {
     for (j in 1:2) {
       g <- grid_moments(d$y[d$item == j], x, if (link == "logit") stats::plogis else stats::pnorm)
       e <- s[sprintf(c("a[%d]", "b[%d]"), j), ]
-      expect_lt(max(abs(e$estimate - g[1:2]) / (e$sd / sqrt(e$ess))), 4)
+      expect_lt(max(abs(e$estimate - g[1:2]) / (e$sd / sqrt(e$ess_bulk))), 4)
       expect_true(all(e$sd / g[3:4] > 0.85 & e$sd / g[3:4] < 1.15))
-      expect_gt(min(e$ess), 300)
+      expect_gt(min(e$ess_bulk), 300)
     }
   }
 })

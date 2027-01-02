@@ -49,6 +49,8 @@ test_that("a wrong step is noticed", {
   expect_error(jaba.graph::fit(g, ecm(m_step = list(theta = \(x, ...) x))), "no M step of your own for `theta`")
   expect_error(jaba.graph::fit(g, ecm(m_step = list(lam = \(x, ...) x))), "no M step of your own for `lam`")
   expect_error(jaba.graph::fit(g, ecm(m_step = \(x) x)), "list of functions")
+  expect_error(jaba.graph::fit(g, ecm(m_step = list(l = \(x, target) x))),
+    "function for `l` in `m_step` is called with 4 arguments and takes 2. Write function(x, target, values, posterior), or end it with `...`", fixed = TRUE)
   # A step that does not move at all: the engine's check sees that the top is not reached yet, and the engine goes on by
   # itself
   f <- jaba.graph::fit(g, ecm(m_step = list(l = \(x, ...) x)))

@@ -40,6 +40,15 @@ check_own_list <- function(steps, call, arg) {
   }
   twice <- names(steps)[duplicated(names(steps))]
   if (length(twice) > 0) stop(sprintf("%s: `%s` has two functions for `%s`", call, arg, twice[1]), call. = FALSE)
+  # The engine calls the function by position
+  given <- c("x", "target", "values", if (arg == "m_step") "posterior")
+  for (v in names(steps)) {
+    has <- names(formals(args(steps[[v]])))
+    if (!"..." %in% has && length(has) < length(given)) {
+      stop(sprintf("%s: the function for `%s` in `%s` is called with %d arguments and takes %d. Write function(%s), or end it with `...`",
+        call, v, arg, length(given), length(has), paste(given, collapse = ", ")), call. = FALSE)
+    }
+  }
 }
 
 # Puts the user's draw steps into the plan: the block is treated as one without a closed form ("mh"), b$own is the user's

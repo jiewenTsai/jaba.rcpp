@@ -35,9 +35,9 @@ maximised; variables that were integrated out keep their distribution.}
 \item{integral}{How to integrate: \code{NULL} lets jaba choose, or one of \code{\link[jaba.graph:quadrature]{jaba.graph::quadrature()}}, \code{\link[jaba.graph:grid]{jaba.graph::grid()}} and
 \code{\link[jaba.graph:laplace]{jaba.graph::laplace()}}, or a list with a name for each variable.}
 
-\item{init}{Named list of starting values, or the result of \code{fit(g, ecm())}. For \code{gibbs()} also a list with one such list for
-each chain, or a result of \code{gibbs()} for the same graph: the chains then go on where they stopped, without a new warmup,
-and the result has the old and the \code{draws} new draws.}
+\item{init}{Named list of starting values, or the result of \code{fit(g, ecm())}. For \code{gibbs()} also a fit of \code{variational()} or \code{nuts()}, a
+list with one list of values for each chain, or a result of \code{gibbs()} for the same graph: the chains then go on where they stopped,
+without a new warmup, and the result has the old and the \code{draws} new draws.}
 
 \item{starts}{How many starting points. The fit with the highest value is kept, \code{f$starts} has the value of each, and \code{print()}
 says how many reached the highest. The first start is always the same, or \code{init}; the others come from \code{set.seed()}. The
@@ -196,7 +196,9 @@ Variables with a known conditional distribution are drawn from it, after Polya-G
 responses (probit) are added. The others get Metropolis-Hastings steps, tuned in the warmup. \code{f$accept} has the acceptance
 rates. Variables of \code{integrate_out()} are drawn too, which gives the same posterior of the others; \code{loo::loo()} and
 \code{loo::waic()} then integrate over them. Warnings name the variables whose draws move badly. \code{set.seed()} makes the
-draws reproducible. \code{RcppParallel::setThreadOptions()} sets the number of threads; it does not change the result.
+draws reproducible. The chains start at scattered points, so that they can find different solutions. When they end in different
+places, a message names the chains, and \code{init = f} starts all of them near the fit \code{f}; R-hat then cannot show other solutions.
+\code{f$diagnostics$places} has the place of each chain. \code{RcppParallel::setThreadOptions()} sets the number of threads; it does not change the result.
 }
 
 \section{Fixed, ordered and missing values}{
@@ -289,7 +291,7 @@ f <- fit(m, ecm())
 summary(f)
 fit(m, ecm(objective = "ml", integral = quadrature(41)))
 s <- fit(jaba_graph(rasch, d), gibbs(draws = 500, warmup = 300, chains = 2))
-summary(s, pars = "b", diagnostics = "rank")
+summary(s, pars = "b")
 }
 }
 \references{

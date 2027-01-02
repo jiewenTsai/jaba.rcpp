@@ -118,10 +118,10 @@ set.seed(2)
 s <- fit(g, gibbs(draws = 1000, warmup = 1000, chains = 2, control = list(monitor = c("a", "b"))))
 ```
 
-`summary()` gives the posterior mean (`estimate`), SD, 95% interval (`lower`, `upper`) and median of every stored element. `diagnostics = "rank"` adds the rank-normalized effective sample sizes and R-hat of the package posterior (Vehtari et al., 2021). An R-hat below 1.01 says that the chains agree.
+`summary()` gives the posterior mean (`estimate`), SD, 95% interval (`lower`, `upper`) and median of every stored element. With them come the rank-normalized effective sample sizes and R-hat of the package posterior (Vehtari et al., 2021). An R-hat below 1.01 says that the chains agree.
 
 ```{r rhat}
-sg <- summary(s, diagnostics = "rank")
+sg <- summary(s)
 sg
 ```
 

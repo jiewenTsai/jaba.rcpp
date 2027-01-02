@@ -71,7 +71,7 @@ test_that("limits and fixed elements hold in a joint draw", {
   # The same posterior as with one at a time
   one <- summary(cond_gibbs(cm, n_iter = 8000, n_burn = 100))
   all <- summary(cond_gibbs(cm, plan_joint(cm, joint = list(c("lam", "g", "h"))), n_iter = 8000, n_burn = 100))
-  z <- (one$estimate - all$estimate) / sqrt(one$sd^2 / one$ess + all$sd^2 / all$ess)
+  z <- (one$estimate - all$estimate) / sqrt(one$sd^2 / one$ess_bulk + all$sd^2 / all$ess_bulk)
   expect_lt(max(abs(z[one$par != "g"])), 4)
 })
 
@@ -95,7 +95,7 @@ test_that("cut: the times do not change the abilities", {
   set.seed(2)
   s1 <- summary(cond_gibbs(cm, p, n_iter = 6000, monitor = c("b", "theta")))
   s2 <- summary(cond_gibbs(cond_model(only_y, d), n_iter = 6000, monitor = c("b", "theta")))
-  expect_lt(max(abs(s1$estimate - s2$estimate) / sqrt(s1$sd^2 / s1$ess + s2$sd^2 / s2$ess)), 4)
+  expect_lt(max(abs(s1$estimate - s2$estimate) / sqrt(s1$sd^2 / s1$ess_bulk + s2$sd^2 / s2$ess_bulk)), 4)
   full <- summary(cond_gibbs(cm, n_iter = 2000, monitor = "theta"))
   expect_gt(max(abs(full$estimate - s1$estimate[-(1:5)])), 0.2)
   expect_error(cond_ecm(cm, p), "no objective function to maximize")
