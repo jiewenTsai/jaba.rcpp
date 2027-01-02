@@ -51,12 +51,12 @@ test_that("coda and posterior get the chains", {
 test_that("a fit with censored answers that was saved can be used in a new session", {
   skip_on_cran()
   set.seed(1)
-  m <- jaba_model({
+  m <- jaba.graph::jaba_model({
     mu ~ normal(0, 5)
     s ~ half_normal(2)
     y ~ normal(mu, s, observed = TRUE) |> censor(lower = -0.5)
   })
-  f <- fit(jaba_graph(m, list(y = pmax(rnorm(50), -0.5))), ecm())
+  f <- jaba.graph::fit(jaba.graph::jaba_graph(m, list(y = pmax(rnorm(50), -0.5))), ecm())
   file <- withr::local_tempfile(fileext = ".rds")
   saveRDS(f, file)
   code <- sprintf("library(jaba.rcpp); cat(sprintf('%%.8f', sum(vcov(readRDS('%s')))))", file)
