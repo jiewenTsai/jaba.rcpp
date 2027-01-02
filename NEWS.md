@@ -1,5 +1,13 @@
 # jaba 0.12.0
 
+- **`summary()` of a fit has other column names.** In all four engines (`ecm()`, `gibbs()`, `variational()`, `nuts()`) the first five
+  columns are now `par`, `estimate`, `sd`, `lower`, `upper`, so `rbind(summary(f1)[1:5], summary(f2)[1:5])` works. The old names are gone:
+  | before | now |
+  |---|---|
+  | `ecm()`: `par, estimate, se, z, p, lower, upper` | `par, estimate, sd, lower, upper, z, p` |
+  | `gibbs()`: `par, mean, sd, q2.5, q50, q97.5, ess, rhat` | `par, estimate, sd, lower, upper, median, ess, rhat` |
+  | `as.data.frame(summary(f), wide = TRUE)`: `b_se` | `b_sd` |
+  `summary()` of a `gibbs()` fit has `level =` (0.95) in place of `probs =`, which stops with the line to write.
 - Observed variables are written `y ~ dist(...) |> manifest()`; `observed = TRUE` inside the call is no longer part of the language (see the
   news of jaba.graph). Examples, README and vignette are rewritten.
 - `ecm()` fits testlet models with an sd for each testlet, and persons in schools, as they are written. Two integrated normal

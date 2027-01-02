@@ -35,7 +35,7 @@ d$y <- with(d, rbinom(N * J, 1, plogis(true$a[item] * (theta[person] - b[item]) 
 pars <- c("a", "b", "phi", "lambda", "sigma", "c", "v")
 f <- fit(jaba_graph(dependence_model, d), gibbs(draws = getOption("rt.n_iter", 3000), warmup = getOption("rt.n_burn", 1000), chains = 1,
   control = list(monitor = pars)))
-print(cbind(true = unlist(true[pars]), as.data.frame(summary(f))[c("mean", "sd", "q2.5", "q97.5")]), digits = 2)
+print(cbind(true = unlist(true[pars]), as.data.frame(summary(f))[c("estimate", "sd", "lower", "upper")]), digits = 2)
 draws <- as.matrix(f)
 phi <- draws[, startsWith(colnames(draws), "phi[")]
 b_hat <- colMeans(draws[, startsWith(colnames(draws), "b[")])

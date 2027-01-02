@@ -31,7 +31,7 @@ enough <- function(g, vars, ..., draws = 2000, max_rounds = 12) {
 # a standard deviation is about sd / sqrt(2 ess))
 expect_same_posterior <- function(a, b) {
   se <- \(k) sqrt(a$sd^2 / a$ess / k + b$sd^2 / b$ess / k)
-  expect_lt(max(abs(a$mean - b$mean) / se(1)), 4)
+  expect_lt(max(abs(a$estimate - b$estimate) / se(1)), 4)
   expect_lt(max(abs(a$sd - b$sd) / se(2)), 4)
 }
 
@@ -200,7 +200,7 @@ test_that("elements held by fix() stay, also when the step proposes all of a set
   }
   own <- enough(g, "b", draw_step = list(b = together), draws = 5000)
   ref <- enough(g, "b")
-  expect_equal(c(own$mean[2], own$sd[2]), c(0.3, 0))
+  expect_equal(c(own$estimate[2], own$sd[2]), c(0.3, 0))
   expect_same_posterior(own[-2, ], ref[-2, ])
 })
 

@@ -31,7 +31,7 @@ check_two_par <- function(m, d, f, lower = c(-Inf, 1e-4), start = c(0.1, 1), a, 
   set.seed(seed)
   g <- cond_gibbs(cm, n_iter = 4000, n_burn = 500)
   s <- summary(g)
-  z <- (s$mean - grid_mean(f, a, b)) / (grid_sd(f, a, b) / sqrt(s$ess))
+  z <- (s$estimate - grid_mean(f, a, b)) / (grid_sd(f, a, b) / sqrt(s$ess))
   expect_lt(max(abs(z)), 4)
 }
 

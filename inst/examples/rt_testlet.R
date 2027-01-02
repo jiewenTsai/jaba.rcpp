@@ -40,7 +40,7 @@ print(round(rbind(true = true$s^2, estimate = colMeans(s2), sd = apply(s2, 2, sd
 # the share of 95% intervals that hold the true ability
 coverage <- function(f) {
   s <- summary(f, pars = "theta")
-  mean(s$q2.5 < theta & theta < s$q97.5)
+  mean(s$lower < theta & theta < s$upper)
 }
 cat("\nCoverage of the 95% intervals of theta\n")
 print(round(c(testlet = coverage(with_testlets), two_pl = coverage(two_pl)), 3))

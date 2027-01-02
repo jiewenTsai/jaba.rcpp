@@ -17,7 +17,7 @@ test_that("the posteriors of all model families are those of birtRcpp", {
     expect_gt(sum(ok), 6)
     s <- s[i[ok], ]
     r <- r[ok, ]
-    z <- (s$mean - r$mean) / sqrt(s$sd^2 / s$ess + r$sd^2 / r$ess)
+    z <- (s$estimate - r$mean) / sqrt(s$sd^2 / s$ess + r$sd^2 / r$ess)
     expect_lt(max(abs(z)), 4, label = sprintf("largest |z| of %s (%s)", n, s$par[which.max(abs(z))]))
     # Ratio of the standard deviations, only for elements with enough draws
     many <- s$ess > 400 & r$ess > 400

@@ -40,8 +40,8 @@
 
 \method{summary}{jaba_cond_gibbs}(
   object,
-  probs = c(0.025, 0.5, 0.975),
   pars = NULL,
+  level = 0.95,
   diagnostics = c("classic", "rank"),
   ...
 )
@@ -68,7 +68,7 @@ against a wrong model; \code{"auto"} picks a suitable one of the first two.}
 \item{parm}{Variables (\code{"b"}), elements (\code{"b[2]"}) or positions; all by
 default.}
 
-\item{level}{Confidence level.}
+\item{level}{Confidence level; for \code{gibbs()} the share of the draws inside the interval.}
 
 \item{scale}{\code{"free"} computes the interval on the log or logit scale of a
 parameter with limits; \code{"natural"} on the scale of the model.}
@@ -76,8 +76,6 @@ parameter with limits; \code{"natural"} on the scale of the model.}
 \item{pars}{Variables (\code{"a"}) or elements (\code{"a[3]"}) to report; all by default.}
 
 \item{se}{\code{FALSE} skips the standard errors.}
-
-\item{probs}{Quantiles of the draws to report.}
 
 \item{diagnostics}{\code{"classic"} gives \code{ess} and split \code{rhat}. \code{"rank"} gives
 the rank-normalized \code{ess_bulk}, \code{ess_tail} and \code{rhat} (Vehtari et al., 2021). An R-hat below 1.01 and at least
@@ -118,21 +116,29 @@ log density of their prior, and the parameters of that prior count.
 \item \code{nobs()} gives the number of units of the integrated variable (persons),
 or the number of observed rows when the model has none. Fixed values do
 not count.
-\item \code{summary()} gives a data frame with the estimates, the standard errors,
-the Wald test of 0 (\code{z}, \code{p}) and the intervals of \code{confint()}. \code{z} and \code{p}
-are empty when 0 is not inside the allowed range, for example for a
-variance. With \code{ecm("map")} the standard errors, \code{z} and \code{p} include the
-prior.
+\item \code{summary()} gives a data frame with the columns \code{par}, \code{estimate}, \code{sd},
+\code{lower}, \code{upper}, \code{z}, \code{p}: the estimates of \code{coef()}, the standard errors
+(\code{sd}), the intervals of \code{confint()} and the Wald test of 0 (\code{z}, \code{p}).
+\code{z} and \code{p} are empty when 0 is not inside the allowed range, for example
+for a variance. With \code{ecm("map")} the standard errors, \code{z} and \code{p} include
+the prior.
 }
+
+The first five columns of \code{summary()}, \code{par}, \code{estimate}, \code{sd}, \code{lower} and
+\code{upper}, are the same for \code{ecm()}, \code{gibbs()}, \code{variational()} and \code{nuts()},
+so the tables of two fits can be put next to each other:
+\code{rbind(summary(f1)[1:5], summary(f2)[1:5])}.
 
 \code{anova()}, \code{AIC()} and \code{BIC()} of a fit are those of jaba.graph. Tests of parameter invariance (DIF) from one fit are in the
 package strucchange, see \link{estfun.jaba_cond_ecm}.
 
 For \code{gibbs()}:
 \itemize{
-\item \code{summary()} gives the posterior mean, standard deviation and quantiles
-of every monitored element, with the effective sample size \code{ess} and
-\code{rhat}. With one chain \code{rhat} is the
+\item \code{summary()} gives a data frame with the columns \code{par}, \code{estimate}, \code{sd},
+\code{lower}, \code{upper}, \code{median}, \code{ess}, \code{rhat}: the posterior mean (\code{estimate}),
+the posterior standard deviation, the quantile interval of \code{confint()} and
+the median of every monitored element, with the effective sample size
+\code{ess} and \code{rhat}. With one chain \code{rhat} is the
 split R-hat of that chain (first half against second half; Gelman et
 al., 2013): it detects a chain that is still drifting, not a chain stuck
 in one of several modes. With \code{chains} above 1 every chain is split in

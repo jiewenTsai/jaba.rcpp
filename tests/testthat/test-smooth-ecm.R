@@ -33,7 +33,7 @@ test_that("a curve on a normal response is at the mode with the weights integrat
   # least that wide
   s <- summary(f)
   expect_equal(s$par, names(coef(f)))
-  expect_true(all(is.finite(s$se)))
+  expect_true(all(is.finite(s$sd)))
   X <- cbind(1, d$line, d$wiggle)
   V <- solve(crossprod(X) / v$sigma^2 + diag(1 / c(5, 1, rep(v$curve_sd, 18))^2))
   A <- cbind(d$line, d$wiggle)[1:20, ]

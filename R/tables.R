@@ -4,7 +4,7 @@
 #'
 #' `summary()` has one row per parameter. `as.data.frame(summary(fit), wide =
 #' TRUE)` turns it into one row per item: a column for every variable with that
-#' index, next to its standard error (`_se`) or posterior standard deviation
+#' index, next to its standard error or posterior standard deviation
 #' (`_sd`). A matrix such as `L[item01,2]` gives one column per second index
 #' (`L.2`).
 #'
@@ -40,9 +40,9 @@ as.data.frame.jaba_cond_table <- function(x, row.names = NULL, optional = FALSE,
 }
 
 wide_table <- function(x, by = NULL) {
-  value <- intersect(c("estimate", "mean"), names(x))[1]
-  spread <- intersect(c("se", "sd"), names(x))[1]
-  if (is.null(x$par) || is.na(value)) stop("jaba: wide = TRUE needs summary() of a fit (columns par and estimate or mean)", call. = FALSE)
+  value <- "estimate"
+  spread <- intersect("sd", names(x))[1]
+  if (is.null(x$par) || is.null(x$estimate)) stop("jaba: wide = TRUE needs summary() of a fit (columns par and estimate)", call. = FALSE)
   # a[item01], L[item01,2]: the variable, the first index, the remaining indices. Labels may contain commas or brackets;
   # split only at the last comma
   m <- regmatches(x$par, regexec("^([^[]+)\\[(.*)\\]$", x$par))

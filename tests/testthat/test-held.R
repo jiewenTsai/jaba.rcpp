@@ -180,7 +180,7 @@ test_that("a variable with all elements fixed keeps its name in tables, draws an
     expect_equal(unname(coef(fit)[sprintf("a[%d]", 1:5)]), a0)
     expect_equal(attr(logLik(fit), "df"), 6)
     s <- as.data.frame(summary(fit))
-    expect_true(all(is.na(s$se[startsWith(s$par, "a[")])))
+    expect_true(all(is.na(s$sd[startsWith(s$par, "a[")])))
     set.seed(6)
     g <- quiet(cond_gibbs(cm, n_iter = 3000, n_burn = 100, monitor = c("la", "a", "b")))
     expect_equal(unname(g$draws[7, sprintf("a[%d]", 1:5)]), a0)

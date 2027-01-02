@@ -80,7 +80,7 @@ test_that("cond_se(): an estimate on a bend of a parameter has no standard error
       expect_equal(as.numeric(s$v$se$b), as.numeric(right), tolerance = 1e-3)
     }
     tab <- quietly(summary(fit))
-    expect_true(all(is.na(tab[tab$par == "a", c("se", "z", "p", "lower", "upper")])))
+    expect_true(all(is.na(tab[tab$par == "a", c("sd", "z", "p", "lower", "upper")])))
     expect_true(all(is.na(quietly(confint(fit, "a")))))
   }
 })

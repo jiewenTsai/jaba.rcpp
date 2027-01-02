@@ -31,7 +31,7 @@ A plain data frame. The wide one has the column \code{index} first.
 }
 \description{
 \code{summary()} has one row per parameter. \code{as.data.frame(summary(fit), wide = TRUE)} turns it into one row per item: a column for every variable with that
-index, next to its standard error (\verb{_se}) or posterior standard deviation
+index, next to its standard error or posterior standard deviation
 (\verb{_sd}). A matrix such as \code{L[item01,2]} gives one column per second index
 (\code{L.2}).
 }

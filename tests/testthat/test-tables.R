@@ -9,9 +9,9 @@ test_that("one row per item, for ECM and Gibbs", {
   w <- as.data.frame(summary(fit), wide = TRUE)
   expect_equal(class(w), "data.frame")
   expect_equal(w$index, sprintf("item%02d", 1:6))
-  expect_equal(names(w), c("index", rbind(c("a", "b", "lambda", "sigma2", "rho"), paste0(c("a", "b", "lambda", "sigma2", "rho"), "_se"))))
+  expect_equal(names(w), c("index", rbind(c("a", "b", "lambda", "sigma2", "rho"), paste0(c("a", "b", "lambda", "sigma2", "rho"), "_sd"))))
   expect_equal(w$rho, as.numeric(fit$values$rho))
-  expect_equal(w$b_se, summary(fit)$se[7:12])
+  expect_equal(w$b_sd, summary(fit)$sd[7:12])
   long <- as.data.frame(summary(fit))
   expect_equal(class(long), "data.frame")
   expect_equal(nrow(long), 31)
@@ -24,9 +24,9 @@ test_that("one row per item, for ECM and Gibbs", {
 })
 
 test_that("matrices, labels with commas, nothing to widen", {
-  x <- as_cond_table(data.frame(par = c("L[i1,1]", "L[i2,1]", "L[i1,2]", "L[i2,2]", "d[i2]", "d[i1]", "s"), estimate = 1:7, se = 0.1))
+  x <- as_cond_table(data.frame(par = c("L[i1,1]", "L[i2,1]", "L[i1,2]", "L[i2,2]", "d[i2]", "d[i1]", "s"), estimate = 1:7, sd = 0.1))
   w <- as.data.frame(x, wide = TRUE)
-  expect_equal(names(w), c("index", "L.1", "L.1_se", "L.2", "L.2_se", "d", "d_se"))
+  expect_equal(names(w), c("index", "L.1", "L.1_sd", "L.2", "L.2_sd", "d", "d_sd"))
   expect_equal(w$L.2, 3:4)
   expect_equal(w$d, c(6, 5))
   x <- as_cond_table(data.frame(par = c("b[a, then b]", "b[c]"), estimate = 1:2))

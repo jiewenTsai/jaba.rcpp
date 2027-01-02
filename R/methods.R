@@ -222,19 +222,27 @@ ecm_prior_part <- function(fit) {
 #' * `nobs()` gives the number of units of the integrated variable (persons),
 #'   or the number of observed rows when the model has none. Fixed values do
 #'   not count.
-#' * `summary()` gives a data frame with the estimates, the standard errors,
-#'   the Wald test of 0 (`z`, `p`) and the intervals of `confint()`. `z` and `p`
-#'   are empty when 0 is not inside the allowed range, for example for a
-#'   variance. With `ecm("map")` the standard errors, `z` and `p` include the
-#'   prior.
+#' * `summary()` gives a data frame with the columns `par`, `estimate`, `sd`,
+#'   `lower`, `upper`, `z`, `p`: the estimates of `coef()`, the standard errors
+#'   (`sd`), the intervals of `confint()` and the Wald test of 0 (`z`, `p`).
+#'   `z` and `p` are empty when 0 is not inside the allowed range, for example
+#'   for a variance. With `ecm("map")` the standard errors, `z` and `p` include
+#'   the prior.
+#'
+#' The first five columns of `summary()`, `par`, `estimate`, `sd`, `lower` and
+#' `upper`, are the same for `ecm()`, `gibbs()`, `variational()` and `nuts()`,
+#' so the tables of two fits can be put next to each other:
+#' `rbind(summary(f1)[1:5], summary(f2)[1:5])`.
 #'
 #' `anova()`, `AIC()` and `BIC()` of a fit are those of jaba.graph. Tests of parameter invariance (DIF) from one fit are in the
 #' package strucchange, see [estfun.jaba_cond_ecm].
 #'
 #' For `gibbs()`:
-#' * `summary()` gives the posterior mean, standard deviation and quantiles
-#'   of every monitored element, with the effective sample size `ess` and
-#'   `rhat`. With one chain `rhat` is the
+#' * `summary()` gives a data frame with the columns `par`, `estimate`, `sd`,
+#'   `lower`, `upper`, `median`, `ess`, `rhat`: the posterior mean (`estimate`),
+#'   the posterior standard deviation, the quantile interval of `confint()` and
+#'   the median of every monitored element, with the effective sample size
+#'   `ess` and `rhat`. With one chain `rhat` is the
 #'   split R-hat of that chain (first half against second half; Gelman et
 #'   al., 2013): it detects a chain that is still drifting, not a chain stuck
 #'   in one of several modes. With `chains` above 1 every chain is split in
@@ -253,10 +261,9 @@ ecm_prior_part <- function(fit) {
 #' @param se `FALSE` skips the standard errors.
 #' @param parm Variables (`"b"`), elements (`"b[2]"`) or positions; all by
 #'   default.
-#' @param level Confidence level.
+#' @param level Confidence level; for `gibbs()` the share of the draws inside the interval.
 #' @param scale `"free"` computes the interval on the log or logit scale of a
 #'   parameter with limits; `"natural"` on the scale of the model.
-#' @param probs Quantiles of the draws to report.
 #' @param pars Variables (`"a"`) or elements (`"a[3]"`) to report; all by default.
 #' @param diagnostics `"classic"` gives `ess` and split `rhat`. `"rank"` gives
 #'   the rank-normalized `ess_bulk`, `ess_tail` and `rhat` (Vehtari et al., 2021). An R-hat below 1.01 and at least
@@ -352,18 +359,19 @@ confint.jaba_cond_ecm <- function(object, parm = NULL, level = 0.95, scale = c("
 summary.jaba_cond_ecm <- function(object, pars = NULL, se = TRUE, level = 0.95, method = "auto", ...) {
   check_level(level)
   est <- ecm_elements(object)$estimate
-  out <- data.frame(par = names(est), estimate = unname(est), se = NA_real_, z = NA_real_, p = NA_real_, lower = NA_real_,
-    upper = NA_real_)
+  # The first five columns are the same in every engine: par, estimate, sd, lower, upper
+  out <- data.frame(par = names(est), estimate = unname(est), sd = NA_real_, lower = NA_real_, upper = NA_real_, z = NA_real_,
+    p = NA_real_)
   keep <- chosen_elements(pars, out$par)
   if (isTRUE(se)) {
     s <- in_new_words(cond_se(object, method = method))
     limits <- element_limits(object)
-    out$se <- unname(s$se_vector)
+    out$sd <- unname(s$se_vector)
     # Parameters whose range does not have 0 in its interior (variances, positive slopes) have no Wald test of "equal to 0"
     inside <- limits[, 1] < 0 & limits[, 2] > 0
-    out$z <- ifelse(inside, out$estimate / out$se, NA_real_)
+    out$z <- ifelse(inside, out$estimate / out$sd, NA_real_)
     out$p <- 2 * stats::pnorm(-abs(out$z))
-    out[c("lower", "upper")] <- wald_interval(out$estimate, out$se, limits, level)
+    out[c("lower", "upper")] <- wald_interval(out$estimate, out$sd, limits, level)
   }
   map <- identical(object$prior, "map")
   out <- as_cond_table(out[keep, ], title = sprintf("%s%s", if (map) "Posterior mode" else "Maximum likelihood",
@@ -447,19 +455,27 @@ chosen_elements <- function(pars, names) {
 
 #' @rdname jaba-methods
 #' @export
-summary.jaba_cond_gibbs <- function(object, probs = c(0.025, 0.5, 0.975), pars = NULL, diagnostics = c("classic", "rank"), ...) {
+summary.jaba_cond_gibbs <- function(object, pars = NULL, level = 0.95, diagnostics = c("classic", "rank"), ...) {
+  if ("probs" %in% ...names()) {
+    stop("jaba: summary() has no `probs` any more. Write `level = 0.9` for the 90% interval (columns lower, upper); the median ",
+      "is always there. Other quantiles: apply(as.matrix(fit), 2, quantile, probs = )", call. = FALSE)
+  }
+  check_level(level)
   diagnostics <- match.arg(diagnostics)
   d <- object$draws
   if (!is.null(d) && !is.null(pars)) d <- d[, chosen_elements(pars, colnames(d)), drop = FALSE]
-  if (is.null(d) || ncol(d) == 0L) {
-    return(data.frame(par = character(), mean = numeric(), sd = numeric(), ess = numeric(), rhat = numeric()))
+  if (is.null(d)) d <- matrix(numeric(), 0L, 0L)
+  # The first five columns are the same in every engine: par, estimate, sd, lower, upper
+  if (ncol(d) == 0L) {
+    out <- data.frame(par = character(), estimate = numeric(), sd = numeric(), lower = numeric(), upper = numeric(),
+      median = numeric(), ess = numeric(), rhat = numeric())
+  } else {
+    q <- apply(d, 2L, stats::quantile, probs = c((1 - level) / 2, (1 + level) / 2, 0.5), names = FALSE, na.rm = TRUE)
+    diag <- draws_diagnostics(d, object$chain, diagnostics)[-1L]
+    out <- data.frame(par = colnames(d), estimate = colMeans(d), sd = apply(d, 2L, stats::sd), lower = q[1L, ], upper = q[2L, ],
+      median = q[3L, ], diag, row.names = NULL, check.names = FALSE)
   }
-  q <- t(apply(d, 2L, stats::quantile, probs = probs, names = FALSE, na.rm = TRUE))
-  if (length(probs) == 1L) q <- t(q)
-  colnames(q) <- paste0("q", 100 * probs)
-  diag <- draws_diagnostics(d, object$chain, diagnostics)[-1L]
-  out <- data.frame(par = colnames(d), mean = colMeans(d), sd = apply(d, 2L, stats::sd), q, diag, row.names = NULL, check.names = FALSE)
-  out <- as_cond_table(out)
+  out <- as_cond_table(out, title = sprintf("Posterior mean, %g%% intervals", 100 * level))
   attr(out, "n_draws") <- nrow(d)
   attr(out, "n_chains") <- object$n_chains %||% 1L
   out
