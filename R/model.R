@@ -31,7 +31,6 @@ cond_model_impl <- function(model, data, inits, strict, cml, coords = NULL) {
   ir_data <- missing$data
   sw <- switch_links(missing$code, names(ir_data))
   translated$code <- sw$code
-  register_censored(censored$dists)
   ir <- jaba.graph::ir_compile(translated$code, ir_data, inits = held_inits(translated$fixed, inits))
   est_vars <- estimated_vars(ir, missing$partial)
   check_ir_support(ir, est_vars)

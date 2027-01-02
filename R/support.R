@@ -258,7 +258,6 @@ join_censored <- function(code, data, ir_data) {
     }
     new
   }
-  dists <- list()
   drop <- integer()
   for (k in seq_along(stmts)) {
     s <- inner(stmts[[k]])
@@ -279,22 +278,22 @@ join_censored <- function(code, data, ir_data) {
     o[[3]]$cens_lo <- at(1L)
     o[[3]]$cens_hi <- at(2L)
     stmts[[j]] <- put_inner(stmts[[j]], o)
-    dists[[paste0("cens_", base)]] <- setdiff(names(as.list(o[[3]])), "")
     ir_data[[v]] <- data[[v]]
     ir_data[[as.character(s[[2]][[2]])]] <- NULL
     drop <- c(drop, k)
   }
   if (length(drop) > 0) code <- as.call(c(as.name("{"), stmts[-drop]))
-  list(code = code, data = ir_data, dists = dists)
+  list(code = code, data = ir_data)
 }
 
-# Register the censored distributions: the names of dists are cens_<underlying distribution>, the values are argument
-# names
-register_censored <- function(dists) {
-  for (nm in setdiff(names(dists), sub("^d_", "", names(jaba.graph::registered_distributions())))) local({
-    base <- c(dist_table[[sub("^cens_", "", nm)]], jaba.graph::ir_dist(sub("^cens_", "", nm)))
+# The censored distributions cens_<underlying distribution>. They are registered when the package is loaded, so that a fit that was
+# saved and read again knows them
+register_censored <- function() {
+  for (d in censor_dists) local({
+    base <- c(dist_table[[d]], jaba.graph::ir_dist(d))
+    nm <- paste0("cens_", d)
     own <- \(a) a[setdiff(names(a), c("cens_lo", "cens_hi"))]
-    jaba.graph::register_distribution(nm, dists[[nm]], support = base$support,
+    jaba.graph::register_distribution(nm, c(base$args, "cens_lo", "cens_hi"), support = base$support,
       log_prob = \(x, ...) {
         a <- list(...)
         p <- own(a)
@@ -308,6 +307,8 @@ register_censored <- function(dists) {
       init = \(...) base$center(own(list(...))))
   })
 }
+
+.onLoad <- function(libname, pkgname) register_censored()
 
 # ---- Missing values and indices (after translation, before compilation) ------------------------
 
